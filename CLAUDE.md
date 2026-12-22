@@ -699,6 +699,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     test-only prototype at `/test-shell` and `/test-views` (a 404 outside
     Playwright's servers) in `editor/src/pwa/shellSpike/`, and Da1
     (`focus-existing`, confirmed by Roger);
+  - the shell must live in a layout above the routes it mirrors: inside a
+    page, a `router.refresh()` replaces its views ("Router traps");
   - 70a (e): N views in one app, no iframe — a page split into a server
     loader (the first paint, and an endpoint later) and a client view whose
     route is shell state; parallel routes and raw RSC payloads ruled out;

@@ -10,11 +10,11 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** ⏸️ 70a is **paused** (2026-12-19) for the package upgrades Roger
-put first; see "Resume note" in the 70a section. PR #87 holds the work. Nothing a
-user sees has changed: the prototypes are test-only routes. After 70a, 70b
-is next once Roger has run the manual checklist below and answered the
-"Challenges for Roger".
+**Now:** ✅ 70a is **done** (2026-12-21), every probe rerun on Next 16.5.3.
+PR #87 holds it, not merged. Nothing a user sees has changed: the prototypes
+are test-only routes. 70b is next, once Roger has run the manual checklist
+below. "Challenges for Roger" 1 (the live preview's grams and nutrition) is
+needed before 70g, not before 70b.
 
 ## The ask
 
@@ -88,7 +88,7 @@ point."
 
 | Phase | Branch            | Status | What                                                                                                                                                                                                                                                                            |
 | ----- | ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 70a   | `claude/70-shell` | 🟡     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
+| 70a   | `claude/70-shell` | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
 | 70b   |                   | 📝     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
 | 70c   |                   | 📝     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
 | 70d   |                   | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
@@ -207,7 +207,7 @@ production build on CI's runner, the server on loopback):
 | **e2** raw RSC payload                 | **No-go**                                        | `GET /test-shell/b` with `RSC: 1` answered 200, `text/x-component`, a Flight stream (`0:…` rows) of the **whole route tree** with Next's router state. Rendering it in a view needs Next's internal Flight client and router-tree handling (`next/dist/client/components/router-reducer/*`, not a public API).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **e2** a Server Function returning JSX | **Works; a fallback for a later view**           | `renderRecipeView(slug)` returned the real `RecipeView` (an async server component with images, grams and nutrition) into a second view in **27 ms**, with its client parts live. It can't see unsaved client state: a draft renders only by sending it (**32 ms** a round trip, every change). Not cacheable by the service worker (a POST), so no offline view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **e3** loader + client view            | **Go: the recommendation**                       | Four views (one added at run time) each rendered; a link in v2 moved v2 alone and v1 kept its note; v3's server-rendered content moved v3 alone; the address bar followed the focused view; v1's unsaved draft rendered live in v2 and "send" added to v2's basket without either view moving. Scales to N: a view is data in the shell's state, not a folder. A reload is the one page at the mirrored URL until 70c's record brings the rest back.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| **D14 on the recipe page**             | **Go, with the challenges below**                | First paint of the server-rendered page: response end **20 ms**, first contentful paint **132 ms**, hydrated **229 ms**. Then the same recipe in a second view: from the server function **27 ms**, from `GET /api/recipe/<slug>` into a client view **31 ms** (a stand-in view; `RecipeView` itself can't render on the client, challenge 1). A draft in memory rendered by the client view on each keystroke, no request. Duplicate ids with two copies: `appears-in-heading` (challenge 3). Console warnings and errors during all this: logged by the spec, result pending.                                                                                                                                                                                                                                                                                                                                                       |
+| **D14 on the recipe page**             | **Go, with the challenges below**                | First paint of the server-rendered page: response end **20 ms**, first contentful paint **132 ms**, hydrated **229 ms**. Then the same recipe in a second view: from the server function **27 ms**, from `GET /api/recipe/<slug>` into a client view **31 ms** (a stand-in view; `RecipeView` itself can't render on the client, challenge 1). A draft in memory rendered by the client view on each keystroke, no request. Duplicate ids with two copies: `appears-in-heading` (challenge 3). Console during all this: no React or Next warnings or errors. Rerun on 16.5.3: first paint 60 ms, hydrated 103 ms, server function 30 ms, JSON 33 ms, a draft sent to the server 47 ms.                                                                                                                                                                                                                                                |
 
 **Ranking under D14** (server render first, then endpoints): **e3** is the
 model: the page's loader renders the first paint on the server and answers
@@ -242,10 +242,12 @@ UI shows. A view does the same: it imports the action and calls it.
 **Proved in 70a.** The recipe views probe calls `addRecipeToGroup` from a
 view, no form, as the picker does; on `ok` it announces `{kind: "group",
 slug}` on the bus, and the plan view, rendered from `GET /api/group/<slug>`,
-refetches. **Result pending:** the spec checks the plan grows by one, the
-plan view refetched once more, and the draft input kept its value, and it
-logs whether the window's route rendered again (a server stamp); see the resume note for its CI
-run.
+refetches. **Measured** (CI, 16.5.3): the action answered in 65 ms, the plan
+grew by one, the plan view refetched once more and the unsaved draft kept its
+value. **The window's own route was rendered again** by the action (its server
+stamp changed). With a view's route mirrored to the URL, that render is of the
+mirrored page, so expect it to act as `router.refresh()` does in "Router
+traps": the shell must be held in a layout.
 
 **What the docs say** (read 2026-12-19; nextjs.org serves the latest docs,
 16.5, and keeps no per-minor copy, so each behaviour below was checked
@@ -310,7 +312,7 @@ queue is in `app-router-instance.js`):
   2026-12-01) works in Server Functions and Route Handlers: work after
   the response (a reindex nudge, a push), best-effort, not retried.
 
-### Next.js version (16.4.6 here; 16.5.3 latest)
+### Next.js version (16.4.6 at the survey; 16.5.3 since the upgrades)
 
 Checked 2026-12-19 against the 16.5.0–16.5.3 release notes, for item (e):
 
@@ -333,8 +335,8 @@ Checked 2026-12-19 against the 16.5.0–16.5.3 release notes, for item (e):
   credential disclosure via Server Action redirect chains",
   "Unsafe distDir exposes … Server Action encryption keys", a denial of
   service in streaming Route Handlers' HEAD handling and two in image
-  optimisation. There is no 16.4.7. **Recommendation: upgrade to 16.5.3
-  in its own PR, before 70b**, for those fixes, not for RSC features.
+  optimisation. There is no 16.4.7. **Done:** #91 moved the
+  editor to 16.5.3, for those fixes, not for RSC features.
 
 ### The cost survey: what reads the URL or the router, per page
 
@@ -458,76 +460,39 @@ recipe's view must open offline in a pane, as its page does now).
   preset, in the cost table's order of need.
 - **70h:** kiosk mode on 70g's presets; see its section.
 
-### Resume note (paused 2026-12-19)
+### Router traps (measured on 16.5.3)
 
-Paused for the package upgrades (Roger: "start on these upgrades with even
-more priority even if it means delaying everything else"). Resume on the
-upgraded Next (probably 16.5.3) and **rerun every 70a probe there**: the
-results below are 16.4.6's.
+The shell writes the URL itself (it mirrors the focused view's route), and
+Next's router then acts on that URL. Both issues are open upstream.
 
-**Done, with results:**
+| Case                                                                   | Shell inside the page (`/test-shell/views`)                                                                       | Shell in a layout above the routes (`/test-held`)                                                            |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Mirror a view's route, then `router.refresh()` (vercel/next.js#103384) | **Reproduced:** Next renders the mirrored page in place of the views; the views and their state are gone.         | Views, routes and a typed note all kept; only `children` changes.                                            |
+| `pushState`, `router.refresh()`, then Back (vercel/next.js#103461)     | **Reproduced:** the refresh replaces the views, and after Back the URL is right but the views don't return (8 s). | Views kept throughout. `children` still **doesn't follow Back**: Next goes on showing the pushed page there. |
 
-- (a) link capture, (b) the hand-off, (c) history beside Next's, (d) save
-  and restore: **Go**, CI green on `01526dec` and again on `2666d6b1`
-  (shards 1–3; shard 4 failed only e3's locator, fixed in `40a2c865`).
-- (e) e1 parallel routes (works for two fixed panes, no-go for N), e2 raw
-  RSC (no-go, Next internals), e2 Server Function (works, 27 ms, a
-  fallback), e3 loader + client view (go, the recommendation): CI on
-  `2666d6b1` gave e1, e2 and the recipe-page numbers (first paint 132 ms
-  FCP, a second view 27–31 ms, a draft rendered with no request, one
-  duplicate id). e3's own test failed there on a locator only; its fix
-  has not had a finished run yet.
-- The doc: D11–D14, 70g (views, presets, the bus, the shared draft
-  store), 70h (kiosk), the cost survey table and endpoints list,
-  "Server actions from a view" with the Next docs cited and dated,
-  "Next.js version", "Challenges for Roger".
+**So the shell lives in a layout above every route it mirrors** (70b on), and
+once loaded it never shows a view from `children`, which can be the wrong page
+after a Back: the page gives the shell its first paint and loader data, and
+the shell renders the views from its own state. The spec asserts that the
+held views are kept, and logs the rest.
 
-**Built, no result yet** (in `16b11d31`; the CI run on the branch's head
-at the pause runs these probes: read its last shard's log for the lines
-starting `70a `, or rerun on the new Next):
+An earlier run on 16.4.6 logged #103384 as "views kept". That was the probe's
+fault: it mirrored `/test-shell/d`, which has no page, so a 404 in place of the
+views was missed.
 
-- the action from a view (`addRecipeToGroup` from a click, the plan view
-  refetched by the bus; whether the window's route re-rendered);
-- the console warnings and errors on the recipe views page;
-- the router traps on 16.4.6: vercel/next.js#103384's shape (the shell
-  mirrors a view's route, then `router.refresh()`: does Next render the
-  mirrored URL's page over the views?) and #103461 (pushState,
-  `router.refresh()`, Back: stuck or not); logged, not asserted;
-- hidden views: five copies of the recipe page in
-  `<Activity mode="hidden">`, heap and DOM nodes per copy by CDP.
+### Hidden views (measured on 16.5.3)
 
-**Left to do:**
+Five copies of the recipe page under `<Activity mode="hidden">` cost about
+150–230 KB of heap and 47 DOM nodes each (two CI runs; the test recipe is
+small, so a real one costs more). Memory is no reason to unmount a handful.
 
-1. Read those results (or rerun on the new Next) and write them in:
-   "Server actions from a view" (the action result), item (e)'s table
-   (console), a new "Router traps" row in item (c) (each reproduced or
-   not; if reproduced, a challenge), and the hidden-view memory.
-2. From the memory number, set D1's default and the kiosk's idle-unmount
-   rule (70g "Live or remembered", 70h "Long-running health"). Note for
-   hidden views: an embedded video keeps playing when hidden (react.dev
-   Activity caveats), so the recipe view pauses it in a layout-effect
-   cleanup.
-3. Add a challenge for vercel/next.js#102637: its author reproduced it on
-   16.4.6 (`updateTag` leaves a stale entry when a render that started
-   before it finishes after). The same write path stamps every cache
-   entry with the time it is written (`FileSystemCache.set`,
-   `lastModified: Date.now()`, `file-system-cache.js` in 16.4.6), and the
-   engine's reads go through `unstable_cache`
-   (`packages/cms/pagination/next/cachedReads.ts`), so a view endpoint
-   read in flight during a write could be stored stale. The editor has no
-   `"use cache"` and no `cacheComponents` (`next.config.mjs`), so Next's
-   own route `<Activity>` is off. Check whether the upgraded Next fixes
-   it; recommend versioned reads (67r's stamp) for view endpoints if not.
-4. If #103384 reproduces: mirroring a view's route to the URL lets any
-   `router.refresh()` replace the views. The likely answer is the shell in
-   a layout above the routes it mirrors, so a refresh re-renders the page
-   segment and the shell keeps its views; write it as a challenge with
-   the evidence.
-5. Update the PR body (the (e) results, the cost table, the challenges,
-   the upgrade note; keep the checklist and the ending lines) and the
-   gates list; CI green on the final head.
-6. Report: the PR, its head and CI; go or no-go per item a–e; the
-   checklist; the (e) results and the cost table; the challenges.
+- **D1 stays as decided:** only the active tab runs. A hidden `<Activity>`
+  keeps state and has its effects cleaned up, so 70e may keep the few most
+  recent tabs mounted that way, and remember the rest.
+- **The kiosk** (70h) unmounts views that have been idle for hours, for
+  freshness and slow leaks rather than for this cost.
+- An embedded video keeps playing when hidden (react.dev, Activity caveats):
+  the recipe view pauses it in a layout-effect cleanup.
 
 ### Manual checklist (about 2 minutes, for Roger)
 
@@ -613,11 +578,10 @@ All in CI on PR #87 (the heavy slot was busy with other projects):
   (4 shards, 1,217 passed, `b191d9ed`).
 - The first CI run failed (b) and the scroll checks of (c) and (d). Both
   causes were in the test, not the shell; they are in the traps.
-- Item (e): the "70a (e)" blocks (e1, e2, e3, and the recipe page). The
-  first run failed e3 on a locator (signed in, the header's "Recipe
-  Editor" is an h1 too); e1, e2 and the recipe page passed and gave the
-  times above. The later probes (the action from a view, the
-  router traps, hidden views' memory) have not had a finished CI run yet.
+- Rerun on Next 16.5.3 (`0faeedb2`, 2026-12-21): the unit tests, the
+  typecheck, the export's PWA suite and all four Playwright shards passed,
+  every `shell-spike.spec.ts` test with them, the action, the router traps,
+  the held shell and hidden views included.
 
 The installed-app probe ran locally as described above on 2026-12-19.
 
@@ -852,6 +816,24 @@ Checked and **not** in the way:
 - **Bundle size:** not measured in 70a. Each view kind's client view
   loads with `next/dynamic` when first opened, so the first load is
   unchanged; 70g measures a preset's total.
+
+5. **A read in flight during a save can be cached stale**
+   (vercel/next.js#102637, open).
+   - _What:_ `updateTag` drops a tag's entries, but a read that started
+     before the save and finishes after it is stored as fresh. The engine's
+     reads go through `unstable_cache`
+     (`packages/cms/pagination/next/cachedReads.ts`), and views refetch right
+     after saves, so they make this more likely.
+   - _Evidence:_ the issue's author reproduced it on 16.4.6. 16.5.3's
+     `file-system-cache.js` still stamps an entry when it is written. **Not
+     reproduced in this editor.**
+   - _Recommendation:_ view endpoints key their reads by 67r's version stamp
+     (`GET /search/version`), so a stale entry is never asked for again. 70g
+     adds a test that saves during a slow read.
+
+6. **The shell must sit in a layout above every page it can show** ("Router
+   traps"). It moves where the shell is mounted, not what it does.
+   _Recommendation:_ 70b mounts it there from the start. No choice needed.
 
 ## Risks
 
