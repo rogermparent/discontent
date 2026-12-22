@@ -684,7 +684,7 @@ test.describe("Accessibility of the editor's other pages (axe, 40g)", () => {
 
       /*
        * 42g's in-store view: the store select, the progress bar, the aisle
-       * rail, a ticked row struck in place, an aisle folded away as done,
+       * rail, the ticked list opened, an aisle folded away as done,
        * an on-hand line opened, and the add box in the bottom bar.
        */
       await page
@@ -700,6 +700,10 @@ test.describe("Accessibility of the editor's other pages (axe, 40g)", () => {
         .getByRole("button", { name: "Aisle done: Dairy & eggs" })
         .click();
       await expect(page.getByTestId("shopping-aisle-done")).toBeVisible();
+      await page
+        .getByTestId("shopping-ticked")
+        .getByRole("button", { name: /^Ticked/ })
+        .click();
       await page
         .getByRole("button", { name: /^Show what is probably on hand/ })
         .first()

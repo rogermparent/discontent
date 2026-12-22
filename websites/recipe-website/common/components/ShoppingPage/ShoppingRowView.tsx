@@ -353,7 +353,7 @@ function RowLabel({ row }: { row: ShoppingRow }) {
  * could not be read under it, where it came from, and its menu. A partly
  * ticked merged row shows its checkbox as mixed and its label as what is
  * left to buy. In the store (42g, `variant="shop"`) it is bigger, for a
- * thumb at arm's length, and a ticked row stays where it is, struck through.
+ * thumb at arm's length.
  */
 export function ShoppingRowView({
   row,

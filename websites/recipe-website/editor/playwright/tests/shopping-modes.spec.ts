@@ -96,31 +96,96 @@ test.describe("Shopping list: in the store @mobile", () => {
     ).toBeLessThanOrEqual(0);
   });
 
-  test("a ticked line stays struck in place until its aisle is done", async ({
+  test("a ticked line moves to its own list before the aisles, and back", async ({
+    page,
+  }) => {
+    await openWith(page, [PLAN]);
+    const ticked = page.getByTestId("shopping-ticked");
+    const bar = page.getByTestId("shopping-done");
+    const dairy = list(page).getByRole("region", { name: "Dairy & eggs" });
+    const eggs = page.getByLabel("10 eggs", { exact: true });
+    await expect(ticked).toHaveCount(0);
+
+    /* By keyboard: focus goes on to the next row, not to the page's start. */
+    await eggs.focus();
+    await page.keyboard.press("Space");
+    await expect(dairy.getByTestId("shopping-row")).toHaveCount(2);
+    await expect(dairy.getByRole("checkbox").first()).toBeFocused();
+    /* Folded to one line, before the first aisle. */
+    const toggle = ticked.getByRole("button", { name: /^Ticked ?1$/ });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(eggs).toBeHidden();
+    expect((await ticked.boundingBox())!.y).toBeLessThan(
+      (await page.getByTestId("shopping-aisle").first().boundingBox())!.y,
+    );
+
+    /* The bar's Undo puts the last one back. */
+    const undo = bar.getByRole("button", { name: "Undo tick: 10 eggs" });
+    await undo.click();
+    await expect(ticked).toHaveCount(0);
+    await expect(undo).toHaveCount(0);
+    await expect(dairy.getByTestId("shopping-row")).toHaveCount(3);
+    await expect(eggs).not.toBeChecked();
+
+    /* Opened, it is the same aisles; unticking there puts a row back too. */
+    await eggs.click();
+    await page.getByLabel("6 onions", { exact: true }).click();
+    await ticked.getByRole("button", { name: /^Ticked ?2$/ }).click();
+    await expect(ticked.getByRole("heading")).toHaveText([
+      "Produce",
+      "Dairy & eggs",
+    ]);
+    await expect(ticked.getByText("10 eggs", { exact: true })).toHaveCSS(
+      "text-decoration-line",
+      "line-through",
+    );
+    await eggs.click();
+    await expect(ticked.getByTestId("shopping-row")).toHaveCount(1);
+    await expect(dairy.getByTestId("shopping-row").first()).toContainText(
+      "10 eggs",
+    );
+  });
+
+  test("an aisle with every line ticked leaves the list by itself", async ({
+    page,
+  }) => {
+    await openWith(page, [PLAN]);
+    const dairy = list(page).getByRole("region", { name: "Dairy & eggs" });
+    for (let left = 3; left > 0; left--) {
+      await expect(dairy.getByRole("checkbox")).toHaveCount(left);
+      await dairy.getByRole("checkbox").first().click();
+    }
+    await expect(dairy).toHaveCount(0);
+    /* Its chip says so, and opens the ticked list at the aisle. */
+    await page
+      .getByRole("navigation", { name: "Aisles" })
+      .getByRole("link", { name: /^Dairy & eggs ?done$/ })
+      .click();
+    const ticked = page.getByTestId("shopping-ticked");
+    await expect(
+      ticked.getByRole("heading", { name: "Dairy & eggs" }),
+    ).toBeFocused();
+    await expect(ticked.getByTestId("shopping-row")).toHaveCount(3);
+  });
+
+  test("an aisle marked done folds what is left of it", async ({
     page,
     getContentGitLog,
   }) => {
     await openWith(page, [PLAN]);
     const dairy = list(page).getByRole("region", { name: "Dairy & eggs" });
     const eggs = page.getByLabel("10 eggs", { exact: true });
-    await eggs.check();
+    const butter = dairy.getByRole("checkbox").last();
+    await eggs.click();
     await expect
       .poll(async () => (await getContentGitLog())[0], { timeout: 15_000 })
       .toBe("Update shopping list: ✓egg");
-    /* Still in Dairy & eggs, first as before, struck through. */
-    await expect(dairy.getByTestId("shopping-row").first()).toHaveAttribute(
-      "data-checked",
-      "true",
-    );
-    await expect(dairy.getByText("10 eggs", { exact: true })).toHaveCSS(
-      "text-decoration-line",
-      "line-through",
-    );
     await expect(dairy.getByRole("heading")).toContainText("1 of 3 ticked");
     await expect(page.getByTestId("shopping-progress")).toContainText(
       "1 of 10 ticked",
     );
     await expect(page.getByTestId("shopping-progress")).toContainText("9 left");
+    await expect(butter).toBeVisible();
 
     /* By keyboard: focus follows the aisle into its folded line. */
     await dairy
@@ -133,7 +198,8 @@ test.describe("Shopping list: in the store @mobile", () => {
     ).toBeFocused();
     await expect(folded).toContainText("Dairy & eggs — done");
     await expect(folded).toContainText("1 of 3");
-    await expect(eggs).toBeHidden();
+    await expect(folded.getByTestId("shopping-row")).toHaveCount(2);
+    await expect(folded.getByRole("checkbox").first()).toBeHidden();
     await expect(
       page
         .getByRole("navigation", { name: "Aisles" })
@@ -141,7 +207,7 @@ test.describe("Shopping list: in the store @mobile", () => {
     ).toBeVisible();
     /* Open it to look, then undo it. */
     await folded.getByRole("button", { name: /Dairy & eggs — done/ }).click();
-    await expect(eggs).toBeVisible();
+    await expect(folded.getByRole("checkbox").first()).toBeVisible();
     /* It is this browser's: a reload keeps it. */
     await page.reload();
     await expect(page$(page)).toHaveAttribute("data-ready", "true");
@@ -174,7 +240,7 @@ test.describe("Shopping list: in the store @mobile", () => {
     await expect(folded).toHaveCount(0);
     /* …and back to the aisle when it opens again. */
     await expect(dairy).toBeFocused();
-    await expect(eggs).toBeVisible();
+    await expect(butter).toBeVisible();
     await expect(eggs).toBeChecked();
     /* Nothing of it was written. */
     expect((await getContentGitLog())[0]).toBe("Update shopping list: ✓egg");
