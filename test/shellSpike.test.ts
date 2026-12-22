@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyClick,
   type CaptureOptions,
-} from "../websites/recipe-website/editor/src/pwa/shellSpike/capture";
+} from "../websites/recipe-website/editor/src/pwa/shell/capture";
 import {
   applyEntryChange,
   emptyStack,

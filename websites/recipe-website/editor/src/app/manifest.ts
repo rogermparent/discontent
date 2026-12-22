@@ -39,6 +39,12 @@ import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
  *   `/new-recipe` with the link filled in (`src/pwa/shareTarget.ts`). An
  *   installed copy picks it up when Chrome next updates its manifest.
  *
+ * - `launch_handler` (70b, Da1): the icon, a shortcut or a shared link
+ *   comes to the window that is already open (desktop Chromium), which keeps
+ *   its page and opens the link itself (`src/pwa/shell/launch.ts`). Never
+ *   `navigate-existing`: it loads over the live page. `auto` is for a
+ *   browser that has the member but not the mode.
+ *
  * Changing `id` would make installed copies a different app: never change it.
  * `start_url` stays `/`: installed copies keep the one they were installed
  * with, so the shortcuts, not it, are the way to open on the curator.
@@ -106,6 +112,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    launch_handler: { client_mode: ["focus-existing", "auto"] },
     theme_color: mode.chrome,
     background_color: mode.background,
     categories: ["food", "lifestyle"],

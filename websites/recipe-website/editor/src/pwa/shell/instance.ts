@@ -1,5 +1,5 @@
 /**
- * 70a spike: one app window, framework-free.
+ * One app window (70b, D4), framework-free.
  *
  * The first app window holds a Web Lock for as long as it lives. A second
  * one (a context menu's "Open in new window", a link from another app, a
@@ -9,22 +9,34 @@
  * script-closable (measured, 70a). With no ack (the holder is gone or
  * stuck) it stays and waits its turn for the lock.
  *
- * An explicit window (70b's "Open in new window") never hands off: it is
- * `explicit` and keeps its own tabs.
+ * An explicit window ("Open in new window", D4a) never claims or hands
+ * off: it is `explicit` and keeps its own pages. A window that has already
+ * lived (`settled`: a reload, a sign-in's full navigation) never hands off
+ * either; it waits for the lock.
  */
 
 export type InstanceRole = "primary" | "secondary" | "explicit";
 
+/** What a second window tells the first. */
+export type HandOff = {
+  url: string;
+  title: string;
+  /** Opened from outside (the icon), not from a link: no referrer. */
+  launched: boolean;
+};
+
 type Message =
-  { type: "handoff"; id: string; url: string } | { type: "ack"; id: string };
+  ({ type: "handoff"; id: string } & HandOff) | { type: "ack"; id: string };
 
 export type InstanceOptions = {
   /** The lock's and the channel's name; one per app. */
   name: string;
   /** This window was opened on purpose as another window. */
   explicit: boolean;
+  /** This window was already in use: it keeps its page. */
+  settled?: boolean;
   /** The primary's side: a second window's page, to open as a tab. */
-  onHandoff: (url: string) => void;
+  onHandoff: (page: HandOff) => void;
   /** The secondary's side: the primary took the page; close this window. */
   close: () => void;
   /** Called when this window's role is known (and if it changes). */
@@ -32,6 +44,13 @@ export type InstanceOptions = {
   /** How long a secondary waits for the ack before staying. */
   ackTimeoutMs?: number;
 };
+
+/** An id; `randomUUID` needs a secure context, and plain LAN HTTP isn't. */
+export function newId(): string {
+  return typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
 
 export function claimInstance(options: InstanceOptions): () => void {
   if (options.explicit) {
@@ -53,7 +72,11 @@ export function claimInstance(options: InstanceOptions): () => void {
     const message = event.data;
     if (primary && message?.type === "handoff") {
       channel.postMessage({ type: "ack", id: message.id } satisfies Message);
-      options.onHandoff(message.url);
+      options.onHandoff({
+        url: message.url,
+        title: message.title,
+        launched: message.launched,
+      });
     }
   });
 
@@ -81,7 +104,11 @@ export function claimInstance(options: InstanceOptions): () => void {
         return hold();
       }
       options.onRole?.("secondary");
-      const id = crypto.randomUUID();
+      if (options.settled) {
+        void becomePrimary().catch(() => {});
+        return;
+      }
+      const id = newId();
       const acked = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(
           () => resolve(false),
@@ -97,6 +124,8 @@ export function claimInstance(options: InstanceOptions): () => void {
           type: "handoff",
           id,
           url: location.href,
+          title: document.title,
+          launched: document.referrer === "",
         } satisfies Message);
       });
       if (torn) return;

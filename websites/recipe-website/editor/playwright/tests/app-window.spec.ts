@@ -1,0 +1,280 @@
+import type { BrowserContext, Page } from "@playwright/test";
+import { test, expect } from "../support/test";
+import { signIn } from "../support/helpers";
+
+/*
+ * 70b: the installed app's one window (`src/pwa/shell/`). Playwright's pages
+ * are browser tabs, so `asApp` makes `matchMedia` answer as an installed
+ * app's window does, in every page of the context, and stands in for
+ * `launchQueue`, which only an installed app is given. What Chromium itself
+ * does with an installed app was measured by hand (`agent-epic-70.md`, 70b).
+ */
+
+type Launcher = { launch(url: string): void };
+
+async function asApp(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) =>
+      query === "(display-mode: standalone)"
+        ? real("all")
+        : query === "(display-mode: browser)"
+          ? real("not all")
+          : real(query);
+    let consumer: ((params: { targetURL: string }) => void) | undefined;
+    Object.assign(window, {
+      launchQueue: {
+        setConsumer(next: typeof consumer) {
+          consumer = next;
+        },
+      },
+      launcher: {
+        launch(url: string) {
+          consumer?.({ targetURL: new URL(url, location.href).href });
+        },
+      },
+    });
+  });
+}
+
+const launch = (page: Page, url: string) =>
+  page.evaluate(
+    (to) => (window as unknown as { launcher: Launcher }).launcher.launch(to),
+    url,
+  );
+
+/** The shell has started here: it writes its record as it does. */
+async function shellReady(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => sessionStorage.getItem("recipe-shell:pages")),
+    )
+    .toBeTruthy();
+}
+
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  await shellReady(page);
+}
+
+/** The Open pages list, as [title, address] rows. */
+async function openPages(page: Page): Promise<string[]> {
+  await page.getByTestId("open-pages").click();
+  const rows = page
+    .getByTestId("open-pages-list")
+    .getByRole("button", { name: /^(?!Open |Close )/ });
+  await expect(rows.first()).toBeVisible();
+  const said = await rows.allInnerTexts();
+  await page.keyboard.press("Escape");
+  return said.map((text) => text.split("\n").filter(Boolean).join(" | "));
+}
+
+/** A second window as a click opens it: no opener, one history entry. */
+async function secondWindow(page: Page, url: string): Promise<Page> {
+  const opened = page.context().waitForEvent("page");
+  await page.evaluate((to) => {
+    window.open(to, "_blank", "noopener");
+  }, url);
+  return opened;
+}
+
+const masthead = (page: Page) => page.getByRole("banner");
+const link = (page: Page, name: string) =>
+  masthead(page).getByRole("link", { name, exact: true });
+
+test.describe("70b: one app window", () => {
+  test.beforeEach(async ({ resetData }) => {
+    await resetData("three-recipes");
+  });
+
+  test("middle and ctrl clicks open behind, shift in front, and no window opens", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await open(page, "/");
+    const windows: string[] = [];
+    context.on("page", (p) => windows.push(p.url()));
+    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+
+    await link(page, "Drinks").click({ button: "middle" });
+    await expect(page.getByTestId("shell-notice")).toContainText(
+      "Opened behind this page: Drinks",
+    );
+    /* The same address again is the same page. */
+    await link(page, "Drinks").click({ modifiers: ["Control"] });
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(page).toHaveURL(/\/$/);
+
+    await link(page, "Plans").click({ modifiers: ["Shift"] });
+    await expect(page).toHaveURL(/\/groups$/);
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+    expect((await openPages(page)).slice(1)).toEqual([
+      "Drinks | /drinks",
+      expect.stringMatching(/\| This page$/),
+    ]);
+
+    /* Back is the page before the switch, and it is the live one again. */
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect
+      .poll(async () => (await openPages(page))[0])
+      .toMatch(/\| This page$/);
+    expect(windows).toEqual([]);
+  });
+
+  test("Open pages goes to a page, closes one, and survives a reload", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await open(page, "/");
+    await link(page, "Drinks").click({ button: "middle" });
+    await link(page, "Plans").click({ button: "middle" });
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+    await page.reload();
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+
+    await page.getByTestId("open-pages").click();
+    await page.getByRole("button", { name: /^Drinks/ }).click();
+    await expect(page).toHaveURL(/\/drinks$/);
+
+    await page.getByTestId("open-pages").click();
+    await page.getByRole("button", { name: /^Close Plans/ }).click();
+    await expect(
+      page.getByTestId("open-pages-list").getByRole("listitem"),
+    ).toHaveCount(2);
+  });
+
+  test("in a browser tab nothing changes", async ({ page, context }) => {
+    await page.goto("/");
+    const popup = context.waitForEvent("page");
+    await link(page, "Drinks").click({ modifiers: ["Control"] });
+    const tab = await popup;
+    await expect(tab).toHaveURL(/\/drinks$/);
+    /* A second tab is not a second window: neither hands off nor closes. */
+    await expect(tab.getByRole("banner")).toBeVisible();
+    await tab.waitForLoadState("networkidle");
+    expect(tab.isClosed()).toBe(false);
+    await expect(page).toHaveURL(/\/$/);
+    for (const p of [page, tab]) {
+      await expect(p.getByTestId("shell-notice")).toHaveCount(0);
+      expect(
+        await p.evaluate(() => sessionStorage.getItem("recipe-shell:pages")),
+      ).toBeNull();
+    }
+    await page.bringToFront();
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByPlaceholder(/Search recipes or jump/)).toBeVisible();
+    await expect(
+      page.getByRole("option", { name: "Open in new window" }),
+    ).toHaveCount(0);
+  });
+
+  test("a second window hands its page to the first and closes", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await open(page, "/");
+    const second = await secondWindow(page, "/drinks");
+    await expect.poll(() => second.isClosed()).toBe(true);
+    await expect(page).toHaveURL(/\/drinks$/);
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+
+    /* One that has been in use keeps its page when it is reloaded. */
+    await page.reload();
+    await shellReady(page);
+    await expect(page).toHaveURL(/\/drinks$/);
+    expect(page.isClosed()).toBe(false);
+  });
+
+  test("a launch opens beside the page; the icon only comes back to it", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await open(page, "/drinks");
+    /* The launch that opened this window is its own page. */
+    await launch(page, "/drinks");
+    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+
+    await launch(page, "/groups");
+    await expect(page).toHaveURL(/\/groups$/);
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+
+    await launch(page, "/");
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(page).toHaveURL(/\/groups$/);
+  });
+
+  test("a form keeps its place: a shared link waits, and what was typed stays", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await page.goto("/");
+    await signIn(page);
+    await expect(
+      page.getByRole("button", { name: "Sign Out", exact: true }),
+    ).toBeVisible();
+    await page.goto("/new-recipe");
+    await expect(page).toHaveURL(/\/new-recipe$/);
+    await shellReady(page);
+    const name = page.getByLabel("Name", { exact: true }).first();
+    await name.fill("Half a recipe");
+
+    await launch(page, "/new-recipe");
+    await launch(
+      page,
+      `/share?url=${encodeURIComponent("https://site.example/dal")}`,
+    );
+    await expect(page.getByTestId("shell-notice")).toContainText(
+      "is waiting in Open pages",
+    );
+    await expect(page).toHaveURL(/\/new-recipe$/);
+    await expect(name).toHaveValue("Half a recipe");
+
+    await page.getByRole("button", { name: "Go to it" }).click();
+    await expect(page).toHaveURL(/\/new-recipe\?import=https%3A%2F%2Fsite/);
+  });
+
+  test("⌘K's Open in new window opens one that stays, with pages of its own", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await open(page, "/drinks");
+    await link(page, "Plans").click({ button: "middle" });
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByPlaceholder(/Search recipes or jump/).fill("new window");
+    const opened = context.waitForEvent("page");
+    await page.getByRole("option", { name: "Open in new window" }).click();
+    const second = await opened;
+    await shellReady(second);
+    await expect(second).toHaveURL(/\/drinks$/);
+    await expect(second.getByTestId("open-pages")).toHaveCount(0);
+    await second.reload();
+    await shellReady(second);
+    expect(second.isClosed()).toBe(false);
+    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  });
+
+  test("signing out forgets the other pages", async ({ page, context }) => {
+    await asApp(context);
+    await page.goto("/");
+    await signIn(page);
+    await expect(
+      page.getByRole("button", { name: "Sign Out", exact: true }),
+    ).toBeVisible();
+    await page.goto("/settings/account");
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await shellReady(page);
+    await link(page, "Drinks").click({ button: "middle" });
+    await expect(page.getByTestId("open-pages")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByPlaceholder(/Search recipes or jump/).fill("sign out");
+    await page.getByRole("option", { name: "Sign out" }).click();
+    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  });
+});

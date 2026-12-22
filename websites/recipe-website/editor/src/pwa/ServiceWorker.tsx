@@ -8,6 +8,7 @@ import { bindKeptShoppingSession } from "recipe-website-common/util/shoppingOffl
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
 import { editorReachable } from "./editorReachable";
+import { timersRunning } from "./timersRunning";
 import {
   SESSION_KEY,
   ask,
@@ -27,15 +28,6 @@ import {
 
 /** How often an open app looks for a new build. */
 const CHECK_EVERY_MS = 30 * 60_000;
-
-/** Kitchen timers running or paused on the page: a reload would lose them. */
-function timersRunning(): boolean {
-  return (
-    document.querySelector(
-      '[data-timer-status="running"], [data-timer-status="paused"]',
-    ) !== null
-  );
-}
 
 async function latestBuild(): Promise<string | undefined> {
   try {
