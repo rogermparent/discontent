@@ -673,7 +673,9 @@ test.describe("The curator's Build it panel @mobile", () => {
     await planChoice(page, "Whole days").click();
     await expect(askBox(page)).toHaveValue("Plan 5 days for 1");
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
     /* The panel sits under the box, before Start. */

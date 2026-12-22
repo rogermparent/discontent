@@ -575,7 +575,9 @@ test.describe("Alternatives on a phone @mobile", () => {
   }) => {
     await openDough(page);
     const width = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(width).toBeLessThanOrEqual(0);
     await snapshotPage(page, "alternatives-phone.png");

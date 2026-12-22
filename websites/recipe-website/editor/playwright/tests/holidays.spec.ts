@@ -357,7 +357,9 @@ test.describe("Holidays, a long name at 360 px @mobile", () => {
     );
     const sideways = () =>
       page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       );
     expect(await sideways()).toBeLessThanOrEqual(0);
     await page.goto("/holidays");
@@ -378,7 +380,9 @@ test.describe("Holidays @mobile", () => {
   test("both pages fit a phone", async ({ page }) => {
     const sideways = () =>
       page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       );
     await page.goto("/holidays");
     await counted(page);

@@ -408,7 +408,9 @@ test.describe("Ask", () => {
     await expect(page).toHaveURL(/\/make\?/);
     await expect(banner(page)).toBeVisible();
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
     for (const name of ["Undo", "Dismiss"]) {

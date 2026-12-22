@@ -499,7 +499,9 @@ test.describe("Jobs, variant B (48c)", () => {
     ).toBeVisible();
     await expect(page.getByTestId("job-list")).toBeVisible();
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
     /* As accessibility.spec's phone sweep (41f): axe judges target size at
