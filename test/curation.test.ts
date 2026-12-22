@@ -2808,6 +2808,10 @@ const ALLOWED: RegExp[] = [
    * CLI-safe by construction (its T5/D8 note) — `readAllIds` and
    * `readContentFile` over configs already on this list, no `unstable_cache`. */
   /^recipe-website-common\/controller\/data\/readGroupSearchCorpus$/,
+  /* The steps and notes reader joined at 71a, when `/search/text` began to
+   * serve what the deep search already read here: `readContentFileOrNull`
+   * over the recipe config, both already on this list, no `unstable_cache`. */
+  /^recipe-website-common\/controller\/data\/readRecipeTexts$/,
   /* `flattenMarkdown` joined at 35c, so a shopping-list line reads as the
    * index's line does: `markdown-to-jsx`'s compiler over a string, already
    * run by every index build the CLI does — no Next API. */
@@ -2919,8 +2923,12 @@ describe("D8 import boundary", () => {
         if (!statement.includes("recipe-website-common/controller/data/read")) {
           continue;
         }
-        /* The one Node-safe value module under `data/` (30a, allow-list above). */
-        if (statement.includes("controller/data/readGroupSearchCorpus")) {
+        /* The Node-safe value modules under `data/` (30a, 71a; allow-list above). */
+        if (
+          /controller\/data\/(readGroupSearchCorpus|readRecipeTexts)"/.test(
+            statement,
+          )
+        ) {
           continue;
         }
         if (!/\bimport\s+type\b/.test(statement)) {
