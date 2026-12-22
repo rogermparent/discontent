@@ -614,7 +614,7 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     state don't survive Next's writes) and the saved session, all go; a
     test-only prototype at `/test-shell` and `/test-views` (a 404 outside
     Playwright's servers) in `editor/src/pwa/shellSpike/`, and Da1
-    (`focus-existing`) to confirm;
+    (`focus-existing`, confirmed by Roger);
   - 70a (e): N views in one app, no iframe — a page split into a server
     loader (the first paint, and an endpoint later) and a client view whose
     route is shell state; parallel routes and raw RSC payloads ruled out;

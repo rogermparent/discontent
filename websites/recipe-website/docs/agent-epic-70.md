@@ -13,8 +13,8 @@ Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴
 **Now:** ⏸️ 70a is **paused** (2026-12-19) for the package upgrades Roger
 put first; see "Resume note" in the 70a section. PR #87 holds the work. Nothing a
 user sees has changed: the prototypes are test-only routes. After 70a, 70b
-is next once Roger has run the manual checklist below, confirmed Da1 and
-answered the "Challenges for Roger".
+is next once Roger has run the manual checklist below and answered the
+"Challenges for Roger".
 
 ## The ask
 
@@ -72,7 +72,7 @@ point."
 | D13       | **Two more presets:** "Browse recipes on one half, building a plan or shopping list on another pane" and "View recipe on one side and load editor on the other (doubles as edit preview)".                                                                                                                                                                                                                                                                       |
 | D14       | **How views get their data:** "Server render initially and then use endpoints for live changes since the shell should be loaded at that point." The first load of a URL is server-rendered; every later view and every live change comes from endpoints. Pages split into a server loader plus a client view (70a's e3, with server rendering kept for the first paint). Roger: "Challenge me if anything gets in the way of that" (see "Challenges for Roger"). |
 
-**Amendment from 70a, for Roger to confirm:**
+**Amendment from 70a, confirmed by Roger (2026-12-21):**
 
 - **Da1: `launch_handler` is `focus-existing`, not `navigate-existing`.**
   Measured: `navigate-existing` loads the launch URL into the open window as
@@ -81,7 +81,8 @@ point."
   hands the URL to `launchQueue`, so the shell opens it as a new tab beside
   the others (D2) and the current page keeps running. The icon's launch
   arrives as `start_url`, which the shell reads as "resume" and opens no
-  tab for.
+  tab for. **Settled:** Roger, asked on PR #87, chose to keep
+  `focus-existing` rather than `navigate-existing`. 70b builds it so.
 
 ## Roadmap
 
