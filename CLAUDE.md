@@ -714,6 +714,11 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/agent-epic-71.md` — epic 71, recipes you can
+  count on: 71a, `/search` offline in the editor (a fifth kept page and
+  `search-v1`, network first always) and "Also look in steps and notes"
+  (`/search/text`, `textMatch.ts` shared with the curator's deep search); the
+  phases proposed after it.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
