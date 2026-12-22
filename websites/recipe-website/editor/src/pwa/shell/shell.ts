@@ -170,7 +170,7 @@ export function createShell(
   let theirsKept = false;
   /** This window holds the lock: the saved session is its to write. */
   let primary = false;
-  /** Signed out: nothing is saved until the next page. */
+  /** Signed out: nothing is saved until the page is someone's again. */
   let forgotten = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -413,8 +413,6 @@ export function createShell(
     const again = switched && samePath(before, url);
     /* What is mounted may no longer write: this place is the other's. */
     if (again) mount = null;
-    /* The user has moved on by themselves: nothing is left to forget. */
-    if (type === "push") forgotten = false;
     /* The router's own `replaceState`s leave the page where it is. */
     if (switched || type === "push" || type === "traverse") {
       release?.();
@@ -554,8 +552,9 @@ export function createShell(
 
   /** Signed out: this window's part of what is forgotten. */
   const forgetHere = () => {
-    onlyThisPage();
+    /* First: dropping the pages would save what is left of them. */
     forgotten = true;
+    onlyThisPage();
     clearTimeout(saveTimer);
     saveTimer = undefined;
     try {

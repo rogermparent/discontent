@@ -63,6 +63,14 @@ async function scrollTo(page: Page, y: number) {
   await expect.poll(() => scrollY(page)).toBe(y);
 }
 
+/** A click where the page is: Playwright's own scrolls to its target. */
+const follow = (page: Page, href: string, how: MouseEventInit = {}) =>
+  page
+    .getByRole("banner")
+    .locator(`a[href="${href}"]`)
+    .first()
+    .dispatchEvent("click", { bubbles: true, cancelable: true, ...how });
+
 const masthead = (page: Page, name: string) =>
   page.getByRole("banner").getByRole("link", { name, exact: true });
 const cookButton = (page: Page) =>
@@ -76,9 +84,9 @@ test("the icon brings back the pages, the one in front and its scroll", async ({
 }) => {
   let page = await open(context, `/recipe/${SLUG}`);
   await expectHydrated(cookButton(page));
-  await scrollTo(page, 700);
   await masthead(page, "Drinks").click({ button: "middle" });
   await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await scrollTo(page, 700);
 
   page = await reopen(page);
   await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
@@ -99,7 +107,7 @@ test("back, a switch and a reload each find their own scroll", async ({
   const page = await open(context, `/recipe/${SLUG}`);
   await expectHydrated(cookButton(page));
   await scrollTo(page, 600);
-  await masthead(page, "Drinks").click();
+  await follow(page, "/drinks");
   await expect(page).toHaveURL(/\/drinks$/);
   await expect.poll(() => scrollY(page)).toBe(0);
   await page.goBack();
@@ -110,7 +118,7 @@ test("back, a switch and a reload each find their own scroll", async ({
   await expectHydrated(cookButton(page));
   await expect.poll(() => scrollY(page)).toBe(600);
 
-  await masthead(page, "Drinks").click({ modifiers: ["Shift"] });
+  await follow(page, "/drinks", { shiftKey: true });
   await expect(page).toHaveURL(/\/drinks$/);
   await page.getByTestId("open-pages").click();
   await page.getByRole("button", { name: new RegExp(`^${NAME}`) }).click();
@@ -166,13 +174,23 @@ test("the cook view comes back at its step, with the scale; after 12 hours it do
   await cookButton(page).click();
   await expect(cookView(page)).toBeVisible();
 
+  /* 13 hours pass: every date kept is that much nearer. */
   await page.close({ runBeforeUnload: true });
-  const later = await context.newPage();
-  await later.clock.install({ time: Date.now() + 13 * 60 * 60_000 });
-  await later.goto("/");
+  await expect.poll(() => context.pages().includes(page)).toBe(false);
+  const tab = await context.newPage();
+  await tab.goto("/?tab");
+  await tab.evaluate(() => {
+    const key = "recipe-shell:session:v1";
+    const aged = localStorage
+      .getItem(key)!
+      .replace(/"until":(\d+)/g, (_, until) => `"until":${until - 13 * 36e5}`);
+    localStorage.setItem(key, aged);
+  });
+  await tab.close();
+  const later = await open(context);
   await expect(later).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
   await expectHydrated(cookButton(later));
-  await later.clock.runFor(1_000);
+  await later.waitForTimeout(500);
   await expect(cookView(later)).toHaveCount(0);
   await cookButton(later).click();
   await expect(cookView(later).getByTestId("cook-progress")).toHaveText(
@@ -274,9 +292,9 @@ test("the curator's typed ask and Build it panel come back", async ({
       .getByTestId("curator-intents")
       .locator('[data-intent="plan"]')
       .click();
-    await panel(page).getByRole("button", { name: "Add a wish" }).click();
-    await panel(page).getByLabel("New wish").fill("lots of greens");
-    await panel(page).getByLabel("New wish").press("Enter");
+    const greens = (of: Page) =>
+      panel(of).getByRole("button", { name: "lots of greens" });
+    await greens(page).click();
     await expect(ask(page)).toHaveValue(/lots of greens/);
     await ask(page).fill("A plan of my own words");
     await expect(panel(page)).toHaveAttribute("data-paused", "true");
@@ -285,13 +303,14 @@ test("the curator's typed ask and Build it panel come back", async ({
     await expect(page).toHaveURL(/\/curator$/);
     await expect(ask(page)).toHaveValue("A plan of my own words");
     await expect(panel(page)).toHaveAttribute("data-paused", "true");
-    await expect(panel(page)).toContainText("lots of greens");
+    await expect(greens(page)).toHaveAttribute("aria-pressed", "true");
   });
 });
 
 test("two asks open at once are never each other's", async ({ context }) => {
   await withCurator(context, async (page) => {
-    const goTo = async (row: number) => {
+    /* The first row is the home page they signed in on. */
+    const goTo = async (row: 1 | 2) => {
       await page.getByTestId("open-pages").click();
       await page
         .getByTestId("open-pages-list")
@@ -307,9 +326,9 @@ test("two asks open at once are never each other's", async ({ context }) => {
     await page.getByRole("button", { name: "Go to it" }).click();
     await expect(ask(page)).toHaveValue("handed");
     await ask(page).fill("The second ask");
-    await goTo(0);
-    await expect(ask(page)).toHaveValue("The first ask");
     await goTo(1);
+    await expect(ask(page)).toHaveValue("The first ask");
+    await goTo(2);
     await expect(ask(page)).toHaveValue("The second ask");
     await page.goBack();
     await expect(ask(page)).toHaveValue("The first ask");
@@ -319,17 +338,12 @@ test("two asks open at once are never each other's", async ({ context }) => {
     /* Now both at one address: the second goes there by a plain link. */
     await masthead(page, "Drinks").click();
     await expect(page).toHaveURL(/\/drinks$/);
-    await page.evaluate(() => {
-      const link = document.querySelector<HTMLAnchorElement>(
-        'header a[href="/curator"]',
-      );
-      link?.click();
-    });
+    await follow(page, "/curator");
     await expect(page).toHaveURL(/\/curator$/);
     await ask(page).fill("The third ask");
-    await goTo(0);
-    await expect(ask(page)).toHaveValue("The first ask");
     await goTo(1);
+    await expect(ask(page)).toHaveValue("The first ask");
+    await goTo(2);
     await expect(ask(page)).toHaveValue("The third ask");
   });
 });
@@ -345,7 +359,8 @@ test("a sign-in that ran out keeps the session for the same person", async ({
   await expect(page).toHaveURL(/\/settings\/account$/);
   await shellReady(page);
   await masthead(page, "Drinks").click({ button: "middle" });
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  /* Home, where they signed in, is the third. */
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
 
   await context.clearCookies();
   page = await reopen(page);
@@ -378,8 +393,8 @@ test("the shopping walkthrough comes back at its card", async ({ context }) => {
   await expectHydrated(skip);
   await skip.click();
   await expect(walk(page)).toContainText(/skipped/i);
-  const card = await walk(page).getByTestId("shopping-card-title").innerText();
   await expect(skip).toHaveCount(0);
+  const card = await walk(page).getByRole("heading").allInnerTexts();
 
   page = await reopen(page);
   await page.setViewportSize({ width: 1200, height: 700 });
@@ -388,7 +403,7 @@ test("the shopping walkthrough comes back at its card", async ({ context }) => {
   await expect(
     walk(page).getByRole("button", { name: "Skip: all-purpose flour" }),
   ).toHaveCount(0);
-  await expect(walk(page).getByTestId("shopping-card-title")).toHaveText(card);
+  await expect(walk(page).getByRole("heading")).toHaveText(card);
 });
 
 test("signing out leaves nothing to come back to", async ({ context }) => {
@@ -405,9 +420,12 @@ test("signing out leaves nothing to come back to", async ({ context }) => {
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder(/Search recipes or jump/).fill("sign out");
   await page.getByRole("option", { name: "Sign out" }).click();
-  await expect(
-    page.getByRole("button", { name: "Sign Out", exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      (await context.cookies()).some(({ name }) => /session_token/.test(name)),
+    )
+    .toBe(false);
   page = await reopen(page);
   await page.waitForTimeout(1_000);
   await expect(page.getByTestId("open-pages")).toHaveCount(0);
@@ -429,6 +447,9 @@ test("signing out in a tab clears what the app would save", async ({
   await expect(page.getByTestId("open-pages")).toBeVisible();
   const tab = await context.newPage();
   await tab.goto("/?tab");
+  await expectHydrated(
+    tab.getByRole("button", { name: /^Search \d+ recipes/ }),
+  );
   await tab.keyboard.press("ControlOrMeta+k");
   await tab.getByPlaceholder(/Search recipes or jump/).fill("sign out");
   await tab.getByRole("option", { name: "Sign out" }).click();

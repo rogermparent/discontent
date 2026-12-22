@@ -746,6 +746,17 @@ For the pages, in `common/`, which knows nothing of the shell:
 - The version is in the key, so an older build never overwrites a newer
   record.
 
+### Results: the real installed app
+
+Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
+2026-12-22. The window was closed by the window manager each time.
+
+| What                               | Result                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| The icon, a recipe scrolled to 300 | The recipe at 300, the other pages in the list, one history entry; about 1.7 s in all. |
+| The icon, the cook view at step 2  | The cook view, step 2.                                                                 |
+| A shortcut                         | Its page in front, the saved ones behind.                                              |
+
 ### Traps
 
 - **A page can't tell its own first state from a change** unless it is told:
