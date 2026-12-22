@@ -351,8 +351,8 @@ function StartShopping({
 /**
  * At home (42g, canvas B "Plan"): the list's panels — add, what is on it by
  * plan and recipe, sub-recipes, the switches — beside the list itself by
- * store and aisle, what is probably on hand with Buy anyway, and the ticked
- * fold with Clear checked. On a phone the panels stand alone and Start
+ * store and aisle under the ticked fold with Clear checked, and what is
+ * probably on hand with Buy anyway. On a phone the panels stand alone and Start
  * shopping opens the store view; the list is Shop's there.
  */
 export function PlanView({
@@ -524,6 +524,33 @@ export function PlanView({
               <AsWrittenSwitch on={asWritten} onChange={setAsWritten} />
             </div>
           )}
+          {view.checked.length > 0 && (
+            <details
+              className={cn(
+                "rounded-md border px-3 py-2 print:hidden",
+                phoneHidden,
+              )}
+              data-testid="shopping-checked"
+            >
+              <summary className="min-h-10 cursor-pointer py-2 font-semibold">
+                Checked ({view.checked.length})
+              </summary>
+              <RowList rows={view.checked} list={list} handlers={handlers} />
+              <div className="py-2">
+                {/* Exactly the lines shown ticked here — this store's, with
+                    ticks not yet saved — never "whatever the server has ticked". */}
+                <ClearChecked
+                  ids={view.checked.flatMap((row) => row.ids)}
+                  clear={() =>
+                    void list.clearChecked(
+                      view.checked.flatMap((row) => row.ids),
+                    )
+                  }
+                />
+              </div>
+            </details>
+          )}
+
           <div
             data-testid="shopping-list"
             className={cn("flex flex-col gap-4", phoneHidden)}
@@ -587,33 +614,6 @@ export function PlanView({
           <div className={phoneHidden}>
             <LeftOffPanel entries={view.leftOff} list={list} />
           </div>
-
-          {view.checked.length > 0 && (
-            <details
-              className={cn(
-                "rounded-md border px-3 py-2 print:hidden",
-                phoneHidden,
-              )}
-              data-testid="shopping-checked"
-            >
-              <summary className="min-h-10 cursor-pointer py-2 font-semibold">
-                Checked ({view.checked.length})
-              </summary>
-              <RowList rows={view.checked} list={list} handlers={handlers} />
-              <div className="py-2">
-                {/* Exactly the lines shown ticked here — this store's, with
-                    ticks not yet saved — never "whatever the server has ticked". */}
-                <ClearChecked
-                  ids={view.checked.flatMap((row) => row.ids)}
-                  clear={() =>
-                    void list.clearChecked(
-                      view.checked.flatMap((row) => row.ids),
-                    )
-                  }
-                />
-              </div>
-            </details>
-          )}
         </div>
       </div>
 

@@ -387,6 +387,24 @@ function ListBody({
         }
       />
 
+      {view.checked.length > 0 && (
+        <details
+          className="rounded-md border border-border px-3 py-2"
+          data-testid="shopping-checked"
+        >
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+            Checked ({view.checked.length})
+          </summary>
+          <Rows rows={view.checked} settings={settings} handlers={handlers} />
+          <div className="py-2">
+            <ClearDone
+              count={view.checked.length}
+              clear={() => change((current, now) => clearChecked(current, now))}
+            />
+          </div>
+        </details>
+      )}
+
       <div data-testid="shopping-list" className="flex flex-col gap-4">
         {view.counts.remaining === 0 && (
           <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-muted-foreground">
@@ -459,24 +477,6 @@ function ListBody({
             .map((entry) => `${entry.row.label} (${entry.reason})`)
             .join(" · ")}
         </p>
-      )}
-
-      {view.checked.length > 0 && (
-        <details
-          className="rounded-md border border-border px-3 py-2"
-          data-testid="shopping-checked"
-        >
-          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
-            Checked ({view.checked.length})
-          </summary>
-          <Rows rows={view.checked} settings={settings} handlers={handlers} />
-          <div className="py-2">
-            <ClearDone
-              count={view.checked.length}
-              clear={() => change((current, now) => clearChecked(current, now))}
-            />
-          </div>
-        </details>
       )}
 
       {!empty && <ExportList name={list.name} text={text} />}

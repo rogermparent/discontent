@@ -1,6 +1,6 @@
 // 42g: the `/shopping` page's own groupings, over `buildShoppingView`'s
-// unchanged output (42-D5) — the in-store aisles with ticked rows kept in
-// place, the per-browser "aisle done" state, and "What's on it" by plan and
+// unchanged output (42-D5) — the in-store aisles and the ticked list split
+// from them, the per-browser "aisle done" state, and "What's on it" by plan and
 // recipe with the one write that takes an origin off.
 
 import { describe, expect, it } from "vitest";
@@ -26,6 +26,7 @@ import {
   removalPatch,
   rowsHolding,
   shopAisles,
+  splitTicked,
 } from "recipe-website-common/util/shoppingPage";
 
 let next = 0;
@@ -94,7 +95,7 @@ describe("shopAisles: the in-store list (42g)", () => {
     expect(dairy.ticked).toBe(0);
   });
 
-  it("keeps a ticked row where it was, struck, instead of in a fold", () => {
+  it("keeps a ticked row in its aisle, at its place, for the counts", () => {
     const items = planAndRecipe();
     const before = shopAisles(buildShoppingView(items, settings()));
     const produce = before.find((aisle) => aisle.id === "produce")!;
@@ -119,6 +120,25 @@ describe("shopAisles: the in-store list (42g)", () => {
     expect(after.rows.map((row) => row.checked)).toEqual([false, true, false]);
     expect(after.left).toBe(2);
     expect(after.ticked).toBe(1);
+  });
+
+  it("splits the ticked rows from what is left, both by aisle", () => {
+    const items = planAndRecipe().map((each) =>
+      /* One of Produce's rows, and half of the merged eggs row. */
+      each.text === "1 lb potatoes" || each.text === "6 eggs"
+        ? { ...each, checked: true }
+        : each,
+    );
+    const aisles = shopAisles(buildShoppingView(items, settings()));
+    const { ticked, left } = splitTicked(aisles);
+    expect(ticked.map((each) => [each.aisle.id, labelsOf(each.rows)])).toEqual([
+      ["produce", ["1 lb potatoes"]],
+    ]);
+    expect(
+      labelsOf(left.find((each) => each.aisle.id === "produce")!.rows),
+    ).toEqual(["2 onions", "4 lemons"]);
+    /* Partly ticked is still to buy. */
+    expect(left.some((each) => each.aisle.id === "dairy-eggs")).toBe(true);
   });
 
   it("counts a partly ticked merged row as left", () => {
