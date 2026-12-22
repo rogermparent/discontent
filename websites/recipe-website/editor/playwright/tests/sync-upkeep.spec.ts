@@ -14,7 +14,9 @@ import { expectNoViolations } from "../support/a11y";
 
 async function phoneChecks(page: Page) {
   const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
   /* As jobs-board's phone test (48c): target size with the chrome released. */

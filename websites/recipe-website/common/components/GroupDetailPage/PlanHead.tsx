@@ -126,7 +126,7 @@ export function PlanModeSwitch({
       aria-label="Mode"
       data-testid="plan-mode"
       className={cn(
-        "grid shrink-0 auto-cols-fr grid-flow-col gap-0.5 rounded-lg bg-muted p-[3px] print:hidden",
+        "grid max-w-full shrink-0 auto-cols-fr grid-flow-col gap-0.5 rounded-lg bg-muted p-[3px] print:hidden",
         className,
       )}
     >
@@ -331,7 +331,8 @@ export function PlanHead({
           )}
         </div>
       </div>
-      <div className="flex items-center gap-2 print:hidden">
+      {/* Wraps: three modes and More are wider together than a phone. */}
+      <div className="flex max-w-full flex-wrap items-center gap-2 print:hidden">
         <PlanModeSwitch mode={mode} onChange={onMode} sheet={sheet} />
         {editor && <MoreMenu slug={data.slug} editor={editor} />}
       </div>
