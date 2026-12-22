@@ -689,6 +689,31 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The traps, Roger's push steps, what's still owed and the confirm rows are
   in the doc.
 
+- `websites/recipe-website/docs/agent-epic-70.md` — epic 70, an app shell
+  for the installed editor and the export site (one window, its own tabs,
+  always resumes, views side by side), Roger's decisions D1–D14
+  (2026-12-19):
+  - 70a, the spike: link capture, the single-window hand-off, the shell's
+    history beside Next's (by Navigation API key; `history.state` and entry
+    state don't survive Next's writes) and the saved session, all go; a
+    test-only prototype at `/test-shell` and `/test-views` (a 404 outside
+    Playwright's servers) in `editor/src/pwa/shellSpike/`, and Da1
+    (`focus-existing`, confirmed by Roger);
+  - the shell must live in a layout above the routes it mirrors: inside a
+    page, a `router.refresh()` replaces its views ("Router traps");
+  - 70a (e): N views in one app, no iframe — a page split into a server
+    loader (the first paint, and an endpoint later) and a client view whose
+    route is shell state; parallel routes and raw RSC payloads ruled out;
+    the per-page cost survey, the endpoints, and "Challenges for Roger"
+    (actions that redirect the window, the recipe page's server-only
+    grams and nutrition);
+  - then one window (70b), resume (70c), drafts in a store other views
+    read (70d), tabs (70e), the export site (70f), views and layouts with
+    presets and a view bus (70g) and kiosk mode (70h).
+
+  The browser facts with sources, the manual checklist and the traps are in
+  the doc.
+
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
