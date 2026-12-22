@@ -12,8 +12,8 @@ Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴
 
 **Now:** ✅ 70a is **done** (2026-12-21), every probe rerun on Next 16.5.3.
 PR #87 is merged (`3deac662`). Nothing a user sees has changed: the prototypes
-are test-only routes. 70b is next, once Roger has run the manual checklist
-below. The live preview's grams and nutrition are settled ("Challenges for
+are test-only routes. 70b is next, once Roger has run the Linux half of the
+manual checklist below (the Android half is done). The live preview's grams and nutrition are settled ("Challenges for
 Roger" 1), so nothing else waits on him.
 
 ## The ask
@@ -536,6 +536,22 @@ rest on. Note anything that differs from "Expected".
    resume the recipe.
 10. On the home page (the first page), press Back. _Expected:_ the app
     closes. A page can't stop this.
+
+**Android results (Roger, 2026-12-21):** steps 6–10 as expected. For the
+open question in 7 and 8: **after entering through a share or an icon, Back
+consistently closes the app**; it doesn't return to the page that was open.
+Steps 1–5 (Linux) are not reported yet.
+
+What it means for the build:
+
+- On Android the browser's history can't be relied on to lead back to what was
+  open before a share or a shortcut. The page before it has to come from the
+  session record (70c), with the shared page or shortcut opened as a new tab on
+  top (D2), and be reachable from the Tabs sheet (70e).
+- Back straight after such an entry will probably still close the app:
+  Chromium skips history entries a page adds without a tap. So 70c must have
+  saved the session by then, and the next open from the icon resumes it.
+  70b/70c check this on the phone.
 
 ### Traps
 
