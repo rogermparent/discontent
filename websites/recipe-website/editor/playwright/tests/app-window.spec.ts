@@ -10,16 +10,23 @@ import { signIn } from "../support/helpers";
  * does with an installed app was measured by hand (`agent-epic-70.md`, 70b).
  */
 
-type Launcher = { launch(url: string): void };
+type Launcher = {
+  launch(url: string): void;
+  /** "Open in app": the live page moves from a tab into the app window. */
+  becomeApp(): void;
+};
 
 async function asApp(context: BrowserContext) {
   await context.addInitScript(() => {
     const real = window.matchMedia.bind(window);
+    /* `?tab` starts as a browser tab. */
+    let app = !location.search.includes("tab");
+    const browser = Object.assign(new EventTarget(), { matches: !app });
     window.matchMedia = (query: string) =>
       query === "(display-mode: standalone)"
-        ? real("all")
+        ? real(app ? "all" : "not all")
         : query === "(display-mode: browser)"
-          ? real("not all")
+          ? (browser as unknown as MediaQueryList)
           : real(query);
     let consumer: ((params: { targetURL: string }) => void) | undefined;
     Object.assign(window, {
@@ -31,6 +38,11 @@ async function asApp(context: BrowserContext) {
       launcher: {
         launch(url: string) {
           consumer?.({ targetURL: new URL(url, location.href).href });
+        },
+        becomeApp() {
+          app = true;
+          browser.matches = false;
+          browser.dispatchEvent(new Event("change"));
         },
       },
     });
@@ -181,12 +193,92 @@ test.describe("70b: one app window", () => {
     await expect.poll(() => second.isClosed()).toBe(true);
     await expect(page).toHaveURL(/\/drinks$/);
     await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  });
 
-    /* One that has been in use keeps its page when it is reloaded. */
-    await page.reload();
-    await shellReady(page);
+  test("a window in use never hands off: not on a reload, nor as a tab that joins the app", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    /* `?kept`: a window with a record of its own, as after a reload. */
+    await context.addInitScript(() => {
+      if (location.search !== "?kept") return;
+      sessionStorage.setItem(
+        "recipe-shell:pages",
+        JSON.stringify({
+          pages: {
+            v: 1,
+            pages: [{ id: "k", url: "/drinks?kept", title: "Drinks" }],
+            active: "k",
+            owners: {},
+          },
+          session: null,
+          window: "",
+          lastLaunch: null,
+          going: null,
+        }),
+      );
+    });
+    await open(page, "/");
+    const kept = await secondWindow(page, "/drinks?kept");
+    const tab = await secondWindow(page, "/drinks?tab");
+    await expect(tab.getByRole("banner")).toBeVisible();
+    await tab.waitForLoadState("networkidle");
+    await tab.evaluate(() =>
+      (window as unknown as { launcher: Launcher }).launcher.becomeApp(),
+    );
+    await shellReady(tab);
+    /* Longer than a hand-off waits for its answer. */
+    await tab.waitForTimeout(2_000);
+    expect([kept.isClosed(), tab.isClosed()]).toEqual([false, false]);
+    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test("a switch the router makes with a full load keeps the page it left", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    /* As after a deploy: Next can't use the answer, and loads the page. */
+    await page.route("**/drinks*", (route) =>
+      route.request().headers().rsc ? route.abort() : route.continue(),
+    );
+    await open(page, "/groups");
+    await link(page, "Drinks").click({ button: "middle" });
+    await page.getByRole("button", { name: "Go to it" }).click();
     await expect(page).toHaveURL(/\/drinks$/);
-    expect(page.isClosed()).toBe(false);
+    await expect
+      .poll(() => openPages(page))
+      .toEqual([
+        expect.stringMatching(/\| \/groups$/),
+        expect.stringMatching(/\| This page$/),
+      ]);
+  });
+
+  test("a link followed during a slow switch leaves the waiting page as it was", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/groups*", async (route) => {
+      await held;
+      await route.continue().catch(() => undefined);
+    });
+    await open(page, "/");
+    await link(page, "Plans").click({ button: "middle" });
+    await page.getByRole("button", { name: "Go to it" }).click();
+    await link(page, "Drinks").click();
+    await expect(page).toHaveURL(/\/drinks$/);
+    release();
+    await expect
+      .poll(() => openPages(page))
+      .toEqual([
+        expect.stringMatching(/\| This page$/),
+        expect.stringMatching(/\| \/groups$/),
+      ]);
   });
 
   test("a launch opens beside the page; the icon only comes back to it", async ({
@@ -195,9 +287,12 @@ test.describe("70b: one app window", () => {
   }) => {
     await asApp(context);
     await open(page, "/drinks");
-    /* The launch that opened this window is its own page. */
-    await launch(page, "/drinks");
+    /* The launch that opened this window is its own page, whatever its
+     * address led to; the same address later is a new launch. */
+    await launch(page, "/groups");
+    await page.waitForTimeout(500);
     await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/drinks$/);
 
     await launch(page, "/groups");
     await expect(page).toHaveURL(/\/groups$/);
@@ -272,9 +367,20 @@ test.describe("70b: one app window", () => {
     await shellReady(page);
     await link(page, "Drinks").click({ button: "middle" });
     await expect(page.getByTestId("open-pages")).toBeVisible();
+    /* Before the session ends: hold the sign-out itself. */
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/*", async (route) => {
+      if (route.request().headers()["next-action"]) await held;
+      await route.continue();
+    });
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByPlaceholder(/Search recipes or jump/).fill("sign out");
     await page.getByRole("option", { name: "Sign out" }).click();
     await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    release();
+    await expect(
+      page.getByRole("button", { name: "Sign Out", exact: true }),
+    ).toHaveCount(0);
   });
 });

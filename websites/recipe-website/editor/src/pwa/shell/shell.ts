@@ -64,6 +64,8 @@ type Stored = {
   /** The window's name when saved: a copied record is not this window's. */
   window: string;
   lastLaunch: string | null;
+  /** The page a switch was on its way to: the router may load it whole. */
+  going: string | null;
 };
 
 export type Shell = {
@@ -75,6 +77,8 @@ export type Shell = {
   setSession(session: string | null): void;
   /** The router has shown a page (the fallback, and its title). */
   located(): void;
+  /** The router has finished a switch, wherever it led. */
+  arrived(): void;
   go(id: string): void;
   close(id: string): void;
   dismiss(): void;
@@ -124,6 +128,7 @@ export function createShell(win: Window, config: ShellConfig): Shell {
           session,
           window: win.name,
           lastLaunch,
+          going,
         } satisfies Stored),
       );
     } catch {
@@ -142,6 +147,7 @@ export function createShell(win: Window, config: ShellConfig): Shell {
         session: stored.session ?? null,
         window: win.name,
         lastLaunch: stored.lastLaunch ?? null,
+        going: stored.going ?? null,
       };
     } catch {
       return null;
@@ -225,7 +231,8 @@ export function createShell(win: Window, config: ShellConfig): Shell {
     if (next !== state) commit(next);
   };
 
-  const start = () => {
+  /** `opening`: the document has just loaded, as opposed to moved here. */
+  const start = (opening: boolean) => {
     const stored = load();
     const url = here();
     const loadType = (
@@ -234,11 +241,12 @@ export function createShell(win: Window, config: ShellConfig): Shell {
     )?.type;
     const explicit = win.name.startsWith(windowPrefix);
     const fresh = !stored;
+    lastLaunch = stored?.lastLaunch ?? null;
     if (stored && stored.session === session) {
-      lastLaunch = stored.lastLaunch;
       let pages = stored.pages;
-      let beside: string | null = null;
+      let beside: string | null = loadType === "navigate" ? stored.going : null;
       if (
+        !beside &&
         loadType === "navigate" &&
         win.document.referrer === "" &&
         activePage(pages)?.url !== url
@@ -273,6 +281,15 @@ export function createShell(win: Window, config: ShellConfig): Shell {
     }
 
     const stops: (() => void)[] = [];
+    /* A plain link followed during a switch takes the switch's place.
+     * Listening before the capture below, whose own switch must stand. */
+    const onFollow = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (link && event.button === 0 && state) going = null;
+    };
+    win.addEventListener("click", onFollow, true);
+    stops.push(() => win.removeEventListener("click", onFollow, true));
+
     stops.push(
       installLinkCapture(win, {
         origin: win.location.origin,
@@ -288,8 +305,11 @@ export function createShell(win: Window, config: ShellConfig): Shell {
         claimInstance({
           name: config.name,
           explicit,
-          /* Only a window that has just opened can close itself. */
-          settled: !fresh || win.history.length > 1,
+          /*
+           * Only a window that has just opened hands its page on. One in
+           * use, or a tab just moved into the app, may hold work.
+           */
+          settled: !opening || !fresh || win.history.length > 1,
           onHandoff: (page) => {
             /* The icon again: this window is already where you were. */
             if (page.launched && local(page.url) === config.startUrl) return;
@@ -352,10 +372,10 @@ export function createShell(win: Window, config: ShellConfig): Shell {
    * "Open in Chromium" moves a live page from the app into a browser tab,
    * and back. Fullscreen hides which one it is: nothing changes there.
    */
-  const settle = () => {
+  const settle = (opening: boolean) => {
     if (win.matchMedia("(display-mode: fullscreen)").matches) return;
     const app = isAppWindow(win);
-    if (app && !stop) start();
+    if (app && !stop) start(opening);
     else if (!app && stop) stop();
   };
   let begun = false;
@@ -381,10 +401,12 @@ export function createShell(win: Window, config: ShellConfig): Shell {
             JSON.stringify({ ...stored, session: next }),
           );
         }
-        settle();
-        win
-          .matchMedia("(display-mode: browser)")
-          .addEventListener("change", settle);
+        settle(true);
+        for (const mode of ["browser", "fullscreen"]) {
+          win
+            .matchMedia(`(display-mode: ${mode})`)
+            .addEventListener("change", () => settle(false));
+        }
         return;
       }
       const other = session !== null && session !== next;
@@ -401,6 +423,14 @@ export function createShell(win: Window, config: ShellConfig): Shell {
       if (!navigationApi() && activePage(state)?.url !== here()) {
         track("push", null);
       }
+      readTitle();
+    },
+    arrived() {
+      if (!state || !going) return;
+      /* It led back to the address already here: no page of its own. */
+      const id = going;
+      going = null;
+      commit(closePage(state, id));
       readTitle();
     },
     go,

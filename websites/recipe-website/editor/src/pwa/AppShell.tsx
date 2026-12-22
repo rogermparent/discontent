@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppWindowIcon, LayersIcon, XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -46,10 +53,17 @@ export function AppShell({ session }: { session: string | null }) {
     () => false,
   );
   const [listOpen, setListOpen] = useState(false);
+  /* The list goes with its last other page; it must not come back open. */
+  if (listOpen && (shell?.pages.length ?? 0) < 2) setListOpen(false);
+  const corner = useRef<HTMLDivElement>(null);
+  const [switching, startSwitch] = useTransition();
 
   useEffect(() => {
-    appShell()?.setNavigate((url) => router.push(url));
+    appShell()?.setNavigate((url) => startSwitch(() => router.push(url)));
   }, [router]);
+  useEffect(() => {
+    if (!switching) appShell()?.arrived();
+  }, [switching]);
   useEffect(() => {
     appShell()?.setSession(session);
   }, [session]);
@@ -79,7 +93,11 @@ export function AppShell({ session }: { session: string | null }) {
     page.title || page.url;
 
   return (
-    <div className="pointer-events-none fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-col items-start gap-2 sm:bottom-4 sm:left-4 print:hidden">
+    <div
+      ref={corner}
+      tabIndex={-1}
+      className="pointer-events-none fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-col items-start gap-2 outline-none sm:bottom-4 sm:left-4 print:hidden"
+    >
       {/* Always there, so a screen reader hears it filled. */}
       <div role="status" data-testid="shell-notice">
         {notice ? (
@@ -87,14 +105,17 @@ export function AppShell({ session }: { session: string | null }) {
             <span className="min-w-0 flex-1 py-1 break-words">
               {notice.kind === "behind"
                 ? `Opened behind this page: ${named(notice.page)}`
-                : `${named(notice.page)} is waiting in Open pages. This page stays, so nothing on it is lost.`}
+                : `${named(notice.page)} is waiting in Open pages. Save first: going there drops unsaved changes on this page.`}
             </span>
             <Button
               type="button"
               size="sm"
               variant="outline"
               className="min-h-11 min-w-11"
-              onClick={() => appShell()?.go(notice.page.id)}
+              onClick={() => {
+                corner.current?.focus();
+                appShell()?.go(notice.page.id);
+              }}
             >
               Go to it
             </Button>
@@ -104,7 +125,10 @@ export function AppShell({ session }: { session: string | null }) {
               variant="ghost"
               className="min-h-11 min-w-11"
               aria-label="Dismiss"
-              onClick={() => appShell()?.dismiss()}
+              onClick={() => {
+                corner.current?.focus();
+                appShell()?.dismiss();
+              }}
             >
               <XIcon aria-hidden="true" />
             </Button>
@@ -175,7 +199,15 @@ export function AppShell({ session }: { session: string | null }) {
                         variant="ghost"
                         className="min-h-11 min-w-11"
                         aria-label={`Close ${named(page)}`}
-                        onClick={() => appShell()?.close(page.id)}
+                        onClick={(event) => {
+                          /* Its button goes with it: focus the live page's
+                           * row, or the corner when the list goes too. */
+                          const row = event.currentTarget
+                            .closest("ul")
+                            ?.querySelector<HTMLElement>("[aria-current]");
+                          (pages.length > 2 ? row : corner.current)?.focus();
+                          appShell()?.close(page.id);
+                        }}
                       >
                         <XIcon aria-hidden="true" />
                       </Button>
