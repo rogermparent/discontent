@@ -84,7 +84,7 @@ function AisleRail({
     const box = rail.current;
     const chip = box?.querySelector<HTMLElement>('[aria-current="location"]');
     if (!box || !chip) return;
-    const left = chip.offsetLeft - box.offsetLeft;
+    const left = chip.offsetLeft;
     if (
       left < box.scrollLeft ||
       left + chip.offsetWidth > box.scrollLeft + box.clientWidth
@@ -94,9 +94,11 @@ function AisleRail({
   }, [current]);
   return (
     <nav aria-label="Aisles" className="-mx-4" data-testid="shopping-rail">
+      {/* `relative`, so the chips' sr-only words (absolutely placed) scroll
+          and clip with the rail instead of widening the page past it. */}
       <div
         ref={rail}
-        className="flex gap-1.5 overflow-x-auto px-4 pt-0.5 pb-2.5 [scrollbar-width:none]"
+        className="relative flex gap-1.5 overflow-x-auto px-4 pt-0.5 pb-2.5 [scrollbar-width:none]"
       >
         {aisles.map((aisle) => {
           const isDone = done.has(aisle.id);

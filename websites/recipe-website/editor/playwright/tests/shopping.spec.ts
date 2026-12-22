@@ -548,7 +548,9 @@ test.describe("Shopping list", () => {
     await expect(page.getByLabel("2 lemons", { exact: true })).toBeChecked();
     await expect(page.getByTestId("shopping-checked")).toHaveCount(0);
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
   });

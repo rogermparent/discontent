@@ -281,7 +281,9 @@ test.describe("Shopping list: same thing, different names @mobile", () => {
       .toBe("Update shopping list: merge all purpose flour + white flour");
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
 
@@ -299,7 +301,9 @@ test.describe("Shopping list: same thing, different names @mobile", () => {
     await expect(page.getByTestId("shopping-merged-from")).toHaveCount(0);
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
   });

@@ -90,7 +90,9 @@ test.describe("Masthead", () => {
       const links = [...site.querySelectorAll("a")];
       const controls = site.nextElementSibling!.getBoundingClientRect();
       return {
-        page: document.documentElement.scrollWidth - window.innerWidth,
+        page:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
         row: row.scrollWidth - row.clientWidth,
         nav: site.scrollWidth - site.clientWidth,
         gap: controls.left - links.at(-1)!.getBoundingClientRect().right,

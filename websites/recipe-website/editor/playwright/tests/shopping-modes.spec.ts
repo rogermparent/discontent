@@ -91,7 +91,9 @@ test.describe("Shopping list: in the store @mobile", () => {
     expect(heading!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
   });

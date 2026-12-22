@@ -368,7 +368,14 @@ export async function AppLayout({
   const tagLabels = await readTagLabelMap();
   return (
     <html lang="en" className={fontVariables} suppressHydrationWarning>
-      <body className="bg-background flex flex-col flex-nowrap items-center min-w-fit w-full">
+      {/*
+       * As wide as the screen and no wider: no `min-w-fit` and no `w-full`.
+       * `min-w-fit` stretched the whole page to its widest content — the
+       * full length of a sideways scroller included — so a phone opened
+       * each page at its own width. `w-full` beat the margin an open dialog
+       * puts in the scrollbar's place, so the page moved under it.
+       */}
+      <body className="bg-background flex flex-col flex-nowrap items-center">
         {/*
          * Site-default token overrides as the first child of <body> so they win
          * over styles/theme.css (same specificity, later in source order) for
