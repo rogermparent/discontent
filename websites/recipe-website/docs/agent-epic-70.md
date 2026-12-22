@@ -10,11 +10,8 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** ✅ 70a is **done** (2026-12-21), every probe rerun on Next 16.5.3.
-PR #87 is merged (`3deac662`). Nothing a user sees has changed: the prototypes
-are test-only routes. 70b is next; Roger has run the whole
-manual checklist (results below it). The live preview's grams and nutrition are settled ("Challenges for
-Roger" 1), so nothing else waits on him.
+**Now:** 🟡 70b, one window, is **built** and in review as PR #103 (not
+merged, not deployed). 70a is merged (#87, `3deac662`). 70c is next.
 
 ## The ask
 
@@ -86,16 +83,16 @@ point."
 
 ## Roadmap
 
-| Phase | Branch            | Status | What                                                                                                                                                                                                                                                                            |
-| ----- | ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 70a   | `claude/70-shell` | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
-| 70b   |                   | 📝     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
-| 70c   |                   | 📝     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
-| 70d   |                   | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
-| 70e   |                   | 📝     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
-| 70f   |                   | 📝     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
-| 70g   |                   | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
-| 70h   |                   | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
+| Phase | Branch                  | Status | What                                                                                                                                                                                                                                                                            |
+| ----- | ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 70a   | `claude/70-shell`       | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
+| 70b   | `claude/70b-one-window` | 🟡     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
+| 70c   |                         | 📝     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
+| 70d   |                         | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
+| 70e   |                         | 📝     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
+| 70f   |                         | 📝     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
+| 70g   |                         | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
+| 70h   |                         | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 
 ## 70a — The spike
 
@@ -609,6 +606,84 @@ All in CI on PR #87 (the heavy slot was busy with other projects):
   the held shell and hidden views included.
 
 The installed-app probe ran locally as described above on 2026-12-19.
+
+## 70b — One window
+
+### What was built
+
+`editor/src/pwa/shell/`, framework-free (`capture.ts`, `instance.ts` and
+`navigationApi.ts` moved there from the spike, which now imports them):
+
+- `shell.ts`: one shell per document, running only in the installed app's
+  window. In a browser tab it takes no lock and acts on nothing.
+- `pages.ts`: the window's open pages, pure. An entry of the browser's
+  history belongs to the page that made it, by key, so Back past a switch
+  returns to the page that was there.
+- `launch.ts`: the `launchQueue` consumer, and which launches are only the
+  document's own.
+- `shellInstance.ts` gives it this app's rules; `AppShell.tsx`, in the root
+  layout, gives it Next's router and draws **Open pages**.
+- The manifest has `launch_handler: { client_mode: ["focus-existing",
+"auto"] }`.
+- ⌘K has **Open in new window** in the app window on a desktop, through a
+  registry (`CommandPalette/actionSlot.ts`), so the export has none.
+
+### Decisions
+
+- **Db1: an "Open pages" list until 70e.** 70b opens pages behind the live
+  one, and the tab strip comes later, so a button at the bottom left lists
+  them (only when there is more than one), with Close and Open in new window
+  on each row (D4a's "tab menu" for now). 70e replaces it.
+- **Db2: a page that may hold unsaved work is never left on another's
+  account.** The forms, imports, Settings, the curator (`heldPages.ts`) and
+  any page with a kitchen timer going: a launch, a hand-off or a `_blank`
+  link opens behind it, with a notice. Drafts (70d) can relax this.
+- **Db3: only a window that has just opened hands off.** One with a record,
+  with more than one history entry, or that was a browser tab a moment ago
+  keeps its page.
+- **Db4: the list is `sessionStorage`'s**, per window, and dropped on
+  sign-out or when another person signs in (D8). It lasts through a reload,
+  not a close: resuming is 70c's.
+- An address already open is that page, not a second one. A launch or
+  hand-off to the start URL from outside opens nothing (D2).
+
+### Results: the real installed app
+
+Chromium 159, a throwaway profile, `next dev` on fixture content, inside a
+private headless Sway (its own `XDG_RUNTIME_DIR` and `HOME`), 2026-12-22.
+
+| What                                             | Result                                                                                                                                                                                                                                                     |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Middle-click, shift-click                        | No new window; behind, and in front.                                                                                                                                                                                                                       |
+| A window that opens anyway (`_blank`, no opener) | Its page opens in the first window; it closes itself about 1 to 2.5 s after the click, the dev server's page load included.                                                                                                                                |
+| Open in new window                               | A second app window (`standalone`), which stays, with its own list.                                                                                                                                                                                        |
+| The icon again, from another process             | No new window; the page stays.                                                                                                                                                                                                                             |
+| A shortcut's address, from another process       | No new window; it opens beside the others.                                                                                                                                                                                                                 |
+| Reload after a shortcut                          | The same list; the shortcut is not opened twice.                                                                                                                                                                                                           |
+| **Does Sway bring the window forward?**          | **No.** From another workspace the window is marked urgent and the workspace doesn't change. `focus_on_window_activation focus` made no difference in this test, but a headless Sway has no keyboard or mouse, so that isn't settled for the real desktop. |
+
+### Traps
+
+- **`stopPropagation` doesn't stop another listener on the same target.** Two
+  capture listeners on `window` both run, in the order they were added.
+- **A switch may become a full page load** (Next does it when the build
+  changed), so the page it was going to is in the record too.
+- **`window.open` copies `sessionStorage`** to the new window when it keeps
+  its opener. The record names its window, so a copy is not taken for its own.
+- **An app window tiled below `md` has the phone's masthead**, which matters
+  to a probe under a tiling window manager.
+- **`next dev` writes `editor/AGENTS.md`** (Next 16.5's upgrade reminders).
+  Never commit it.
+
+### To check by hand, once deployed
+
+1. In the app, middle-click a recipe: no window; Open pages (2).
+2. Right-click a link, Open link in new window: it closes itself and its page
+   shows in the first window.
+3. Launch the app again from rofi: no second window. Does it come forward, or
+   is it only marked urgent?
+4. ⌘K (Ctrl+K), Open in new window: a second window that stays.
+5. On the phone, share a link while a recipe is open: the import opens.
 
 ## 70g — Views and layouts
 
