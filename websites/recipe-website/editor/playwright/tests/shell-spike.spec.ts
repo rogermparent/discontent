@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
+import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 
 /*
@@ -404,6 +405,8 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
     resetData,
   }) => {
     await resetData("three-recipes-groups");
+    /* The action below checks the session itself, as every action does. */
+    await signIn(page);
     /* Hydration warnings and errors, for the doc: does anything on the real
      * page get in the way of a second copy? */
     const consoleProblems: string[] = [];
@@ -441,6 +444,8 @@ test.describe("70a (e): the recipe page, server first, then views from endpoints
     /* A real editor action, called from a view with no form: the plan view
      * refetches on the bus; the draft (client state) stays. */
     await page.getByTestId("open-plan").click();
+    /* The plan view shows "…" until its endpoint answers. */
+    await expect(page.getByTestId("plan-count")).toHaveText(/^\d+$/);
     const before = Number(await page.getByTestId("plan-count").textContent());
     expect(before).toBeGreaterThan(0);
     const renderedBefore = (
@@ -490,25 +495,24 @@ async function seen(locator: Locator, ms = 5000): Promise<boolean> {
   }
 }
 
-test.describe("70a (c): Next 16.4.6's router after the shell writes the URL", () => {
+test.describe("70a (c): Next's router after the shell writes the URL", () => {
   test("vercel/next.js#103384's shape: the shell mirrors a view's route, then something calls router.refresh()", async ({
     page,
   }) => {
     await page.goto("/test-shell/views");
     await expectHydrated(page.getByTestId("router-refresh"));
     const v2 = page.getByTestId("view-v2");
-    await v2.getByTestId("view-link-d").click();
-    await expect(v2).toHaveAttribute("data-route", "/test-shell/d");
-    await expect(page).toHaveURL(/\/test-shell\/d$/);
+    /* A route Next has a page for: a 404 would hide a replaced page. */
+    await v2.getByTestId("view-link-c").click();
+    await expect(v2).toHaveAttribute("data-route", "/test-shell/c");
+    await expect(page).toHaveURL(/\/test-shell\/c$/);
 
     await page.getByTestId("router-refresh").click();
-    /* Next renders the URL it now has: page d, in place of the views? */
+    /* Next renders the URL it now has: page c, in place of the views? */
     const replaced = await seen(page.getByTestId("shell-page"));
     const outcome = {
       viewsPageReplaced: replaced,
-      shown: replaced
-        ? await page.getByTestId("shell-page").textContent()
-        : "views",
+      viewsStillShown: await page.getByTestId("views-spike").isVisible(),
       url: page.url(),
     };
     console.log(`70a router trap #103384: ${JSON.stringify(outcome)}`);
@@ -543,6 +547,49 @@ test.describe("70a (c): Next 16.4.6's router after the shell writes the URL", ()
     console.log(`70a router trap #103461: ${JSON.stringify(outcome)}`);
     test.info().annotations.push({
       type: "70a-103461",
+      description: JSON.stringify(outcome),
+    });
+  });
+
+  test("the way round both: the shell in a layout above the routes it mirrors", async ({
+    page,
+  }) => {
+    await page.goto("/test-held/views");
+    await expectHydrated(page.getByTestId("router-refresh"));
+    const held = page.getByTestId("held-page");
+    const v2 = page.getByTestId("view-v2");
+    await expect(held).toHaveText("held page views");
+    await page.getByTestId("note-v1").fill("kept");
+    const viewsKept = async () => {
+      await expect(v2).toBeVisible();
+      await expect(v2).toHaveAttribute("data-route", "/test-shell/c");
+      await expect(page.getByTestId("note-v1")).toHaveValue("kept");
+    };
+
+    /* #103384: mirror, then refresh. Next renders page c under the shell. */
+    await v2.getByTestId("view-link-c").click();
+    await expect(page).toHaveURL(/\/test-held\/c$/);
+    await page.getByTestId("router-refresh").click();
+    await expect(held).toHaveText("held page c");
+    await viewsKept();
+
+    /* #103461: push, refresh, Back. */
+    await page.getByTestId("push-a").click();
+    await expect(page).toHaveURL(/\/test-held\/a$/);
+    await page.getByTestId("router-refresh").click();
+    await expect(held).toHaveText("held page a");
+    await viewsKept();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/test-held\/c$/);
+    const pageFollowedBack = await seen(
+      held.filter({ hasText: "held page c" }),
+      8000,
+    );
+    await viewsKept();
+    const outcome = { viewsKept: true, pageFollowedBack };
+    console.log(`70a router traps, held shell: ${JSON.stringify(outcome)}`);
+    test.info().annotations.push({
+      type: "70a-held-shell",
       description: JSON.stringify(outcome),
     });
   });

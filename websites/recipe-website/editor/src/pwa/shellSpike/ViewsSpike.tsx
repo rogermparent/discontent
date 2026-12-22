@@ -177,11 +177,16 @@ function WindowPathname() {
   return <code data-testid="window-pathname">{usePathname()}</code>;
 }
 
-function mirror(route: string) {
+function mirror(route: string, base: string) {
   /* `null`, not `history.state`: Next's patched replaceState passes a
    * state carrying its own `__NA` straight through without telling the
    * router; any other state is merged with its tree and followed. */
-  window.history.replaceState(null, "", route);
+  window.history.replaceState(null, "", underBase(route, base));
+}
+
+/** The address a view's route is mirrored to: `base` is the shell's own. */
+function underBase(route: string, base: string) {
+  return route.replace("/test-shell", base);
 }
 
 const START: SpikeView[] = [
@@ -190,7 +195,7 @@ const START: SpikeView[] = [
   { id: "v3", route: "/test-shell/c", mode: "server" },
 ];
 
-export function ViewsSpike() {
+export function ViewsSpike({ base = "/test-shell" }: { base?: string }) {
   const [views, setViews] = useState<SpikeView[]>(START);
   const [focused, setFocused] = useState("v1");
   /* Item (c)'s router traps (vercel/next.js#103384, #103461): what Next's
@@ -200,12 +205,12 @@ export function ViewsSpike() {
   const focus = (id: string) => {
     setFocused(id);
     const view = views.find((v) => v.id === id);
-    if (view) mirror(view.route);
+    if (view) mirror(view.route, base);
   };
   const navigate = (id: string, route: string) => {
     setViews((all) => all.map((v) => (v.id === id ? { ...v, route } : v)));
     setFocused(id);
-    mirror(route);
+    mirror(route, base);
   };
 
   return (
@@ -238,9 +243,11 @@ export function ViewsSpike() {
         <button
           type="button"
           data-testid="push-a"
-          onClick={() => history.pushState(null, "", "/test-shell/a")}
+          onClick={() =>
+            history.pushState(null, "", underBase("/test-shell/a", base))
+          }
         >
-          pushState /test-shell/a
+          pushState {base}/a
         </button>
       </div>
       <div

@@ -255,6 +255,16 @@ describe("the spike stays test-only", () => {
     expect(source.indexOf("<ShellSpike")).toBeGreaterThan(gate);
   });
 
+  it("the held shell's layout is a 404 without TEST_MODE too", () => {
+    const source = readFileSync(
+      path.join(EDITOR, "src/app/test-held/layout.tsx"),
+      "utf8",
+    );
+    const gate = source.indexOf("if (!process.env.TEST_MODE) notFound();");
+    expect(gate).toBeGreaterThan(source.indexOf("await connection();"));
+    expect(source.indexOf("<ViewsSpike")).toBeGreaterThan(gate);
+  });
+
   it("only the gated routes import the spike", () => {
     const importers: string[] = [];
     const walk = (dir: string) => {
@@ -274,6 +284,7 @@ describe("the spike stays test-only", () => {
     walk(path.join(EDITOR, "src"));
     walk(path.join(EDITOR, "controller"));
     expect(importers.sort()).toEqual([
+      "src/app/test-held/layout.tsx",
       "src/app/test-shell/[[...page]]/page.tsx",
       "src/app/test-views/@side/s/[name]/page.tsx",
       "src/app/test-views/m/[name]/page.tsx",
