@@ -11,10 +11,10 @@
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
 **Now:** ✅ 70a is **done** (2026-12-21), every probe rerun on Next 16.5.3.
-PR #87 holds it, not merged. Nothing a user sees has changed: the prototypes
+PR #87 is merged (`3deac662`). Nothing a user sees has changed: the prototypes
 are test-only routes. 70b is next, once Roger has run the manual checklist
-below. "Challenges for Roger" 1 (the live preview's grams and nutrition) is
-needed before 70g, not before 70b.
+below. The live preview's grams and nutrition are settled ("Challenges for
+Roger" 1), so nothing else waits on him.
 
 ## The ask
 
@@ -769,9 +769,8 @@ actions from a view"), and 70a proved it.
    - _Recommendation:_ the preview renders everything else from the draft
      at once, and asks `POST /api/recipe/view-parts` for grams and the
      nutrition panel, debounced (about 500 ms), marked "updating" until it
-     answers. Shipping the seed (29 KB gz, loaded only with the preview)
-     is the other choice: **Roger to choose**; it reverses 58b's "never
-     ships" for the editor only.
+     answers. **Settled (Roger, 2026-12-21): this one.** Shipping the seed
+     (29 KB gz) is out, so 58b's "never ships to the browser" stands.
 
 2. **Shared components read the window's URL, so a view sees another
    view's route.**
