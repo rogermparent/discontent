@@ -265,6 +265,13 @@ async function buildRecipeData(
           : currentRecipeData?.image;
   const videoFileName = video && video.size > 0 ? video.name : videoValue;
 
+  /* 71b: a create takes the import's; an update keeps the stored one while
+   * the source page is the same. */
+  const pageVideo = currentRecipeData
+    ? currentRecipeData.pageVideo &&
+      currentRecipeData.source?.url === source?.url
+    : parsed.pageVideo;
+
   const data: Recipe = {
     name,
     description,
@@ -272,6 +279,7 @@ async function buildRecipeData(
     instructions,
     image: imageFileName,
     video: videoFileName,
+    pageVideo: pageVideo && !videoFileName ? true : undefined,
     date,
     prepTime,
     cookTime,

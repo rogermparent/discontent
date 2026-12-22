@@ -300,7 +300,10 @@ export async function RecipeView({
                           <Markdown>{description}</Markdown>
                         </div>
                       )}
-                      <SourceLine source={recipe.source} />
+                      <SourceLine
+                        source={recipe.source}
+                        pageVideo={!!recipe.pageVideo && !video}
+                      />
                       {/* Canonical meta strip — Prep · Cook · Total · Yield. Yield scales
                   in place with the Ingredients-header scaler (both share the
                   MultiplierProvider). Fills the hero's formerly-dead right half. */}

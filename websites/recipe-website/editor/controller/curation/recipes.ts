@@ -454,6 +454,20 @@ export async function buildRecipeWrite(
   if (video) data.video = video;
   else delete data.video;
 
+  /* 71b: "the page has a video" is the source page's: gone with a video of
+   * the recipe's own, or with the page (as its label is). */
+  const samePage =
+    input.source === undefined ||
+    sourceUrlKey(input.source?.url ?? "") ===
+      sourceUrlKey(current?.source?.url ?? "");
+  const pageVideo =
+    input.pageVideo ??
+    (input.pageVideo === undefined && samePage
+      ? current?.pageVideo
+      : undefined);
+  if (pageVideo && !video) data.pageVideo = true;
+  else delete data.pageVideo;
+
   data.date = date;
 
   /* Never on disk: input-only keys, and the slug, which is the directory name. */

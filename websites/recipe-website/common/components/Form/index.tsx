@@ -736,6 +736,11 @@ export default function RecipeFields({
             value={JSON.stringify(recipe.nutrition)}
           />
         ) : null}
+        {/* 71b: an import's (or a copy's) "the page has a video"; an update
+            goes by the stored one instead. */}
+        {recipe?.pageVideo ? (
+          <input type="hidden" name="pageVideo" value="1" />
+        ) : null}
       </FormSection>
     </VideoPlayerProvider>
   );

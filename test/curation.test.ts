@@ -366,6 +366,33 @@ describe("updateRecipe", () => {
     ).toBe(false);
   });
 
+  it("keeps “the page has a video” until a video or another page (71b)", async () => {
+    const source = { name: "Stews", url: "https://example.com/stew" };
+    const marked = async () => (await readRecipeFile("stew")).pageVideo;
+    await createRecipe(ctx, {
+      name: "Stew",
+      source,
+      videoUrl: "https://example.com/stew.mp4",
+    });
+    await updateRecipe(ctx, "stew", { videoUrl: null, pageVideo: true });
+    expect((await readRecipeFile("stew")).video).toBeUndefined();
+    expect(await marked()).toBe(true);
+
+    await updateRecipe(ctx, "stew", { description: "Stewy.", source });
+    expect(await marked()).toBe(true);
+    await updateRecipe(ctx, "stew", {
+      source: { name: "Soups", url: "https://example.com/soup" },
+    });
+    expect(await marked()).toBeUndefined();
+
+    await updateRecipe(ctx, "stew", { pageVideo: true });
+    await updateRecipe(ctx, "stew", { videoUrl: "https://youtu.be/abc" });
+    expect(await marked()).toBeUndefined();
+    await updateRecipe(ctx, "stew", { videoUrl: null, pageVideo: true });
+    await updateRecipe(ctx, "stew", { pageVideo: null });
+    expect(await marked()).toBeUndefined();
+  });
+
   it("clears the image with imageImportUrl: null and with clearImage (26a)", async () => {
     stubWeb("", {
       "https://example.com/a.png": { type: "image/png" },

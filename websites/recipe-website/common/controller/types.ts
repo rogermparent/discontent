@@ -136,6 +136,14 @@ export interface Recipe {
   description?: string;
   image?: string;
   video?: string;
+  /**
+   * The source page has a video this recipe doesn't embed (71b): a raw file
+   * or a player of the site's own, which is never stored (`videoUrl.ts`,
+   * `isEmbeddableVideoUrl`). The recipe page says so beside the source link.
+   * `true` or absent; dropped once the recipe has a `video` of its own or
+   * moves to another source page. On the data file only, as `source` is.
+   */
+  pageVideo?: true;
   prepTime?: number;
   cookTime?: number;
   totalTime?: number;

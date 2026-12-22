@@ -6,7 +6,7 @@ epics 47–69 that were never built; Roger picked 71a and 71b to start.
 | Phase | What                                                                    | State           |
 | ----- | ----------------------------------------------------------------------- | --------------- |
 | 71a   | Search reaches further: offline in the editor, and steps and notes      | built, in a PR  |
-| 71b   | Recipe check-up: missing servings, times and tags, as one list to apply | started: a list |
+| 71b   | Recipe check-up: missing servings, times and tags, as one list to apply | built, to apply |
 | 71c   | A save never overwrites newer changes (after 70d, same form)            | proposed        |
 | 71d   | Tags and picking: Re-read tags, picks kept across searches              | proposed        |
 | 71e   | A week, start to finish: plan → its shopping list, replace a list       | proposed        |
@@ -58,9 +58,37 @@ page" — "Okay for now but we will want to add something here") and 51 c01
   the page read the same functions: a phrase in one step or note, else every
   word the fields miss.
 
-### Not done
+### Not done (71a)
 
 - ⌘K searches the index only.
 - 69 w02 (a kept copy when the editor is slow, not gone) stays as built: Roger
   has not picked it.
 - The offline check on the real phone is Roger's.
+
+## 71b — recipe check-up
+
+491 of the library's recipes had no servings, times or tags, so the planner
+and the filters guessed or passed them over. The text of each was read once
+(the 2026-12-13 copy) and what it says, or what can be worked out from its
+pan, pieces and steps, written down as a list for Roger to read first. The
+list is content and stays out of this repo.
+
+- **`pnpm recipes check-up-apply <check-up.json>`**
+  (`cli/commands/checkUpApply.ts`) stores a reviewed list, `scaling-apply`'s
+  way: a dry run unless `--apply`, one update (one commit) per recipe, a
+  second run changes nothing. Entries are `{field, now, proposed, how}`.
+  `now: null` fills a field only while it is empty; times go together, so a
+  recipe given any time since the review gets none. A value is corrected only
+  while the recipe still says `now`. For tags the difference is applied to
+  the tags as they are stored now. The rest is skipped and listed.
+- `--skip-guesses`, `--only yield,times,tags,video` and `--slug` narrow it.
+- **Yields are worded for the reader.** `yieldReading` knows servings and a
+  few pieces (cookies, buns, slices), and ignores what is in brackets, so a
+  piece it doesn't know leads with servings: "4 servings (8 patties)".
+- **`pageVideo`** ("the page has a video") on a recipe: 52c stopped imports
+  storing a site's raw video file, but the fact was lost with the link. The
+  recipe page now says it beside the source, and imports set it when the
+  page's only video is one we don't store. It is the source page's: gone with
+  a video of the recipe's own or another source page. Not indexed, so no
+  reindex. Code from before this drops the mark on a save from the edit form.
+- `field: "video"` takes such a stored link off and sets the mark.
