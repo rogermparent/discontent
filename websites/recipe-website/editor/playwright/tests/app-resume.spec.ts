@@ -101,6 +101,26 @@ test("the icon brings back the pages, the one in front and its scroll", async ({
   expect(await scrollY(page)).toBe(700);
 });
 
+test("a window closed in the middle of a scroll keeps where it was", async ({
+  context,
+}) => {
+  let page = await open(context, `/recipe/${SLUG}`);
+  await expectHydrated(cookButton(page));
+  await scrollTo(page, 200);
+  /* Both before the next frame, when the browser would say it scrolled. */
+  const saved = await page.evaluate(() => {
+    window.scrollTo(0, 700);
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    return JSON.parse(localStorage.getItem("recipe-shell:session:v1")!).pages[0]
+      .place.y;
+  });
+  expect(saved).toBe(700);
+
+  page = await reopen(page);
+  await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+  await expect.poll(() => scrollY(page)).toBe(700);
+});
+
 test("back, a switch and a reload each find their own scroll", async ({
   context,
 }) => {

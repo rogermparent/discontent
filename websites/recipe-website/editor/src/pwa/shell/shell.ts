@@ -672,6 +672,8 @@ export function createShell(
     stops.push(() => win.removeEventListener("scroll", onScroll));
     stops.push(
       saveWhenHidden(win, () => {
+        /* A scroll's event comes a frame later, which this may not have. */
+        if (!settling && !release && !going) scrolledTo = win.scrollY;
         keepScroll();
         save();
       }),
