@@ -14,6 +14,11 @@ export function redirect(target) {
   return null;
 }
 
+/** A component outside Next has no address. */
+export function usePathname() {
+  return null;
+}
+
 export function resetRedirects() {
   redirects.length = 0;
 }

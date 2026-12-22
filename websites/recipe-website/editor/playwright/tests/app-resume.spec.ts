@@ -1,0 +1,477 @@
+import type { BrowserContext, Page } from "@playwright/test";
+import { test, expect } from "../support/test";
+import { fillSignInForm, signIn } from "../support/helpers";
+import { asApp, launch, shellReady } from "../support/appWindow";
+import { expectHydrated } from "../support/hydration";
+
+/*
+ * 70c: the installed app comes back where you were. A closed window and the
+ * icon are a page closed and a new one opened at the start URL in the same
+ * context: its `sessionStorage` is new and `localStorage` is not, as a
+ * relaunched app's are (measured with a real installed app,
+ * `agent-epic-70.md`, 70c).
+ */
+
+const SLUG = "resume-pie";
+const NAME = "Resume Pie";
+
+test.use({ viewport: { width: 1000, height: 500 } });
+
+test.beforeEach(async ({ resetData, request, createApiToken, context }) => {
+  await resetData("shopping");
+  const headers = { authorization: `Bearer ${await createApiToken()}` };
+  for (const data of [
+    {
+      name: NAME,
+      slug: SLUG,
+      ingredients: Array.from({ length: 12 }, (_, i) => `${i + 1} cups flour`),
+      instructions: Array.from({ length: 14 }, (_, i) => ({
+        text: `Number ${i + 1}: rest it for ${i + 20} minutes, then stir.`,
+      })),
+    },
+    {
+      name: "Crêpes",
+      slug: "crepes",
+      ingredients: ["1 cup white flour", "2 eggs", "1 pinch sea salt"],
+    },
+  ]) {
+    const made = await request.post("/api/recipes", { headers, data });
+    expect(made.status()).toBe(201);
+  }
+  await asApp(context);
+});
+
+async function open(context: BrowserContext, path = "/"): Promise<Page> {
+  const page = await context.newPage();
+  await page.goto(path);
+  await shellReady(page);
+  return page;
+}
+
+/** The window closed as its X closes it, and the icon (or a shortcut). */
+async function reopen(page: Page, path = "/"): Promise<Page> {
+  const context = page.context();
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => context.pages().includes(page)).toBe(false);
+  return open(context, path);
+}
+
+const scrollY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
+
+async function scrollTo(page: Page, y: number) {
+  await page.evaluate((to) => window.scrollTo(0, to), y);
+  await expect.poll(() => scrollY(page)).toBe(y);
+}
+
+const masthead = (page: Page, name: string) =>
+  page.getByRole("banner").getByRole("link", { name, exact: true });
+const cookButton = (page: Page) =>
+  page.getByRole("button", { name: "Cook view" });
+const cookView = (page: Page) =>
+  page.getByRole("dialog", { name: `Cook view: ${NAME}` });
+const tray = (page: Page) => page.getByTestId("timer-tray");
+
+test("the icon brings back the pages, the one in front and its scroll", async ({
+  context,
+}) => {
+  let page = await open(context, `/recipe/${SLUG}`);
+  await expectHydrated(cookButton(page));
+  await scrollTo(page, 700);
+  await masthead(page, "Drinks").click({ button: "middle" });
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+
+  page = await reopen(page);
+  await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await expect.poll(() => scrollY(page)).toBe(700);
+  /* The start page it opened at is no page of its own, nor in the way. */
+  expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(2);
+  await expect(page.locator("html")).not.toHaveAttribute("data-resuming");
+
+  /* It holds: the page isn't scrolled away once it has settled. */
+  await page.waitForTimeout(700);
+  expect(await scrollY(page)).toBe(700);
+});
+
+test("back, a switch and a reload each find their own scroll", async ({
+  context,
+}) => {
+  const page = await open(context, `/recipe/${SLUG}`);
+  await expectHydrated(cookButton(page));
+  await scrollTo(page, 600);
+  await masthead(page, "Drinks").click();
+  await expect(page).toHaveURL(/\/drinks$/);
+  await expect.poll(() => scrollY(page)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+  await expect.poll(() => scrollY(page)).toBe(600);
+
+  await page.reload();
+  await expectHydrated(cookButton(page));
+  await expect.poll(() => scrollY(page)).toBe(600);
+
+  await masthead(page, "Drinks").click({ modifiers: ["Shift"] });
+  await expect(page).toHaveURL(/\/drinks$/);
+  await page.getByTestId("open-pages").click();
+  await page.getByRole("button", { name: new RegExp(`^${NAME}`) }).click();
+  await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+  await expect.poll(() => scrollY(page)).toBe(600);
+});
+
+test("a shortcut opens in front of the pages that were open", async ({
+  context,
+}) => {
+  let page = await open(context, `/recipe/${SLUG}`);
+  await expectHydrated(cookButton(page));
+  await scrollTo(page, 500);
+  page = await reopen(page, "/drinks");
+  await expect(page).toHaveURL(/\/drinks$/);
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await page.getByTestId("open-pages").click();
+  await page.getByRole("button", { name: new RegExp(`^${NAME}`) }).click();
+  await expect.poll(() => scrollY(page)).toBe(500);
+
+  /* An address already open is that page, not a second one. */
+  page = await reopen(page, "/drinks");
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await expect(page).toHaveURL(/\/drinks$/);
+});
+
+test("the cook view comes back at its step, with the scale; after 12 hours it does not", async ({
+  context,
+}) => {
+  let page = await open(context, `/recipe/${SLUG}`);
+  await expectHydrated(cookButton(page));
+  await page
+    .getByRole("group", { name: "Scale" })
+    .getByRole("button", { name: /Double batch/ })
+    .click();
+  await cookButton(page).click();
+  await cookView(page).getByTestId("cook-done").click();
+  await cookView(page).getByTestId("cook-done").click();
+  await expect(cookView(page).getByTestId("cook-progress")).toHaveText(
+    "Step 3 of 14",
+  );
+
+  page = await reopen(page);
+  await expect(cookView(page).getByTestId("cook-progress")).toHaveText(
+    "Step 3 of 14",
+  );
+  await page.keyboard.press("Escape");
+  await expect(
+    page
+      .getByRole("group", { name: "Scale" })
+      .getByRole("button", { name: /Double batch/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await cookButton(page).click();
+  await expect(cookView(page)).toBeVisible();
+
+  await page.close({ runBeforeUnload: true });
+  const later = await context.newPage();
+  await later.clock.install({ time: Date.now() + 13 * 60 * 60_000 });
+  await later.goto("/");
+  await expect(later).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+  await expectHydrated(cookButton(later));
+  await later.clock.runFor(1_000);
+  await expect(cookView(later)).toHaveCount(0);
+  await cookButton(later).click();
+  await expect(cookView(later).getByTestId("cook-progress")).toHaveText(
+    "Step 1 of 14",
+  );
+});
+
+test("a timer runs on every page, and in the app that was closed", async ({
+  context,
+}) => {
+  let page = await open(context, `/recipe/${SLUG}`);
+  const start = page.getByRole("button", { name: /^Start timer: 20 minutes/ });
+  await expectHydrated(start);
+  await start.click();
+  await expect(tray(page)).toHaveCount(1);
+  await expect(tray(page).getByRole("link")).toHaveCount(0);
+
+  await masthead(page, "Drinks").click();
+  await expect(page).toHaveURL(/\/drinks$/);
+  await expect(tray(page)).toContainText("Step 1 · 20 minutes");
+  await expect(tray(page).getByRole("timer")).toHaveText(/^(20:00|19:\d\d)$/);
+
+  page = await reopen(page);
+  await expect(page).toHaveURL(/\/drinks$/);
+  await expect(tray(page).getByRole("timer")).toHaveText(/^19:\d\d$/);
+  /* Back to its recipe, whose button is the same timer. */
+  await tray(page).getByRole("link", { name: NAME }).click();
+  await expect(cookView(page)).toBeVisible();
+  await expect(
+    cookView(page).getByTestId("timer-tray").getByRole("timer"),
+  ).toHaveText(/^19:\d\d$/);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: /^Pause timer: 20 minutes/ }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Cancel Step 1" }).click();
+  await expect(tray(page)).toHaveCount(0);
+  page = await reopen(page);
+  await expectHydrated(cookButton(page));
+  await expect(tray(page)).toHaveCount(0);
+});
+
+test("two searches in one window keep their own words", async ({ context }) => {
+  let page = await open(context, "/search");
+  const field = (of: Page) =>
+    of
+      .getByRole("main")
+      .getByRole("searchbox")
+      .or(of.getByRole("main").getByRole("combobox"))
+      .first();
+  await expectHydrated(field(page));
+  await field(page).fill("pie");
+  await expect(page).toHaveURL(/q=pie/);
+  await launch(page, "/drinks");
+  await launch(page, "/search?q=crepes");
+  await expect(page).toHaveURL(/q=crepes/);
+  await expect(field(page)).toHaveValue("crepes");
+  await page.goBack();
+  await expect(page).toHaveURL(/q=pie/);
+  await expect(field(page)).toHaveValue("pie");
+
+  page = await reopen(page);
+  await expect(page).toHaveURL(/q=pie/);
+  await expect(field(page)).toHaveValue("pie");
+});
+
+const ask = (page: Page) =>
+  page.getByLabel("What should the curator do?", { exact: true });
+
+/** The curator set up (a model that is never asked), signed in. */
+async function withCurator(
+  context: BrowserContext,
+  run: (page: Page) => Promise<void>,
+) {
+  const page = await context.newPage();
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
+  const url = encodeURIComponent("http://127.0.0.1:9");
+  const set = await context.request.get(`/settings/test-llm?url=${url}`);
+  expect(set.ok()).toBe(true);
+  try {
+    await page.goto("/curator", { timeout: 30_000 });
+    await expectHydrated(ask(page));
+    await run(page);
+  } finally {
+    await context.request.get("/settings/test-llm");
+  }
+}
+
+test("the curator's typed ask and Build it panel come back", async ({
+  context,
+}) => {
+  await withCurator(context, async (first) => {
+    let page = first;
+    const panel = (of: Page) => of.getByTestId("curator-build");
+    await page
+      .getByTestId("curator-intents")
+      .locator('[data-intent="plan"]')
+      .click();
+    await panel(page).getByRole("button", { name: "Add a wish" }).click();
+    await panel(page).getByLabel("New wish").fill("lots of greens");
+    await panel(page).getByLabel("New wish").press("Enter");
+    await expect(ask(page)).toHaveValue(/lots of greens/);
+    await ask(page).fill("A plan of my own words");
+    await expect(panel(page)).toHaveAttribute("data-paused", "true");
+
+    page = await reopen(page);
+    await expect(page).toHaveURL(/\/curator$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
+    await expect(panel(page)).toHaveAttribute("data-paused", "true");
+    await expect(panel(page)).toContainText("lots of greens");
+  });
+});
+
+test("two asks open at once are never each other's", async ({ context }) => {
+  await withCurator(context, async (page) => {
+    const goTo = async (row: number) => {
+      await page.getByTestId("open-pages").click();
+      await page
+        .getByTestId("open-pages-list")
+        .getByRole("listitem")
+        .nth(row)
+        .getByRole("button")
+        .first()
+        .click();
+    };
+    await ask(page).fill("The first ask");
+    /* The curator holds its place, so the second opens behind it. */
+    await launch(page, "/curator?prompt=handed");
+    await page.getByRole("button", { name: "Go to it" }).click();
+    await expect(ask(page)).toHaveValue("handed");
+    await ask(page).fill("The second ask");
+    await goTo(0);
+    await expect(ask(page)).toHaveValue("The first ask");
+    await goTo(1);
+    await expect(ask(page)).toHaveValue("The second ask");
+    await page.goBack();
+    await expect(ask(page)).toHaveValue("The first ask");
+    await page.goForward();
+    await expect(ask(page)).toHaveValue("The second ask");
+
+    /* Now both at one address: the second goes there by a plain link. */
+    await masthead(page, "Drinks").click();
+    await expect(page).toHaveURL(/\/drinks$/);
+    await page.evaluate(() => {
+      const link = document.querySelector<HTMLAnchorElement>(
+        'header a[href="/curator"]',
+      );
+      link?.click();
+    });
+    await expect(page).toHaveURL(/\/curator$/);
+    await ask(page).fill("The third ask");
+    await goTo(0);
+    await expect(ask(page)).toHaveValue("The first ask");
+    await goTo(1);
+    await expect(ask(page)).toHaveValue("The third ask");
+  });
+});
+
+test("a sign-in that ran out keeps the session for the same person", async ({
+  context,
+}) => {
+  let page = await context.newPage();
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
+  await page.goto("/settings/account");
+  await expect(page).toHaveURL(/\/settings\/account$/);
+  await shellReady(page);
+  await masthead(page, "Drinks").click({ button: "middle" });
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+
+  await context.clearCookies();
+  page = await reopen(page);
+  await expect(page.locator("html")).not.toHaveAttribute("data-resuming");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await signIn(page);
+  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+});
+
+test("the shopping walkthrough comes back at its card", async ({ context }) => {
+  let page = await context.newPage();
+  await page.goto("/shopping");
+  await fillSignInForm(page);
+  await expect(
+    page.getByRole("heading", { name: "Shopping list" }),
+  ).toBeAttached();
+  for (const recipe of ["buttermilk-pancakes", "crepes"]) {
+    const added = await page.request.post("/api/shopping", {
+      data: { recipe },
+    });
+    expect(added.ok()).toBe(true);
+  }
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await page.reload();
+  const walk = (of: Page) => of.getByTestId("shopping-walkthrough");
+  const skip = walk(page).getByRole("button", {
+    name: "Skip: all-purpose flour",
+  });
+  await expectHydrated(skip);
+  await skip.click();
+  await expect(walk(page)).toContainText(/skipped/i);
+  const card = await walk(page).getByTestId("shopping-card-title").innerText();
+  await expect(skip).toHaveCount(0);
+
+  page = await reopen(page);
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await expect(page).toHaveURL(/\/shopping$/);
+  await expect(walk(page)).toContainText(/skipped/i);
+  await expect(
+    walk(page).getByRole("button", { name: "Skip: all-purpose flour" }),
+  ).toHaveCount(0);
+  await expect(walk(page).getByTestId("shopping-card-title")).toHaveText(card);
+});
+
+test("signing out leaves nothing to come back to", async ({ context }) => {
+  let page = await context.newPage();
+  await page.goto("/");
+  await signIn(page);
+  await expect(
+    page.getByRole("button", { name: "Sign Out", exact: true }),
+  ).toBeVisible();
+  await page.goto("/settings/account");
+  await expect(page).toHaveURL(/\/settings\/account$/);
+  await masthead(page, "Drinks").click({ button: "middle" });
+  await expect(page.getByTestId("open-pages")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder(/Search recipes or jump/).fill("sign out");
+  await page.getByRole("option", { name: "Sign out" }).click();
+  await expect(
+    page.getByRole("button", { name: "Sign Out", exact: true }),
+  ).toHaveCount(0);
+  page = await reopen(page);
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "/settings/account",
+  );
+});
+
+test("signing out in a tab clears what the app would save", async ({
+  context,
+}) => {
+  const page = await context.newPage();
+  await page.goto("/");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
+  await page.goto("/settings/account");
+  await shellReady(page);
+  await masthead(page, "Drinks").click({ button: "middle" });
+  await expect(page.getByTestId("open-pages")).toBeVisible();
+  const tab = await context.newPage();
+  await tab.goto("/?tab");
+  await tab.keyboard.press("ControlOrMeta+k");
+  await tab.getByPlaceholder(/Search recipes or jump/).fill("sign out");
+  await tab.getByRole("option", { name: "Sign out" }).click();
+  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await page.close({ runBeforeUnload: true });
+  await tab.waitForTimeout(500);
+  expect(
+    await tab.evaluate(() => localStorage.getItem("recipe-shell:session:v1")),
+  ).toBeNull();
+});
+
+test("another window keeps to itself: the icon brings back the main one", async ({
+  context,
+}) => {
+  let page = await open(context, "/drinks");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByPlaceholder(/Search recipes or jump/).fill("new window");
+  const opened = context.waitForEvent("page");
+  await page.getByRole("option", { name: "Open in new window" }).click();
+  const second = await opened;
+  await shellReady(second);
+  await masthead(second, "Plans").click();
+  await expect(second).toHaveURL(/\/groups$/);
+  await second.close({ runBeforeUnload: true });
+  page = await reopen(page);
+  await expect(page).toHaveURL(/\/drinks$/);
+  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+});
+
+test("in a browser tab nothing is kept", async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto(`/recipe/${SLUG}?tab`);
+  await expectHydrated(cookButton(page));
+  await scrollTo(page, 400);
+  await page.close({ runBeforeUnload: true });
+  const next = await context.newPage();
+  await next.goto("/?tab");
+  await expect(next.getByRole("banner")).toBeVisible();
+  await next.waitForTimeout(500);
+  await expect(next).toHaveURL(/\/\?tab$/);
+  expect(
+    await next.evaluate(() =>
+      Object.keys(localStorage).filter((key) => key.startsWith("recipe-shell")),
+    ),
+  ).toEqual([]);
+});

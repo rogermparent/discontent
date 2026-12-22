@@ -23,6 +23,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import { cn } from "@discontent/component-library/lib/utils";
+import { HALF_DAY_MS, useKeptState } from "../../context/PageKeeper";
 import type { ShoppingProposal } from "../../util/shoppingConsolidate";
 import type { ShoppingLayerOp } from "../../util/shoppingLayers";
 import {
@@ -773,6 +774,32 @@ function BuiltInCard({
   );
 }
 
+/** What the walkthrough kept (70c), or null when it is not that. */
+export function readKeptWalk(kept: unknown): {
+  answered: [string, WalkAnswered][];
+  cursor?: string;
+  viewing?: string;
+  picked?: string;
+} | null {
+  if (!kept || typeof kept !== "object") return null;
+  const { answered, cursor, viewing, picked } = kept as Record<string, unknown>;
+  if (!Array.isArray(answered)) return null;
+  const text = (value: unknown) =>
+    typeof value === "string" ? value : undefined;
+  return {
+    answered: (answered as [string, WalkAnswered][]).filter(
+      (entry) =>
+        Array.isArray(entry) &&
+        typeof entry[0] === "string" &&
+        ["accepted", "skipped", "apart"].includes(entry[1]?.status) &&
+        Array.isArray(entry[1].proposal?.rows),
+    ),
+    cursor: text(cursor),
+    viewing: text(viewing),
+    picked: text(picked),
+  };
+}
+
 /**
  * "Suggestions" in Plan (50c): the cards one at a time with their progress,
  * the done state, and — where this editor has a model — "Tidy with the
@@ -816,6 +843,21 @@ export function Walkthrough({
   );
   const [cursor, setCursor] = useState<string>();
   const [viewing, setViewing] = useState<string>();
+  /* 70c: the installed app comes back to the same card, the ones answered
+   * here still behind it. A skipped card is asked again another day. */
+  useKeptState(
+    `walkthrough:${list.listId}`,
+    { answered: [...answered], cursor, viewing, picked },
+    (kept) => {
+      const back = readKeptWalk(kept);
+      if (!back) return;
+      setAnswered(new Map(back.answered));
+      setCursor(back.cursor);
+      setViewing(back.viewing);
+      setPicked(back.picked);
+    },
+    { forMs: HALF_DAY_MS },
+  );
   const current =
     (viewing ? cards.find((card) => card.id === viewing) : undefined) ??
     nextCard(cards, cursor);

@@ -7,10 +7,10 @@
  * A push is the editor's JSON (`controller/push/send.ts`):
  * `{v, kind, title, body?, url, tag?, timer?}`, `kind` one of timers,
  * imports, curator or test. Each becomes one notification, its tag
- * replacing an older one of the same tag — except a timer whose recipe page
- * is in front and still holds that timer: the page's own alarm rings
- * (42c2), so nothing is doubled. The page is asked ("timer-ringing?", the
- * registrar's `TimerPush` answers); a page reloaded since, which lost its
+ * replacing an older one of the same tag — except a timer that a window in
+ * front still holds, on whatever page (70c): its own alarm rings (42c2), so
+ * nothing is doubled. The window is asked ("timer-ringing?", the
+ * registrar's `TimerPush` answers); one reloaded since, which lost its
  * timers, or one that doesn't answer within `ASK_MS`, gets the
  * notification.
  *
@@ -85,14 +85,9 @@
   }
 
   /** The windows showing `url`'s page, focused and visible: the person is on it. */
-  function inFront(windows, url) {
-    var path = pathOf(url);
+  function inFront(windows) {
     return windows.filter(function (client) {
-      return (
-        client.focused &&
-        client.visibilityState === "visible" &&
-        pathOf(client.url) === path
-      );
+      return client.focused && client.visibilityState === "visible";
     });
   }
 
@@ -125,7 +120,7 @@
 
   /** Whether a page in front rings this timer itself. */
   async function ringsInFront(windows, message) {
-    var front = inFront(windows, message.url);
+    var front = inFront(windows);
     for (var i = 0; i < front.length; i++) {
       var answer = await ask(
         front[i],
