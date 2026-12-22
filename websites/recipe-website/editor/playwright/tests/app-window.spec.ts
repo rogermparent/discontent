@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
+import { expectHydrated } from "../support/hydration";
 
 /*
  * 70b: the installed app's one window (`src/pwa/shell/`). Playwright's pages
@@ -11,6 +12,8 @@ import { signIn } from "../support/helpers";
  */
 
 type Launcher = {
+  /** The page takes launches: its shell has started. */
+  ready(): boolean;
   launch(url: string): void;
   /** "Open in app": the live page moves from a tab into the app window. */
   becomeApp(): void;
@@ -19,6 +22,12 @@ type Launcher = {
 async function asApp(context: BrowserContext) {
   await context.addInitScript(() => {
     const real = window.matchMedia.bind(window);
+    /* `next dev`'s badge sits on the Open pages button. */
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "nextjs-portal { display: none }";
+      document.documentElement.append(style);
+    });
     /* `?tab` starts as a browser tab. */
     let app = !location.search.includes("tab");
     const browser = Object.assign(new EventTarget(), { matches: !app });
@@ -29,13 +38,18 @@ async function asApp(context: BrowserContext) {
           ? (browser as unknown as MediaQueryList)
           : real(query);
     let consumer: ((params: { targetURL: string }) => void) | undefined;
-    Object.assign(window, {
-      launchQueue: {
+    /* A getter with no setter: assigning to it throws. */
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: {
         setConsumer(next: typeof consumer) {
           consumer = next;
         },
       },
+    });
+    Object.assign(window, {
       launcher: {
+        ready: () => consumer !== undefined,
         launch(url: string) {
           consumer?.({ targetURL: new URL(url, location.href).href });
         },
@@ -49,11 +63,15 @@ async function asApp(context: BrowserContext) {
   });
 }
 
-const launch = (page: Page, url: string) =>
-  page.evaluate(
+async function launch(page: Page, url: string) {
+  await page.waitForFunction(() =>
+    (window as unknown as { launcher: Launcher }).launcher.ready(),
+  );
+  await page.evaluate(
     (to) => (window as unknown as { launcher: Launcher }).launcher.launch(to),
     url,
   );
+}
 
 /** The shell has started here: it writes its record as it does. */
 async function shellReady(page: Page) {
@@ -317,6 +335,7 @@ test.describe("70b: one app window", () => {
     await expect(page).toHaveURL(/\/new-recipe$/);
     await shellReady(page);
     const name = page.getByLabel("Name", { exact: true }).first();
+    await expectHydrated(name);
     await name.fill("Half a recipe");
 
     await launch(page, "/new-recipe");
