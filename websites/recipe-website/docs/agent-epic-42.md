@@ -1251,6 +1251,11 @@ confirm-in-place remove. The per-browser state lives in `shopState.ts`.
 1024px)` gives Plan and anything narrower gives Shop. The server renders
   Shop, so the phone in the aisle never flashes; a desktop switches to Plan
   as it hydrates.
+- **Amended 2026-12-21 (Roger) — ticked rows no longer stay in place.** In
+  Shop they move to a folded "Ticked" list before the aisles, by aisle
+  (`splitTicked`); an aisle with nothing left goes by itself, the bottom bar
+  has Undo for the last tick, and "Aisle done" folds only the lines left. In
+  Plan and on the export site the Checked fold sits above the list.
 - **Dg2 — "Aisle done" lives in localStorage, not sessionStorage.** Phone
   browsers discard background tabs mid-trip, and a session-scoped state
   would lose the done aisles with the tab.

@@ -81,9 +81,9 @@ function byPlace(a: ShoppingRow, b: ShoppingRow): number {
 
 /**
  * The in-store list (42g): the view's rows to buy, ticked rows and "probably
- * on hand" rows, by aisle in `aisleOrder` (aisles on) or as one section. A
- * ticked row stays in place, struck through, until its aisle is marked done
- * — so nothing jumps under a thumb. Pass a view already narrowed to one
+ * on hand" rows, by aisle in `aisleOrder` (aisles on) or as one section. Each
+ * aisle holds its ticked rows too, for its counts and for "aisle done"; the
+ * page shows them apart (`splitTicked`). Pass a view already narrowed to one
  * store (`viewForStore`) for one store's list. Aisles with nothing in them
  * are left out.
  */
@@ -129,6 +129,29 @@ export function shopAisles(
       },
     ];
   });
+}
+
+/** An aisle's rows on one side of the split, and the aisle they came from. */
+export interface AisleRows {
+  aisle: ShopAisle;
+  rows: ShoppingRow[];
+}
+
+/**
+ * What is ticked and what is left, as two lists in the same aisle order, so
+ * a ticked row is out of the way of the rows still to find. A partly ticked
+ * row is still left. An aisle is in a list only where it has rows for it.
+ */
+export function splitTicked(aisles: readonly ShopAisle[]): {
+  ticked: AisleRows[];
+  left: AisleRows[];
+} {
+  const side = (checked: boolean) =>
+    aisles.flatMap((aisle): AisleRows[] => {
+      const rows = aisle.rows.filter((row) => row.checked === checked);
+      return rows.length > 0 ? [{ aisle, rows }] : [];
+    });
+  return { ticked: side(true), left: side(false) };
 }
 
 // --- "aisle done", per browser ---------------------------------------------------

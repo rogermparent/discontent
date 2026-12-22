@@ -107,8 +107,8 @@ function useStoreChoice(): [string, (store: string) => void] {
  * — at home, on a wide screen by default — is the list by store and aisle
  * beside its panels: add, what is on it by plan and recipe, sub-recipes,
  * the switches, what is probably on hand. **Shop** — in the store, on a
- * phone by default — is one store's list with an aisle rail, ticks struck
- * through in place until an aisle is done, and Done shopping in thumb
+ * phone by default — is one store's list with an aisle rail, ticked lines
+ * moved to their own list before the aisles, and Done shopping in thumb
  * reach. Both are `buildShoppingView` over the server's items with this
  * page's pending ticks applied (D3, D9), regrouped for the page only
  * (42-D5).

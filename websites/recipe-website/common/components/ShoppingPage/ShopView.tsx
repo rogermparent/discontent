@@ -16,6 +16,8 @@ import {
   markAisle,
   rowsHolding,
   shopAisles,
+  splitTicked,
+  type AisleRows,
   type ShopAisle,
 } from "../../util/shoppingPage";
 import type { ShoppingRow, ShoppingView } from "../../util/shoppingView";
@@ -211,7 +213,77 @@ function aisleCount(aisle: ShopAisle): string {
   return total === 0 ? "" : `${aisle.ticked} of ${total} ticked`;
 }
 
-/** A done aisle, folded away to one line: open it, or undo it. */
+/**
+ * What is ticked, as its own list before the aisles: one line until opened,
+ * then the same aisles in the same order, each row ready to untick.
+ */
+function TickedList({
+  groups,
+  count,
+  open,
+  setOpen,
+  list,
+  handlers,
+}: {
+  groups: AisleRows[];
+  count: number;
+  open: boolean;
+  setOpen(open: boolean): void;
+  list: ShoppingList;
+  handlers: RowHandlers;
+}) {
+  const rowsId = useId();
+  return (
+    <section
+      aria-label="Ticked"
+      className="mt-3 rounded-lg border border-border"
+      data-testid="shopping-ticked"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={rowsId}
+        data-focus="ticked"
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-muted-foreground hover:text-foreground"
+      >
+        <Check aria-hidden className="size-4 shrink-0" />
+        <span className="flex-1">Ticked</span>
+        <span className="font-mono text-xs tabular-nums">{count}</span>
+        <ChevronDown
+          aria-hidden
+          className={cn("size-4 shrink-0", open && "rotate-180")}
+        />
+      </button>
+      <div id={rowsId} hidden={!open} className="px-3 pb-1">
+        {groups.map(({ aisle, rows }) => (
+          <div key={aisle.id} data-testid="shopping-ticked-aisle">
+            {aisle.label && (
+              <h2
+                tabIndex={-1}
+                data-focus={`ticked-${aisle.id}`}
+                className="border-b border-border pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground outline-none"
+              >
+                {aisle.label}
+              </h2>
+            )}
+            <RowList
+              rows={rows}
+              list={list}
+              handlers={handlers}
+              variant="shop"
+            />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * An aisle marked done with lines still on it, folded away to one line: open
+ * it to see them, or undo it.
+ */
 function DoneAisle({
   aisle,
   list,
@@ -264,7 +336,7 @@ function DoneAisle({
       </div>
       <div id={rowsId} hidden={!open} className="px-3 pb-1">
         <RowList
-          rows={aisle.rows}
+          rows={aisle.rows.filter((row) => !row.checked)}
           list={list}
           handlers={handlers}
           variant="shop"
@@ -276,8 +348,9 @@ function DoneAisle({
 
 /**
  * In the store (42g, canvas B "Shop"), phone first: one store at a time
- * (with the `stores` switch on), an aisle rail to jump, ticked rows struck
- * through where they are until their aisle is marked done, what is
+ * (with the `stores` switch on), an aisle rail to jump, ticked rows moved to
+ * their own list before the aisles, so an aisle holds only what is left to
+ * find, what is
  * probably on hand as one quiet line per aisle, and a bottom bar in thumb
  * reach with Add and Done shopping.
  */
@@ -288,7 +361,7 @@ export function ShopView({
   held,
   expired,
   proposals,
-  handlers,
+  handlers: rowHandlers,
   store,
   setStore,
   storesOn,
@@ -337,10 +410,26 @@ export function ShopView({
           .map((aisle) => aisle.id)
       : [],
   );
-  const open = aisles.filter((aisle) => !doneSet.has(aisle.id));
+  const split = useMemo(() => splitTicked(aisles), [aisles]);
+  const [tickedOpen, setTickedOpen] = useState(false);
+  /* All ticked: nothing left to show in the aisle, so it is done by itself. */
+  const finished = new Set(
+    aisles
+      .filter((aisle) => aisle.rows.length > 0 && aisle.left === 0)
+      .map((aisle) => aisle.id),
+  );
+  /* An aisle still to walk, or one with only its "probably at home" line. */
+  const open = aisles.filter(
+    (aisle) =>
+      !doneSet.has(aisle.id) &&
+      (!finished.has(aisle.id) || aisle.onHand.length > 0),
+  );
   /* The rail lists aisles with lines to tick, not ones holding only what is probably on hand. */
   const railAisles = aisles.filter((aisle) => aisle.rows.length > 0);
-  const folded = aisles.filter((aisle) => doneSet.has(aisle.id));
+  const folded = aisles.filter(
+    (aisle) => doneSet.has(aisle.id) && !finished.has(aisle.id),
+  );
+  const railDone = new Set([...doneSet, ...finished]);
 
   const ticked = aisles.reduce((sum, aisle) => sum + aisle.ticked, 0);
   const left = aisles.reduce((sum, aisle) => sum + aisle.left, 0);
@@ -354,6 +443,8 @@ export function ShopView({
    * itself, after the next render.
    */
   const focusNext = useRef<string | undefined>(undefined);
+  /* The last line ticked here, for the bar's Undo: a tick moves its row away. */
+  const [lastTick, setLastTick] = useState<{ ids: string[]; label: string }>();
   useEffect(() => {
     const selector = focusNext.current;
     if (!selector) return;
@@ -371,10 +462,67 @@ export function ShopView({
   };
 
   /*
+   * A tick moves its row to the ticked list (and an untick moves it back),
+   * so the box that was pressed goes: focus moves to the next row of the
+   * list it was in, else the one before it, else the ticked list's line.
+   */
+  const handlers: RowHandlers = {
+    ...rowHandlers,
+    tick: (ids, checked) => {
+      const active = document.activeElement;
+      const row = active?.closest<HTMLElement>('[data-testid="shopping-row"]');
+      if (row) {
+        const side = [
+          ...document.querySelectorAll<HTMLElement>(
+            '[data-testid="shopping-list"] [data-testid="shopping-row"]',
+          ),
+        ].filter(
+          (each) =>
+            each === row ||
+            (each.dataset.checked === row.dataset.checked &&
+              each.offsetParent !== null),
+        );
+        const at = side.indexOf(row);
+        const next = side[at + 1] ?? side[at - 1];
+        const box = next?.querySelector<HTMLElement>('input[type="checkbox"]');
+        if (box) box.focus({ preventScroll: true });
+        else focusNext.current = '[data-focus="ticked"]';
+      }
+      if (checked) {
+        const wanted = new Set(ids);
+        /* Only what this tick changes: a partly ticked row keeps its ticks. */
+        const fresh = list.items.filter(
+          (item) => wanted.has(item.id) && !item.checked,
+        );
+        const label = aisles
+          .flatMap((aisle) => aisle.rows)
+          .find((each) => each.ids.some((id) => wanted.has(id)))?.label;
+        setLastTick(
+          fresh.length > 0
+            ? { ids: fresh.map((item) => item.id), label: label ?? "the line" }
+            : undefined,
+        );
+      } else {
+        setLastTick(undefined);
+      }
+      rowHandlers.tick(ids, checked);
+    },
+  };
+  /* Offered only while all of it is still ticked, here or on another device. */
+  const tickedNow = new Set(
+    list.items.filter((item) => item.checked).map((item) => item.id),
+  );
+  const canUntick =
+    lastTick !== undefined && lastTick.ids.every((id) => tickedNow.has(id));
+
+  /*
    * The aisle in view: the last whose top has passed under the pinned bar —
    * or, scrolled to the end, the last aisle (it may never reach the bar).
    */
-  const sectionIds = railAisles.map(aisleAnchor).join(" ");
+  const sectionIds = railAisles
+    .filter((aisle) => !finished.has(aisle.id))
+    .map(aisleAnchor)
+    .join(" ");
   useEffect(() => {
     if (!aislesOn || !sectionIds) return;
     const ids = sectionIds.split(" ");
@@ -417,7 +565,12 @@ export function ShopView({
 
   const jump = useCallback((aisle: ShopAisle) => {
     const target = document.getElementById(aisleAnchor(aisle));
-    if (!target) return;
+    if (!target) {
+      /* Every line of it is ticked: show them, in the ticked list. */
+      focusNext.current = `[data-focus="ticked-${aisle.id}"]`;
+      setTickedOpen(true);
+      return;
+    }
     const top =
       target.getBoundingClientRect().top +
       window.scrollY -
@@ -439,6 +592,7 @@ export function ShopView({
   const saving = list.status === "saving";
   const finish = async () => {
     setNote(undefined);
+    setLastTick(undefined);
     let saved: number | undefined;
     if (list.holding && list.pendingCount > 0) {
       const count = held;
@@ -564,8 +718,8 @@ export function ShopView({
         {aislesOn && railAisles.length > 1 ? (
           <AisleRail
             aisles={railAisles}
-            done={doneSet}
-            current={current}
+            done={railDone}
+            current={current && finished.has(current) ? undefined : current}
             jump={jump}
           />
         ) : (
@@ -594,6 +748,21 @@ export function ShopView({
             {view.counts.items === 0
               ? "The list is empty. Add lines below, or add a recipe or a meal plan from its page."
               : "Nothing left to buy."}
+          </p>
+        )}
+        {split.ticked.length > 0 && (
+          <TickedList
+            groups={split.ticked}
+            count={ticked}
+            open={tickedOpen}
+            setOpen={setTickedOpen}
+            list={list}
+            handlers={handlers}
+          />
+        )}
+        {ticked > 0 && left === 0 && (
+          <p className="py-6 text-center text-muted-foreground">
+            Everything is ticked. Done shopping clears it from the list.
           </p>
         )}
         {folded.length > 0 && (
@@ -627,7 +796,7 @@ export function ShopView({
               </h2>
             )}
             <RowList
-              rows={aisle.rows}
+              rows={aisle.rows.filter((row) => !row.checked)}
               list={list}
               handlers={handlers}
               variant="shop"
@@ -635,7 +804,7 @@ export function ShopView({
             {aisle.onHand.length > 0 && (
               <OnHandLine rows={aisle.onHand} label={aisle.label} list={list} />
             )}
-            {aislesOn && aisle.rows.length > 0 && (
+            {aislesOn && aisle.left > 0 && (
               <Button
                 type="button"
                 variant="outline"
@@ -694,6 +863,21 @@ export function ShopView({
           <span role="status" className="sr-only">
             {note ?? (list.status === "retrying" ? sync : "")}
           </span>
+          {canUntick && !clearing && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={() => {
+                focusNext.current = '[data-focus="done-shopping"]';
+                setLastTick(undefined);
+                rowHandlers.tick(lastTick.ids, false);
+              }}
+            >
+              Undo
+              <span className="sr-only"> tick: {lastTick.label}</span>
+            </Button>
+          )}
           {/* Only inside the window: once sent, Undo would be a lie. */}
           {clearing && !list.clearSent && (
             <Button
