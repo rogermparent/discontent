@@ -449,7 +449,9 @@ test.describe("Shopping list: the walkthrough on a phone (50c) @mobile", () => {
     expect(cardBox.y).toBeLessThan(addBox.y);
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
     expect(

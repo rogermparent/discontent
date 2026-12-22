@@ -11,7 +11,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { snapshotLocator } from "../support/visual";
-import { WCAG_TAGS } from "../support/a11y";
+import { settleAnimations, WCAG_TAGS } from "../support/a11y";
 
 const SEARCH_TIMEOUT = 20_000;
 
@@ -33,6 +33,8 @@ const recipeRow = (page: Page, name: string | RegExp) =>
   });
 
 const axeClean = async (page: Page) => {
+  /* The palette fades in: its colours are read once it has. */
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 };

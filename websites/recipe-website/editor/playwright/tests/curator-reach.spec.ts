@@ -285,7 +285,9 @@ test.describe("The curator within reach @mobile", () => {
     expect(box?.width).toBeGreaterThanOrEqual(44);
     /* The row still fits the phone. */
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(0);
 
@@ -316,7 +318,9 @@ test.describe("The curator within reach @mobile", () => {
     const fit = await page.evaluate(() => {
       const row = document.querySelector("header")!.firstElementChild!;
       return {
-        page: document.documentElement.scrollWidth - window.innerWidth,
+        page:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
         row: row.scrollWidth - row.clientWidth,
       };
     });

@@ -356,7 +356,9 @@ test.describe("Cook view on a phone @mobile", () => {
     expect(overflow).toBeLessThanOrEqual(0);
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
     /* The Back/Done bar is on screen at the bottom. */

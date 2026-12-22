@@ -720,7 +720,9 @@ test.describe("Curator: waiting on you (65e)", () => {
     await open(page);
     const overflow = () =>
       page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       );
     expect(await overflow()).toBeLessThanOrEqual(0);
     /* No pane at this width. */
