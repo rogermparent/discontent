@@ -7,9 +7,10 @@ import { pageContentConfig } from "@discontent/pages-collection/controller/pageC
 import { projectContentConfig } from "@discontent/projects-collection/controller/projectContentConfig";
 import { ensureSymlink } from "fs-extra";
 import { resolve } from "path";
+import { auth, redirectToLogin } from "@/auth";
 import { readSettings } from "@/settings";
 import { portfolioContentTypes } from "../../../../../controller/contentTypes";
-import { commandAction } from "./scriptAction";
+import { runCommand } from "./runCommand";
 
 /**
  * Build the static site.
@@ -31,6 +32,14 @@ import { commandAction } from "./scriptAction";
  *    developer-only feature.
  */
 export async function buildExport() {
+  /*
+   * Signed in before anything else: a server action is a public POST, and the
+   * symlinks and the full reindex below are the owner's to start.
+   * (`runCommand` checks again; by then they would already have run.)
+   */
+  if (!(await auth())) {
+    return redirectToLogin("/export");
+  }
   const contentDirectory = getContentDirectory();
   const exportDirectory = resolve("..", "export");
 
@@ -74,7 +83,7 @@ export async function buildExport() {
   if (contactLinks?.length)
     extraEnv.SITE_CONTACT = JSON.stringify(contactLinks);
 
-  return commandAction(
+  return runCommand(
     "build",
     Object.keys(extraEnv).length > 0 ? extraEnv : undefined,
   );

@@ -18,7 +18,7 @@ Run the development server:
 pnpm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to use the app.
+Open [http://localhost:3000](http://localhost:3000) to use the app. It has no sign-in, so `dev` and `start` listen on this machine only; to open it from another device, run `pnpm exec next start -H 0.0.0.0` on a network you trust.
 
 ## Resume Data Model
 

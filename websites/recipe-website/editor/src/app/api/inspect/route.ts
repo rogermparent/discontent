@@ -9,7 +9,8 @@
  *
  * Authenticated although it writes nothing: it makes this server fetch an
  * arbitrary URL (and run yt-dlp on one), which is not a door to leave open to
- * guests the way the public reads are. A URL the SSRF guard refuses — a
+ * guests the way the public reads are. A read token's page is read by the
+ * local model or none, never the Claude API (`claudeScopeRule`). A URL the SSRF guard refuses — a
  * local or private address, or a name that resolves to one — answers 422
  * `url_refused` before a job starts (46a).
  */
@@ -23,6 +24,7 @@ import {
 import { runSpec } from "recipe-editor/controller/jobs/kinds";
 import { parseInput } from "recipe-editor/controller/curation/schema";
 import { LLM_MODES } from "recipe-editor/controller/llm/mode";
+import { claudeScopeRule } from "recipe-editor/controller/llm/taskModel";
 import { MODEL_CHOICES } from "recipe-editor/controller/llm/modelChoice";
 import { z } from "zod";
 
@@ -35,7 +37,7 @@ const InspectBodySchema = z.strictObject({
 
 export async function POST(request: Request) {
   try {
-    await requireCurationContext(request, { need: "read" });
+    const ctx = await requireCurationContext(request, { need: "read" });
     const { url, ...options } = parseInput(
       InspectBodySchema,
       await readJsonBody(request),
@@ -43,6 +45,8 @@ export async function POST(request: Request) {
     if (!URL.canParse(url)) {
       throw new ValidationError(`"${url}" is not a URL`);
     }
+    /* Spending on the Claude API needs a write token (61b Db10). */
+    const scoped = claudeScopeRule(ctx.scope, options.model);
     await assertFetchableUrl(url);
     /* A job (epic 37): the answer carries its `job` id. */
     return Response.json(
@@ -51,6 +55,7 @@ export async function POST(request: Request) {
         url,
         ...(options.llm ? { llm: options.llm } : {}),
         ...(options.model ? { model: options.model } : {}),
+        ...scoped,
       }),
     );
   } catch (error) {
