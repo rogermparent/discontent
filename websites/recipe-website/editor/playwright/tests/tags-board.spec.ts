@@ -371,7 +371,9 @@ test.describe("Tags board @mobile", () => {
 
   const sideways = (page: Page) =>
     page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
 
   test("Holidays first, a disclosure per facet, no sideways scroll", async ({

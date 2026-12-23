@@ -994,7 +994,9 @@ test.describe("Curator", () => {
     await expectHydrated(askBox(page));
     const overflow = () =>
       page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       );
     expect(await overflow()).toBeLessThanOrEqual(0);
     for (const button of await page
