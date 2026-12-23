@@ -24,11 +24,9 @@ onlyBuiltDependencies:
   - esbuild
   - lmdb
   - msgpackr-extract
-  - netlify-cli
   - sharp
   - unrs-resolver
-# unix-dgram is an optional native dependency of hot-shots (via netlify-cli).
-# Building it needs `make`, which the Playwright CI image lacks, so CI logged a
-# harmless `gyp ERR!` on every install. Nothing here uses it; skip its build.
+# workerd (via wrangler) is a prebuilt binary; its script only checks that it
+# starts, and `wrangler pages deploy` never runs it.
 ignoredBuiltDependencies:
-  - unix-dgram
+  - workerd
