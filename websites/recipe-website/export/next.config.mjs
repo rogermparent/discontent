@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { deviceSizes, imageSizes } from "./imageSizes.mjs";
 
 /*
  * 66d: this build's stamp — `RECIPE_BUILD_STAMP` when the build sets one,
@@ -49,6 +50,8 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_STAMP: process.env.RECIPE_BUILD_STAMP,
   },
+  // Fewer sizes a photo than Next's defaults: see `imageSizes.mjs`.
+  images: { deviceSizes, imageSizes },
   // lmdb is a native module read at runtime; it is not in Next's default
   // external list, so it would otherwise be bundled into the server graph.
   serverExternalPackages: ["lmdb"],

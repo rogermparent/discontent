@@ -153,7 +153,7 @@ Merged in this order (main after each): #54 `c4caa1a4`, #55 `1bd4865a`, #56 `8dd
 
 ### How it is built and served
 
-Built by the editor's Export page (Settings › Export › Build): `pnpm run build` in `export/` with `CONTENT_DIRECTORY` set, to `export/out/`. Deploy runs `netlify deploy --no-build`. `pnpm start` runs `serve out -l 3001`: a service worker works on `http://localhost:3001` on the same machine, not on `http://<host>:3001` from another device (not a secure context; d01). No `basePath`, `trailingSlash` or `assetPrefix`; the `force-static` route handlers become extensionless files (`/search/all`, `/recipes/page/N`, …).
+Built by the editor's Export page (Settings › Export › Build): `pnpm run build` in `export/` with `CONTENT_DIRECTORY` set, to `export/out/`. Deploy ran `netlify deploy --no-build` (Cloudflare Pages since 2026-12-23: [deploy-export.md](deploy-export.md)). `pnpm start` runs `serve out -l 3001`: a service worker works on `http://localhost:3001` on the same machine, not on `http://<host>:3001` from another device (not a secure context; d01). No `basePath`, `trailingSlash` or `assetPrefix`; the `force-static` route handlers become extensionless files (`/search/all`, `/recipes/page/N`, …).
 
 ### Results
 

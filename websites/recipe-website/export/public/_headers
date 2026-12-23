@@ -1,9 +1,31 @@
+# Read by Cloudflare Pages (and Netlify); `serve` ignores it.
+#
 # 66d: what a static host must not let the HTTP cache keep, so a new build
-# reaches an installed copy (Netlify reads this file; `serve` ignores it).
+# reaches an installed copy.
 /sw.js
   Cache-Control: no-cache
 /manifest.webmanifest
   Cache-Control: no-cache
 /app-version
   Cache-Control: no-cache
+  Content-Type: application/json
+
+# The data files have no extension, so a host can't tell they are JSON, and
+# doesn't compress what it can't name. Listed one by one: `/search/*` would
+# also catch the pages' own `.txt` files, which must stay text.
+/search/all
+  Content-Type: application/json
+/search/groups
+  Content-Type: application/json
+/search/ingredients
+  Content-Type: application/json
+/search/terms
+  Content-Type: application/json
+/search/term-descriptions
+  Content-Type: application/json
+/suggest/sources
+  Content-Type: application/json
+/recipes/head
+  Content-Type: application/json
+/recipes/page/*
   Content-Type: application/json

@@ -1,0 +1,94 @@
+# Publishing the static site (Cloudflare Pages)
+
+> **Durable doc for the public recipe site**, `recipes.rogermparent.dev`: the
+> static export (`websites/recipe-website/export`), published to Cloudflare
+> Pages. It was on Netlify before December 2026. The editors' own deploys are
+> in [deploy-pi.md](deploy-pi.md).
+
+## Publishing
+
+On the workstation, in the editor: **Settings › Export › Build**, then
+**Deploy**. Deploy publishes the last finished build, live. Nothing publishes
+by itself (28-D8).
+
+Build is the way to build it: it rebuilds the indexes, links the photos and
+uploads in, and bakes in the theme, the footer and the shared inventory.
+Deploy is `pnpm run deploy` in `export/` (`pnpm deploy`, without `run`, is a
+pnpm command of its own). `scripts/deploy-pages.mjs --check` looks a build
+over and sends nothing.
+
+- **Where it goes is written down**, in `~/.config/recipe-deploy/pages.env`
+  (`PAGES_DEPLOY_CONFIG` names another file): the account and the project.
+  Without that file, Deploy refuses.
+- **The credential is this site's own**: a sign-in kept beside that file, in
+  `cloudflare-login/`, or a `CLOUDFLARE_API_TOKEN` in it. The machine's usual
+  `wrangler login` and its `CLOUDFLARE_*` variables are neither used nor
+  changed: wrangler runs with that folder (with a token, an empty one) as its
+  home, and with the system keyring off, which every home would share.
+- **Deploy asks Cloudflare first**, before it sends anything: the credential
+  must work for the account in the file, and the project must exist there. A
+  token that reaches any other account is refused; a sign-in may reach more,
+  and wrangler is held to the one in the file.
+  `node scripts/deploy-pages.mjs --account` does only that, and says which
+  account and project it would use.
+- **wrangler is pinned** in `export/package.json`; nothing is fetched to
+  deploy.
+- **Every deploy names its branch**, `main`, the project's production branch.
+  The Netlify script had no `--prod`, so its Deploy button only ever made
+  drafts and never changed the live site.
+
+## Setting it up once
+
+From `websites/recipe-website/export`, sign in, then make the project:
+
+```
+node scripts/deploy-pages.mjs --login rogermparent.dev <project>
+node scripts/deploy-pages.mjs --create
+```
+
+`--login` prints an address. Open it in a private window on the same machine
+and sign in to the account that holds the domain. It then finds the account that holds the domain, writes `pages.env`, and
+says which account it is. A sign-in that can't see the domain is signed out
+again and nothing is kept. The project's name becomes its address,
+`<project>.pages.dev`.
+
+**With a token instead** (a machine nobody signs in on): in the domain's
+account, **Manage account › Account API tokens › Create token**, a custom token
+with one permission, **Account › Cloudflare Pages › Edit**. Write `pages.env`
+by hand, mode 600, with `CLOUDFLARE_ACCOUNT_ID` (on the domain's **Overview**
+page, near the bottom), `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_API_TOKEN`.
+
+Build and Deploy, and look at the project's `pages.dev` address. Then attach
+the domain, **in this order** (a CNAME alone answers 522):
+
+1. In the Cloudflare dashboard: Workers & Pages, the project, **Custom
+   domains**, add `recipes.rogermparent.dev`.
+2. If the domain's DNS is at Cloudflare it offers to change the record. If
+   not, set `recipes` at the DNS provider to a CNAME to the project's
+   `pages.dev` address.
+
+**To go back,** set the `recipes` record to what it was. To undo one bad
+deploy, use the project's **Deployments** › an older one › **Rollback**.
+
+## What Pages does differently
+
+- **20,000 files a site** on the free plan, and 25 MiB a file. Deploy counts
+  first and refuses, naming what is too large. A recipe comes to about 11
+  files: five for the page (Next's `.html`, `.txt` and three prefetch files),
+  five photo widths and the original.
+- **So photos have five widths here,** not Next's eleven
+  (`export/imageSizes.mjs`), and Build's last step (`scripts/trim-images.mjs`)
+  leaves the editor's other widths and deleted recipes' photos out of `out/`.
+  It only touches the build's copy, never the content's `transformed-images/`.
+- **Clean URLs and the 404 page work as they are**: `/recipe/x` serves
+  `recipe/x.html`, `/recipe/x.html` and `/recipes/` redirect to the clean
+  address, and `404.html` answers the rest with a 404.
+- **`public/_headers` is read by both hosts.** It also names the JSON data
+  files, which have no extension. Never widen those rules to `/search/*`:
+  Next's prefetch files under it must stay `text/plain`.
+- **Cloudflare answers a video's range request with the whole file** (a 200).
+  Safari may refuse to play an uploaded `.mp4` because of it. YouTube and
+  Vimeo embeds are unaffected.
+
+If the site outgrows 20,000 files, the next step is the photos on R2, or a
+paid plan's 100,000.
