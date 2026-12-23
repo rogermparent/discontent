@@ -258,9 +258,13 @@ export async function RecipeView({
                       </div>
                     )}
                     <div className="flex-1 max-w-xl mx-auto lg:mx-0 print:max-w-full">
-                      <div className="flex flex-row items-start justify-between mt-4 mb-6">
-                        <h1 className="text-3xl font-bold mr-4">{name}</h1>
-                        <div className="flex flex-row items-center gap-2 print:hidden">
+                      {/* The buttons drop below a name whose longest word
+                          leaves them no room (`basis` is that word). */}
+                      <div className="flex flex-row flex-wrap items-start justify-between gap-y-2 mt-4 mb-6">
+                        <h1 className="min-w-0 shrink grow basis-[min-content] text-3xl font-bold break-words mr-4">
+                          {name}
+                        </h1>
+                        <div className="ml-auto flex flex-row items-center gap-2 print:hidden">
                           {/* 65h: the screen stays on while cooking from
                               the page, where the browser can. First in the
                               row: it appears after hydration, and Cook view

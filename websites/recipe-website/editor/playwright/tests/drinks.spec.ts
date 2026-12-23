@@ -542,7 +542,9 @@ test.describe("Drinks @mobile", () => {
     ).toHaveAttribute("aria-current", "page");
     expect(
       await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
 

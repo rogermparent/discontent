@@ -621,7 +621,9 @@ test.describe("Meal plan: cook through it @mobile", () => {
     await expect(page.getByTestId("plan-make-ahead")).toBeVisible();
 
     const sideways = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(sideways).toBeLessThanOrEqual(0);
   });
@@ -978,7 +980,9 @@ test.describe("Meal plan: the run sheet on a phone @mobile", () => {
     await expect(baking.getByRole("listitem").nth(3)).toContainText("not set");
 
     const sideways = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
     );
     expect(sideways).toBeLessThanOrEqual(0);
   });
