@@ -10,8 +10,9 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 🟡 70b, one window, is **built** and in review as PR #103 (not
-merged, not deployed). 70a is merged (#87, `3deac662`). 70c is next.
+**Now:** 🟡 70c, resume, is **built** and in review (not merged, not
+deployed). 70a (#87, `3deac662`) and 70b (#103, `90f0da79`) are merged and on
+both machines. 70d, drafts, is next.
 
 ## The ask
 
@@ -86,8 +87,8 @@ point."
 | Phase | Branch                  | Status | What                                                                                                                                                                                                                                                                            |
 | ----- | ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 70a   | `claude/70-shell`       | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
-| 70b   | `claude/70b-one-window` | 🟡     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
-| 70c   |                         | 📝     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
+| 70b   | `claude/70b-one-window` | ✅     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
+| 70c   | `claude/70c-resume`     | 🟡     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
 | 70d   |                         | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
 | 70e   |                         | 📝     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
 | 70f   |                         | 📝     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
@@ -684,6 +685,95 @@ private headless Sway (its own `XDG_RUNTIME_DIR` and `HOME`), 2026-12-22.
    is it only marked urgent?
 4. ⌘K (Ctrl+K), Open in new window: a second window that stays.
 5. On the phone, share a link while a recipe is open: the import opens.
+
+**Checked (Roger, 2026-12-22, workstation, after the deploy):** all five as
+expected. The icon with the app open on another workspace opens no window and
+doesn't bring its workspace forward: that is Sway's, and Roger's launcher
+already lists open windows, so no helper (declined; don't offer it again).
+
+## 70c — Resume
+
+### What was built
+
+In `editor/src/pwa/shell/`, framework-free:
+
+- `pages.ts`: every history entry has a **place**, its scroll and what the
+  page kept. A page left behind takes its place with it, and a switch or a
+  resume gives it back.
+- `session.ts`: the saved session, `recipe-shell:session:v1` in
+  `localStorage`: `{owner, by, active, pages: [{id, url, title, place}],
+wide}`. Saved as things change (at most every 300 ms), on hidden and on
+  `pagehide`, so a power cut costs a moment.
+- `scroll.ts`: holds a position while the page is still growing, until it has
+  stood for 400 ms or the reader takes over.
+- `shell.ts`: from the icon the start page is replaced by the page you were
+  on. An address of its own (a shortcut, a share) opens in front of the saved
+  pages. A script before first paint keeps the start page out of sight on
+  the way, three seconds at most.
+
+For the pages, in `common/`, which knows nothing of the shell:
+
+- `context/PageKeeper.tsx`: `useKeptState(name, value, restore, {forMs})`.
+  Without a shell (a browser tab, the export) it does nothing.
+- The cook view (open, step, ticks) and the recipe's scale, 12 hours (D5);
+  the curator's ask, Build it panel and picks; the shopping walkthrough's
+  card and answers, 12 hours; the search box, per page.
+- **Kitchen timers are above the pages** in the editor (`KitchenTimers`):
+  they run on across pages, in a tray on each that links back to the recipe,
+  and come back with the session.
+
+### Decisions
+
+- **Dc1: only the window with the app's lock writes the session.** Explicit
+  windows keep their own pages while they live (D4a), and closing one leaves
+  nothing. 70g's layouts add to this record; its pages are the views.
+- **Dc2: the start page is never one of your pages** when it was only passed
+  through, and Back doesn't return to it.
+- **Dc3: what a page keeps goes with it across its own addresses**
+  (`/curator` to `?run=`): it stays mounted. Two open pages at one path are
+  told apart by mounting the page anew on a switch between them.
+- **Dc4: timers in a browser tab outlive their page too**, but are not kept.
+  A page with a timer no longer holds a launch back (Db2): leaving it loses
+  nothing now. Forms and the curator still do, until 70d.
+- **Dc5: a timer that ended or was paused over 12 hours ago is dropped;** one
+  that ended while the app was closed says Done as it opens.
+- **Dc6: a guest's session is kept too.** Signing in keeps it, signing out
+  clears it in every window (a `storage` event tells the others), and another
+  person's is never shown (D8). A sign-in that only **ran out** is not a
+  sign-out: the saved session waits, unwritten, for the same person.
+- **Dc7: without the Navigation API** (an older Safari or Firefox) a page has
+  one place, not one per entry, and Back's scroll stays the browser's.
+- The version is in the key, so an older build never overwrites a newer
+  record.
+
+### Results: the real installed app
+
+Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
+2026-12-22. The window was closed by the window manager each time.
+
+| What                               | Result                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------- |
+| The icon, a recipe scrolled to 300 | The recipe at 300, the other pages in the list, one history entry; about 1.7 s in all. |
+| The icon, the cook view at step 2  | The cook view, step 2.                                                                 |
+| A shortcut                         | Its page in front, the saved ones behind.                                              |
+
+### Traps
+
+- **A page can't tell its own first state from a change** unless it is told:
+  `useKeptState` never writes the state a page starts with, or it would
+  overwrite what it is about to restore. State an address sets on mount
+  (`?scale=`) must be left out of the kept value for the same reason.
+- **Next keeps a page mounted across its search params**, and gives it the new
+  ones in the same commit as the `pushState`, or after a traverse's
+  `currententrychange`. A switch between two pages at one path would let the
+  first write its state into the second's place, so what is mounted can't
+  write from the moment the entry moves until the page is mounted anew.
+- **Next scrolls a pushed page to its top as the page mounts**, so the scroll
+  is put back in a layout effect rendered after the page, then held.
+- **A push notification for a timer asks the window in front**, whatever page
+  it shows, now that the timer isn't the page's.
+- **The worker's offline page is one copy for everyone**: it can't say who is
+  signed in, so the shell takes the session it had.
 
 ## 70g — Views and layouts
 

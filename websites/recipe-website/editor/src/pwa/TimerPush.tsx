@@ -5,7 +5,10 @@ import {
   TimerEventsContext,
   type TimerEvents,
 } from "recipe-website-common/components/View/Timers";
-import type { KitchenTimer } from "recipe-website-common/util/kitchenTimers";
+import {
+  timerKey,
+  type KitchenTimer,
+} from "recipe-website-common/util/kitchenTimers";
 import {
   allowPushTestSeam,
   cancelTimerPush,
@@ -22,9 +25,10 @@ import {
  * browser is asked at each start and stop) sends nothing.
  *
  * The timer's link is the page it was started on, the cook view for a
- * recipe (`/recipe/<slug>?cook=1`). The service worker asks a page in front
- * whether it still holds a timer ("timer-ringing?") before it shows one:
- * the page's own alarm rings then, so nothing is doubled.
+ * recipe (`/recipe/<slug>?cook=1`). The service worker asks a window in
+ * front whether it still holds a timer ("timer-ringing?") before it shows
+ * one: the window's own alarm rings then, whichever page it is on (70c), so
+ * nothing is doubled.
  */
 export function TimerPush({
   children,
@@ -35,8 +39,6 @@ export function TimerPush({
   testSeam?: boolean;
 }) {
   allowPushTestSeam(testSeam);
-  /* Where each started timer rings: its page, as it was started. */
-  const pages = useRef(new Map<string, string>());
   const attached = useRef(new Set<() => readonly KitchenTimer[]>());
   /* One call at a time, in order: a quick start-then-pause never lands reversed. */
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -50,16 +52,14 @@ export function TimerPush({
         .then((found) => (found ? task(found) : undefined))
         .catch(() => undefined);
     };
-    const pageOf = (): string => {
-      const { pathname } = window.location;
+    const pageOf = (pathname = window.location.pathname): string => {
       return /^\/recipe\/[^/]+\/?$/.test(pathname)
         ? `${pathname.replace(/\/$/, "")}?cook=1`
         : pathname;
     };
     return {
-      started({ id, label, endsAt, recipe }) {
-        const url = pageOf();
-        pages.current.set(id, url);
+      started({ id, label, endsAt, recipe, page }) {
+        const url = pageOf(page);
         inTurn((found) =>
           scheduleTimerPush(found, {
             timer: id,
@@ -71,9 +71,8 @@ export function TimerPush({
           }),
         );
       },
-      stopped(id) {
-        const url = pages.current.get(id) ?? pageOf();
-        pages.current.delete(id);
+      stopped(id, page) {
+        const url = pageOf(page);
         inTurn((found) => cancelTimerPush(found, { timer: id, url }));
       },
       attach(timers) {
@@ -96,24 +95,23 @@ export function TimerPush({
       if (data?.type !== "timer-ringing?") return;
       const port = event.ports?.[0];
       if (!port) return;
-      let samePage = false;
+      let page: string | undefined;
       try {
-        samePage =
-          typeof data.url === "string" &&
-          new URL(data.url, window.location.origin).pathname ===
-            window.location.pathname;
+        if (typeof data.url === "string") {
+          page = new URL(data.url, window.location.origin).pathname;
+        }
       } catch {
-        samePage = false;
+        /* No page: no timer of ours. */
       }
-      const ringing =
-        samePage &&
-        [...attached.current].some((timers) =>
-          timers().some(
-            (timer) =>
-              timer.id === data.timer &&
-              (timer.status === "running" || timer.status === "done"),
-          ),
-        );
+      const key =
+        page && typeof data.timer === "string" && timerKey(page, data.timer);
+      const ringing = [...attached.current].some((timers) =>
+        timers().some(
+          (timer) =>
+            timer.id === key &&
+            (timer.status === "running" || timer.status === "done"),
+        ),
+      );
       port.postMessage({ ringing });
     };
     container.addEventListener("message", onMessage);
