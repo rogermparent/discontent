@@ -438,10 +438,9 @@ export function runShards(result, weights, { pr = false } = {}) {
 }
 
 /**
- * 68 t17: a `Ship: ready` line, by the ship runner's own rule
- * (`parseShipLines` in its `ship-runner-core.mjs`): the whole line, any
- * case, spaces around the colon and at either end allowed, CRLF or LF.
- * "Ship: ready now" or a `Ship-Gate:` line is not one.
+ * 68 t17: a `Ship: ready` line, by the ship runner's own rule: the whole
+ * line, any case, spaces around the colon and at either end allowed, CRLF
+ * or LF. "Ship: ready now" or a `Ship-Gate:` line is not one.
  */
 export const SHIP_READY = /^\s*Ship\s*:\s*ready\s*$/i;
 

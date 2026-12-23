@@ -591,7 +591,7 @@ What it means for the build:
 
 ### Gates
 
-All in CI on PR #87 (the heavy slot was busy with other projects):
+All in CI on PR #87 (the heavy slot was busy):
 
 - Vitest: `test/shellSpike.test.ts` (11 since item e: only the gated
   routes import the spike, the views layout is gated, the server functions

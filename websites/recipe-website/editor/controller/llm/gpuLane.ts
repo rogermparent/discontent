@@ -9,8 +9,8 @@
  * import it from there.
  *
  * **What counts (63e review).** The lane is not one process: a long-lived
- * driver (`node …/parakeet-stitch.mjs`, comm `node`) spawns `parakeet-cli`
- * once per chunk, so the comm `parakeet-cli` alone reads the gaps between
+ * driver (its script's name holds `parakeet`, its comm is `node`) spawns
+ * `parakeet-cli` once per chunk, so the comm `parakeet-cli` alone reads the gaps between
  * chunks as idle. The default signature is therefore the command line:
  * any process whose `/proc/<pid>/cmdline` names `parakeet`
  * (`DEFAULT_LANE_CMDLINE`) — or whose comm is `parakeet-cli`.
