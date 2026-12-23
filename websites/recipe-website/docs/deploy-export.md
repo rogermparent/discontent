@@ -2,8 +2,8 @@
 
 > **Durable doc for the public recipe site**, `recipes.rogermparent.dev`: the
 > static export (`websites/recipe-website/export`), published to Cloudflare
-> Pages since 2026-12-23. It was on Netlify before. The editors' own deploys
-> are in [deploy-pi.md](deploy-pi.md).
+> Pages. It was on Netlify before December 2026. The editors' own deploys are
+> in [deploy-pi.md](deploy-pi.md).
 
 ## Publishing
 
@@ -17,9 +17,14 @@ Deploy is `pnpm run deploy` in `export/` (`pnpm deploy`, without `run`, is a
 pnpm command of its own). `scripts/deploy-pages.mjs --check` looks a build
 over and sends nothing.
 
-- **The project** is `rogermparent-recipes`, or `CLOUDFLARE_PAGES_PROJECT`.
-- **The credential** is wrangler's: a `wrangler login` on the machine, or
-  `CLOUDFLARE_API_TOKEN`. With several accounts, set `CLOUDFLARE_ACCOUNT_ID`.
+- **Where it goes is written down**, in `~/.config/recipe-deploy/pages.env`
+  (below; `PAGES_DEPLOY_CONFIG` names another file). Without that file, Deploy
+  refuses. It never uses a `wrangler login` or a `CLOUDFLARE_*` variable of the
+  machine's: wrangler runs with the file's token and an empty home folder.
+- **Deploy asks Cloudflare first**, before it sends anything: the token must
+  work for the account in the file and for no other, and the project must exist
+  there. `node scripts/deploy-pages.mjs --account` does only that, and says
+  which account and project it would use.
 - **wrangler is pinned** in `export/package.json`; nothing is fetched to
   deploy.
 - **Every deploy names its branch**, `main`, the project's production branch.
@@ -28,15 +33,28 @@ over and sends nothing.
 
 ## Setting it up once
 
-From `websites/recipe-website/export`:
+1. In the Cloudflare dashboard, open the domain. Its **Overview** page has the
+   **Account ID**, near the bottom under API. Taking it from there makes sure
+   the site goes to the account that holds the domain.
+2. In the same account: **Manage account › Account API tokens › Create token**,
+   a custom token with one permission, **Account › Cloudflare Pages › Edit**.
+   An account token (not one from your profile) can only reach its own account.
+3. On the workstation, `~/.config/recipe-deploy/pages.env`, mode 600:
 
-```
-pnpm exec wrangler whoami
-pnpm exec wrangler pages project create rogermparent-recipes --production-branch main --force
-```
+   ```
+   CLOUDFLARE_ACCOUNT_ID=…
+   CLOUDFLARE_API_TOKEN=…
+   CLOUDFLARE_PAGES_PROJECT=…
+   ```
 
-`--force` matters when a coding agent runs this: without it, wrangler 4 makes
-a Worker in place of a new Pages project.
+   The project's name becomes its address, `<name>.pages.dev`.
+
+4. From `websites/recipe-website/export`, look, then make the project:
+
+   ```
+   node scripts/deploy-pages.mjs --account
+   node scripts/deploy-pages.mjs --create
+   ```
 
 Build and Deploy, and look at the project's `pages.dev` address. Then attach
 the domain, **in this order** (a CNAME alone answers 522):

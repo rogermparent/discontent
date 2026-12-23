@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,8 +12,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  checkAccount,
   checkBuild,
+  createArgs,
   deployArgs,
+  readConfig,
+  wranglerEnv,
 } from "../websites/recipe-website/export/scripts/deploy-pages.mjs";
 import { trimImages } from "../websites/recipe-website/export/scripts/trim-images.mjs";
 import { TEST_BUILD_MARKER } from "../websites/recipe-website/editor/src/app/(editor)/(settings)/export/testBuild";
@@ -93,7 +98,125 @@ describe("checkBuild", () => {
   });
 });
 
+describe("readConfig", () => {
+  const ID = "0123456789abcdef0123456789abcdef";
+  const write = (text: string, mode = 0o600) => {
+    const file = path.join(root, "pages.env");
+    writeFileSync(file, text);
+    chmodSync(file, mode);
+    return file;
+  };
+
+  it("reads the account, the token and the project", () => {
+    const file = write(
+      `# comment\nCLOUDFLARE_ACCOUNT_ID=${ID}\nCLOUDFLARE_API_TOKEN="t=1"\nCLOUDFLARE_PAGES_PROJECT = site\n`,
+    );
+    expect(readConfig(file)).toEqual({
+      accountId: ID,
+      token: "t=1",
+      project: "site",
+      problems: [],
+    });
+  });
+
+  it("refuses a missing file, a missing value and a readable file", () => {
+    expect(readConfig(path.join(root, "none")).problems[0]).toMatch(/missing/);
+    const { problems } = readConfig(
+      write("CLOUDFLARE_ACCOUNT_ID=me\nCLOUDFLARE_API_TOKEN=secret\n", 0o644),
+    );
+    expect(problems.join("\n")).toMatch(/chmod 600/);
+    expect(problems.join("\n")).toMatch(/no CLOUDFLARE_PAGES_PROJECT/);
+    expect(problems.join("\n")).toMatch(/not an account ID/);
+    expect(problems.join("\n")).not.toMatch(/secret/);
+  });
+});
+
+describe("checkAccount", () => {
+  const config = { accountId: "a".repeat(32), token: "t", project: "site" };
+  const base = `/accounts/${config.accountId}/pages/projects`;
+  /** Cloudflare, answering by path; a path not listed is refused. */
+  const cloudflare = (answers: Record<string, object>) =>
+    (async (url: string) => {
+      const body = answers[url.split("/client/v4")[1]];
+      return {
+        ok: Boolean(body && !("errors" in body)),
+        json: async () => ({ success: !("errors" in (body ?? {})), ...body }),
+      };
+    }) as unknown as typeof fetch;
+
+  it("names the account and the project it found", async () => {
+    const result = await checkAccount(
+      config,
+      cloudflare({
+        [base]: { result: [] },
+        "/accounts": { result: [{ id: config.accountId, name: "Mine" }] },
+        [`${base}/site`]: { result: { subdomain: "site.pages.dev" } },
+      }),
+    );
+    expect(result).toEqual({
+      name: "Mine",
+      exists: true,
+      address: "site.pages.dev",
+      problems: [],
+    });
+  });
+
+  it("goes on without a project, or a name it may not read", async () => {
+    const result = await checkAccount(
+      config,
+      cloudflare({
+        [base]: { result: [] },
+        [`${base}/site`]: { errors: [{ code: 8000007 }] },
+      }),
+    );
+    expect(result).toMatchObject({ exists: false, problems: [] });
+  });
+
+  it("refuses a token the account doesn't take, or that reaches another", async () => {
+    expect((await checkAccount(config, cloudflare({}))).problems[0]).toMatch(
+      /refused the token/,
+    );
+    const wide = cloudflare({
+      [base]: { result: [] },
+      "/accounts": {
+        result: [{ id: config.accountId }, { id: "b".repeat(32) }],
+      },
+    });
+    expect((await checkAccount(config, wide)).problems[0]).toMatch(
+      /other accounts/,
+    );
+  });
+});
+
 describe("the deploy", () => {
+  it("gives wrangler the file's account and nothing of the machine's", () => {
+    const env = wranglerEnv({ accountId: "id", token: "t" }, "/tmp/empty", {
+      PATH: "/bin",
+      HOME: "/home/me",
+      XDG_CONFIG_HOME: "/home/me/.config",
+      CLOUDFLARE_API_TOKEN: "other",
+      CLOUDFLARE_API_KEY: "other",
+      CF_API_TOKEN: "other",
+      WRANGLER_HOME: "/home/me/.wrangler",
+    });
+    expect(env).toEqual({
+      PATH: "/bin",
+      HOME: "/tmp/empty",
+      XDG_CONFIG_HOME: "/tmp/empty/.config",
+      WRANGLER_CACHE_DIR: "/tmp/empty/cache",
+      WRANGLER_SEND_METRICS: "false",
+      CLOUDFLARE_ACCOUNT_ID: "id",
+      CLOUDFLARE_API_TOKEN: "t",
+    });
+  });
+
+  it("makes a Pages project, never a Worker", () => {
+    expect(createArgs("site")).toEqual([
+      ...["pages", "project", "create", "site"],
+      ...["--production-branch", "main", "--force"],
+    ]);
+  });
+
   it("is always the production branch of a Pages project", () => {
     const args = deployArgs("/x/out", "site");
     expect(args.slice(0, 7)).toEqual([
