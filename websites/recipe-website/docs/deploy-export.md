@@ -18,13 +18,19 @@ pnpm command of its own). `scripts/deploy-pages.mjs --check` looks a build
 over and sends nothing.
 
 - **Where it goes is written down**, in `~/.config/recipe-deploy/pages.env`
-  (below; `PAGES_DEPLOY_CONFIG` names another file). Without that file, Deploy
-  refuses. It never uses a `wrangler login` or a `CLOUDFLARE_*` variable of the
-  machine's: wrangler runs with the file's token and an empty home folder.
-- **Deploy asks Cloudflare first**, before it sends anything: the token must
-  work for the account in the file and for no other, and the project must exist
-  there. `node scripts/deploy-pages.mjs --account` does only that, and says
-  which account and project it would use.
+  (`PAGES_DEPLOY_CONFIG` names another file): the account and the project.
+  Without that file, Deploy refuses.
+- **The credential is this site's own**: a sign-in kept beside that file, in
+  `cloudflare-login/`, or a `CLOUDFLARE_API_TOKEN` in it. The machine's usual
+  `wrangler login` and its `CLOUDFLARE_*` variables are neither used nor
+  changed: wrangler runs with that folder (with a token, an empty one) as its
+  home, and with the system keyring off, which every home would share.
+- **Deploy asks Cloudflare first**, before it sends anything: the credential
+  must work for the account in the file, and the project must exist there. A
+  token that reaches any other account is refused; a sign-in may reach more,
+  and wrangler is held to the one in the file.
+  `node scripts/deploy-pages.mjs --account` does only that, and says which
+  account and project it would use.
 - **wrangler is pinned** in `export/package.json`; nothing is fetched to
   deploy.
 - **Every deploy names its branch**, `main`, the project's production branch.
@@ -33,28 +39,24 @@ over and sends nothing.
 
 ## Setting it up once
 
-1. In the Cloudflare dashboard, open the domain. Its **Overview** page has the
-   **Account ID**, near the bottom under API. Taking it from there makes sure
-   the site goes to the account that holds the domain.
-2. In the same account: **Manage account › Account API tokens › Create token**,
-   a custom token with one permission, **Account › Cloudflare Pages › Edit**.
-   An account token (not one from your profile) can only reach its own account.
-3. On the workstation, `~/.config/recipe-deploy/pages.env`, mode 600:
+From `websites/recipe-website/export`, sign in, then make the project:
 
-   ```
-   CLOUDFLARE_ACCOUNT_ID=…
-   CLOUDFLARE_API_TOKEN=…
-   CLOUDFLARE_PAGES_PROJECT=…
-   ```
+```
+node scripts/deploy-pages.mjs --login rogermparent.dev <project>
+node scripts/deploy-pages.mjs --create
+```
 
-   The project's name becomes its address, `<name>.pages.dev`.
+`--login` prints an address. Open it in a private window on the same machine
+and sign in to the account that holds the domain. It then finds the account that holds the domain, writes `pages.env`, and
+says which account it is. A sign-in that can't see the domain is signed out
+again and nothing is kept. The project's name becomes its address,
+`<project>.pages.dev`.
 
-4. From `websites/recipe-website/export`, look, then make the project:
-
-   ```
-   node scripts/deploy-pages.mjs --account
-   node scripts/deploy-pages.mjs --create
-   ```
+**With a token instead** (a machine nobody signs in on): in the domain's
+account, **Manage account › Account API tokens › Create token**, a custom token
+with one permission, **Account › Cloudflare Pages › Edit**. Write `pages.env`
+by hand, mode 600, with `CLOUDFLARE_ACCOUNT_ID` (on the domain's **Overview**
+page, near the bottom), `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_API_TOKEN`.
 
 Build and Deploy, and look at the project's `pages.dev` address. Then attach
 the domain, **in this order** (a CNAME alone answers 522):

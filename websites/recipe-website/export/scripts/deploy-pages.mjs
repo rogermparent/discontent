@@ -7,31 +7,34 @@
  *   node scripts/deploy-pages.mjs --account   say which account and project a
  *                                             deploy would use; changes nothing
  *   node scripts/deploy-pages.mjs --create    make the project, once
+ *   node scripts/deploy-pages.mjs --login <domain> <project>
+ *                                             sign in for this site, once
  *
- * Where it goes is written down, never guessed: the account, the project and
- * a token for them come from a file outside the repository
- * (docs/deploy-export.md). Without it nothing runs, and a `wrangler login` or
- * `CLOUDFLARE_*` variable the machine happens to have is not used.
+ * Where it goes is written down, never guessed: the account and the project
+ * come from a file outside the repository (docs/deploy-export.md), and the
+ * credential is this site's own, a sign-in kept beside that file or a token
+ * in it. Without them nothing runs. The machine's usual `wrangler login` and
+ * its `CLOUDFLARE_*` variables are neither used nor changed.
  */
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://api.cloudflare.com/client/v4";
-const CONFIG_KEYS = [
-  "CLOUDFLARE_ACCOUNT_ID",
-  "CLOUDFLARE_API_TOKEN",
-  "CLOUDFLARE_PAGES_PROJECT",
-];
+/** All a sign-in for this site may do: see the account and domain, publish. */
+const LOGIN_SCOPES = ["account:read", "user:read", "zone:read", "pages:write"];
 /** The production branch the project is created with, so a deploy is live. */
 const PRODUCTION_BRANCH = "main";
 /** Pages' limits: files a site on the free plan, and bytes a file. */
@@ -89,6 +92,17 @@ export function configPath(env = process.env) {
   );
 }
 
+/** The home folder of this site's own sign-in, beside the settings file. */
+export function loginHome(file) {
+  return join(dirname(file), "cloudflare-login");
+}
+
+function hasLogin(file) {
+  return existsSync(
+    join(loginHome(file), ".config", ".wrangler", "config", "default.toml"),
+  );
+}
+
 /** The deploy settings, or why they can't be used. Never prints a value. */
 export function readConfig(file) {
   if (!existsSync(file)) {
@@ -103,8 +117,11 @@ export function readConfig(file) {
     const [, key, value] = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line) ?? [];
     if (key) values[key] = value.replace(/^(["'])(.*)\1$/, "$2");
   }
-  for (const key of CONFIG_KEYS) {
+  for (const key of ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_PAGES_PROJECT"]) {
     if (!values[key]) problems.push(`${file} has no ${key}.`);
+  }
+  if (!values.CLOUDFLARE_API_TOKEN && !hasLogin(file)) {
+    problems.push("Not signed in for this site. Run this with --login.");
   }
   if (
     values.CLOUDFLARE_ACCOUNT_ID &&
@@ -120,29 +137,37 @@ export function readConfig(file) {
   };
 }
 
-/**
- * Asks Cloudflare what the token can reach, before anything is made or sent:
- * it must work for the account in the file and for no other one.
- */
-export async function checkAccount(
-  { accountId, token, project },
-  request = fetch,
-) {
-  const get = async (path) => {
+function cloudflare(token, request) {
+  return async (path) => {
     const response = await request(`${API}${path}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const body = await response.json().catch(() => ({}));
     return { ok: response.ok && body.success === true, ...body };
   };
+}
+
+/**
+ * Asks Cloudflare what the credential can reach, before anything is made or
+ * sent. It must work for the account in the file. A token must work for no
+ * other one; a sign-in reaches all its person's accounts, so any others are
+ * counted, and wrangler is held to the one in the file.
+ */
+export async function checkAccount(
+  { accountId, token, project, signedIn = false },
+  request = fetch,
+) {
+  const get = cloudflare(token, request);
   const account = `the account ending ${accountId.slice(-4)}`;
   const projects = await get(`/accounts/${accountId}/pages/projects`);
   if (!projects.ok) {
-    return { problems: [`Cloudflare refused the token for ${account}.`] };
+    const what = signedIn ? "sign-in" : "token";
+    return { problems: [`Cloudflare refused the ${what} for ${account}.`] };
   }
   const reachable = await get("/accounts");
   const accounts = reachable.ok ? (reachable.result ?? []) : [];
-  if (accounts.some(({ id }) => id !== accountId)) {
+  const others = accounts.filter(({ id }) => id !== accountId).length;
+  if (others > 0 && !signedIn) {
     return {
       problems: [
         `The token also reaches other accounts. Make one for ${account} alone.`,
@@ -155,16 +180,28 @@ export async function checkAccount(
     return { problems: [`Cloudflare could not look up project ${project}.`] };
   }
   return {
-    name: accounts[0]?.name,
+    name: accounts.find(({ id }) => id === accountId)?.name,
+    others,
     exists: found.ok,
     address: found.result?.subdomain,
     problems: [],
   };
 }
 
+/** The one account that holds `domain`, among those the token can see. */
+export async function accountOf(domain, token, request = fetch) {
+  const zones = await cloudflare(
+    token,
+    request,
+  )(`/zones?name=${encodeURIComponent(domain)}`);
+  const ids = (zones.ok ? zones.result : []).map(({ account }) => account.id);
+  return new Set(ids).size === 1 ? ids[0] : undefined;
+}
+
 /**
- * The environment wrangler runs in: this file's account and token, and a home
- * of its own, so it finds no login, saved account or `.env` of the machine's.
+ * The environment wrangler runs in: this file's account and credential, and a
+ * home of its own, so it finds no login, saved account or `.env` of the
+ * machine's. The system keyring is off because it is shared by every home.
  */
 export function wranglerEnv({ accountId, token }, home, env = process.env) {
   const clean = Object.fromEntries(
@@ -178,8 +215,9 @@ export function wranglerEnv({ accountId, token }, home, env = process.env) {
     XDG_CONFIG_HOME: join(home, ".config"),
     WRANGLER_CACHE_DIR: join(home, "cache"),
     WRANGLER_SEND_METRICS: "false",
-    CLOUDFLARE_ACCOUNT_ID: accountId,
-    CLOUDFLARE_API_TOKEN: token,
+    CLOUDFLARE_AUTH_USE_KEYRING: "false",
+    ...(accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : {}),
+    ...(token ? { CLOUDFLARE_API_TOKEN: token } : {}),
   };
 }
 
@@ -206,19 +244,91 @@ export function createArgs(project) {
   ];
 }
 
-function runWrangler(root, args, config) {
-  const home = mkdtempSync(join(tmpdir(), "pages-deploy-"));
+/*
+ * `--browser=false`: it prints the address instead of opening it, so the
+ * window it is opened in can be chosen.
+ */
+export function loginArgs() {
+  return ["login", "--browser=false", "--scopes", ...LOGIN_SCOPES];
+}
+
+/**
+ * Runs wrangler in `config.home`, the sign-in's folder, or with a token in an
+ * empty one made for the run. `quiet` returns what it printed.
+ */
+function runWrangler(args, config, { quiet = false } = {}) {
+  const home = config.home ?? mkdtempSync(join(tmpdir(), "pages-deploy-"));
   try {
-    const { status, error } = spawnSync(
-      join(root, "node_modules", ".bin", "wrangler"),
+    const { status, error, stdout } = spawnSync(
+      join(ROOT, "node_modules", ".bin", "wrangler"),
       args,
-      { cwd: home, stdio: "inherit", env: wranglerEnv(config, home) },
+      {
+        cwd: home,
+        encoding: "utf8",
+        stdio: quiet ? ["ignore", "pipe", "ignore"] : "inherit",
+        env: wranglerEnv(config, home),
+      },
     );
     if (error) console.error(error.message);
-    return status ?? 1;
+    return { status: status ?? 1, stdout };
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    if (!config.home) rmSync(home, { recursive: true, force: true });
   }
+}
+
+/** The sign-in's current token, renewed by wrangler when it has run out. */
+function signInToken(home) {
+  const { stdout } = runWrangler(
+    ["auth", "token", "--json"],
+    { home },
+    {
+      quiet: true,
+    },
+  );
+  try {
+    const { type, token } = JSON.parse(stdout);
+    return type === "oauth" ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `--login`: signs in to a folder of this site's own, finds the account that
+ * holds the domain and writes it down. A sign-in that can't see the domain is
+ * signed out again and nothing is kept.
+ */
+export async function signIn(
+  { file, domain, project },
+  { run = runWrangler, tokenOf = signInToken, request = fetch } = {},
+) {
+  if (!domain || !/^[a-z0-9][a-z0-9-]*$/.test(project ?? "")) {
+    return ["Use: --login <domain> <project>"];
+  }
+  const written = existsSync(file) ? readConfig(file) : undefined;
+  const home = loginHome(file);
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (run(loginArgs(), { home }).status !== 0) return ["Not signed in."];
+  const token = tokenOf(home);
+  const accountId = token && (await accountOf(domain, token, request));
+  if (!accountId || (written && written.accountId !== accountId)) {
+    run(["logout"], { home });
+    rmSync(home, { recursive: true, force: true });
+    return [
+      accountId
+        ? `${file} names another account than the one with ${domain}.`
+        : `This sign-in's accounts don't hold ${domain}.`,
+      "Signed out again.",
+    ];
+  }
+  if (!written) {
+    writeFileSync(
+      file,
+      `CLOUDFLARE_ACCOUNT_ID=${accountId}\nCLOUDFLARE_PAGES_PROJECT=${project}\n`,
+      { mode: 0o600 },
+    );
+  }
+  return [];
 }
 
 function refuse(problems) {
@@ -227,9 +337,9 @@ function refuse(problems) {
 }
 
 async function main(flags) {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const out = join(root, "out");
-  const wantsAccount = flags.includes("--account");
+  const out = join(ROOT, "out");
+  const wantsLogin = flags[0] === "--login";
+  const wantsAccount = wantsLogin || flags.includes("--account");
   const wantsCreate = flags.includes("--create");
 
   if (!wantsAccount && !wantsCreate) {
@@ -239,14 +349,27 @@ async function main(flags) {
     if (flags.includes("--check")) return 0;
   }
 
-  const config = readConfig(configPath());
+  const file = configPath();
+  if (wantsLogin) {
+    const [, domain, project] = flags;
+    const problems = await signIn({ file, domain, project });
+    if (problems.length > 0) return refuse(problems);
+  }
+  const config = readConfig(file);
   if (config.problems.length > 0) return refuse(config.problems);
-  const account = await checkAccount(config);
+  const signedIn = !config.token;
+  if (signedIn) config.home = loginHome(file);
+  const token = config.token ?? signInToken(config.home);
+  if (!token) return refuse(["The sign-in has run out. Run --login again."]);
+  const account = await checkAccount({ ...config, token, signedIn });
   if (account.problems.length > 0) return refuse(account.problems);
   console.log(
     `Cloudflare account: ${account.name ?? "(name not shown)"}, ID ending ` +
       `${config.accountId.slice(-4)}.`,
   );
+  if (account.others > 0) {
+    console.log(`The sign-in also reaches ${account.others} more, not used.`);
+  }
   console.log(
     `Pages project: ${config.project}, ` +
       `${account.exists ? `at ${account.address}` : "not made yet"}.`,
@@ -254,12 +377,12 @@ async function main(flags) {
   if (wantsAccount) return 0;
   if (wantsCreate) {
     if (account.exists) return 0;
-    return runWrangler(root, createArgs(config.project), config);
+    return runWrangler(createArgs(config.project), config).status;
   }
   if (!account.exists) {
     return refuse([`Make the project first: --create.`]);
   }
-  return runWrangler(root, deployArgs(out, config.project), config);
+  return runWrangler(deployArgs(out, config.project), config).status;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

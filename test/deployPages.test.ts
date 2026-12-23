@@ -16,7 +16,10 @@ import {
   checkBuild,
   createArgs,
   deployArgs,
+  loginArgs,
+  loginHome,
   readConfig,
+  signIn,
   wranglerEnv,
 } from "../websites/recipe-website/export/scripts/deploy-pages.mjs";
 import { trimImages } from "../websites/recipe-website/export/scripts/trim-images.mjs";
@@ -98,8 +101,18 @@ describe("checkBuild", () => {
   });
 });
 
+const ID = "0123456789abcdef0123456789abcdef";
+/** Cloudflare, answering by path; a path not listed is refused. */
+const cloudflare = (answers: Record<string, object>) =>
+  (async (url: string) => {
+    const body = answers[url.split("/client/v4")[1]];
+    return {
+      ok: Boolean(body && !("errors" in body)),
+      json: async () => ({ success: !("errors" in (body ?? {})), ...body }),
+    };
+  }) as unknown as typeof fetch;
+
 describe("readConfig", () => {
-  const ID = "0123456789abcdef0123456789abcdef";
   const write = (text: string, mode = 0o600) => {
     const file = path.join(root, "pages.env");
     writeFileSync(file, text);
@@ -134,16 +147,6 @@ describe("readConfig", () => {
 describe("checkAccount", () => {
   const config = { accountId: "a".repeat(32), token: "t", project: "site" };
   const base = `/accounts/${config.accountId}/pages/projects`;
-  /** Cloudflare, answering by path; a path not listed is refused. */
-  const cloudflare = (answers: Record<string, object>) =>
-    (async (url: string) => {
-      const body = answers[url.split("/client/v4")[1]];
-      return {
-        ok: Boolean(body && !("errors" in body)),
-        json: async () => ({ success: !("errors" in (body ?? {})), ...body }),
-      };
-    }) as unknown as typeof fetch;
-
   it("names the account and the project it found", async () => {
     const result = await checkAccount(
       config,
@@ -155,6 +158,7 @@ describe("checkAccount", () => {
     );
     expect(result).toEqual({
       name: "Mine",
+      others: 0,
       exists: true,
       address: "site.pages.dev",
       problems: [],
@@ -186,6 +190,80 @@ describe("checkAccount", () => {
       /other accounts/,
     );
   });
+
+  it("counts a sign-in's other accounts, and still needs the named one", async () => {
+    const signedIn = { ...config, signedIn: true };
+    const result = await checkAccount(
+      signedIn,
+      cloudflare({
+        [base]: { result: [] },
+        "/accounts": {
+          result: [
+            { id: "b".repeat(32), name: "Other" },
+            { id: config.accountId, name: "Mine" },
+          ],
+        },
+        [`${base}/site`]: { errors: [{ code: 8000007 }] },
+      }),
+    );
+    expect(result).toMatchObject({ name: "Mine", others: 1, problems: [] });
+    expect((await checkAccount(signedIn, cloudflare({}))).problems[0]).toMatch(
+      /refused the sign-in/,
+    );
+  });
+});
+
+describe("signIn", () => {
+  const zone = "/zones?name=example.com";
+  const holds = (id: string) =>
+    cloudflare({ [zone]: { result: [{ account: { id } }] } });
+  const setUp = (request: typeof fetch) => {
+    const file = path.join(root, "deploy", "pages.env");
+    const ran: string[] = [];
+    const run = (args: string[], { home }: { home: string }) => {
+      ran.push(args[0]);
+      const config = path.join(home, ".config", ".wrangler", "config");
+      mkdirSync(config, { recursive: true });
+      writeFileSync(path.join(config, "default.toml"), "");
+      return { status: 0 };
+    };
+    const start = () =>
+      signIn(
+        { file, domain: "example.com", project: "site" },
+        { run, tokenOf: () => "t", request },
+      );
+    return { file, ran, start };
+  };
+
+  it("writes down the account that holds the domain", async () => {
+    const { file, ran, start } = setUp(holds(ID));
+    expect(await start()).toEqual([]);
+    expect(ran).toEqual(["login"]);
+    expect(readConfig(file)).toEqual({
+      accountId: ID,
+      token: undefined,
+      project: "site",
+      problems: [],
+    });
+  });
+
+  it("keeps nothing of a sign-in that can't see the domain", async () => {
+    const { file, ran, start } = setUp(cloudflare({ [zone]: { result: [] } }));
+    expect((await start())[0]).toMatch(/don't hold example\.com/);
+    expect(ran).toEqual(["login", "logout"]);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(loginHome(file))).toBe(false);
+  });
+
+  it("never changes the account already written down", async () => {
+    const { file, start } = setUp(holds("b".repeat(32)));
+    mkdirSync(path.dirname(file));
+    const text = `CLOUDFLARE_ACCOUNT_ID=${ID}\nCLOUDFLARE_PAGES_PROJECT=site\n`;
+    writeFileSync(file, text, { mode: 0o600 });
+    expect((await start())[0]).toMatch(/names another account/);
+    expect(readFileSync(file, "utf8")).toBe(text);
+    expect(readConfig(file).problems[0]).toMatch(/Not signed in/);
+  });
 });
 
 describe("the deploy", () => {
@@ -205,9 +283,17 @@ describe("the deploy", () => {
       XDG_CONFIG_HOME: "/tmp/empty/.config",
       WRANGLER_CACHE_DIR: "/tmp/empty/cache",
       WRANGLER_SEND_METRICS: "false",
+      CLOUDFLARE_AUTH_USE_KEYRING: "false",
       CLOUDFLARE_ACCOUNT_ID: "id",
       CLOUDFLARE_API_TOKEN: "t",
     });
+  });
+
+  it("signs in without opening the browser, for Pages alone", () => {
+    expect(loginArgs()).toEqual([
+      ...["login", "--browser=false", "--scopes"],
+      ...["account:read", "user:read", "zone:read", "pages:write"],
+    ]);
   });
 
   it("makes a Pages project, never a Worker", () => {
