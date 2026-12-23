@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSearch } from "./SearchContext";
 import { quoteQueryValue } from "./queryLanguage";
+import { useKeptState, usePageKeeper } from "../../context/PageKeeper";
 
 /**
  * Translate the pre-PR-21 `?tags=a,b&mode=or` pair into query-language terms.
@@ -33,6 +34,24 @@ export function legacyTagsToQuery(
 export function useSearchURLSync(enabled: boolean) {
   const searchParams = useSearchParams();
   const { query, submitSearch, inputValue } = useSearch();
+
+  /*
+   * 70c: the installed app holds several search pages, and what is typed is
+   * the window's, not the page's: a page come back to takes its own words
+   * again, and one opened on a `?q=` takes that.
+   */
+  const keeper = usePageKeeper()?.page;
+  const takeAddress = useEffectEvent((from: NonNullable<typeof keeper>) => {
+    if (from.read("search") !== undefined) return;
+    const asked = new URL(window.location.href).searchParams.get("q");
+    if (asked && asked !== query) submitSearch(asked);
+  });
+  useLayoutEffect(() => {
+    if (enabled && keeper) takeAddress(keeper);
+  }, [enabled, keeper]);
+  useKeptState("search", enabled ? (inputValue ?? "") : null, (kept) => {
+    if (enabled && typeof kept === "string") submitSearch(kept);
+  });
 
   // Initialize from URL exactly once per mount — only if sessionStorage didn't
   // already seed a value. Using a ref prevents this from re-firing when the

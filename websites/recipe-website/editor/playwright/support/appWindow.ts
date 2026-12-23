@@ -1,0 +1,77 @@
+import { expect, type BrowserContext, type Page } from "@playwright/test";
+
+export type Launcher = {
+  /** The page takes launches: its shell has started. */
+  ready(): boolean;
+  launch(url: string): void;
+  /** "Open in app": the live page moves from a tab into the app window. */
+  becomeApp(): void;
+};
+
+/**
+ * Every page of the context is an installed app's window: `matchMedia`
+ * answers as one does, and `launchQueue`, which only an installed app is
+ * given, has a stand-in.
+ */
+export async function asApp(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const real = window.matchMedia.bind(window);
+    /* `next dev`'s badge sits on the Open pages button. */
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "nextjs-portal { display: none }";
+      document.documentElement.append(style);
+    });
+    /* `?tab` starts as a browser tab. */
+    let app = !location.search.includes("tab");
+    const browser = Object.assign(new EventTarget(), { matches: !app });
+    window.matchMedia = (query: string) =>
+      query === "(display-mode: standalone)"
+        ? real(app ? "all" : "not all")
+        : query === "(display-mode: browser)"
+          ? (browser as unknown as MediaQueryList)
+          : real(query);
+    let consumer: ((params: { targetURL: string }) => void) | undefined;
+    /* A getter with no setter: assigning to it throws. */
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: {
+        setConsumer(next: typeof consumer) {
+          consumer = next;
+        },
+      },
+    });
+    Object.assign(window, {
+      launcher: {
+        ready: () => consumer !== undefined,
+        launch(url: string) {
+          consumer?.({ targetURL: new URL(url, location.href).href });
+        },
+        becomeApp() {
+          app = true;
+          browser.matches = false;
+          browser.dispatchEvent(new Event("change"));
+        },
+      },
+    });
+  });
+}
+
+export async function launch(page: Page, url: string) {
+  await page.waitForFunction(() =>
+    (window as unknown as { launcher: Launcher }).launcher.ready(),
+  );
+  await page.evaluate(
+    (to) => (window as unknown as { launcher: Launcher }).launcher.launch(to),
+    url,
+  );
+}
+
+/** The shell has started here: it writes its record as it does. */
+export async function shellReady(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => sessionStorage.getItem("recipe-shell:pages")),
+    )
+    .toBeTruthy();
+}

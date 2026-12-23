@@ -1,86 +1,15 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
+import { asApp, launch, shellReady, type Launcher } from "../support/appWindow";
 import { expectHydrated } from "../support/hydration";
 
 /*
  * 70b: the installed app's one window (`src/pwa/shell/`). Playwright's pages
- * are browser tabs, so `asApp` makes `matchMedia` answer as an installed
- * app's window does, in every page of the context, and stands in for
- * `launchQueue`, which only an installed app is given. What Chromium itself
- * does with an installed app was measured by hand (`agent-epic-70.md`, 70b).
+ * are browser tabs: `support/appWindow.ts` makes them an app's windows. What
+ * Chromium itself does with an installed app was measured by hand
+ * (`agent-epic-70.md`, 70b).
  */
-
-type Launcher = {
-  /** The page takes launches: its shell has started. */
-  ready(): boolean;
-  launch(url: string): void;
-  /** "Open in app": the live page moves from a tab into the app window. */
-  becomeApp(): void;
-};
-
-async function asApp(context: BrowserContext) {
-  await context.addInitScript(() => {
-    const real = window.matchMedia.bind(window);
-    /* `next dev`'s badge sits on the Open pages button. */
-    document.addEventListener("DOMContentLoaded", () => {
-      const style = document.createElement("style");
-      style.textContent = "nextjs-portal { display: none }";
-      document.documentElement.append(style);
-    });
-    /* `?tab` starts as a browser tab. */
-    let app = !location.search.includes("tab");
-    const browser = Object.assign(new EventTarget(), { matches: !app });
-    window.matchMedia = (query: string) =>
-      query === "(display-mode: standalone)"
-        ? real(app ? "all" : "not all")
-        : query === "(display-mode: browser)"
-          ? (browser as unknown as MediaQueryList)
-          : real(query);
-    let consumer: ((params: { targetURL: string }) => void) | undefined;
-    /* A getter with no setter: assigning to it throws. */
-    Object.defineProperty(window, "launchQueue", {
-      configurable: true,
-      value: {
-        setConsumer(next: typeof consumer) {
-          consumer = next;
-        },
-      },
-    });
-    Object.assign(window, {
-      launcher: {
-        ready: () => consumer !== undefined,
-        launch(url: string) {
-          consumer?.({ targetURL: new URL(url, location.href).href });
-        },
-        becomeApp() {
-          app = true;
-          browser.matches = false;
-          browser.dispatchEvent(new Event("change"));
-        },
-      },
-    });
-  });
-}
-
-async function launch(page: Page, url: string) {
-  await page.waitForFunction(() =>
-    (window as unknown as { launcher: Launcher }).launcher.ready(),
-  );
-  await page.evaluate(
-    (to) => (window as unknown as { launcher: Launcher }).launcher.launch(to),
-    url,
-  );
-}
-
-/** The shell has started here: it writes its record as it does. */
-async function shellReady(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() => sessionStorage.getItem("recipe-shell:pages")),
-    )
-    .toBeTruthy();
-}
 
 async function open(page: Page, path: string) {
   await page.goto(path);

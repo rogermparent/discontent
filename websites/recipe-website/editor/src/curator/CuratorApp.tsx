@@ -33,8 +33,10 @@ import {
   type BuildChoices,
   type SuggestWhat,
 } from "recipe-editor/controller/agent/askComposer";
+import { useKeptState } from "recipe-website-common/context/PageKeeper";
 import { BuildPanel, buildGroupName } from "./BuildPanel";
 import { IntentName, IntentRow } from "./IntentRow";
+import { readKeptAsk, type KeptAsk } from "./keptAsk";
 import { ModelChoice } from "./ModelChoice";
 import { PickerAsk } from "./PickerAsk";
 import { PlanSteps } from "./PlanSteps";
@@ -532,6 +534,36 @@ export function CuratorApp({
     }
     router.push("/curator");
   };
+
+  /* 70c: the installed app comes back to the ask as it was: what was typed,
+   * the panel's choices and what was picked for it. */
+  useKeptState(
+    "ask",
+    {
+      draft,
+      choices,
+      buildOpen,
+      setAside,
+      intent,
+      handed,
+      model,
+      newerWebTools,
+    } satisfies KeptAsk,
+    (kept) => {
+      const back = readKeptAsk(kept);
+      if (!back) return;
+      setDraft(back.draft.slice(0, maxPrompt));
+      if (back.choices) setChoices({ ...back.choices, gen: nextGen() });
+      setBuildOpen(back.buildOpen && !!(back.choices ?? choices));
+      setSetAside(back.setAside);
+      setIntent(back.intent);
+      setHanded(back.handed);
+      setNewerWebTools(back.newerWebTools);
+      if (setup?.models?.some((option) => option.id === back.model)) {
+        setModel(back.model);
+      }
+    },
+  );
 
   /* ⌘K's hand-off on this very page: a new `?prompt=` fills the box. */
   const [seenPrompt, setSeenPrompt] = useState(prompt);

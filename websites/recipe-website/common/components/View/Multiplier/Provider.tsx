@@ -6,10 +6,12 @@ import React, {
   Suspense,
   useEffect,
   useReducer,
+  useRef,
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Fraction from "fraction.js";
 import { parseScale } from "../../../util/scale";
+import { HALF_DAY_MS, useKeptState } from "../../../context/PageKeeper";
 
 interface MultiplierState {
   multiplier?: Fraction;
@@ -51,15 +53,31 @@ const multiplierInputReducer: Reducer<MultiplierState, string> = (
  * negative, junk) is ignored, and the page stays at 1×.
  *
  * It runs when the query changes, not on every render, so whatever the reader
- * types or clicks afterwards wins.
+ * types or clicks afterwards wins — kept by the installed app (70c), it
+ * wins over the link again when the page is back.
  */
 function ScaleFromSearchParams({
+  input,
   setMultiplier,
 }: {
+  input?: string;
   setMultiplier: React.Dispatch<string>;
 }) {
   const scale = useSearchParams().get("scale");
+  /** The link's scale that what was kept stands in for. */
+  const replaced = useRef<string | null>(null);
+  useKeptState(
+    "scale",
+    input === undefined || input === scale?.trim() ? null : input,
+    (kept) => {
+      if (typeof kept !== "string" || !parseScale(kept)) return;
+      replaced.current = scale;
+      setMultiplier(kept);
+    },
+    { forMs: HALF_DAY_MS },
+  );
   useEffect(() => {
+    if (scale !== null && replaced.current === scale) return;
     if (scale !== null && parseScale(scale)) setMultiplier(scale.trim());
   }, [scale, setMultiplier]);
   return null;
@@ -88,7 +106,10 @@ export function MultiplierProvider({
     <MultiplierContext.Provider value={[multiplierState, setMultiplier]}>
       <DrinkBaseContext.Provider value={drinkBase}>
         <Suspense fallback={null}>
-          <ScaleFromSearchParams setMultiplier={setMultiplier} />
+          <ScaleFromSearchParams
+            input={multiplierState.input}
+            setMultiplier={setMultiplier}
+          />
         </Suspense>
         {children}
       </DrinkBaseContext.Provider>
