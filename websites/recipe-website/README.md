@@ -1,6 +1,6 @@
 # Recipe Website
 
-A recipe book application built on Discontent. The editor has password sign-in (Better Auth, `packages/auth`) and the export generates a fully static site suitable for deployment on any static host (Netlify is supported out of the box).
+A recipe book application built on Discontent. The editor has password sign-in (Better Auth, `packages/auth`) and the export generates a fully static site suitable for deployment on any static host (Cloudflare Pages is supported out of the box).
 
 ## Sub-packages
 
@@ -8,7 +8,7 @@ A recipe book application built on Discontent. The editor has password sign-in (
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `recipe-website-common` (`common/`) | Shared controllers, components, and utilities used by both the editor and export. Includes the recipe `ContentTypeConfig`, ingredient parsing with fractional quantities (`fraction.js` / `format-quantity`), FlexSearch-based full-text search, and menu navigation via `@discontent/menus-collection`. |
 | `recipe-editor` (`editor/`)         | The Next.js CMS editor app. Handles recipe creation and editing, image and video uploads, user authentication, and triggers static rebuilds.                                                                                                                                                             |
-| `recipe-website` (`export/`)        | The Next.js static export app. Consumes the same content directory as the editor and generates an optimized static site with responsive images via `@discontent/next-static-image`. Deployable to Netlify with `pnpm deploy`.                                                                            |
+| `recipe-website` (`export/`)        | The Next.js static export app. Consumes the same content directory as the editor and generates an optimized static site with responsive images via `@discontent/next-static-image`. Published to Cloudflare Pages with `pnpm run deploy` ([docs/deploy-export.md](docs/deploy-export.md)).               |
 
 ## Getting Started
 
