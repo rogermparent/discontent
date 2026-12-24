@@ -1,7 +1,8 @@
-# The guests' drinks menu
+# The guests' drinks menu, and a round
 
 > **Durable doc**: how `/drinks/menu` (the editor) and `/menu` (the public
-> site) fit together, and what must be live before a party.
+> site) fit together, what must be live before a party, and `/drinks/round`,
+> which makes several drinks at once.
 
 The host picks the night's drinks in the editor and gets a QR code. Guests scan
 it and get the menu on their own phones: each drink's name, photo, what's in it
@@ -70,3 +71,24 @@ keeps showing the menu it was printed with.
   says so beside "Allergies? Ask your host."
 - A drink's old slugs have a file too, so a rename doesn't break a printed code.
 - It adds one file a drink to the site's 20,000.
+
+## A round
+
+**Drinks › Mix a round** (`/drinks/round`, signed in) is for the person at the
+bar: how many of which drinks, then one screen to make them all from. It is the
+editor's alone, so it needs no publishing.
+
+- Drinks come from the finder, from the menu made in this browser, or from what
+  guests sent, pasted in ("2 × Negroni" a line, as `menu.js` writes it; several
+  messages at once are fine).
+- **Get ready** adds up the glasses, the juice to squeeze and about how many
+  fruit, syrups and other recipes to have made, ice, and what to get out.
+- **Make them** gives each drink's pours for all its glasses, with one glass's
+  beside them. Stirred drinks come first, then shaken, then anything fizzy.
+- A recipe that makes a pitcher or a bowl is counted by the batch.
+- Ticks last 12 hours and survive a reload (`drinkRound`). "Same again" clears
+  them.
+
+`common/util/round.ts` does the counting, in the browser;
+`common/util/roundDrink.ts` is a recipe as a round needs it, read once by
+`common/controller/data/readDrinkRound.ts`; the screens are in `editor/src/drinkRound/`.

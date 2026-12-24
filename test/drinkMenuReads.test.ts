@@ -115,6 +115,9 @@ vi.mock(
 const { readDrinkMenu, readGuestDrink, readGuestDrinkSlugs } =
   await import("../websites/recipe-website/common/controller/data/readDrinkMenu");
 
+const { readDrinkRound } =
+  await import("../websites/recipe-website/common/controller/data/readDrinkRound");
+
 describe("what a guest is told about a drink", () => {
   it("is its name, what's in it and its glass, and nothing else", async () => {
     expect(await readGuestDrink("gimlet")).toEqual({
@@ -173,6 +176,19 @@ describe("what the menu maker lists", () => {
         { slug: "nye", name: "New Year's Eve", drinks: ["gimlet", "cooler"] },
         { slug: "bar", name: "The Bar", drinks: ["gimlet", "cooler"] },
       ],
+    });
+  });
+});
+
+describe("what a round is made from", () => {
+  it("is every drink, with its pours and how it is made", async () => {
+    const drinks = await readDrinkRound();
+    expect(drinks.map(({ slug }) => slug)).toEqual(["gimlet", "cooler"]);
+    expect(drinks[0]).toMatchObject({
+      name: "Gimlet",
+      method: "shake",
+      glass: "coupe",
+      steps: ["Shake."],
     });
   });
 });

@@ -725,6 +725,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
+  (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
+  see) and `/drinks/round`, several drinks made at once.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long

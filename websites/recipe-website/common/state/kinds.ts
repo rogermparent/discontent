@@ -69,6 +69,34 @@ export const drinkMenu = defineState<DrinkMenuDraft>({
   },
 });
 
+/** The round being made (`/drinks/round`). */
+export interface DrinkRoundState {
+  items: { slug: string; count: number }[];
+  /** Pouring it, not still choosing. */
+  pouring: boolean;
+  /** Ticks, by what was ticked. */
+  done: string[];
+}
+
+/** 12 hours, as the cook view's ticks: last party's round is over. */
+export const drinkRound = defineState<DrinkRoundState>({
+  name: "drink-round",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    const { items, pouring, done } = (value ?? {}) as Partial<DrinkRoundState>;
+    return Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.slug === "string" && Number.isInteger(item.count),
+      ) &&
+      typeof pouring === "boolean" &&
+      Array.isArray(done)
+      ? { items, pouring, done }
+      : undefined;
+  },
+});
+
 /** Where guests open the public site, when this device was told otherwise
  * than Settings › Export › Site address (a mirror has no such setting). */
 export const publicAddress = defineState<string>({

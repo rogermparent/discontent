@@ -57,7 +57,7 @@ export interface GuestDrink {
 }
 
 /** The tree and every drink's row, the pages' cached reads. */
-async function readDrinkRows() {
+export async function readDrinkRows() {
   const tree = await tagTermReads.tree.read();
   const rows = await Promise.all(
     subtreeKeys(tree, DRINK_ROOT).map((key) =>
@@ -70,7 +70,7 @@ async function readDrinkRows() {
   };
 }
 
-const isZeroProof = (
+export const isZeroProof = (
   tags: readonly string[] | undefined,
   keys: ReadonlySet<string>,
 ) => (tags ?? []).some((tag) => keys.has(tagSlug(tag)));
