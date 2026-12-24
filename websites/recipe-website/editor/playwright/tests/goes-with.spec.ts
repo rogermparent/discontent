@@ -107,9 +107,9 @@ test("a visitor sees why each dish was picked, and swaps one", async ({
   await section.getByRole("link", { name: /Plain Rice/ }).click();
   await expect(page).toHaveURL(/\/recipe\/plain-rice$/);
   /* A side has no such section. */
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Plain Rice",
-  );
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Plain Rice" }),
+  ).toBeVisible();
   await expect(page.getByTestId("goes-with")).toHaveCount(0);
 });
 
