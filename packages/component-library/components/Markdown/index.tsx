@@ -11,9 +11,13 @@ function MarkdownLink({
   href?: Url | string;
   children?: ReactNode;
 }) {
-  if (!href) {
-    throw new Error("Link given no URL");
-  }
+  /*
+   * No address, or one markdown-to-jsx refused to pass on ("javascript:…"
+   * arrives here as none): the words alone. Imported pages hold such links
+   * (`[Print]()`, `<a name="x">`), and throwing took the whole page down, and
+   * with it a static export of every other page.
+   */
+  if (!href) return <>{children}</>;
   /* A link within the page ("#recipe-note-2", 47j) stays in this tab. */
   if (typeof href === "string" && href.startsWith("#")) {
     return <a href={href}>{children}</a>;

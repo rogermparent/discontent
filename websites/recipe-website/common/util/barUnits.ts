@@ -13,6 +13,7 @@
  * Pure, so the arithmetic is unit-tested rather than read off a screen.
  */
 import Fraction from "fraction.js";
+import { joinSplitNumbers } from "./writtenNumbers";
 
 export type UnitMode = "oz" | "ml" | "parts";
 
@@ -30,9 +31,13 @@ export const ML_PER_OZ = 30;
 const OZ_LINE_RE =
   /<Multiplyable\s+baseNumber="([^"]*)"\s*\/>\s*(?:oz|ounces?)\b\.?/gi;
 
-/** A line with its ounce amounts marked for `Multiplyable`'s unit modes. */
+/**
+ * A stored line as the page renders it: a number tagged as two joined
+ * (`joinSplitNumbers`), and its ounce amounts marked for `Multiplyable`'s unit
+ * modes.
+ */
 export function markOunces(ingredient: string): string {
-  return ingredient.replace(
+  return joinSplitNumbers(ingredient).replace(
     OZ_LINE_RE,
     (_match, base: string) => `<Multiplyable baseNumber="${base}" unit="oz" />`,
   );
@@ -53,7 +58,7 @@ function parseAmount(base: string): Fraction | undefined {
 export function ounceAmounts(lines: readonly string[]): Fraction[] {
   const amounts: Fraction[] = [];
   for (const line of lines) {
-    for (const match of line.matchAll(OZ_LINE_RE)) {
+    for (const match of joinSplitNumbers(line).matchAll(OZ_LINE_RE)) {
       const amount = parseAmount(match[1]);
       if (amount && amount.compare(0) > 0) amounts.push(amount);
     }

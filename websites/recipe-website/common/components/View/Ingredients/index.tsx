@@ -4,6 +4,7 @@ import React, { useState } from "react";
 
 import Fraction from "fraction.js";
 import { DrinkSpec, Ingredient } from "../../../controller/types";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { useMultiplier } from "../Multiplier/Provider";
 import { useUnits } from "../Units";
@@ -59,7 +60,7 @@ export function IngredientItem({
       <li {...offPath(shown)}>
         <h3 className="my-2 text-lg font-semibold">
           <StyledMarkdown components={{ Multiplyable }}>
-            {ingredient}
+            {joinSplitNumbers(ingredient)}
           </StyledMarkdown>
         </h3>
         {/* An option's extras say so, with the way back to the picker. */}

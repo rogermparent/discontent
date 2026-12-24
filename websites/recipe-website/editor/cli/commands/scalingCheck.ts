@@ -5,13 +5,19 @@
  * (`scalingDoubts`). Read only: nothing is rewritten. Each one is fixed by
  * hand on the edit page (a row's menu, "Scales with the recipe"), or asked
  * of the model: `revise <slug> "Fix which numbers scale"`.
+ *
+ * `--fixes <file>` also writes the lines whose fix is certain enough to
+ * propose (`ScalingDoubt.proposed`) as a corrections file, for a person to
+ * read and `scaling-apply` to store.
  */
+import { writeFile } from "node:fs/promises";
 import {
   scalingDoubts,
   type ScalingDoubt,
 } from "recipe-website-common/util/scalingMarks";
 import type { CuratorBackend } from "../backend/types";
-import { stringListOption, type CommandDef } from "./types";
+import type { ScalingCorrectionFile } from "./scalingApply";
+import { stringListOption, stringOption, type CommandDef } from "./types";
 
 export interface ScalingCheckResult {
   /** Recipes read. */
@@ -43,20 +49,48 @@ export async function scalingCheck(
   return { scanned: read.length, recipes };
 }
 
+/** The doubts that carry a fix, as `scaling-apply` takes them. */
+export function correctionsOf(
+  result: ScalingCheckResult,
+): ScalingCorrectionFile {
+  return {
+    recipes: result.recipes.flatMap(({ slug, name, doubts }) => {
+      const changes = doubts.flatMap(({ field, index, line, proposed }) =>
+        proposed !== undefined ? [{ field, index, now: line, proposed }] : [],
+      );
+      return changes.length ? [{ slug, name, changes }] : [];
+    }),
+  };
+}
+
 export const scalingCheckCommand: CommandDef<ScalingCheckResult> = {
   name: "scaling-check",
   usage:
-    "recipes scaling-check [--slug s …]\n" +
+    "recipes scaling-check [--slug s …] [--fixes <file>]\n" +
     "  List the stored lines whose scaling tags read wrong: a size, temperature,\n" +
     "  time or count that scales (the 2 of “cut into 2 inch pieces”), or a yield whose\n" +
-    "  number does not scale. Writes nothing; fix one on the edit page or with\n" +
-    '  `revise <slug> "Fix which numbers scale"`. --json: {scanned, recipes:\n' +
-    "  [{slug, name, doubts: [{field, index, line, why}]}]}.",
+    "  number does not scale. Stores nothing; fix one on the edit page or with\n" +
+    '  `revise <slug> "Fix which numbers scale"`. --fixes writes the lines with one\n' +
+    "  sure fix to a file, to read and then store with `scaling-apply`. --json:\n" +
+    "  {scanned, recipes: [{slug, name, doubts: [{field, index, line, why,\n" +
+    "  proposed?}]}]}.",
   options: {
     slug: { type: "string", multiple: true },
+    fixes: { type: "string" },
   },
   async run({ backend, options }) {
-    return scalingCheck(backend, stringListOption(options, "slug"));
+    const result = await scalingCheck(
+      backend,
+      stringListOption(options, "slug"),
+    );
+    const path = stringOption(options, "fixes");
+    if (path) {
+      await writeFile(
+        path,
+        `${JSON.stringify(correctionsOf(result), null, 2)}\n`,
+      );
+    }
+    return result;
   },
   format(result) {
     const lines = [
