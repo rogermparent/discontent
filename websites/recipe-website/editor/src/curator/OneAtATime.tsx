@@ -28,6 +28,7 @@ import {
   skipDecisions,
   tickable,
 } from "./DecisionCard";
+import { heldKey, readLater, rememberLater, waitingKeys } from "./laterStore";
 import type { WaitingDecision } from "./useWaiting";
 
 function isField(target: EventTarget | null): boolean {
@@ -43,7 +44,8 @@ function isField(target: EventTarget | null): boolean {
  * list stays a good view behind it — and walks every call still held
  * across the recent runs, oldest first or run by run (the backlog walk,
  * x04). Import (queued, 62k), Skip, or Later (left held, met again when
- * the walk comes round); then the next. A plan takes its name first
+ * the walk comes round, and remembered in this browser for the next walk,
+ * 71h); then the next. A plan takes its name first
  * (57c); a replace is compared in its run.
  *
  * Keys while focus is in the dialog and not in a field: I imports (or
@@ -62,7 +64,7 @@ export function OneAtATime({
   lines: readonly WaitingLine[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The call to open on; the first in order when unset. */
+  /** The change to open on (its `heldKey`); the first in order when unset. */
   startAt?: string;
   /** Sends one decision to a run's review: the refusal's words, or none. */
   decide: (
@@ -75,8 +77,10 @@ export function OneAtATime({
   const headingId = useId();
   const errorId = useId();
   const [order, setOrder] = useState<WalkOrder>("oldest");
-  /* This walk's own answers: decided (gone from the list on its next
-   * read) and Later (still held, met again when the walk comes round). */
+  /* By `heldKey`, as two runs can number a call alike. This walk's own
+   * answers: decided (gone from the list on its next read) and Later
+   * (still held, met again when the walk comes round) — with what earlier
+   * walks put off (71h). */
   const [decided, setDecided] = useState<ReadonlySet<string>>(new Set());
   const [later, setLater] = useState<ReadonlySet<string>>(new Set());
   const [counts, setCounts] = useState({ taken: 0, skipped: 0 });
@@ -92,7 +96,8 @@ export function OneAtATime({
     setSeenOpen(open);
     if (open) {
       setDecided(new Set());
-      setLater(new Set());
+      /* The row it was opened from shows, put off before or not. */
+      setLater(new Set([...readLater()].filter((key) => key !== startAt)));
       setCounts({ taken: 0, skipped: 0 });
       setCurrent(startAt);
       setError(undefined);
@@ -102,10 +107,12 @@ export function OneAtATime({
   const all = useMemo(() => walkOrder(lines, order), [lines, order]);
   const steps = all.filter(
     (step) =>
-      !decided.has(step.item.call.id) && step.item.call.state === "pending",
+      !decided.has(heldKey(step.item)) && step.item.call.state === "pending",
   );
-  const ahead = steps.filter((step) => !later.has(step.item.call.id));
-  const index = ahead.findIndex((step) => step.item.call.id === current);
+  const ahead = steps.filter((step) => !later.has(heldKey(step.item)));
+  /* Of the marks, only what is still held counts as put off. */
+  const putOffCount = steps.length - ahead.length;
+  const index = ahead.findIndex((step) => heldKey(step.item) === current);
   const step = index >= 0 ? ahead[index] : ahead[0];
   const at = step ? ahead.indexOf(step) : -1;
 
@@ -115,14 +122,15 @@ export function OneAtATime({
 
   /** The step after this one, as the walk stands now (none: round to
    * the first still ahead). */
-  const nextAfter = (id: string) => {
-    const from = ahead.findIndex((each) => each.item.call.id === id);
-    return ahead[from + 1]?.item.call.id;
+  const nextAfter = (key: string) => {
+    const from = ahead.findIndex((each) => heldKey(each.item) === key);
+    const next = ahead[from + 1];
+    return next ? heldKey(next.item) : undefined;
   };
 
   const send = async (decisions: WaitingDecision[]) => {
     if (!step || busy) return;
-    const id = step.item.call.id;
+    const key = heldKey(step.item);
     setBusy(true);
     setError(undefined);
     const refused = await decide(step.line.run, decisions);
@@ -131,8 +139,8 @@ export function OneAtATime({
       setError(refused);
       return;
     }
-    const next = nextAfter(id);
-    setDecided((before) => new Set(before).add(id));
+    const next = nextAfter(key);
+    setDecided((before) => new Set(before).add(key));
     setCounts((before) =>
       decisions[0]?.apply
         ? { ...before, taken: before.taken + 1 }
@@ -144,9 +152,10 @@ export function OneAtATime({
 
   const putOff = () => {
     if (!step) return;
-    const id = step.item.call.id;
-    const next = nextAfter(id);
-    setLater((before) => new Set(before).add(id));
+    const key = heldKey(step.item);
+    const next = nextAfter(key);
+    setLater((before) => new Set(before).add(key));
+    rememberLater(key, waitingKeys(lines));
     setError(undefined);
     setCurrent(next);
     setMoved((count) => count + 1);
@@ -205,7 +214,7 @@ export function OneAtATime({
         </div>
         <DialogDescription>
           Every change still held across your recent runs. I imports or saves, S
-          skips, L leaves it for later.
+          skips, L leaves it for later: the next walk keeps those for last.
         </DialogDescription>
         <Segmented
           label="Walk order"
@@ -227,12 +236,12 @@ export function OneAtATime({
           data-testid="curator-walk-status"
         >
           {step
-            ? `${position}${later.size > 0 ? ` · ${later.size} for later` : ""}`
+            ? `${position}${putOffCount > 0 ? ` · ${putOffCount} for later` : ""}`
             : ""}
         </p>
         {step ? (
           <DecisionCard
-            key={step.item.call.id}
+            key={heldKey(step.item)}
             line={step.line}
             item={step.item}
             size="walk"
@@ -261,15 +270,15 @@ export function OneAtATime({
               tabIndex={-1}
               className="m-0 font-display text-2xl font-bold"
             >
-              {later.size > 0 ? "Only the later ones left" : "All caught up"}
+              {putOffCount > 0 ? "Only the later ones left" : "All caught up"}
             </h2>
             <p className="text-sm">
               {counts.taken} taken, {counts.skipped} skipped
-              {later.size > 0 ? `, ${later.size} left for later` : ""}. Imports
-              go on in the queue if you leave.
+              {putOffCount > 0 ? `, ${putOffCount} left for later` : ""}.
+              Imports go on in the queue if you leave.
             </p>
             <div className="flex flex-wrap gap-2">
-              {later.size > 0 && (
+              {putOffCount > 0 && (
                 <Button
                   type="button"
                   onClick={() => {

@@ -97,6 +97,8 @@ export interface CommitSummary {
    * differs from `message`; the curation seats never set it.
    */
   title?: string;
+  /** The photo of the recipe it is about (71h), set by the same reads. */
+  photo?: { slug: string; image: string };
 }
 
 export interface RemoteSummary {
