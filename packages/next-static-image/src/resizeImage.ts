@@ -1,49 +1,74 @@
-import { parse } from "path";
-import type { Sharp } from "sharp";
-import { ensureDir, stat } from "fs-extra";
+import { randomUUID } from "node:crypto";
+import { rename, utimes } from "node:fs/promises";
+import { dirname } from "path";
+import { ensureDir, remove, stat } from "fs-extra";
+import sharp from "sharp";
 
 interface ImageResizeProps {
-  sharp: Sharp;
+  srcPath: string;
+  srcMtime: Date;
   width: number;
   quality: number;
   resultPath: string;
-  resultFilename: string;
-  srcMtime: Date;
 }
 
+/**
+ * How these files are made. Raise it when a change should remake the ones on
+ * disk; each is remade once, when a page next asks for it.
+ *
+ * 2: photos upright, and no width narrower than it says. Before, one `sharp`
+ * object made every width and kept the last width it was given: an 800 px
+ * photo's 1200 file was 640 px wide.
+ */
+const MAKER_VERSION = 2;
+
+/**
+ * A finished file's modification time: its photo's, less the version in
+ * seconds. It says which photo and which maker the file came from, with no
+ * second file to keep beside each one. Earlier than the photo's, which no
+ * file of the first maker is: those were kept only while newer than it.
+ */
+function finishedTime(srcMtime: Date): Date {
+  return new Date(srcMtime.getTime() - MAKER_VERSION * 1000);
+}
+
+async function isFinished(path: string, srcMtime: Date): Promise<boolean> {
+  try {
+    const { mtimeMs } = await stat(path);
+    /* A file system may keep the time a hair off what it was given. */
+    return Math.abs(mtimeMs - finishedTime(srcMtime).getTime()) < 2;
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+/** Writes one width of a photo, unless it is there and still right. */
 export async function queuePossibleImageResize({
-  resultPath,
+  srcPath,
   srcMtime,
-  sharp,
   width,
   quality,
-  resultFilename,
+  resultPath,
 }: ImageResizeProps) {
-  // Return early if the exact image we're creating exists on the filesystem and is newer than the source image
+  if (await isFinished(resultPath, srcMtime)) return;
+  await ensureDir(dirname(resultPath));
+
+  /* Put in place whole: another page may be reading it, or making it too. */
+  const partial = `${resultPath}.${randomUUID()}.partial`;
   try {
-    const { mtime: outputMtime } = await stat(resultPath);
-    if (srcMtime < outputMtime) {
-      return;
-    }
-  } catch (e) {
-    if (!(e instanceof Error && "code" in e && e.code === "ENOENT")) {
-      throw e;
-    }
-  }
-
-  // Attempt to create directory for result, keep going if it already exists
-  const { dir } = parse(resultPath);
-  await ensureDir(dir);
-
-  // Get the original image metadata
-  const metadata = await sharp.metadata();
-  const originalWidth = metadata.width;
-
-  // Check if the target width is larger than the original width
-  if (originalWidth === undefined || width <= originalWidth) {
-    await sharp.resize({ width }).webp({ quality }).toFile(resultPath);
-  } else {
-    // If the target width is larger than the original width, skip resizing
-    await sharp.webp({ quality }).toFile(resultPath);
+    await sharp(srcPath)
+      /* A phone stores a portrait photo on its side, with a mark saying so
+         that is not carried into the new file. */
+      .autoOrient()
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality })
+      .toFile(partial);
+    const time = finishedTime(srcMtime);
+    await utimes(partial, time, time);
+    await rename(partial, resultPath);
+  } catch (error) {
+    await remove(partial);
+    throw error;
   }
 }
