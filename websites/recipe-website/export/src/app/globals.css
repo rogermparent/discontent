@@ -8,6 +8,9 @@
 @import "../../node_modules/recipe-website-common/components/View/recipe.css";
 /* The run sheet's torn docket (43p2); the editor imports the same file. */
 @import "../../node_modules/recipe-website-common/components/GroupDetailPage/plan.css";
+/* The installed app's tab strip and its resume (70c, 70e, 70f); the editor
+ * imports the same file. */
+@import "../../node_modules/recipe-website-common/components/AppShell/shell.css";
 @source "../../node_modules/recipe-website-common/components";
 @source "../../node_modules/@discontent/component-library/components";
 

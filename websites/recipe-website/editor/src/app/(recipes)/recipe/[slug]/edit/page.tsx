@@ -1,5 +1,6 @@
 import { readTagPicker } from "recipe-website-common/controller/data/readTermPage";
-import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
+import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./form";
 import { recipeMovedOrNotFound } from "../../../formerSlugRedirect";
 import { getTransformedRecipeImageProps } from "recipe-website-common/components/RecipeImage";
@@ -53,7 +54,15 @@ export default async function Recipe({
       `/recipe/${slug}/edit${fillJob ? `?fill=${fillJob}` : ""}`,
     );
   }
-  const recipe = await recipeItems.read(slug);
+  /*
+   * The file itself, never the cached read: this page's record is what Save
+   * writes back, and the cache can be older than a write another process just
+   * made (the CLI, an MCP server). The group's edit page reads the same way.
+   */
+  const recipe = await getRecipeBySlug({ slug }).catch((error: unknown) => {
+    if ((error as { code?: unknown })?.code === "ENOENT") return null;
+    throw error;
+  });
   if (!recipe) {
     return recipeMovedOrNotFound(slug, {
       suffix: "/edit",
@@ -96,6 +105,7 @@ export default async function Recipe({
       <EditForm
         recipe={recipe}
         slug={slug}
+        version={contentVersion(recipe)}
         defaultImage={defaultImage}
         tagPicker={tagPicker}
         fillSource={fillSource}

@@ -25,6 +25,7 @@ import { stepPlainText } from "../../../util/stepPlainText";
 import { COOK_VIEW_PARAM } from "../../../util/cookViewParam";
 import { DrinkSpecBar } from "../DrinkSpec";
 import { MultiplierInput } from "../Multiplier";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import {
   HALF_DAY_MS,
@@ -44,8 +45,8 @@ import {
   type ShownPath,
 } from "../../../util/alternatives";
 import {
+  appCookStore,
   readCookProgress,
-  keptCookStore,
   sessionStore,
   writeCookProgress,
   type CookLayout,
@@ -235,7 +236,7 @@ function IngredientChecklist({
             className="pt-2 text-lg font-semibold text-muted-foreground"
           >
             <StyledMarkdown components={markdownComponents}>
-              {ingredient}
+              {joinSplitNumbers(ingredient)}
             </StyledMarkdown>
           </li>
         ) : (
@@ -304,11 +305,8 @@ function FocusOverlay({
   );
   /* Ticks are kept per path, so a switch never reads one option's ticks
      as another's; without alternatives the key is the one it always was. */
-  const keeper = usePageKeeper();
-  const store = useMemo(
-    () => (keeper ? keptCookStore(keeper.window) : sessionStore()),
-    [keeper],
-  );
+  const inApp = usePageKeeper() !== null;
+  const store = useMemo(() => (inApp ? appCookStore : sessionStore()), [inApp]);
   const readSaved = (): CookProgress =>
     readCookProgress(
       store,

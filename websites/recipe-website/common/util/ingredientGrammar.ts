@@ -138,6 +138,9 @@ export const UNIT_OF_RE = new RegExp(
   "i",
 );
 
+/** `dozen` after a quantity: twelve of them, and never part of the name. */
+export const DOZEN_RE = /^dozens?\b\s*(?:of\s+)?/i;
+
 const WHOLE_WORDS: Record<string, string> = {
   a: "1",
   an: "1",

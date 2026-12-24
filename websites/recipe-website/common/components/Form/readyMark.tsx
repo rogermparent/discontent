@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from "react";
 import type { SuggestedUses } from "../../util/usesSuggestions";
+import { useDraftPart } from "./draftParts";
 import { useRecipeForm, type RecipeFormValues } from "./formContext";
 import { GroupsMarkProvider } from "./groupsMark";
 
@@ -86,6 +87,15 @@ export function ReadyMarkProvider({
         mark: update(now.key === resetKey ? now.mark : undefined),
       })),
     [resetKey],
+  );
+  /* 70d: a draft keeps the mark. */
+  useDraftPart(
+    "ready",
+    mark,
+    useCallback(
+      (kept: unknown) => setMark(() => kept as ReadyMark | undefined),
+      [setMark],
+    ),
   );
   const value = useMemo(
     () => ({ mark, setMark, access, register }),

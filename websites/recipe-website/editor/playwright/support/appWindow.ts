@@ -16,7 +16,7 @@ export type Launcher = {
 export async function asApp(context: BrowserContext) {
   await context.addInitScript(() => {
     const real = window.matchMedia.bind(window);
-    /* `next dev`'s badge sits on the Open pages button. */
+    /* `next dev`'s badge sits on the notice's buttons. */
     document.addEventListener("DOMContentLoaded", () => {
       const style = document.createElement("style");
       style.textContent = "nextjs-portal { display: none }";
@@ -75,3 +75,21 @@ export async function shellReady(page: Page) {
     )
     .toBeTruthy();
 }
+
+/** The window's tabs (70e), in the strip a desktop-wide window shows. */
+export const tabs = (page: Page) =>
+  page.getByTestId("tab-strip").getByTestId("tab");
+
+/** One tab's own button, by what it is called. */
+export const tab = (page: Page, name: RegExp) =>
+  tabs(page).locator("button[title]").filter({ hasText: name });
+
+/** The tabs as they read: "title | address", the live one's "This page". */
+export const tabRows = (page: Page): Promise<string[]> =>
+  tabs(page).evaluateAll((all) =>
+    all.map((one) => {
+      const button = one.querySelector("button[title]")!;
+      const [title, url] = button.getAttribute("title")!.split("\n");
+      return `${title} | ${button.hasAttribute("aria-current") ? "This page" : url}`;
+    }),
+  );

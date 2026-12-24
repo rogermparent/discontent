@@ -23,7 +23,12 @@
  *
  * Pure, and safe in the browser.
  */
-import { formatAmount, parseAmount, type Amount } from "./ingredientAmount";
+import {
+  formatAmount,
+  parseAmount,
+  withoutSizes,
+  type Amount,
+} from "./ingredientAmount";
 import { cupsOfVolume, gramsOfVolume } from "./shoppingMerges";
 import { densityOf, type GramsTable } from "./gramsBank";
 import {
@@ -388,7 +393,9 @@ export function lineGrams(
       const size = containerSize(stored);
       if (size) {
         total += part.qty * size;
-        whys.push(`${formatAmount({ parts: [part] })} of ${gramsText(size)}`);
+        whys.push(
+          `${formatAmount(withoutSizes({ parts: [part] }))} of ${gramsText(size)}`,
+        );
         how = "weight";
         continue;
       }
@@ -396,7 +403,7 @@ export function lineGrams(
       if (!grams) return { status: "no-weight" };
       total += part.qty * grams;
       whys.push(
-        `${formatAmount({ parts: [part] })}, ${gramsText(grams)} each${yourWord(part.unit)}`,
+        `${formatAmount(withoutSizes({ parts: [part] }))}, ${gramsText(grams)} each${yourWord(part.unit)}`,
       );
       continue;
     }

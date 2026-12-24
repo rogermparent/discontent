@@ -23,6 +23,7 @@
  */
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import type {
   ContentTypeConfig,
   UploadSpec,
@@ -118,12 +119,52 @@ async function setImage<TData extends { date: number; image?: string }, TIndex>(
     );
   }
 
+  await requireTarget(target, ctx, slug);
+  /* The picture before the lock (38b, Tb1: on the site's queue), then the
+   * read and the write in one lock scope: a download can take a while, and
+   * the record as it was before it is not the one to write back. */
+  const file =
+    input.url !== undefined
+      ? await fetchImageFilePaced(input.url)
+      : input.file !== undefined
+        ? checkImageFile(input.file)
+        : undefined;
+  return withWriteLock(
+    ctx.contentDirectory,
+    `${target.noun} image ${slug}`,
+    () => setImageLocked(target, ctx, slug, input, file),
+  );
+}
+
+async function requireTarget<
+  TData extends { date: number; image?: string },
+  TIndex,
+>(
+  target: ImageTarget<TData, TIndex>,
+  ctx: CurationContext,
+  slug: string,
+): Promise<TData> {
   const current = await readContentFileOrNull<TData, TIndex, [number, string]>({
     config: target.config,
     slug,
     contentDirectory: ctx.contentDirectory,
   });
   if (!current) throw new NotFoundError(target.notFound(slug), slug);
+  return current;
+}
+
+/** `setImage`'s write: `file` is the new picture, none is `clear`. */
+async function setImageLocked<
+  TData extends { date: number; image?: string },
+  TIndex,
+>(
+  target: ImageTarget<TData, TIndex>,
+  ctx: CurationContext,
+  slug: string,
+  input: ImageSeatInput,
+  file: File | undefined,
+): Promise<ImageSeatResult> {
+  const current = await requireTarget(target, ctx, slug);
 
   /* Clearing nothing commits nothing: an empty commit would be noise in the
    * history this seat exists to keep revertable. */
@@ -136,21 +177,12 @@ async function setImage<TData extends { date: number; image?: string }, TIndex>(
     };
   }
 
-  let upload: UploadSpec;
   const data: TData = { ...current };
-  if (input.url !== undefined) {
-    /* Before the write and its lock, on the site's queue (38b, Tb1). */
-    const file = await fetchImageFilePaced(input.url);
-    upload = { file, existingFile: current.image };
-    data.image = file.name;
-  } else if (input.file !== undefined) {
-    const file = checkImageFile(input.file);
-    upload = { file, existingFile: current.image };
-    data.image = file.name;
-  } else {
-    upload = { clearFile: true, existingFile: current.image };
-    delete data.image;
-  }
+  const upload: UploadSpec = file
+    ? { file, existingFile: current.image }
+    : { clearFile: true, existingFile: current.image };
+  if (file) data.image = file.name;
+  else delete data.image;
   const warning = upload.file && largeImageWarning(upload.file.size, input.url);
 
   const result = await updateContent<TData, TIndex, [number, string]>({

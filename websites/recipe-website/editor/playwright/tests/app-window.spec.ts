@@ -1,11 +1,19 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
-import { asApp, launch, shellReady, type Launcher } from "../support/appWindow";
+import {
+  asApp,
+  launch,
+  shellReady,
+  tab,
+  tabRows,
+  tabs,
+  type Launcher,
+} from "../support/appWindow";
 import { expectHydrated } from "../support/hydration";
 
 /*
- * 70b: the installed app's one window (`src/pwa/shell/`). Playwright's pages
+ * 70b: the installed app's one window (`common/shell/`). Playwright's pages
  * are browser tabs: `support/appWindow.ts` makes them an app's windows. What
  * Chromium itself does with an installed app was measured by hand
  * (`agent-epic-70.md`, 70b).
@@ -14,18 +22,6 @@ import { expectHydrated } from "../support/hydration";
 async function open(page: Page, path: string) {
   await page.goto(path);
   await shellReady(page);
-}
-
-/** The Open pages list, as [title, address] rows. */
-async function openPages(page: Page): Promise<string[]> {
-  await page.getByTestId("open-pages").click();
-  const rows = page
-    .getByTestId("open-pages-list")
-    .getByRole("button", { name: /^(?!Open |Close )/ });
-  await expect(rows.first()).toBeVisible();
-  const said = await rows.allInnerTexts();
-  await page.keyboard.press("Escape");
-  return said.map((text) => text.split("\n").filter(Boolean).join(" | "));
 }
 
 /** A second window as a click opens it: no opener, one history entry. */
@@ -54,7 +50,7 @@ test.describe("70b: one app window", () => {
     await open(page, "/");
     const windows: string[] = [];
     context.on("page", (p) => windows.push(p.url()));
-    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    await expect(tabs(page)).toHaveCount(1);
 
     await link(page, "Drinks").click({ button: "middle" });
     await expect(page.getByTestId("shell-notice")).toContainText(
@@ -62,13 +58,13 @@ test.describe("70b: one app window", () => {
     );
     /* The same address again is the same page. */
     await link(page, "Drinks").click({ modifiers: ["Control"] });
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(tabs(page)).toHaveCount(2);
     await expect(page).toHaveURL(/\/$/);
 
     await link(page, "Plans").click({ modifiers: ["Shift"] });
     await expect(page).toHaveURL(/\/groups$/);
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
-    expect((await openPages(page)).slice(1)).toEqual([
+    await expect(tabs(page)).toHaveCount(3);
+    expect((await tabRows(page)).slice(1)).toEqual([
       "Drinks | /drinks",
       expect.stringMatching(/\| This page$/),
     ]);
@@ -77,12 +73,12 @@ test.describe("70b: one app window", () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     await expect
-      .poll(async () => (await openPages(page))[0])
+      .poll(async () => (await tabRows(page))[0])
       .toMatch(/\| This page$/);
     expect(windows).toEqual([]);
   });
 
-  test("Open pages goes to a page, closes one, and survives a reload", async ({
+  test("a tab goes to its page, closes, and survives a reload", async ({
     page,
     context,
   }) => {
@@ -90,19 +86,15 @@ test.describe("70b: one app window", () => {
     await open(page, "/");
     await link(page, "Drinks").click({ button: "middle" });
     await link(page, "Plans").click({ button: "middle" });
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+    await expect(tabs(page)).toHaveCount(3);
     await page.reload();
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+    await expect(tabs(page)).toHaveCount(3);
 
-    await page.getByTestId("open-pages").click();
-    await page.getByRole("button", { name: /^Drinks/ }).click();
+    await tab(page, /^Drinks/).click();
     await expect(page).toHaveURL(/\/drinks$/);
 
-    await page.getByTestId("open-pages").click();
     await page.getByRole("button", { name: /^Close Plans/ }).click();
-    await expect(
-      page.getByTestId("open-pages-list").getByRole("listitem"),
-    ).toHaveCount(2);
+    await expect(tabs(page)).toHaveCount(2);
   });
 
   test("in a browser tab nothing changes", async ({ page, context }) => {
@@ -139,7 +131,7 @@ test.describe("70b: one app window", () => {
     const second = await secondWindow(page, "/drinks");
     await expect.poll(() => second.isClosed()).toBe(true);
     await expect(page).toHaveURL(/\/drinks$/);
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(tabs(page)).toHaveCount(2);
   });
 
   test("a window in use never hands off: not on a reload, nor as a tab that joins the app", async ({
@@ -154,10 +146,10 @@ test.describe("70b: one app window", () => {
         "recipe-shell:pages",
         JSON.stringify({
           pages: {
-            v: 1,
+            v: 2,
             pages: [{ id: "k", url: "/drinks?kept", title: "Drinks" }],
             active: "k",
-            owners: {},
+            closed: [],
           },
           session: null,
           window: "",
@@ -178,7 +170,7 @@ test.describe("70b: one app window", () => {
     /* Longer than a hand-off waits for its answer. */
     await tab.waitForTimeout(2_000);
     expect([kept.isClosed(), tab.isClosed()]).toEqual([false, false]);
-    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    await expect(tabs(page)).toHaveCount(1);
     await expect(page).toHaveURL(/\/$/);
   });
 
@@ -196,7 +188,7 @@ test.describe("70b: one app window", () => {
     await page.getByRole("button", { name: "Go to it" }).click();
     await expect(page).toHaveURL(/\/drinks$/);
     await expect
-      .poll(() => openPages(page))
+      .poll(() => tabRows(page))
       .toEqual([
         expect.stringMatching(/\| \/groups$/),
         expect.stringMatching(/\| This page$/),
@@ -221,7 +213,7 @@ test.describe("70b: one app window", () => {
     await expect(page).toHaveURL(/\/drinks$/);
     release();
     await expect
-      .poll(() => openPages(page))
+      .poll(() => tabRows(page))
       .toEqual([
         expect.stringMatching(/\| This page$/),
         expect.stringMatching(/\| \/groups$/),
@@ -238,15 +230,15 @@ test.describe("70b: one app window", () => {
      * address led to; the same address later is a new launch. */
     await launch(page, "/groups");
     await page.waitForTimeout(500);
-    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    await expect(tabs(page)).toHaveCount(1);
     await expect(page).toHaveURL(/\/drinks$/);
 
     await launch(page, "/groups");
     await expect(page).toHaveURL(/\/groups$/);
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(tabs(page)).toHaveCount(2);
 
     await launch(page, "/");
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(tabs(page)).toHaveCount(2);
     await expect(page).toHaveURL(/\/groups$/);
   });
 
@@ -273,13 +265,20 @@ test.describe("70b: one app window", () => {
       `/share?url=${encodeURIComponent("https://site.example/dal")}`,
     );
     await expect(page.getByTestId("shell-notice")).toContainText(
-      "is waiting in Open pages",
+      "is waiting in a tab behind this page",
     );
     await expect(page).toHaveURL(/\/new-recipe$/);
     await expect(name).toHaveValue("Half a recipe");
 
+    /* 70d: going there asks nothing: what was typed is a draft, and it is
+     * there on the way back. */
     await page.getByRole("button", { name: "Go to it" }).click();
     await expect(page).toHaveURL(/\/new-recipe\?import=https%3A%2F%2Fsite/);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    /* By name, or by address: one loaded whole has no name yet. */
+    await tab(page, /new.recipe$/i).click();
+    await expect(page).toHaveURL(/\/new-recipe$/);
+    await expect(name).toHaveValue("Half a recipe");
   });
 
   test("⌘K's Open in new window opens one that stays, with pages of its own", async ({
@@ -296,11 +295,11 @@ test.describe("70b: one app window", () => {
     const second = await opened;
     await shellReady(second);
     await expect(second).toHaveURL(/\/drinks$/);
-    await expect(second.getByTestId("open-pages")).toHaveCount(0);
+    await expect(tabs(second)).toHaveCount(1);
     await second.reload();
     await shellReady(second);
     expect(second.isClosed()).toBe(false);
-    await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+    await expect(tabs(page)).toHaveCount(2);
   });
 
   test("signing out forgets the other pages", async ({ page, context }) => {
@@ -314,7 +313,7 @@ test.describe("70b: one app window", () => {
     await expect(page).toHaveURL(/\/settings\/account$/);
     await shellReady(page);
     await link(page, "Drinks").click({ button: "middle" });
-    await expect(page.getByTestId("open-pages")).toBeVisible();
+    await expect(tabs(page)).not.toHaveCount(1);
     /* Before the session ends: hold the sign-out itself. */
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -325,7 +324,7 @@ test.describe("70b: one app window", () => {
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByPlaceholder(/Search recipes or jump/).fill("sign out");
     await page.getByRole("option", { name: "Sign out" }).click();
-    await expect(page.getByTestId("open-pages")).toHaveCount(0);
+    await expect(tabs(page)).toHaveCount(1);
     release();
     await expect(
       page.getByRole("button", { name: "Sign Out", exact: true }),

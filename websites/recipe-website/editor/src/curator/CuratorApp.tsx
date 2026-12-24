@@ -250,6 +250,8 @@ function AskPanel({
       /* 66c: the wizard's first step, framed, in the one column. */
       className="rounded-lg border border-border bg-card p-3 sm:p-4"
       data-testid="curator-ask-panel"
+      /* 70c keeps it (`useKeptState`), so a tab switch needn't ask. */
+      data-shell-kept
     >
       <PromptForm
         label="What should the curator do?"
