@@ -26,7 +26,7 @@ import {
 import { GroupChoiceList } from "recipe-website-common/components/GroupPicker";
 import type { GroupChoice } from "recipe-website-common/util/groupChoices";
 import { isActionError } from "recipe-website-common/util/shoppingActionResult";
-import { addAndSay } from "recipe-website-common/util/shoppingAdd";
+import { addAndSay } from "recipe-website-common/util/shoppingAddAndSay";
 import {
   listSummaryText,
   MAIN_SHOPPING_LIST,

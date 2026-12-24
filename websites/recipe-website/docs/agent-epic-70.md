@@ -1092,7 +1092,7 @@ adding to a plan or group, without cluttering the visible ui".
   layout): the recipe page's picker rows (`GroupChoiceList`) and its action.
   The export registers nothing and can't import it.
 - **Then "Add to shopping list"** (Roger's pick, 2026-12-24): the recipe page's
-  add (`addAndSay`, now `common/util/shoppingAdd.ts`), as the recipe is
+  add (`addAndSay`, now `common/util/shoppingAddAndSay.ts`), as the recipe is
   written. With one list it is added at once; with several the menu asks
   which, the one used last first.
 - ⌘K has "Copy link to this page" in the app's window, which has no address

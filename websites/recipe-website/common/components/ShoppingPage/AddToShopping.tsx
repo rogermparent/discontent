@@ -23,7 +23,7 @@ import {
   addAndSay,
   type AddToList,
   type CreateList,
-} from "../../util/shoppingAdd";
+} from "../../util/shoppingAddAndSay";
 
 export type { AddToList, CreateList };
 
