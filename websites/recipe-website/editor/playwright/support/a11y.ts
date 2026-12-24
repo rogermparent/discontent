@@ -84,6 +84,9 @@ export async function expectMode(page: Page, mode: Mode): Promise<void> {
  */
 const THIRD_PARTY = ["youtube-video"];
 
+/** Looks in a row, a frame apart, that must find nothing moving. */
+const STILL_LOOKS = 3;
+
 /**
  * Wait for the page's CSS transitions and animations to end (66t2). axe
  * reads colours as they are drawn, so a button still fading to its pressed
@@ -91,36 +94,61 @@ const THIRD_PARTY = ["youtube-video"];
  * at: `color-contrast` failed at 3.25 and 4.25 in CI, then passed on the
  * retry (`my-days.spec`, the Make page's sweeps, `ask.spec`). An endless
  * one (a spinner) never ends, so it is left out.
+ *
+ * Still for `STILL_LOOKS` frames, not one: what a press changes can render
+ * a frame after the text a test waited for (a button enabled again once its
+ * answer is in), and its fade starts only then. The frames are Playwright's
+ * own polling, so a spec with a paused clock waits the same.
  */
 export async function settleAnimations(page: Page): Promise<void> {
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          animation.playState !== "running" ||
-          animation.effect?.getTiming().iterations === Infinity,
-      ),
+  const looks = await page.evaluateHandle(() => ({ still: 0 }));
+  await page.waitForFunction(
+    ({ looks, enough }) => {
+      const still = document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== "running" ||
+            animation.effect?.getTiming().iterations === Infinity,
+        );
+      looks.still = still ? looks.still + 1 : 0;
+      return looks.still >= enough;
+    },
+    { looks, enough: STILL_LOOKS },
   );
+  await looks.dispose();
 }
 
 /**
- * No WCAG violations on the page, once its animations have settled. `exclude` leaves out further selectors the
- * page does not own, on top of `THIRD_PARTY`. `disable` skips rules; `only`
- * runs just those rules (target size with the chrome released, 41f).
+ * No WCAG violations on the page, once its animations have settled: the one
+ * way a spec scans with axe. A spec's own `new AxeBuilder` reads colours
+ * mid-fade, and was the suite's most common false failure (four specs, 60
+ * retries in the 147 runs to 2026-12-24).
+ *
+ * `include` scans only what those selectors hold; `exclude` leaves out
+ * further selectors the page does not own, on top of `THIRD_PARTY`.
+ * `disable` skips rules; `only` runs just those rules (target size with the
+ * chrome released, 41f).
  */
 export async function expectNoViolations(
   page: Page,
   {
+    include = [],
     exclude = [],
     disable = [],
     only,
-  }: { exclude?: string[]; disable?: string[]; only?: string[] } = {},
+  }: {
+    include?: string[];
+    exclude?: string[];
+    disable?: string[];
+    only?: string[];
+  } = {},
 ): Promise<void> {
   let builder = only
     ? new AxeBuilder({ page }).withRules(only)
     : new AxeBuilder({ page }).withTags(WCAG_TAGS);
   if (disable.length > 0) builder = builder.disableRules(disable);
+  for (const selector of include) builder = builder.include(selector);
   for (const selector of [...THIRD_PARTY, ...exclude]) {
     builder = builder.exclude(selector);
   }
