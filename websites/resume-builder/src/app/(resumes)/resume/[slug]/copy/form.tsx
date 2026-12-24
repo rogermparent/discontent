@@ -1,18 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
 import { Button } from "@/components/Button";
-import { ResumeFormState } from "@/controller/formState";
 import createResume from "@/controller/actions/create";
 import { Resume } from "@/controller/types";
 import UpdateResumeFields from "@/components/Resume/Form/Update";
+import { useResumeForm } from "@/components/Resume/Form/useResumeForm";
 
 export default function CopyResumeForm({ resume }: { resume: Resume }) {
-  const initialState = { message: "", errors: {} } as ResumeFormState;
-  const [state, dispatch] = useActionState(createResume, initialState);
+  const { state, formProps } = useResumeForm(createResume);
   const { job, company, date, ...cleanedResume } = resume;
   return (
-    <form className="w-full h-full flex flex-col grow" action={dispatch}>
+    <form className="w-full h-full flex flex-col grow" {...formProps}>
       <UpdateResumeFields resume={cleanedResume} state={state} />
       <div id="missing-fields-error" aria-live="polite" aria-atomic="true">
         {state.message && (
