@@ -1050,7 +1050,7 @@ async function savedCopy(url) {
 
 /**
  * Of `slugs` (else every saved one), those this device can open now: a
- * saved copy, or a visited one (`pages-v1`).
+ * saved copy, a visited one (`pages-v1`), or the library (72a).
  */
 async function openableSlugs(slugs) {
   let candidates = slugs;
@@ -1060,10 +1060,15 @@ async function openableSlugs(slugs) {
       .filter((path) => path.startsWith("/recipe/"))
       .map((path) => decodeURIComponent(path.slice("/recipe/".length)));
   }
+  const drawn = await away.has(candidates);
   const open = [];
   for (const slug of candidates) {
     const url = new URL(recipePath(slug), self.location.origin);
-    if ((await savedCopy(url)) || (await keptPageCopy(url.pathname))) {
+    if (
+      drawn.has(slug) ||
+      (await savedCopy(url)) ||
+      (await keptPageCopy(url.pathname))
+    ) {
       open.push(slug);
     }
   }

@@ -9,9 +9,10 @@
  * answer to that either means the editor is gone, and it is remembered
  * ("away", in `meta-v1`, since a worker is stopped between pages). An editor
  * that is only slow answers the question, and is waited for as before. While
- * away the question goes first and gets AWAY_MS, and for AWAY_SURE_MS after a
- * miss nothing waits at all. The first answer from the editor ends it, and
- * the open pages are told ("editor-back").
+ * away the question goes first and gets AWAY_MS, or AGAIN_MS within
+ * AWAY_SURE_MS of a miss: always asked, so the first page opened back home is
+ * the editor's. Its first answer ends it, and the open pages are told
+ * ("editor-back").
  *
  * **The library** (`library-v1`): every recipe, plan and term as one document
  * (`common/library/library.ts`), which `/away` draws the pages from. At home
@@ -40,6 +41,7 @@
   const PROBE_AFTER_MS = 800;
   const PROBE_MS = 1_500;
   const AWAY_MS = 900;
+  const AGAIN_MS = 500;
   const AWAY_SURE_MS = 10_000;
 
   /** The editor's library is fetched again at most this often… */
@@ -208,13 +210,6 @@
         () => ({ failed: true }),
       );
       const away = !reload && (await isAway());
-      if (away && Date.now() - missedAt < AWAY_SURE_MS) {
-        /* Missed a moment ago: no wait. Still asked, for the next one. */
-        const now = await Promise.race([settled, timer(0, null)]);
-        if (now) return now;
-        void probe(AWAY_MS);
-        return { gone: true };
-      }
       if (!away && !onMobileData()) {
         const first = await Promise.race([
           settled,
@@ -224,10 +219,16 @@
       }
       return Promise.race([
         settled,
-        probe(away ? AWAY_MS : PROBE_MS).then((there) =>
+        probe(waitFor(away)).then((there) =>
           there ? { slow: true } : { gone: true },
         ),
       ]);
+    }
+
+    /** How long the question gets. */
+    function waitFor(away) {
+      if (!away) return PROBE_MS;
+      return Date.now() - missedAt < AWAY_SURE_MS ? AGAIN_MS : AWAY_MS;
     }
 
     /** Mobile data can't reach a home address: ask at once. (Chrome says.) */
@@ -516,6 +517,13 @@
       }
     }
 
+    /** Of `slugs`, the recipes in the library here: `/away` can draw them. */
+    async function has(slugs) {
+      const about = await libraryAbout();
+      const versions = (about && about.versions) || {};
+      return new Set(slugs.filter((slug) => Object.hasOwn(versions, slug)));
+    }
+
     /** Whether the pages can be drawn: a library here, or a site to ask. */
     async function canDraw() {
       if (await libraryAbout()) return true;
@@ -571,6 +579,7 @@
       library,
       keepEditorLibrary,
       canDraw,
+      has,
       isOutdated,
       newerThanLibrary,
     };

@@ -365,7 +365,7 @@ describe("which copy a page gets (72a)", () => {
 });
 
 describe("noticing the editor is gone, and back (72a)", () => {
-  it("takes a couple of seconds the first time and none after", async () => {
+  it("takes a couple of seconds the first time and half of one after", async () => {
     const w = await home();
     w.editor.state = "silent";
     const first = await w.get("/recipe/stew");
@@ -374,7 +374,7 @@ describe("noticing the editor is gone, and back (72a)", () => {
     w.editor.state = "refuses";
     await w.get("/groups");
     w.editor.state = "silent";
-    expect((await w.get("/recipe/soup")).ms).toBeLessThan(50);
+    expect((await w.get("/recipe/soup")).ms).toBeLessThan(600);
   });
 
   it("asks at once on mobile data", async () => {
@@ -408,8 +408,8 @@ describe("noticing the editor is gone, and back (72a)", () => {
     const w = await home();
     w.editor.state = "refuses";
     await w.get("/groups");
+    /* At once: the first page opened back home is the editor's. */
     w.editor.state = "up";
-    await w.settle(15_000);
     expect((await w.get("/groups")).text).toBe("editor /groups");
     expect(w.told).toEqual([{ type: "editor-back" }]);
     const soft = await w.get("/recipe/stew?_rsc=1", { mode: "cors" });
@@ -486,6 +486,13 @@ describe("the library kept on the device (72a)", () => {
     w.site.asOf = Date.now();
     await w.message({ type: "ask-site" });
     expect(Object.keys((await w.kept()).recipes)).toContain("cake");
+  });
+
+  it("opens a saved recipe never opened here", async () => {
+    const w = await home();
+    expect(
+      await w.message({ type: "saved-list", slugs: ["stew", "lost"] }),
+    ).toEqual({ type: "saved-list", slugs: ["stew"] });
   });
 
   it("says so when the public site fails, and keeps what it has", async () => {

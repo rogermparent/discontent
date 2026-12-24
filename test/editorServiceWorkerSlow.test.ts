@@ -172,7 +172,7 @@ describe("an editor that says nothing", () => {
     }
   });
 
-  it("doesn't wait again once it is known (72a)", async () => {
+  it("hardly waits again once it is known (72a)", async () => {
     vi.useFakeTimers();
     try {
       const worker = await loadWorker();
@@ -180,7 +180,7 @@ describe("an editor that says nothing", () => {
       await vi.advanceTimersByTimeAsync(2_400);
       expect(first.text).toBe("offline page");
       const next = worker.navigate("/shopping");
-      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(600);
       expect(next.text).toBe("first visit");
       /* A while later: a short look first. */
       await vi.advanceTimersByTimeAsync(60_000);

@@ -286,7 +286,7 @@ test.describe("Away from the editor (72a)", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Spanish Omelette" }),
     ).toBeVisible();
-    /* 2.3 s to know, then no wait; the browser's own limit is minutes. */
+    /* 2.3 s to know, then half a second; the browser's own limit is minutes. */
     expect(Date.now() - started).toBeLessThan(10_000);
     await page.goto("/search?q=potatoes", { waitUntil: "commit" });
     await expect(

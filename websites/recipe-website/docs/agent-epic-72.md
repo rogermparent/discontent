@@ -52,8 +52,9 @@ deleted and a plan never names a recipe from another day.
 - **Is the editor there?** A phone network drops what is sent to a home
   address and the browser waits minutes. After 0.8 s with no answer the worker
   asks `/api/version` (1.5 s; at once on mobile data). No answer to that
-  either: the editor is gone, and it is remembered. While away, a page waits
-  0.9 s at most, and nothing for 10 s after a miss. A slow editor answers the
+  either: the editor is gone, and it is remembered. While away, a page load
+  still asks, for 0.9 s at most (half a second within 10 s of a miss), so the
+  first page opened back home is the editor's. A slow editor answers the
   small question and is waited for as before.
 - **Soft navigations** (RSC) fail at once while away, so Next loads the page
   in full and the worker answers.

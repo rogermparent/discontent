@@ -128,6 +128,14 @@ test.describe("Saved recipes offline (64c)", () => {
       await context.unroute(recipeOnly);
     }
 
+    /* 72a: every recipe is on the device too, as data. */
+    await expect
+      .poll(() => page.evaluate(() => caches.has("library-v1")), {
+        timeout: 20_000,
+        message: "the library kept",
+      })
+      .toBe(true);
+
     await context.setOffline(true);
     try {
       await page.goto("/recipe/salt-brine");
@@ -167,21 +175,23 @@ test.describe("Saved recipes offline (64c)", () => {
           localStorage.getItem("recipe_bookmarks") ?? "[]",
         ) as object[];
         saved.push({ slug: "onion-soup", name: "Onion Soup", date: 1 });
+        saved.push({ slug: "lost-pie", name: "Lost Pie", date: 2 });
         localStorage.setItem("recipe_bookmarks", JSON.stringify(saved));
       });
       await page.goto("/bookmarks");
       await expect(page.getByTestId("bookmarks-offline")).toContainText(
-        "1 of 2 saved recipes are kept on this device",
+        "2 of 3 saved recipes are kept on this device",
       );
       const main = page.getByRole("main");
       await expect(
         main.getByRole("link", { name: /Salt Brine/ }),
       ).toBeVisible();
+      /* Never opened here: drawn from the library (72a). */
+      await expect(
+        main.getByRole("link", { name: /Onion Soup/ }),
+      ).toBeVisible();
       await expect(page.getByTestId("bookmark-not-kept")).toContainText(
-        "Onion Soup",
-      );
-      await expect(main.getByRole("link", { name: /Onion Soup/ })).toHaveCount(
-        0,
+        "Lost Pie",
       );
     } finally {
       await context.setOffline(false);
