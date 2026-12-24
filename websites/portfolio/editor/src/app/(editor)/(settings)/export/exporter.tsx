@@ -2,7 +2,7 @@
 
 import { Button } from "@discontent/component-library/components/Button";
 import { ReactNode, useCallback, useState } from "react";
-import { type StreamActionResult } from "./scriptAction";
+import { type StreamActionResult } from "./runCommand";
 import { buildExport } from "./exportAction";
 
 const decoder = new TextDecoder();

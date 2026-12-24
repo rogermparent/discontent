@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -104,11 +103,6 @@ async function getReady(page: Page) {
   });
 }
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
-
 test.describe("Get ready to cook (65i)", () => {
   test.beforeEach(async ({ resetData }) => {
     await resetData("importable-uploads");
@@ -162,7 +156,7 @@ test.describe("Get ready to cook (65i)", () => {
         name: /^Suggested by local model qwen3:8b for step 2: /,
       }),
     ).toBeVisible();
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Nothing stored yet. */
     const before = await stored(request);

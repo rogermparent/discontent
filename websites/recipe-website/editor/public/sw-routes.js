@@ -8,39 +8,95 @@
  * Every request is one of:
  *
  * - "none": not handled at all. The browser asks the network as if no worker
- *   were there; nothing is kept. Every `/api/*` route, `/search/*` (r01: the
- *   search documents and `/search/version` are network-only), the manifest,
- *   the worker's own scripts, RSC fetches (a soft navigation that fails
- *   offline makes Next load the page in full, which comes back here as a
- *   navigation), `Range` requests, anything not GET, anything cross-origin,
- *   and every other file (photos, uploads, icons).
+ *   were there; nothing is kept. Every `/api/*` route, `/search/version` and
+ *   anything under `/search/` that is not a document below, the manifest,
+ *   the worker's own scripts, `Range` requests, anything not GET, anything
+ *   cross-origin, and every other file (uploads, icons).
  * - "static": `/_next/static/*`, content-hashed, so cache first.
- * - "page": a navigation to one of the four pages kept for offline use:
- *   `/`, `/bookmarks`, `/recipe/<slug>` and `/shopping`. Network first,
- *   always; the kept copy is served only when the network fails.
- * - "navigate": any other navigation (`/login` and `/search` included).
- *   Network only; when the network fails, the offline page.
- * - "photo" (64c, 69c): a recipe's photo (`/image/uploads/recipe/…`, any
- *   size). Network first; when the network fails, or the page is a kept
- *   copy, a saved recipe's kept photo (that size, else the nearest kept).
+ * - "page": a navigation to one of the five pages kept for offline use:
+ *   `/`, `/bookmarks`, `/recipe/<slug>`, `/shopping` and (71a) `/search`.
+ *   Network first, always; the kept copy is served only when the network
+ *   fails.
+ * - "navigate": any other navigation (`/login` included). Network only;
+ *   when the network fails, the offline page.
+ * - "search" (71a): a document `/search` and ⌘K read. Network first, always
+ *   (r01: never an old answer while the editor answers); the kept copy only
+ *   when the network fails.
+ * - "photo" (64c, 69c): a recipe's, plan's or tag's photo (`/image/uploads/…`,
+ *   any size). Network first; when the network fails, or the page is a kept
+ *   copy, a saved recipe's kept photo (that size, else the nearest kept),
+ *   else the public site's (72a).
+ * - "soft" (72a): an RSC fetch, a soft navigation or its prefetch. The
+ *   network's; with the editor out of reach an error at once, which makes
+ *   Next load the page in full: it comes back here as a navigation.
+ * - "library" (72a): `/__library__`, the kept library, for `/away` to read.
  */
 (function (scope) {
-  /** The pages kept for offline use (64b). */
+  /**
+   * What `/search` and ⌘K read (71a). `/search/text` (the steps and notes) is
+   * kept only once someone has searched them.
+   */
+  const SEARCH_DOCUMENTS = [
+    "/search/all",
+    "/search/groups",
+    "/search/terms",
+    "/search/ingredients",
+    "/search/term-descriptions",
+    "/search/text",
+  ];
+
+  /**
+   * The query a kept page's copy is filed under: its own, except `/search`'s,
+   * whose `?q=` the browser reads (one copy answers every search).
+   */
+  function keptSearch(url) {
+    return url.pathname === "/search" ? "" : url.search;
+  }
+
+  /** The pages kept for offline use (64b; `/search` 71a). */
   function isKeptPage(pathname) {
     return (
       pathname === "/" ||
+      pathname === "/search" ||
       pathname === "/bookmarks" ||
       pathname === "/shopping" ||
       /^\/recipe\/[^/]+\/?$/.test(pathname)
     );
   }
 
+  /**
+   * 72a: the pages `/away` can draw from the library with the editor out of
+   * reach (`src/away/pages.ts`, which the unit test holds this to): the home
+   * page, a recipe, a plan, a tag, a holiday, a feature, and their lists.
+   */
+  function isAwayPage(pathname) {
+    return (
+      pathname === "/" ||
+      /^\/(?:recipes|groups|featured-recipes)(?:\/\d+)?\/?$/.test(pathname) ||
+      /^\/(?:tags|holidays|drinks)\/?$/.test(pathname) ||
+      /^\/(?:recipe|group|tags|holidays|featured-recipe)\/(?!new\/?$)[^/]+\/?$/.test(
+        pathname,
+      )
+    );
+  }
+
+  /** The recipe a page is of, or "". */
+  function recipeSlug(pathname) {
+    const match = /^\/recipe\/([^/]+)\/?$/.exec(pathname);
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+
   /** Paths never handled, as navigations too. */
   function isNetworkOnly(pathname) {
     return (
       pathname.startsWith("/api/") ||
-      /* r01: `/search/all`, `/search/version` and the other documents. The
-       * `/search` page itself is a navigation like any other. */
+      /* r01: `/search/version`, which says whether the documents moved. The
+       * documents themselves are `route`'s "search", asked first. */
       pathname.startsWith("/search/") ||
       pathname === "/manifest.webmanifest" ||
       pathname === "/sw.js" ||
@@ -49,10 +105,10 @@
   }
 
   /**
-   * How the worker answers a request: "none", "static", "page" or
-   * "navigate" (above). `request` is `{method, url, mode, range}`: `range`
-   * says whether a `Range` header is present; `origin` is the worker's own.
-   * An RSC fetch is never a navigation, so it is never handled.
+   * How the worker answers a request: "none", "static", "page", "navigate",
+   * "search", "photo", "soft" or "library" (above). `request` is `{method,
+   * url, mode, range, rsc}`: `range` and `rsc` say whether those headers are
+   * present; `origin` is the worker's own.
    */
   function route(request, origin) {
     if (request.method !== "GET") return "none";
@@ -64,18 +120,28 @@
       return "none";
     }
     if (url.origin !== origin) return "none";
+    if (
+      SEARCH_DOCUMENTS.includes(url.pathname) &&
+      request.mode !== "navigate"
+    ) {
+      return "search";
+    }
     if (isNetworkOnly(url.pathname)) return "none";
     if (url.pathname.startsWith("/_next/static/")) return "static";
     if (request.mode === "navigate") {
       return isKeptPage(url.pathname) ? "page" : "navigate";
     }
-    if (photoFamily(url.pathname)) return "photo";
+    if (request.rsc || url.searchParams.has("_rsc")) return "soft";
+    if (url.pathname === "/__library__") return "library";
+    if (PHOTO.test(url.pathname)) return "photo";
     return "none";
   }
 
   // --- 64c (69c): saved recipes' photos ------------------------------------
 
   const PHOTO_PREFIX = "/image/uploads/recipe/";
+  /** Any transformed photo: a recipe's, a plan's or a tag's (72a). */
+  const PHOTO = /^\/image\/uploads\/.+-w\d+q\d+\.webp$/;
   /** A transformed photo's file name: `<name>-w<width>q<quality>.webp`. */
   const PHOTO_SIZE = /-w(\d+)q\d+\.webp$/;
 
@@ -193,7 +259,11 @@
   scope.swRoutes = {
     route,
     isKeptPage,
+    isAwayPage,
+    recipeSlug,
     isNetworkOnly,
+    keptSearch,
+    SEARCH_DOCUMENTS,
     fallbackIgnoresSearch,
     photoFamily,
     photoWidth,

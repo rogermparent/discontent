@@ -11,6 +11,10 @@ import {
   nutritionBankOrSeed,
   readNutritionBankData,
 } from "recipe-website-common/controller/data/readNutritionBank";
+import {
+  movedShareMetadata,
+  recipeShareMetadata,
+} from "recipe-website-common/controller/data/readShareMetadata";
 import { recipesByDate } from "recipe-website-common/controller/paginationConfigs";
 import {
   formerSlugParams,
@@ -37,12 +41,16 @@ export async function generateMetadata({
   const recipe = await recipeItems.read(slug);
   if (!recipe) {
     /* A renamed recipe's old slug: a page that sends the reader on. */
-    if (await currentRecipeSlug(slug)) {
-      return { title: "Moved", robots: { index: false } };
+    const moved = await currentRecipeSlug(slug);
+    if (moved) {
+      const current = await recipeItems.read(moved);
+      return movedShareMetadata(
+        current && (await recipeShareMetadata(moved, current)),
+      );
     }
     notFound();
   }
-  return { title: recipe?.name || slug };
+  return recipeShareMetadata(slug, recipe);
 }
 
 export default async function Recipe({

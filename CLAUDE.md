@@ -98,10 +98,10 @@ others' VRAM ≥ 2 GiB, the model on the CPU, or a queue wait over 30 s), and
 then reads with Claude. It never pauses the transcription lane. A read
 token never spends on Claude. Since 62b a local load first checks free VRAM (others' programs only; Ollama's own models are room): Auto then reads the rest of the job with Claude, Local refuses with the numbers. Since 63e a local call is refused whenever the transcription lane is running (a watcher unloads any model of ours while it is), and a load that lands partly on the CPU is unloaded and refused, with the same Auto → Claude fallback; never load a local model to test it beside the lane. Since 65d the other AI tasks' Auto follows the last model you picked explicitly (a per-run pick or `--model`, not Settings' Auto): that model, the other when it can't run; with no pick, Claude where a key is set, else local; the lane guard always wins, imports' Auto is unchanged. Settings and `/jobs` show a running monthly Claude total that survives job pruning.
 
-**The GitHub repo was recreated on 2026-12-04** with its history rewritten,
-so PR numbers restarted at #1. SHAs and PR numbers quoted in docs before
-then are the old repo's. Never name the GPU-sharing transcription project,
-its session or its repo path in anything committed.
+**The GitHub repo was recreated on 2026-12-04**, so PR numbers restarted at
+#1. SHAs and PR numbers quoted in docs before then are the old repo's.
+
+Docs, commits and PRs describe this repo only.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -712,11 +712,33 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     presets and a view bus (70g) and kiosk mode (70h);
   - since 70f both apps share one shell: `common/shell/` (framework-free) and
     `common/components/AppShell/`, which each app sets up in its
-    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`.
+    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`;
+  - since 70i a link held down (or right-clicked) in the installed app opens
+    the app's own menu; a kind of item gets an action there with
+    `useRegisterItemActions` (`AppShell/itemActions.ts`), an owner's in
+    `editor/src/pwa/OwnerItemActions.tsx`.
 
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/agent-epic-71.md` — epic 71, recipes you can
+  count on: 71a, `/search` offline in the editor (a fifth kept page and
+  `search-v1`, network first always) and "Also look in steps and notes"
+  (`/search/text`, `textMatch.ts` shared with the curator's deep search); 71b,
+  `recipes check-up-apply <file>` (a reviewed list of missing servings, times
+  and tags; a dry run unless `--apply`) and `pageVideo`, "the page has a
+  video" beside a recipe's source; 71d, "Re-read tags" on the recipe page and
+  in `/search`'s Select (`retag`'s reading, ticked by a person, one commit),
+  picks kept across searches, Select on tag pages; the phases proposed after
+  it.
+- `websites/recipe-website/docs/agent-epic-72.md` — epic 72, every recipe
+  wherever you are: 72a, the installed editor with the editor out of reach
+  draws any recipe, plan, tag, holiday or list (`/away`, `src/away/`) from one
+  "library" document (`common/library/`, `/library/all` in both apps), this
+  device's or the public site's, whichever is newer; `public/sw-away.js` tells
+  a gone editor from a slow one in about two seconds. The public site is only
+  read: no cookies, no scripts of it. A new page field is published only when
+  named in `library.ts`.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -725,12 +747,22 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
+  (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
+  see) and `/drinks/round`, several drinks made at once.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
+  on real days ("Start this today"): which day a dish is eaten, how a wait is
+  counted back, the thawing rules (always in the fridge, the USDA's days), and
+  what phone alerts for it would need.
+- `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
+  one list of every dish's steps counted back from the meal, what happens when
+  it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
@@ -766,15 +798,20 @@ one of their files.
 
 A PR is shipped by the ship runner on the workstation, not by hand: open it
 from a `claude/*` branch and add the `ship` label (or put `Ship: ready` in its
-body). Once this repo's checks pass on the PR's head, the runner runs the gate
-in `.ship-runner.json` on **main** (install, a production build, and the
-curator cases when the curator changed: no case may score worse than main),
-merges the PR through GitHub, then updates the workstation editor and deploys
-the Pi. It reports as the `ship-runner` status and one PR comment; a failure
-swaps the label for `ship-failed` (add `ship` again to retry the same commit).
+body). Once this repo's checks pass on the PR's head, the runner merges it
+with the other waiting PRs on a `ship-queue/<id>` branch, where the workflows
+named in `groupChecks` (`.ship-runner.json`) run once, in full, for all of
+them. When they are green it runs the gate in `.ship-runner.json` on that same
+commit (install, a production build, and the curator cases when the curator
+changed: no case may score worse than main), moves main to it, then updates
+the workstation editor and deploys the Pi. A PR need not be up to date with
+main. A group that fails is tested in halves until the PR that fails is found.
+It reports as the `ship-runner` status and one PR comment; a failure swaps the
+label for `ship-failed` (add `ship` again to retry the same commit).
 `Ship-Deploy: none` in the body merges without deploying. A change to the
 gate itself is a change to `.ship-runner.json`, which takes effect only once
-it is on main.
+it is on main. A workflow renamed in `.github/workflows` must be renamed in
+`groupChecks` too: a group waits for every workflow named there.
 
 ## Worktrees
 

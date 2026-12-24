@@ -16,7 +16,9 @@ import { HomeDayProvider } from "./HomeDay";
 import { HomeIntro } from "./HomeIntro";
 import { HomeRail } from "./HomeRail";
 import { NewInCollection, type NewRecipe } from "./NewInCollection";
+import { HomePrep } from "./HomePrep";
 import { PlanPanel, type PlanLine } from "./PlanPanel";
+import type { PlanTask } from "../PlanPrep";
 
 /**
  * The homepage — canvas B (48e; `agent-epic-48.md`), quieter since 66a
@@ -28,6 +30,8 @@ import { PlanPanel, type PlanLine } from "./PlanPanel";
  *   making?", the search field (with Ask for a signed-in editor with a
  *   model) and the intents as `tag:` chips; for the editor, "Waiting on
  *   you (N)" beside the date.
+ * - **Start this today**, for the editor, on a day a plan has something to
+ *   start: a thaw, a marinade, a dough's chill (`HomePrep`).
  * - **The calendar:** dated plans and holidays in date order — **Next up**
  *   the next holiday as its menu by course; **Then** the two after it and
  *   the dated plans among them. Each holiday lists its plans, this
@@ -58,6 +62,7 @@ export default function Homepage({
   plan,
   planLines,
   showShopping = false,
+  prep = [],
   recipes,
   batches,
   cuisines,
@@ -97,6 +102,8 @@ export default function Homepage({
   planLines?: PlanLine[];
   /** A signed-in editor: the plan panels link the shopping list. */
   showShopping?: boolean;
+  /** Editor only: the plans' make-ahead work around the server's day. */
+  prep?: PlanTask[];
   /** New in the collection's candidates, newest first. */
   recipes: NewRecipe[];
   batches: FreshBatch[];
@@ -157,7 +164,14 @@ export default function Homepage({
           names={names}
         >
           <div className="flex flex-col gap-10 lg:gap-12">
-            {intro}
+            {prep.length > 0 ? (
+              <div className="flex flex-col gap-6">
+                {intro}
+                <HomePrep prep={prep} />
+              </div>
+            ) : (
+              intro
+            )}
             <Feasts feasts={feasts} plans={plans} showShopping={showShopping} />
             <div className="flex flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
               <NewInCollection

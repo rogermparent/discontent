@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -158,10 +157,7 @@ test.describe("Curator: get a recipe ready to cook (65i2)", () => {
     await expect(card.getByTestId("curator-ready-cookview")).toContainText(
       "With these: 2 groups",
     );
-    const results = await new AxeBuilder({ page })
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
 
     /* Nothing stored yet. */
     const before = await stored(request);

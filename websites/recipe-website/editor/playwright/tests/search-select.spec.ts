@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { test, expect, type Page } from "../support/test";
 import { searchFor, signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
@@ -153,7 +152,7 @@ test.describe("Search — Select to a group", () => {
     await expect(items.nth(2)).toContainText("Second Recipe");
   });
 
-  test("the selection survives a reload in the hash and a narrower search", async ({
+  test("the selection survives a reload in the hash and a new search", async ({
     page,
     resetData,
   }) => {
@@ -167,25 +166,139 @@ test.describe("Search — Select to a group", () => {
     await expect(bar(page)).toContainText("2 selected");
     await expect(check(page, "First Recipe")).toBeChecked();
 
-    /* "first" still shows First Recipe; Second Recipe goes. */
+    /* 71d: "first" shows First Recipe alone; Second Recipe stays picked. */
     await searchFor(page, "first");
     await expect(ticker(page)).toHaveText(/^1 result /, {
       timeout: SEARCH_TIMEOUT,
     });
-    await expect(bar(page)).toContainText("1 selected");
-    await expect(page).toHaveURL(/#select=first-recipe$/);
+    await expect(page.getByTestId("search-select-count")).toHaveText(
+      "2 selected · 1 not in this search",
+    );
+    await expect(page).toHaveURL(
+      /\/search\?q=first#select=first-recipe,second-recipe$/,
+    );
 
     /* Space on a focused checkbox toggles it. */
     await check(page, "First Recipe").focus();
     await page.keyboard.press("Space");
     await expect(check(page, "First Recipe")).not.toBeChecked();
-    await expect(bar(page)).toContainText("0 selected");
+    await expect(bar(page)).toContainText("1 selected");
 
     /* Off: no checkboxes, no hash. */
     await toggle(page).click();
     await expect(page.getByTestId("search-select-check")).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
     expect(new URL(page.url()).hash).toBe("");
+  });
+
+  test("71d: picks from two searches make one group", async ({
+    page,
+    resetData,
+    initializeContentGit,
+    baseURL,
+  }) => {
+    await resetData("christmas-cookies");
+    await initializeContentGit();
+    await openSearch(page, "apricot", /^1 result /);
+    await toggle(page).click();
+    await check(page, "Apricot Linzer Cookies").click();
+    await searchFor(page, "shortbread");
+    await expect(ticker(page)).toHaveText(/^1 result /, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await check(page, "Shortbread").click();
+    const count = page.getByTestId("search-select-count");
+    await expect(count).toHaveText("2 selected · 1 not in this search");
+
+    /* A search that finds nothing keeps them too. */
+    await searchFor(page, "zzzzqq");
+    await expect(ticker(page)).toHaveText(/^0 results/, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await expect(count).toHaveText("2 selected · 2 not in this search");
+
+    await page.getByTestId("search-select-make").click();
+    const dialog = page.getByTestId("make-group-dialog");
+    await expect(dialog.getByRole("listitem")).toHaveText([
+      "Apricot Linzer Cookies",
+      "Shortbread",
+    ]);
+    await dialog.getByLabel("Name", { exact: true }).fill("Two bakes");
+    await dialog.getByTestId("make-group-create").click();
+    await expect(page).toHaveURL(baseURL + "/group/two-bakes", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("group-item")).toHaveCount(2);
+  });
+
+  test("71d: a tag page's Select opens its list on /search with Select on, over this tab's last search", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("christmas-cookies");
+    await openSearch(page, "linzer", /^3 results/);
+    await page.goto("/tags/cookies");
+    const select = page.getByTestId("term-select");
+    await expect(select).toHaveAttribute(
+      "href",
+      "/search?q=tag%3Acookies#select",
+    );
+    await expectHydrated(select);
+    await select.click();
+    await expect(ticker(page)).toHaveText(/^8 results/, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/\/search\?q=tag(?::|%3A)cookies#select$/);
+    await check(page, "Shortbread").click();
+    await expect(bar(page)).toContainText("1 selected");
+  });
+
+  test("71d: Re-read tags reads the picks, and saves only what is ticked", async ({
+    page,
+    resetData,
+    initializeContentGit,
+  }) => {
+    await resetData("christmas-cookies");
+    await initializeContentGit();
+    await openSearch(page, "chili", /^1 result /);
+    await toggle(page).click();
+    await check(page, "Weeknight Chili").click();
+    await searchFor(page, "shortbread");
+    await expect(ticker(page)).toHaveText(/^1 result /, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await check(page, "Shortbread").click();
+
+    await page.getByTestId("search-select-reread").click();
+    const dialog = page.getByTestId("reread-tags-dialog");
+    const status = dialog.getByTestId("reread-tags-status");
+    await expect(status).toHaveText("1 of 2 recipes reads differently.", {
+      timeout: 30_000,
+    });
+    await expect(dialog.getByTestId("reread-tags-recipe")).toContainText(
+      "Weeknight Chili",
+    );
+    /* Taking a tag off is never ticked for you. */
+    const off = dialog.getByRole("checkbox", { name: "Take off quick" });
+    await expect(off).not.toBeChecked();
+    await expect(off).toHaveAccessibleDescription("Its time is 35 min.");
+    const save = dialog.getByTestId("reread-tags-save");
+    await expect(save).toBeDisabled();
+    await off.click();
+    await expect(save).toHaveText("Save 1 change");
+    await save.click();
+    await expect(status).toHaveText("Changed the tags of 1 recipe.", {
+      timeout: 30_000,
+    });
+    await dialog.getByRole("button", { name: "Close" }).first().click();
+    await expect(dialog).toHaveCount(0);
+    /* The picks stay. */
+    await expect(bar(page)).toContainText("2 selected");
+    await page.goto("/recipe/weeknight-chili");
+    await expect(
+      page.getByLabel("Tags", { exact: true }).getByRole("link"),
+    ).toHaveText(["dinner"]);
   });
 
   test("signed out, there is no Select", async ({ page, resetData }) => {
@@ -197,6 +310,9 @@ test.describe("Search — Select to a group", () => {
     await expect(toggle(page)).toHaveCount(0);
     await expect(page.getByTestId("search-select-check")).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
+    await page.goto("/tags/cookies");
+    await expect(page.getByTestId("term-recipes")).toBeVisible();
+    await expect(page.getByTestId("term-select")).toHaveCount(0);
   });
 
   test("axe finds nothing with Select on and a pick made", async ({
@@ -208,35 +324,13 @@ test.describe("Search — Select to a group", () => {
     await toggle(page).click();
     await check(page, "Linzer Cookies").click();
     await expect(bar(page)).toContainText("1 selected");
-    const results = await new AxeBuilder({ page })
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
 
     /* And with the dialog open. */
     await page.getByTestId("search-select-make").click();
     const open = page.getByTestId("make-group-dialog");
     await expect(open).toBeVisible();
-    /*
-     * After the dialog's fade and zoom and the overlay's fade-in have run:
-     * mid-animation axe reads the text blended with the overlay below it
-     * (CI, 65j: muted text 3.45:1, Create 4.2:1), not the at-rest tokens.
-     */
-    await page.evaluate(() =>
-      Promise.all(
-        [
-          ...document.querySelectorAll<HTMLElement>(
-            '[data-testid="make-group-dialog"], [data-dialog-overlay]',
-          ),
-        ].flatMap((element) =>
-          element
-            .getAnimations({ subtree: true })
-            .map((animation) => animation.finished.then(() => undefined)),
-        ),
-      ).then(() => undefined),
-    );
-    const dialog = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-    expect(dialog.violations).toEqual([]);
+    await expectNoViolations(page);
   });
 });
 

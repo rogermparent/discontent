@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, Ref } from "react";
 import { Check, Plus } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
@@ -83,6 +83,147 @@ export function GroupPicker({
 }
 
 /**
+ * The groups to pick from (51): the filter past eight, the rows and "New
+ * group…", walked with the arrow keys. In the picker's popover, and in the
+ * installed app's own menu on a recipe (70i).
+ */
+export function GroupChoiceList({
+  groups,
+  pick,
+  already,
+  busy = false,
+  newHref,
+  heading = "Add to a group",
+  testId = "group-picker",
+  ref,
+}: {
+  groups: readonly GroupChoice[];
+  pick: (group: GroupChoice) => void;
+  /** A group shown but not pickable: it opens that group instead. */
+  already: (group: GroupChoice) => boolean;
+  /** A pick is being written. */
+  busy?: boolean;
+  /** The "New group…" row; none when absent. */
+  newHref?: string;
+  /** The small heading over the rows. */
+  heading?: string;
+  testId?: string;
+  ref?: Ref<HTMLDivElement>;
+}) {
+  const [query, setQuery] = useState("");
+  const filterId = useId();
+  const showFilter = groups.length > GROUP_FILTER_THRESHOLD;
+  const shown = filterGroupChoices(groups, query);
+
+  /* Arrow keys walk the filter and the rows; Home/End jump (Dg3). */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    const all = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>("[data-picker-item]"),
+    );
+    if (all.length === 0) return;
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    let next = at;
+    if (event.key === "ArrowDown") next = at + 1 >= all.length ? 0 : at + 1;
+    if (event.key === "ArrowUp") next = at <= 0 ? all.length - 1 : at - 1;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = all.length - 1;
+    event.preventDefault();
+    all[next]?.focus();
+  };
+
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="flex min-h-0 flex-col gap-1 outline-none"
+      onKeyDown={onKeyDown}
+    >
+      <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">
+        {heading}
+      </p>
+      {showFilter && (
+        <>
+          <label htmlFor={filterId} className="sr-only">
+            Filter groups
+          </label>
+          <Input
+            id={filterId}
+            data-picker-item
+            value={query}
+            placeholder="Filter groups"
+            className="h-9"
+            autoComplete="off"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </>
+      )}
+      <ul className="flex min-h-0 flex-col overflow-y-auto" aria-label="Groups">
+        {shown.map((group) => {
+          const isIn = already(group);
+          const body = (
+            <>
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {group.name}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {isIn ? "Already in it" : groupChoiceCount(group.itemCount)}
+              </span>
+              {isIn && <Check aria-hidden className="size-4 shrink-0" />}
+            </>
+          );
+          return (
+            <li key={group.slug}>
+              {isIn ? (
+                <Link
+                  href={`/group/${group.slug}`}
+                  className={itemClass}
+                  data-picker-item
+                  data-testid={`${testId}-row`}
+                  data-already="true"
+                >
+                  {body}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className={itemClass}
+                  data-picker-item
+                  data-testid={`${testId}-row`}
+                  disabled={busy}
+                  onClick={() => pick(group)}
+                >
+                  {body}
+                </button>
+              )}
+            </li>
+          );
+        })}
+        {shown.length === 0 && (
+          <li className="px-2 py-2 text-sm text-muted-foreground">
+            {groups.length === 0 ? "No groups yet." : "No group has that name."}
+          </li>
+        )}
+      </ul>
+      {newHref && (
+        <div className="border-t border-border pt-1">
+          <Link
+            href={newHref}
+            className={cn(itemClass, "font-medium")}
+            data-picker-item
+            data-testid={`${testId}-new`}
+          >
+            <Plus aria-hidden className="size-4" />
+            New group…
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * The picker itself (51, shared by 65j's "Add to a group" on `/search`): the
  * trigger, the popover of groups with its filter and arrow keys, and the
  * status line a pick leaves. `pick` does the write; `already` marks a group
@@ -124,39 +265,13 @@ export function GroupPickerMenu({
   markAdded?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState<string>();
+  const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<GroupPickAnswer>();
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
-  const filterId = useId();
-  const showFilter = groups.length > GROUP_FILTER_THRESHOLD;
-  const shown = filterGroupChoices(groups, query);
-
-  const items = () =>
-    Array.from(
-      listRef.current?.querySelectorAll<HTMLElement>("[data-picker-item]") ??
-        [],
-    );
-
-  /* Arrow keys walk the filter and the rows; Home/End jump (Dg3). */
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
-    if (!keys.includes(event.key)) return;
-    const all = items();
-    if (all.length === 0) return;
-    const at = all.indexOf(document.activeElement as HTMLElement);
-    let next = at;
-    if (event.key === "ArrowDown") next = at + 1 >= all.length ? 0 : at + 1;
-    if (event.key === "ArrowUp") next = at <= 0 ? all.length - 1 : at - 1;
-    if (event.key === "Home") next = 0;
-    if (event.key === "End") next = all.length - 1;
-    event.preventDefault();
-    all[next]?.focus();
-  };
 
   const pick = async (group: GroupChoice) => {
-    setBusy(group.slug);
+    setBusy(true);
     setSaid(undefined);
     try {
       const answer = await write(group);
@@ -166,14 +281,13 @@ export function GroupPickerMenu({
           setAdded((current) => new Set(current).add(group.slug));
         }
         setOpen(false);
-        setQuery("");
       }
     } catch {
       setSaid({
         error: "Couldn't reach the editor. Check the connection and try again.",
       });
     } finally {
-      setBusy(undefined);
+      setBusy(false);
     }
   };
 
@@ -184,7 +298,6 @@ export function GroupPickerMenu({
         onOpenChange={(next) => {
           setOpen(next);
           if (next) setSaid(undefined);
-          else setQuery("");
         }}
       >
         <PopoverTrigger asChild>
@@ -203,7 +316,6 @@ export function GroupPickerMenu({
           align="end"
           className="flex max-h-[min(24rem,70vh)] w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
           data-testid={testId}
-          onKeyDown={onKeyDown}
           onOpenAutoFocus={(event) => {
             /* The filter when there is one, else the first group. */
             event.preventDefault();
@@ -212,96 +324,16 @@ export function GroupPickerMenu({
             first?.focus();
           }}
         >
-          <div ref={listRef} className="flex min-h-0 flex-col gap-1">
-            <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">
-              {heading}
-            </p>
-            {showFilter && (
-              <>
-                <label htmlFor={filterId} className="sr-only">
-                  Filter groups
-                </label>
-                <Input
-                  id={filterId}
-                  data-picker-item
-                  value={query}
-                  placeholder="Filter groups"
-                  className="h-9"
-                  autoComplete="off"
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-              </>
-            )}
-            <ul
-              className="flex min-h-0 flex-col overflow-y-auto"
-              aria-label="Groups"
-            >
-              {shown.map((group) => {
-                const already = isAlready(group) || added.has(group.slug);
-                const body = (
-                  <>
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                      {group.name}
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {already
-                        ? "Already in it"
-                        : groupChoiceCount(group.itemCount)}
-                    </span>
-                    {already && (
-                      <Check aria-hidden className="size-4 shrink-0" />
-                    )}
-                  </>
-                );
-                return (
-                  <li key={group.slug}>
-                    {already ? (
-                      <Link
-                        href={`/group/${group.slug}`}
-                        className={itemClass}
-                        data-picker-item
-                        data-testid={`${testId}-row`}
-                        data-already="true"
-                      >
-                        {body}
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        className={itemClass}
-                        data-picker-item
-                        data-testid={`${testId}-row`}
-                        disabled={busy !== undefined}
-                        onClick={() => pick(group)}
-                      >
-                        {body}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-              {shown.length === 0 && (
-                <li className="px-2 py-2 text-sm text-muted-foreground">
-                  {groups.length === 0
-                    ? "No groups yet."
-                    : "No group has that name."}
-                </li>
-              )}
-            </ul>
-            {newHref && (
-              <div className="border-t border-border pt-1">
-                <Link
-                  href={newHref}
-                  className={cn(itemClass, "font-medium")}
-                  data-picker-item
-                  data-testid={`${testId}-new`}
-                >
-                  <Plus aria-hidden className="size-4" />
-                  New group…
-                </Link>
-              </div>
-            )}
-          </div>
+          <GroupChoiceList
+            ref={listRef}
+            groups={groups}
+            pick={pick}
+            already={(group) => isAlready(group) || added.has(group.slug)}
+            busy={busy}
+            newHref={newHref}
+            heading={heading}
+            testId={testId}
+          />
         </PopoverContent>
       </Popover>
       {said && (

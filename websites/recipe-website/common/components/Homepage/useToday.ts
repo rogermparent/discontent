@@ -18,6 +18,22 @@ export function useToday(fallback: string | null): string | null {
   return useSyncExternalStore(subscribe, todayKey, () => fallback);
 }
 
+/*
+ * The page's render time, read once per page load (a stable snapshot, as
+ * `useSyncExternalStore` asks): the server's render has none, so hydration
+ * matches and the browser's takes over right after.
+ */
+let loadedAt: number | undefined;
+
+/** When this page was loaded, ms; `undefined` on the server's first render. */
+export function usePageTime(): number | undefined {
+  return useSyncExternalStore<number | undefined>(
+    subscribe,
+    () => (loadedAt ??= Date.now()),
+    () => undefined,
+  );
+}
+
 const subscribe = () => () => {};
 
 function todayKey(): string {

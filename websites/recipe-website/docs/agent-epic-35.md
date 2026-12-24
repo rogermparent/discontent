@@ -529,7 +529,15 @@ Choices:
 1. **A range takes its high end**, including one with a unit at both ends in
    one family (`200g-250g`, `2 tbsp to 1/4 cup`, `1 cup or 2 cups`); another
    family after `or` is the other measure (`100g or 1/2c` → 100 g).
-2. **US and metric never convert**; `oz` is a weight unless `fl oz`.
+2. **US and metric never convert**; `oz` is a weight unless `fl oz`. Since
+   2026-12-24 the list reads a liquid's `oz` as fluid (`common/util/liquids.ts`,
+   by the ingredient's name, never by the recipe being a drink): 12 drinks of
+   2 oz gin are `24 fl oz gin`, not `1½ lb`. `parseAmount` itself is
+   unchanged. Ounces and cups of one liquid are written as the larger share
+   was. Under a spirit, liqueur or wine of 5 fl oz or more the row's `notes`
+   say the bottles to buy, rounded up and always 750 ml; beer, mixers, juice
+   and bitters come in too many sizes to say. Honey, corn syrup, condensed
+   milk, oil and coffee stay weights.
 3. **Sizes after a count**: before a container they describe it
    (`2 14.5oz cans`, `1 (15-ounce) can` → cans, and since 2026-12-24 cans of
    that size: `AmountPart.size`, and for a can `form`, crushed, diced or

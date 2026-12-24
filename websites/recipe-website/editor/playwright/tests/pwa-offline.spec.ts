@@ -1,13 +1,15 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
-import { fillSignInForm, signIn } from "../support/helpers";
+import { fillSignInForm, searchFor, signIn } from "../support/helpers";
 
 /*
  * 64b (69b): the editor's service worker (`public/sw.js`). Online, every
  * page is the editor's own, fresh; offline, `/`, `/bookmarks`,
- * `/recipe/<slug>` and `/shopping` are the copies kept when last seen and
- * every other page is the offline page — after a soft navigation too. A new
+ * `/recipe/<slug>`, `/shopping` and `/search` (71a) are the copies kept when
+ * last seen, a recipe, plan or tag with none is drawn from the library
+ * (72a, `/away`: `pwa-away.spec.ts`) and every other page is the offline
+ * page — after a soft navigation too. A new
  * build offers "New version — Reload", and signing out clears what was kept.
  *
  * The suite blocks service workers (`playwright.config.ts`); this file
@@ -170,12 +172,7 @@ test.describe("The editor's service worker (64b)", () => {
       ).toBeVisible();
 
       /* Every other page: the offline page, not the browser's error. */
-      for (const path of [
-        "/groups",
-        "/recipe/spanish-omelette",
-        "/search?q=soup",
-        "/settings",
-      ]) {
+      for (const path of ["/make", "/recipe/onion-soup/edit", "/settings"]) {
         await page.goto(path);
         await expect(offlinePage(page), path).toBeVisible();
       }
@@ -183,20 +180,67 @@ test.describe("The editor's service worker (64b)", () => {
       /*
        * A soft navigation offline: Next's RSC fetch fails (the worker never
        * answers one), so Next loads the page in full — a navigation the
-       * worker answers. From a kept recipe to Plans: the offline page.
+       * worker answers. From a kept recipe to Make: the offline page.
        */
       await page.goto("/recipe/onion-soup");
-      const plans = page.getByRole("link", { name: "Plans" }).first();
-      await expectHydrated(plans);
-      await plans.click();
+      const make = page.locator('header a[href="/make"]').first();
+      await expectHydrated(make);
+      await make.click();
       await expect(offlinePage(page)).toBeVisible();
-      await expect(page).toHaveURL(/\/groups$/);
+      await expect(page).toHaveURL(/\/make$/);
       /* And from the offline page's own links to a kept page. */
       await page
         .getByTestId("offline-page")
         .getByRole("link", { name: "Shopping list" })
         .click();
       await expect(page.getByText("saffron threads")).toBeVisible();
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test("71a: search works offline on a device that never searched", async ({
+    page,
+    context,
+  }) => {
+    await signedInOnShopping(page);
+    await page.reload();
+    /* A few seconds after the load the worker has the rest by itself. */
+    for (const path of [
+      "/search/all",
+      "/search/ingredients",
+      "/search/terms",
+    ]) {
+      await expect
+        .poll(() => cached(page, "search-v1", path), {
+          timeout: 20_000,
+          message: `${path} kept`,
+        })
+        .not.toBeNull();
+    }
+    await expectKept(page, "/search");
+    /* The steps and notes only once someone searches them. */
+    expect(await cached(page, "search-v1", "/search/text")).toBeNull();
+
+    await context.setOffline(true);
+    try {
+      /* An address with words: the page's one copy, and those words. */
+      await page.goto("/search?q=beef");
+      const main = page.getByRole("main");
+      await expect(main.getByTestId("search-ticker")).toHaveText(/^1 result/i);
+      await expect(
+        main.getByRole("heading", { name: "Onion Soup" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("kept-copy")).toContainText(
+        "Saved copy from",
+      );
+      /* Typing goes on searching, and what needs the editor is away. */
+      await searchFor(page, "potatoes");
+      await expect(
+        main.getByRole("heading", { name: "Spanish Omelette" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("kept-copy")).toBeVisible();
+      await expect(page.getByTestId("search-select-toggle")).toHaveCount(0);
     } finally {
       await context.setOffline(false);
     }

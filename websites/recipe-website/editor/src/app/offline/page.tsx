@@ -21,6 +21,7 @@ export const metadata = {
 const KEPT = [
   { href: "/shopping", name: "Shopping list" },
   { href: "/bookmarks", name: "Saved recipes" },
+  { href: "/search", name: "Search" },
   { href: "/", name: "Home" },
 ];
 
@@ -34,9 +35,9 @@ export default function OfflinePage() {
           data-testid="offline-page"
         >
           <p>
-            This page isn&apos;t kept on this device. The home page, Saved, the
-            shopping list and the recipes you opened recently are, as you last
-            saw them, until you sign out.
+            This page needs the editor. Your recipes, plans and tags, Saved, the
+            shopping list and search open without it once you&apos;ve used the
+            app signed in, until you sign out.
           </p>
           <ul className="flex flex-wrap gap-4">
             {KEPT.map(({ href, name }) => (

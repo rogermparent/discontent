@@ -65,8 +65,7 @@ Order: **62b** ∥ **62c** → **62a** ∥ **62e** → **62f** → **62g** (each
   `resolvePicks` checks a roundup's picks against its list page.
 - **D7 — every model-made or held write stays held until a click** (Roger,
   2026-10-22). Nothing in 62 writes the real content repository on its own.
-- **D8 — never name the transcription project, its session or its repo
-  path** in anything committed.
+- **D8 — docs, commits and PRs describe this repo only.**
 
 ## 62a — Linked recipes as a batch
 

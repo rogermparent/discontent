@@ -1,9 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 62n: "Add groups from the source". `uploads/groups-tart.html`, served by
@@ -17,11 +15,6 @@ import { WCAG_TAGS } from "../support/a11y";
 
 const SLUG = "grouped-lemon-tart";
 const FLOUR = '<Multiplyable baseNumber="1 1/4" /> cups all-purpose flour';
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
 
 test.describe("Add groups from the source (62n)", () => {
   test.beforeEach(async ({ resetData }) => {
@@ -104,7 +97,7 @@ test.describe("Add groups from the source (62n)", () => {
       form.locator('[name="instructions[1].instructions[1].text"]'),
     ).toHaveCount(1);
 
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await page
       .getByRole("button", { name: "Create recipe", exact: true })

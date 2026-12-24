@@ -1,8 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 45a: the tag picker as a field and suggestions. At rest the Tags section
@@ -26,13 +25,8 @@ async function openNewRecipe(page: Page): Promise<void> {
   await expectHydrated(field(page));
 }
 
-async function axeClean(page: Page): Promise<void> {
-  const results = await new AxeBuilder({ page })
-    .include("#recipe-section-tags")
-    .withTags(WCAG_TAGS)
-    .analyze();
-  expect(results.violations).toEqual([]);
-}
+const axeClean = (page: Page) =>
+  expectNoViolations(page, { include: ["#recipe-section-tags"] });
 
 test.describe("Tag picker: a field and suggestions (45a)", () => {
   test("type, pick by keyboard, add a new tag, and remove", async ({

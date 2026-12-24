@@ -7,8 +7,9 @@ import {
   useRef,
   useTransition,
 } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AppWindowIcon, XIcon } from "lucide-react";
+import { AppWindowIcon, LinkIcon, XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   AlertDialog,
@@ -21,16 +22,18 @@ import {
   AlertDialogTitle,
 } from "@discontent/component-library/components/ui/alert-dialog";
 import {
-  useRegisterPaletteAction,
+  useRegisterPaletteActions,
   type PaletteAction,
 } from "../CommandPalette/actionSlot";
 import { appShell } from "../../shell/appShell";
+import { copyLink, LinkMenu } from "./LinkMenu";
 import { tabName, useDesktop, useShell } from "./useShell";
 
 /**
  * 70b: the installed app's window. It mounts the shell (`common/shell/shell.ts`)
- * with Next's router, offers "Open in new window" in ⌘K, says when a page
- * opened behind this one, and asks before a switch would drop typing (70e).
+ * with Next's router, offers "Open in new window" and "Copy link to this
+ * page" in ⌘K, says when a page opened behind this one, asks before a switch
+ * would drop typing (70e) and has the menu of a held link (`LinkMenu.tsx`).
  * The tabs themselves are `TabStrip.tsx` and `PhoneTabs.tsx`. In a browser
  * tab it renders and does nothing.
  */
@@ -62,21 +65,27 @@ export function AppShell({ session }: { session: string | null }) {
     appShell()?.located();
   }, [pathname, search]);
 
-  const windows = shell !== null && desktop;
-  const action = useMemo<PaletteAction | undefined>(
-    () =>
-      windows
-        ? {
-            value: "action:new-window",
-            name: "Open in new window",
-            keywords: ["window", "second", "beside"],
-            icon: AppWindowIcon,
-            run: () => appShell()?.openWindow(),
-          }
-        : undefined,
-    [windows],
-  );
-  useRegisterPaletteAction(action);
+  const here = shell !== null;
+  const actions = useMemo<PaletteAction[]>(() => {
+    if (!here) return [];
+    /* An app's window has no address bar to copy it from. */
+    const copy: PaletteAction = {
+      value: "action:copy-link",
+      name: "Copy link to this page",
+      keywords: ["copy", "link", "address", "url"],
+      icon: LinkIcon,
+      run: () => void copyLink(window.location.href),
+    };
+    const openWindow: PaletteAction = {
+      value: "action:new-window",
+      name: "Open in new window",
+      keywords: ["window", "second", "beside"],
+      icon: AppWindowIcon,
+      run: () => appShell()?.openWindow(),
+    };
+    return desktop ? [openWindow, copy] : [copy];
+  }, [here, desktop]);
+  useRegisterPaletteActions(actions);
 
   if (!shell) return null;
   const { notice, asking } = shell;
@@ -88,27 +97,49 @@ export function AppShell({ session }: { session: string | null }) {
         tabIndex={-1}
         className="pointer-events-none fixed bottom-[calc(4.5rem+var(--timer-tray,0px)+env(safe-area-inset-bottom))] left-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-col items-start gap-2 outline-none sm:bottom-4 sm:left-4 print:hidden"
       >
-        {/* Always there, so a screen reader hears it filled. */}
-        <div role="status" data-testid="shell-notice">
+        {/* Always there, so a screen reader hears it filled. A dialog that is
+            closing hides everything but `aria-live`. */}
+        <div role="status" aria-live="polite" data-testid="shell-notice">
           {notice ? (
             <div className="pointer-events-auto flex max-w-sm flex-wrap items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-4 text-sm shadow-lg">
               <span className="min-w-0 flex-1 py-1 break-words">
-                {notice.kind === "behind"
-                  ? `Opened behind this page: ${tabName(notice.page)}`
-                  : `${tabName(notice.page)} is waiting in a tab behind this page.`}
+                {notice.kind === "said"
+                  ? notice.text
+                  : notice.kind === "behind"
+                    ? `Opened behind this page: ${tabName(notice.page)}`
+                    : `${tabName(notice.page)} is waiting in a tab behind this page.`}
               </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="min-h-11 min-w-11"
-                onClick={() => {
-                  corner.current?.focus();
-                  appShell()?.go(notice.page.id);
-                }}
-              >
-                Go to it
-              </Button>
+              {notice.kind !== "said" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 min-w-11"
+                  onClick={() => {
+                    corner.current?.focus();
+                    appShell()?.go(notice.page.id);
+                  }}
+                >
+                  Go to it
+                </Button>
+              ) : notice.to ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 min-w-11"
+                >
+                  <Link
+                    href={notice.to.url}
+                    onClick={() => {
+                      corner.current?.focus();
+                      appShell()?.dismiss();
+                    }}
+                  >
+                    {notice.to.label}
+                  </Link>
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
@@ -126,6 +157,7 @@ export function AppShell({ session }: { session: string | null }) {
           ) : null}
         </div>
       </div>
+      <LinkMenu shell={shell} />
       <AlertDialog
         open={asking}
         onOpenChange={(open) => {

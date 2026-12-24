@@ -22,6 +22,7 @@ import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "@/pwa/shell";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
 import { resumePrePaintScript } from "recipe-website-common/shell/session";
+import { OwnerItemActions } from "@/pwa/OwnerItemActions";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
@@ -60,7 +61,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { theme, footerNote, contact } = await readSettings();
+  const { theme, footerNote, contact, siteAddress } = await readSettings();
   const session = await auth();
   const isOwner = !!session;
   /* Ask (43q): a signed-in editor with a model set up; never the export. */
@@ -146,6 +147,9 @@ export default async function RootLayout({
                 }
               : null
           }
+          /* 72a: where the app reads the recipes with the editor out of
+           * reach; the public address, but an owner's app alone uses it. */
+          publicSite={isOwner ? siteAddress : undefined}
           allowLoopback={!!process.env.TEST_MODE}
         />
       </Suspense>
@@ -155,6 +159,8 @@ export default async function RootLayout({
       <Suspense fallback={null}>
         <AppShell session={session ? sessionKeyOf(session.user.id) : null} />
       </Suspense>
+      {/* 70i: what an owner can do from the app's menu on a held link. */}
+      {isOwner ? <OwnerItemActions /> : null}
       {/* 64c: saved recipes kept for offline reading — an owner's only. */}
       {isOwner ? <SavedOffline /> : null}
     </AppLayout>

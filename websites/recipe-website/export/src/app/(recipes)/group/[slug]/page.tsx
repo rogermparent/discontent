@@ -3,6 +3,11 @@ import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups
 import { readAllGroupIds } from "recipe-website-common/controller/data/readGroupPages";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { groupsByDate } from "recipe-website-common/controller/groupPaginationConfig";
+import { groupItems } from "recipe-website-common/controller/data/readGroupItem";
+import {
+  groupShareMetadata,
+  movedShareMetadata,
+} from "recipe-website-common/controller/data/readShareMetadata";
 import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import GroupDetailPage from "recipe-website-common/components/GroupDetailPage";
 import { secondaryInventory } from "recipe-website-common/controller/secondaryInventory";
@@ -26,12 +31,16 @@ export async function generateMetadata({
   const { slug } = await params;
   try {
     const group = await getGroupBySlug({ slug });
-    return { title: group.name || slug };
+    return await groupShareMetadata(slug, group);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       /* A renamed group's old slug: a page that sends the reader on. */
-      if (await currentGroupSlug(slug)) {
-        return { title: "Moved", robots: { index: false } };
+      const moved = await currentGroupSlug(slug);
+      if (moved) {
+        const current = await groupItems.read(moved);
+        return movedShareMetadata(
+          current && (await groupShareMetadata(moved, current)),
+        );
       }
       notFound();
     }

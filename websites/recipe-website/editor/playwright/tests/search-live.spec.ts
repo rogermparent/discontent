@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { test, expect, type Page } from "../support/test";
 import { searchFor } from "../support/helpers";
 
@@ -190,16 +189,14 @@ test.describe("Search — live", () => {
   test("the live search page is WCAG2AA-clean idle and with results", async ({
     page,
   }) => {
-    const axe = () => new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-
-    expect((await axe()).violations).toEqual([]);
+    await expectNoViolations(page);
 
     await searchFor(page, "dessert");
     await expect(listItems(page).first()).toBeVisible({
       timeout: SEARCH_TIMEOUT,
     });
 
-    expect((await axe()).violations).toEqual([]);
+    await expectNoViolations(page);
   });
 });
 

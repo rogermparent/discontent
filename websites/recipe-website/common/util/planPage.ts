@@ -21,6 +21,8 @@ import {
   formatYield,
   type PlanTimes,
 } from "./planTimes";
+import type { PrepStep } from "./prepSteps";
+import type { ClockRecipe } from "./dinnerSteps";
 
 /** One recipe row's recipe, as the page shows it. */
 export interface PlanRecipeView {
@@ -36,6 +38,10 @@ export interface PlanRecipeView {
   ingredientCount: number;
   drink: boolean;
   times: PlanTimes;
+  /** What it needs started early (`readPrepSteps`); absent for nothing. */
+  prep?: PrepStep[];
+  /** Its steps for "Eat at" (`dinnerClock.ts`); a meal plan's rows only. */
+  clock?: ClockRecipe;
 }
 
 /** A sub-plan row: the child plan, with its own recipes walked. */

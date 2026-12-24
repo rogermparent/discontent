@@ -217,7 +217,7 @@ F8: "3 dinners packed with leafy greens like kale, spinach, chard or collards" r
 
 ### The incident
 
-At 23:34 on 2026-12-09 a Local check the orchestrator ran (the owed 61/62 check, `inspect --model local`) while a transcription resumed **oversubscribed the card and caused a global out-of-memory kill**: the kernel's OOM killer took the transcription service and a live recording with it.
+At 23:34 on 2026-12-09 a Local check the orchestrator ran (the owed 61/62 check, `inspect --model local`) while a speech-to-text run resumed **oversubscribed the card and caused a global out-of-memory kill**: the kernel's OOM killer took other running programs with it.
 
 The job's step log and Ollama's own log show the mechanism (F11, job `01M9F3HHC1R3XJJYXR2QSBV6W9`, logged at 04:31Z):
 
@@ -378,7 +378,7 @@ Run by the orchestrator after the merges, the workstation on `864ccc1b` at about
 - **Roger's pick on the `/curator` canvas**: https://claude.ai/artifact/K8rwftosn6Jng9AGD6KbKQ
 - **The confirm page**: https://claude.ai/artifact/6UnmU6PvEPkCWH326h9NRV
 - **Auto-approve** (F9, Roger's call, not a worker's): none of the night's Sally's picks approved themselves, because "the model did not pick it with a reason" when the fits were exactly the count (no pick step). Goes on the confirm page.
-- **The workstation update** to main. The ship runner (#31, `.ship-runner.json`) runs it, and then the Pi deploy, after the next discontent PR it ships with its deploys on; by hand it is `bash scripts/workstation-editor.sh update`.
+- **The workstation update** to main. The ship runner (#31, `.ship-runner.json`) runs it, and then the Pi deploy, after the next PR it ships with its deploys on; by hand it is `bash scripts/workstation-editor.sh update`.
 
 ## Close-out
 

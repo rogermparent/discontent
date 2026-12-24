@@ -1,9 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Route } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { fixWidth, snapshotLocator } from "../support/visual";
 
 /*
@@ -33,17 +32,7 @@ const OLDER = "01KB0000000000000000000005";
 
 async function axeClean(page: Page) {
   await page.mouse.move(0, 0);
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          animation.playState !== "running" ||
-          animation.effect?.getTiming().iterations === Infinity,
-      ),
-  );
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
+  await expectNoViolations(page);
 }
 
 function call(

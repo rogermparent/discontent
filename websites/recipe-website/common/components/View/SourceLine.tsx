@@ -13,7 +13,14 @@ import { siteLabel } from "../../util/siteNames";
  * site neither vouches for nor wants to hand a window reference to. Renders
  * nothing at all for a recipe with no source — most of the corpus.
  */
-export function SourceLine({ source }: { source?: RecipeSource }) {
+export function SourceLine({
+  source,
+  pageVideo = false,
+}: {
+  source?: RecipeSource;
+  /** 71b: the page has a video this recipe doesn't embed. */
+  pageVideo?: boolean;
+}) {
   if (!source?.url) {
     return null;
   }
@@ -33,6 +40,7 @@ export function SourceLine({ source }: { source?: RecipeSource }) {
         {label}
       </a>
       {source.author ? <> &middot; {source.author}</> : null}
+      {pageVideo ? <> &middot; the page has a video</> : null}
     </p>
   );
 }

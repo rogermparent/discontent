@@ -1638,7 +1638,7 @@ desktop, every Claude session and the other overnight session. Since then
   `heavy.sh`, `pw.sh`/`heavy-pw.sh` and the new `heavy-bg.sh` use it. A
   runaway exits 137 alone. No MemoryHigh (it throttles a runaway into a
   crawl that holds the shared slot).
-- Workers never call the queue-lock directly (40f's own wrapper had skipped
+- Workers never take the slot directly (40f's own wrapper had skipped
   the old one); `exit 137` is reported, not retried.
 - Visual baselines are regenerated only in Docker: `orchestrator/docker-pw.sh`
   builds the repo's `Dockerfile.playwright` (CI's image and fonts) and runs
@@ -1679,7 +1679,7 @@ desktop, every Claude session and the other overnight session. Since then
    term has been featured since 2026-10-13 (34e); nothing to do.
 5. Docker disk: 240 GB of images (180 GB reclaimable) and 186 GB of build
    cache, 85 GB free on `/`. Pruning is Roger's call — some images may be
-   the other session's.
+   in use elsewhere.
 
 ### Backlog
 

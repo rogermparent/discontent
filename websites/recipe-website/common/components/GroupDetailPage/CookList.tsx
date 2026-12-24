@@ -46,6 +46,7 @@ import {
   planMakeHref,
   shelfCaption,
 } from "./PlanRail";
+import type { PlanPrep } from "./planPrepState";
 import { useMadeCount, usePlanTicks, type TickNotice } from "./planState";
 import type { PlanCooked, PlanEditor } from "./types";
 
@@ -53,7 +54,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** The recipe page with its cook view open, at the row's scale (and 65k pick). */
-function cookViewHref(
+export function cookViewHref(
   slug: string,
   scale?: string,
   variation?: string,
@@ -449,6 +450,7 @@ export function CookList({
   editor,
   shelf,
   makeAhead,
+  prep,
 }: {
   slug: string;
   rows: PlanRowView[];
@@ -456,6 +458,7 @@ export function CookList({
   editor?: PlanEditor;
   shelf: Makeable;
   makeAhead: MakeAhead;
+  prep: PlanPrep;
 }) {
   const cooked = editor?.cooked;
   const { made, toggle, clear, notice } = usePlanTicks(slug, rows, cooked);
@@ -674,9 +677,14 @@ export function CookList({
         <LineRow
           icon={<Clock aria-hidden className="size-5" />}
           label="Make ahead"
-          caption={makeAheadCaption(makeAhead)}
+          caption={makeAheadCaption(makeAhead, prep)}
         >
-          <MakeAheadBody summary={makeAhead} />
+          <MakeAheadBody
+            slug={slug}
+            summary={makeAhead}
+            prep={prep}
+            canEdit={Boolean(editor)}
+          />
         </LineRow>
       </div>
     </div>

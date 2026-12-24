@@ -56,6 +56,13 @@ Full section: `agent-epic-64.md`, "69n — Push notifications".
 - **Decisions:** `web-push` stays 3.x (4.0.0 since wave 2c, `agent-epic-64.md`); a device is one endpoint per user, 20 per user; alerts only from the editor process.
 - **Review (one round):** endpoints must be a known push service, checked on save, read and send, and sends refuse private addresses; a new key replaces an old subscription; a device is tied to the session that turned it on and goes with that sign-out; the timer's end is set on the editor's clock; file changes run under a lock; `push-keys` writes a 0600 temp file and renames it.
 
+### A timer that rings until it is stopped (2026-12-24)
+
+- **On the page:** a finished timer rings and buzzes every 2 s, louder over the first four rounds, on a large row with **Stop** over whatever is open, the screen kept on, for ten minutes at most (`RING_MS`; `Timers/alarm.ts`). "Ring once from now on" on that row turns this device down to the old chime and one notification (`recipe-timer-ring`), and a finished row then offers it back. An app reopened within those ten minutes rings too; after them it only chimes.
+- **Off it:** the page schedules its push with `keepRinging` and a `run` (when that run ends). The editor pushes again every 30 s, the worker alerts again 10 and 20 s after each push (Chrome ends a push's work at 90 s), and the notification has **Stop**. Stop, a tap or a swipe is told to the editor and the open windows and kept in `timer-heard-v1`, so an app opened later stays quiet; a stop on the page closes the notification.
+- **What Android keeps to itself:** a web app can't use the alarm volume, loop a sound, open over the lock screen or pick its notification's sound; `vibrate` and `requireInteraction` do nothing there. An installed app's notifications start at default importance (a sound, no pop-up). Its sound, "Pop on screen" and Do Not Disturb override are in the phone's settings for the app; Android 16's notification cooldown turns repeated alerts down.
+- **Untested on a phone.** With the page hidden, its own alarm depends on Android not having frozen it; the pushes are what counts there.
+
 ## 69c — Saved recipes offline (PR #81)
 
 Full section: `agent-epic-64.md`, "64c".

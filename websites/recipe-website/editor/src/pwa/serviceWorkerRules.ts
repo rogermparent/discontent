@@ -56,7 +56,8 @@ export function canRegister(
 }
 
 /** The caches `public/sw.js` makes, in any version (its `OWN`). */
-export const OWN_CACHE = /^(?:(?:static|pages|meta|saved)-v\d+|shell-.+)$/;
+export const OWN_CACHE =
+  /^(?:(?:static|pages|meta|saved|search|library)-v\d+|shell-.+)$/;
 
 /**
  * The pages the worker keeps for offline use — `sw-routes.js`'s
@@ -66,6 +67,7 @@ export const OWN_CACHE = /^(?:(?:static|pages|meta|saved)-v\d+|shell-.+)$/;
 export function isKeptPath(pathname: string): boolean {
   return (
     pathname === "/" ||
+    pathname === "/search" ||
     pathname === "/bookmarks" ||
     pathname === "/shopping" ||
     /^\/recipe\/[^/]+\/?$/.test(pathname)

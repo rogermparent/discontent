@@ -49,6 +49,21 @@ const eslintConfig = defineConfig([
       "react-hooks/rules-of-hooks": "off",
     },
   },
+  {
+    // A spec's own axe scan reads colours mid-fade and fails for no reason;
+    // `expectNoViolations` waits for the page to be still.
+    files: ["websites/*/editor/playwright/**/*.ts"],
+    ignores: ["**/playwright/support/a11y.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          name: "@axe-core/playwright",
+          message: "Scan with expectNoViolations from support/a11y.",
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next. Restated with a `**/` prefix:

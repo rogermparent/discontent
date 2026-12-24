@@ -12,8 +12,8 @@
  *   cache every build shares — a page of the old build still finds its
  *   chunks after an update. Trimmed to STATIC_LIMIT, never a file a kept
  *   page names.
- * - The four pages (`pages-v1`): `/`, `/bookmarks`, `/recipe/<slug>` and
- *   `/shopping`. **Network first, always**: a kept copy is served only when
+ * - The five pages (`pages-v1`): `/`, `/bookmarks`, `/recipe/<slug>`,
+ *   `/shopping` and `/search` (71a: one copy for every `?q=`). **Network first, always**: a kept copy is served only when
  *   the fetch fails, never while the editor answers — an error page
  *   included. Only a whole, unredirected 200 is kept, the newest PAGE_LIMIT;
  *   a 404 or 410 drops the copy. A page reached by a soft navigation (a
@@ -34,10 +34,22 @@
  *   and `/bookmarks`; see "saved recipes" below. A recipe photo
  *   (`/image/uploads/recipe/…`) is the network's, and a saved one only
  *   when the network fails or the page is itself a kept copy.
+ * - Search (`search-v1`, 71a): the documents `/search` and ⌘K read, so both
+ *   work offline; see "search" below. Network first, always: a kept one is
+ *   served only when the fetch fails (r01).
+ * - The library (`library-v1`, 72a, `sw-away.js`): every recipe and plan as
+ *   one document. With the editor out of reach, a recipe, plan, tag, holiday
+ *   or list with no kept page is drawn from it by `/away`, which the shell
+ *   keeps beside `/offline`. The public site's copy stands in when newer.
  *
- * Never handled (the network's alone): `/api/*`, `/search/*` (r01),
- * `/manifest.webmanifest`, RSC fetches, non-GETs, `Range` requests,
- * anything cross-origin and every other file.
+ * "Out of reach" is `sw-away.js`'s to say: a failed fetch, or silence to the
+ * smallest question too. An RSC fetch (a soft navigation) is the network's,
+ * answered with an error at once while the editor is out of reach, so Next
+ * loads the page in full instead of waiting on it.
+ *
+ * Never handled (the network's alone): `/api/*`, `/search/version` (r01),
+ * `/manifest.webmanifest`, non-GETs, `Range` requests, anything
+ * cross-origin and every other file.
  *
  * A new worker waits: the page activates it ("skip-waiting") on "New version
  * — Reload", or when the page is hidden. When the page's session changes
@@ -52,6 +64,10 @@ importScripts("/sw-routes.js?build=" + encodeURIComponent(BUILD));
 const {
   route,
   isKeptPage,
+  isAwayPage,
+  recipeSlug,
+  keptSearch,
+  SEARCH_DOCUMENTS,
   fallbackIgnoresSearch,
   photoFamily,
   photoWidth,
@@ -63,6 +79,9 @@ const {
 importScripts("/sw-shopping.js?build=" + encodeURIComponent(BUILD));
 /* 69n: push notifications — the `push` and `notificationclick` handlers. */
 importScripts("/sw-push.js?build=" + encodeURIComponent(BUILD));
+/* 72a: the editor out of reach, the library and the public site. */
+importScripts("/sw-away.js?build=" + encodeURIComponent(BUILD));
+const { LIBRARY_CACHE, pageVersion } = self.swAway;
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";
@@ -70,19 +89,30 @@ const META_CACHE = "meta-v1";
 const SHELL_PREFIX = "shell-";
 const SHELL_CACHE = SHELL_PREFIX + BUILD;
 const SAVED_CACHE = "saved-v1";
-const KNOWN = [STATIC_CACHE, PAGES_CACHE, META_CACHE, SHELL_CACHE, SAVED_CACHE];
+const SEARCH_CACHE = "search-v1";
+const KNOWN = [
+  STATIC_CACHE,
+  PAGES_CACHE,
+  META_CACHE,
+  SHELL_CACHE,
+  SAVED_CACHE,
+  SEARCH_CACHE,
+  LIBRARY_CACHE,
+];
 /**
  * The caches this worker makes, in any version: what activate and a purge
  * may delete. Anything else in Cache Storage is someone else's.
  */
-const OWN = /^(?:(?:static|pages|meta|saved)-v\d+|shell-.+)$/;
+const OWN = /^(?:(?:static|pages|meta|saved|search|library)-v\d+|shell-.+)$/;
 const OFFLINE_URL = "/offline";
+/** 72a: the page that draws the others from the library. */
+const AWAY_URL = "/away";
 const SESSION_KEY = "/__session__";
 const PAGE_LIMIT = 60;
 const STATIC_LIMIT = 600;
 /** "keep" fetches no page whose copy is younger than this (the Pi renders twice otherwise). */
 const KEEP_FRESH_MS = 5 * 60 * 1000;
-/** With nothing back from the editor after this, a kept page's copy is shown. */
+/** An editor that is there but slow: after this, a kept page's copy is shown. */
 const SLOW_MS = 4_000;
 /** The same for any other page (and a Reload): then the offline page. */
 const UNREACHABLE_MS = 30_000;
@@ -96,8 +126,30 @@ let sessionQueue = Promise.resolve();
 /** Navigations answered with a kept copy: client id → when it was kept. */
 const servedKept = new Map();
 
+/** 72a: whether the editor is there, and what there is when it isn't. */
+const away = self.swAway.create({
+  metaCache: META_CACHE,
+  searchCache: SEARCH_CACHE,
+  origin: self.location.origin,
+  keptAt: KEPT_AT,
+  keptUntil: KEPT_UNTIL,
+  versionHeader: "x-content-version",
+  searchDocuments: SEARCH_DOCUMENTS,
+  sessionUntil,
+  within,
+  stampOf,
+  keptDocument,
+  fetchWithin,
+  currentGeneration: () => generation,
+  connection: () => self.navigator && self.navigator.connection,
+  tellPages: async (message) => {
+    const pages = await self.clients.matchAll({ includeUncontrolled: true });
+    for (const page of pages) page.postMessage(message);
+  },
+});
+
 /* When nothing else is there: a plain page in the editor's dark colours. */
-const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#15120f;color:#ece6dd}a{color:#e87f25}main{max-width:28rem;padding:2rem}</style></head><body><main><h1>You're offline</h1><p>This page isn't kept on this device. <a href="/shopping">Shopping list</a> · <a href="/bookmarks">Saved recipes</a> · <a href="/">Home</a></p></main></body></html>`;
+const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#15120f;color:#ece6dd}a{color:#e87f25}main{max-width:28rem;padding:2rem}</style></head><body><main><h1>You're offline</h1><p>This page isn't kept on this device. <a href="/shopping">Shopping list</a> · <a href="/bookmarks">Saved recipes</a> · <a href="/search">Search</a> · <a href="/">Home</a></p></main></body></html>`;
 
 /** A whole, same-origin, unredirected 200. */
 function keepable(response) {
@@ -114,9 +166,9 @@ function gone(response) {
   return response && (response.status === 404 || response.status === 410);
 }
 
-/** The key a page is kept under: its path and search, no headers. */
+/** The key a page is kept under: its path and search (`keptSearch`), no headers. */
 function pageKey(url) {
-  return new Request(url.origin + url.pathname + url.search);
+  return new Request(url.origin + url.pathname + keptSearch(url));
 }
 
 /** The `/_next/static/` files a page's HTML names. */
@@ -189,24 +241,27 @@ async function cacheStatics(html, gen) {
 }
 
 /**
- * The shell: `/offline` and its static files. Throws when it can't; a purge
- * since it began only means the purge's own refresh puts it instead.
+ * The shell: `/offline`, `/away` (72a) and their static files. Throws when it
+ * can't; a purge since it began only means the purge's own refresh puts it
+ * instead.
  */
 async function cacheShell() {
   const gen = generation;
-  const response = await fetch(OFFLINE_URL, { cache: "reload" });
-  if (!keepable(response)) {
-    throw new Error("The offline page did not come: " + response.status);
+  for (const path of [OFFLINE_URL, AWAY_URL]) {
+    const response = await fetch(path, { cache: "reload" });
+    if (!keepable(response)) {
+      throw new Error(`The page ${path} did not come: ${response.status}`);
+    }
+    if (gen !== generation) return;
+    const html = await response.clone().text();
+    const cache = await caches.open(SHELL_CACHE);
+    await cache.put(path, response);
+    if (gen !== generation) {
+      await cache.delete(path);
+      return;
+    }
+    await cacheStatics(html, gen);
   }
-  if (gen !== generation) return;
-  const html = await response.clone().text();
-  const cache = await caches.open(SHELL_CACHE);
-  await cache.put(OFFLINE_URL, response);
-  if (gen !== generation) {
-    await cache.delete(OFFLINE_URL);
-    return;
-  }
-  await cacheStatics(html, gen);
 }
 
 /**
@@ -253,6 +308,8 @@ async function keepPage(url, response, gen) {
     headers.delete("content-length");
     headers.set(KEPT_AT, String(now));
     headers.set(KEPT_UNTIL, String(until));
+    /* 72a: which version of the recipe this is, to compare with the library's. */
+    headers.set("x-recipe-version", pageVersion(html));
     const copy = new Response(html, {
       status: 200,
       statusText: response.statusText,
@@ -370,12 +427,38 @@ function isReload(request) {
 }
 
 /**
+ * The page for `url` with the editor out of reach: its kept copy, unless the
+ * library has a newer version of the recipe; else `/away`, which draws it from
+ * the library (72a); null when there is neither.
+ */
+async function standIn(event, url, kind) {
+  const kept = kind === "page" ? await keptPage(url).catch(() => null) : null;
+  const drawn =
+    isAwayPage(url.pathname) && (await away.canDraw())
+      ? await (
+          await caches.open(SHELL_CACHE)
+        ).match(AWAY_URL, {
+          ignoreVary: true,
+        })
+      : undefined;
+  if (kept) {
+    const slug = recipeSlug(url.pathname);
+    if (!drawn || !slug || !(await away.isOutdated(slug, kept))) {
+      rememberServed(event.resultingClientId, kept);
+      return kept;
+    }
+  }
+  return drawn || null;
+}
+
+/**
  * A navigation: the network's answer whenever there is one in time. When the
- * fetch fails (no network, the editor unreachable), or nothing at all has come
- * back after SLOW_MS, a kept copy of a kept page; else the offline page, after
- * UNREACHABLE_MS of silence. Away from home, a phone network can drop what is
- * sent to the editor's private address instead of refusing it, and the browser
- * alone waits minutes. A page that has begun to answer is never cut off, and an
+ * editor is out of reach (`away.stand`: the fetch failed, or neither it nor
+ * the smallest question was answered; away from home a phone network drops
+ * what is sent to the editor's private address), what this device has for the
+ * page (`standIn`), else the offline page. An editor that is there but slow
+ * is waited for: a kept copy after SLOW_MS, the offline page after
+ * UNREACHABLE_MS. A page that has begun to answer is never cut off, and an
  * answer that comes late still renews the kept copy.
  */
 async function navigate(event, kind) {
@@ -392,26 +475,45 @@ async function navigate(event, kind) {
     return response;
   });
   event.waitUntil(answered.catch(() => {}));
+  const reload = isReload(event.request);
   const started = Date.now();
-  let answer = await answerWithin(
-    answered,
-    kind === "page" && !isReload(event.request) ? SLOW_MS : UNREACHABLE_MS,
-  );
+  const left = (ms) => Math.max(0, ms - (Date.now() - started));
+  let answer = await away.stand(answered, { reload });
   if (answer.response) return answer.response;
-  if (kind === "page") {
+  if (answer.failed) event.waitUntil(away.failed());
+  if (answer.slow && kind === "page" && !reload) {
+    answer = await answerWithin(answered, left(SLOW_MS));
+    if (answer.response) return answer.response;
     const hit = await keptPage(url).catch(() => null);
     if (hit) {
       rememberServed(event.resultingClientId, hit);
       return hit;
     }
   }
-  if (answer.late) {
-    answer = await answerWithin(
-      answered,
-      Math.max(0, UNREACHABLE_MS - (Date.now() - started)),
-    );
+  if (answer.slow || answer.late) {
+    answer = await answerWithin(answered, left(UNREACHABLE_MS));
+    if (answer.response) return answer.response;
   }
-  return answer.response || offlinePage();
+  return (await standIn(event, url, kind).catch(() => null)) || offlinePage();
+}
+
+/**
+ * 72a: a soft navigation (an RSC fetch) is the network's. While the editor is
+ * out of reach it is an error at once, and one the editor leaves unanswered
+ * is an error as soon as that is known: Next then loads the page in full,
+ * which `navigate` answers. A slow editor is waited for.
+ */
+async function softNavigation(event) {
+  if (await away.isAway()) return Response.error();
+  const answered = fetch(event.request);
+  event.waitUntil(answered.catch(() => {}));
+  const answer = await away.stand(answered);
+  if (answer.response) return answer.response;
+  if (answer.gone) return Response.error();
+  if (answer.failed && !event.request.signal.aborted) {
+    event.waitUntil(away.failed());
+  }
+  return answered;
 }
 
 /** "keep": a kept page reached by a soft navigation, fetched as a page. */
@@ -435,7 +537,7 @@ async function keepByUrl(href) {
   }
   let response;
   try {
-    response = await fetch(url.pathname + url.search, {
+    response = await fetch(url.pathname + keptSearch(url), {
       credentials: "same-origin",
       redirect: "manual",
       headers: { accept: "text/html" },
@@ -550,11 +652,11 @@ function stale(run, gen) {
 
 /**
  * `fetch`, then `read` the response, given up together after
- * FETCH_TIMEOUT_MS or when `signal` aborts (both throw).
+ * `ms` or when `signal` aborts (both throw).
  */
-async function fetchWithin(input, init, signal, read) {
+async function fetchWithin(input, init, signal, read, ms = FETCH_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), ms);
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) controller.abort();
@@ -719,6 +821,7 @@ async function putSaved(path, html, headers, gen, meta, fields, run) {
   copyHeaders.delete("content-length");
   copyHeaders.set(KEPT_AT, String(fields.keptAt || now));
   copyHeaders.set(KEPT_UNTIL, String(until));
+  copyHeaders.set("x-recipe-version", pageVersion(html));
   const widths = fields.widths || (meta && meta.widths) || [];
   const photos =
     path === BOOKMARKS_PATH ? [] : pickPhotos(photoCandidates(html), widths);
@@ -947,7 +1050,7 @@ async function savedCopy(url) {
 
 /**
  * Of `slugs` (else every saved one), those this device can open now: a
- * saved copy, or a visited one (`pages-v1`).
+ * saved copy, a visited one (`pages-v1`), or the library (72a).
  */
 async function openableSlugs(slugs) {
   let candidates = slugs;
@@ -957,10 +1060,15 @@ async function openableSlugs(slugs) {
       .filter((path) => path.startsWith("/recipe/"))
       .map((path) => decodeURIComponent(path.slice("/recipe/".length)));
   }
+  const drawn = await away.has(candidates);
   const open = [];
   for (const slug of candidates) {
     const url = new URL(recipePath(slug), self.location.origin);
-    if ((await savedCopy(url)) || (await keptPageCopy(url.pathname))) {
+    if (
+      drawn.has(slug) ||
+      (await savedCopy(url)) ||
+      (await keptPageCopy(url.pathname))
+    ) {
       open.push(slug);
     }
   }
@@ -984,23 +1092,194 @@ async function savedPhoto(url) {
 }
 
 /**
- * A recipe photo: the network's, but a saved one when the network fails —
- * and at once on a page that is itself a kept copy (no wait on a network
- * that is not there).
+ * A photo: the network's. When the network fails, a saved recipe's kept one,
+ * else the public site's (72a) — and at once on a page that is itself a kept
+ * copy, or while the editor is out of reach (no wait on a network that is
+ * not there).
  */
 async function photo(event) {
   const url = new URL(event.request.url);
-  if (event.clientId && servedKept.has(event.clientId)) {
-    const hit = await savedPhoto(url).catch(() => null);
+  const saved = () =>
+    photoFamily(url.pathname) ? savedPhoto(url).catch(() => null) : null;
+  const isAway = await away.isAway();
+  if (isAway || (event.clientId && servedKept.has(event.clientId))) {
+    const hit = (await saved()) || (isAway && (await away.sitePhoto(url)));
     if (hit) return hit;
+    if (isAway) return Response.error();
   }
   try {
     return await fetch(event.request);
   } catch (error) {
-    const hit = await savedPhoto(url).catch(() => null);
+    const hit = (await saved()) || (await away.sitePhoto(url));
     if (hit) return hit;
     throw error;
   }
+}
+
+// --- 71a: search -------------------------------------------------------------
+/*
+ * `/search` and ⌘K search in the browser, over documents the page fetches
+ * (`SEARCH_DOCUMENTS`). Each one the page reads is kept as it is answered,
+ * and a kept one answers only when the fetch fails. The page asks
+ * ("keep-search") a few seconds after it loads for the rest: the ones no
+ * page has read here yet — the ingredients come only with a first search —
+ * and `/search` itself, so a first search offline works on a device that
+ * never searched. The steps and notes (`/search/text`, the largest) are kept
+ * only once a search has read them, and then kept up to date.
+ *
+ * - A document is written again only when its stamp (`x-content-version`) or
+ *   the session's end moved: `/search/all` is on every page's load path.
+ * - The pages' rules: an owner session only, stamped with its end, never
+ *   served past it, fenced by the generation, deleted by a purge.
+ */
+const VERSION_HEADER = "x-content-version";
+/** `/search` is fetched again once its copy is this old. */
+const SEARCH_PAGE_FRESH_MS = 24 * 60 * 60 * 1000;
+/** The content type whose stamp a document is compared by, and with whose. */
+const SEARCH_FOLLOWS = {
+  "/search/ingredients": { type: "recipes", of: "/search/all" },
+  "/search/text": { type: "recipes", of: "/search/all" },
+  "/search/term-descriptions": { type: "tag-terms", of: "/search/terms" },
+};
+
+/** One content type's stamp in a document's `recipes:a,groups:b`. */
+function stampOf(hit, type) {
+  const stamps = (hit && hit.headers.get(VERSION_HEADER)) || "";
+  const own = stamps
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(type + ":"));
+  return own || null;
+}
+
+async function keptDocument(path) {
+  const cache = await caches.open(SEARCH_CACHE);
+  return within(await cache.match(path, { ignoreVary: true }));
+}
+
+/** Keep a search document fetched in generation `gen`. */
+async function keepDocument(path, response, gen) {
+  try {
+    const until = await sessionUntil();
+    if (typeof until !== "number" || until <= Date.now()) return;
+    const cache = await caches.open(SEARCH_CACHE);
+    const version = response.headers.get(VERSION_HEADER);
+    const had = await cache.match(path, { ignoreVary: true });
+    if (
+      had &&
+      version &&
+      had.headers.get(VERSION_HEADER) === version &&
+      Number(had.headers.get(KEPT_UNTIL)) === until
+    ) {
+      return;
+    }
+    const body = await response.text();
+    const headers = new Headers(response.headers);
+    headers.delete("content-encoding");
+    headers.delete("content-length");
+    headers.set(KEPT_AT, String(Date.now()));
+    headers.set(KEPT_UNTIL, String(until));
+    if (gen !== generation) return;
+    await cache.put(path, new Response(body, { status: 200, headers }));
+    /* A purge between the check and the put: take it back. */
+    if (gen !== generation) await cache.delete(path);
+  } catch {
+    /* No copy this time: the page was answered all the same. */
+  }
+}
+
+async function searchDocument(event) {
+  const path = new URL(event.request.url).pathname;
+  const gen = generation;
+  const kept = () => keptDocument(path).catch(() => null);
+  if (await away.isAway()) {
+    /* 72a: known out of reach: no wait on a network that is not there. */
+    const hit = await kept();
+    if (hit) return hit;
+  }
+  const answered = fetch(event.request);
+  event.waitUntil(answered.catch(() => {}));
+  const answer = await away.stand(answered);
+  let response = answer.response;
+  if (!response) {
+    if (!answer.slow) {
+      if (answer.failed) event.waitUntil(away.failed());
+      const hit = await kept();
+      if (hit) return hit;
+    }
+    response = await answered;
+  }
+  if (keepable(response)) {
+    event.waitUntil(keepDocument(path, response.clone(), gen));
+  }
+  return response;
+}
+
+/** Whether `path` must be fetched for its copy to be there and current. */
+async function documentMissing(path) {
+  const had = await keptDocument(path);
+  /* Never searched here: the steps and notes stay on the server. */
+  if (!had) return path !== "/search/text";
+  const follows = SEARCH_FOLLOWS[path];
+  /* The rest are read by every page as it loads. */
+  if (!follows) return false;
+  const now = stampOf(await keptDocument(follows.of), follows.type);
+  return now !== null && stampOf(had, follows.type) !== now;
+}
+
+let searchRun = null;
+
+/** "keep-search": what an offline search needs, fetched where it is missing. */
+function keepSearch() {
+  if (searchRun) return searchRun;
+  searchRun = (async () => {
+    /* After every session word and purge sent before it. */
+    await sessionQueue;
+    const until = await sessionUntil();
+    if (typeof until !== "number" || until <= Date.now()) return;
+    const gen = generation;
+    for (const path of SEARCH_DOCUMENTS) {
+      if (gen !== generation) return;
+      if (!(await documentMissing(path))) continue;
+      const { response, body } = await fetchWithin(
+        path,
+        { credentials: "same-origin", cache: "no-cache" },
+        null,
+        (answer) => (keepable(answer) ? answer.text() : null),
+      );
+      if (body === null) continue;
+      await keepDocument(
+        path,
+        new Response(body, { status: 200, headers: response.headers }),
+        gen,
+      );
+    }
+    const cache = await caches.open(PAGES_CACHE);
+    const page = within(await cache.match("/search", { ignoreVary: true }));
+    const at = Number((page && page.headers.get(KEPT_AT)) || 0);
+    if (Date.now() - at >= SEARCH_PAGE_FRESH_MS) await keepByUrl("/search");
+    /* 72a: and the recipes and plans themselves. */
+    await away.keepEditorLibrary();
+  })()
+    .catch(() => undefined) /* Unreachable: the next load asks again. */
+    .finally(() => {
+      searchRun = null;
+    });
+  return searchRun;
+}
+
+/** 72a: the recipes with a kept page newer than the library's record. */
+async function newerPages() {
+  const pages = [];
+  for (const name of [PAGES_CACHE, SAVED_CACHE]) {
+    const cache = await caches.open(name);
+    for (const request of await cache.keys()) {
+      const slug = recipeSlug(new URL(request.url).pathname);
+      const hit = slug && within(await cache.match(request));
+      if (hit) pages.push([slug, hit.headers]);
+    }
+  }
+  return [...new Set(await away.newerThanLibrary(pages))];
 }
 
 /* The newest saved set not yet run, and the task that will run it. */
@@ -1093,6 +1372,26 @@ self.addEventListener("message", (event) => {
     event.waitUntil(inTurn(() => writeSession(until)).catch(() => undefined));
   } else if (data.type === "keep" && typeof data.url === "string") {
     event.waitUntil(keepByUrl(data.url).catch(() => undefined));
+  } else if (data.type === "keep-search") {
+    /* 71a: what an offline search needs. */
+    event.waitUntil(keepSearch().then(() => reply({ type: "search-kept" })));
+  } else if (data.type === "site") {
+    /* 72a: the public site's address, as the editor's settings have it. */
+    event.waitUntil(inTurn(() => away.setSite(data.address)).catch(() => {}));
+  } else if (data.type === "editor-reached") {
+    /* 72a: a page asked, and the editor answered. */
+    away.reached();
+  } else if (data.type === "ask-site") {
+    /* 72a: `/away` asks whether the public site has a newer library. */
+    event.waitUntil(away.askSite().then((state) => reply({ state })));
+  } else if (data.type === "newer-pages") {
+    /* 72a: the recipes whose kept page is newer than the library. */
+    event.waitUntil(
+      newerPages().then(
+        (slugs) => reply({ slugs }),
+        () => reply({ slugs: [] }),
+      ),
+    );
   } else if (data.type === "kept-at") {
     const id = event.source && event.source.id;
     reply({ type: "kept-at", keptAt: (id && servedKept.get(id)) || null });
@@ -1142,6 +1441,7 @@ self.addEventListener("fetch", (event) => {
       url: request.url,
       mode: request.mode,
       range: request.headers.has("range"),
+      rsc: request.headers.has("rsc"),
     },
     self.location.origin,
   );
@@ -1149,7 +1449,13 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(event));
   } else if (kind === "page" || kind === "navigate") {
     event.respondWith(navigate(event, kind));
+  } else if (kind === "search") {
+    event.respondWith(searchDocument(event));
   } else if (kind === "photo") {
     event.respondWith(photo(event));
+  } else if (kind === "soft") {
+    event.respondWith(softNavigation(event));
+  } else if (kind === "library") {
+    event.respondWith(away.library());
   }
 });

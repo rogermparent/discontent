@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -222,7 +221,7 @@ test.describe("Fill gaps from the source (45b)", () => {
       "estimated · total time",
     ]);
 
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
     /* The edit page's own h1 says "Hour Bagels" too: wait for the address. */
@@ -443,8 +442,3 @@ test.describe("Fill gaps from the source (45b)", () => {
     ).toHaveCount(0);
   });
 });
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}

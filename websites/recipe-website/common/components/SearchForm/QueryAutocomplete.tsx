@@ -796,7 +796,7 @@ export function QueryAutocompleteList({
   const busy = loading && options.length === 0;
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={onOpenChange} closeOnBack={false}>
       <PopoverAnchor asChild>{children}</PopoverAnchor>
       <PopoverContent
         align="start"
