@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -105,11 +104,6 @@ async function ask(page: Page, request: string) {
   });
 }
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
-
 /* The row's hidden input posts the stored line, its amount marked up. */
 const FLOUR = '<Multiplyable baseNumber="2" /> cups flour';
 
@@ -179,7 +173,7 @@ test.describe("Edit with AI (47i)", () => {
     await expect(ingredients).toContainText(
       'A number written as <Multiplyable baseNumber="2" /> scales with the recipe.',
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Undo the tags: back as they were, its row gone. */
     await box
@@ -216,7 +210,7 @@ test.describe("Edit with AI (47i)", () => {
     await panel.evaluate((element) =>
       element.scrollIntoView({ block: "center" }),
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`), {

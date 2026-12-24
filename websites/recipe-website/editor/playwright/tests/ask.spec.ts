@@ -1,6 +1,5 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import {
@@ -11,7 +10,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS, settleAnimations } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 43q: Ask — a question in ⌘K, or in `/search`'s Ask box, becomes a filled-in
@@ -106,13 +105,6 @@ const FIRST_VISIT = 30_000;
 /* The question sits in a `<q>`, whose quote marks are CSS, not text. */
 const banner = (page: Page) => page.getByTestId("ask-banner");
 
-async function axeClean(page: Page) {
-  /* 66t2: the Ask toggle mid-transition read 4.46 against 4.5. */
-  await settleAnimations(page);
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
-
 test.describe("Ask", () => {
   test.beforeEach(async ({ request, resetData }) => {
     await resetData("drinks-bar");
@@ -137,7 +129,7 @@ test.describe("Ask", () => {
       /Ask: “what drinks can I make with lime”/,
     );
     await expect(askRow(page)).toHaveAttribute("aria-selected", "true");
-    await axeClean(page);
+    await expectNoViolations(page);
     await paletteInput(page).press("Enter");
 
     await expect(page).toHaveURL(
@@ -152,7 +144,7 @@ test.describe("Ask", () => {
     );
     await expect(palette(page)).toBeHidden();
     expect(asked).toEqual(["what drinks can I make with lime"]);
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await banner(page).getByRole("button", { name: "Undo" }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -205,7 +197,7 @@ test.describe("Ask", () => {
     /* Ask is offered after the results, without the highlight. */
     await expect(askRow(page)).toHaveAttribute("aria-selected", "false");
     await expect(page.getByTestId("palette-ask-hint")).toBeVisible();
-    await axeClean(page);
+    await expectNoViolations(page);
     await paletteInput(page).press("Enter");
 
     await expect(page).toHaveURL(/\/recipe\/[^/?]+$|\/search\?/, {
@@ -251,7 +243,7 @@ test.describe("Ask", () => {
     await expect(field).toBeFocused();
     /* Nothing to announce yet: the explainer describes, it isn't news. */
     await expect(page.getByTestId("search-ask-status")).toHaveText("");
-    await axeClean(page);
+    await expectNoViolations(page);
     /* Escape is the search field again; the toggle brings Ask back. */
     await field.press("Escape");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -362,7 +354,7 @@ test.describe("Ask", () => {
     const field = page.getByLabel("Your question");
     await expect(field).toBeFocused();
     await expect(page.getByTestId("home-ask-status")).toHaveText("");
-    await axeClean(page);
+    await expectNoViolations(page);
     /* Escape is the search field again, focused. */
     await field.press("Escape");
     await expect(ask).toHaveAttribute("aria-pressed", "false");
@@ -420,7 +412,7 @@ test.describe("Ask", () => {
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
       expect(box?.width ?? 0).toBeGreaterThanOrEqual(24);
     }
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   test("is not offered to a guest, nor with no model", async ({

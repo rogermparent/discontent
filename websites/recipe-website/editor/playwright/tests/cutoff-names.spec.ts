@@ -1,9 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 53c: a cut-off ingredient name settled from the recipe's own steps (Roger's
@@ -83,11 +82,9 @@ test.describe("Cut-off names on the edit page (53c)", () => {
     await expect(ingredientInputs(page).nth(1)).toHaveValue(
       /cup butterm, at room temperature$/,
     );
-    const axe = await new AxeBuilder({ page })
-      .include('[data-testid="cutoff-suggestion"]')
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(axe.violations).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="cutoff-suggestion"]'],
+    });
 
     const accept = page.getByRole("button", {
       name: "Accept buttermilk for ingredient 2",

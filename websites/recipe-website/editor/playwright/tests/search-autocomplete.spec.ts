@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "../support/test";
 import {
   fillSignInForm,
@@ -6,7 +5,7 @@ import {
   narrowRow,
   searchFor,
 } from "../support/helpers";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 const SEARCH_TIMEOUT = 20_000;
 
@@ -338,10 +337,7 @@ test.describe("Search — in-field autocomplete", () => {
     await expect(loading).toHaveText("Loading ingredients…");
     await expect(options(page)).toHaveCount(0);
     // An empty, busy listbox is still a valid one.
-    const results = await new AxeBuilder({ page })
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
 
     release();
     await expect(optionLabels(page)).toHaveText(["molasses"]);
@@ -361,10 +357,7 @@ test.describe("Search — in-field autocomplete", () => {
     await expect(suggestions(page)).toBeVisible();
     await field.press("ArrowDown");
 
-    const results = await new AxeBuilder({ page })
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
   });
 });
 

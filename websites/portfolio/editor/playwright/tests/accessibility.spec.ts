@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "../support/test";
 import {
   fillSignInForm,
@@ -8,7 +7,6 @@ import {
 import { PORTFOLIO_PRESETS } from "portfolio-website-common/theme/presets";
 import type { Posture } from "portfolio-website-common/config/site";
 import {
-  WCAG_TAGS,
   seedTheme,
   expectMode,
   expectNoViolations,
@@ -36,10 +34,7 @@ test.describe("Accessibility (axe)", () => {
   test("the index has no WCAG2AA violations", async ({ page, resetData }) => {
     await resetData("projects");
     await page.goto("/");
-    const results = await new AxeBuilder({ page })
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
   });
 
   test("an empty index has no WCAG2AA violations", async ({

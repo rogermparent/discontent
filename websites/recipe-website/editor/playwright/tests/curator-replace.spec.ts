@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS, settleAnimations } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 56c (Roger's 54 b01): "replace my X plan with …" on `/curator`, run for
@@ -179,11 +178,7 @@ test.describe("Curator: replace a plan (56c)", () => {
       document.documentElement.dataset.stickyChrome = "off";
       return was;
     });
-    await settleAnimations(page);
-    const results = await new AxeBuilder({ page })
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page);
     await page.evaluate((was) => {
       if (was === undefined)
         delete document.documentElement.dataset.stickyChrome;

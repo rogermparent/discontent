@@ -1,7 +1,6 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "../support/test";
 import {
   fillSignInForm,
@@ -9,7 +8,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -77,11 +76,6 @@ async function writeRecipe(
     data: { ...recipe, instructions: ["Bake until golden."] },
   });
   expect(response.status()).toBe(201);
-}
-
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
 }
 
 const CAKE = {
@@ -165,7 +159,7 @@ test.describe("The Nutrition panel on the recipe page (58b)", () => {
     await expect(lines.nth(0)).toContainText("USDA (built in)");
     await expect(lines.nth(3)).toContainText("as needed: not counted");
     await expect(lines.nth(4)).toContainText("a house estimate of one piece");
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* The reader's choices stay in this browser. */
     await page.reload();
@@ -268,7 +262,7 @@ test.describe("The source page's own label on the recipe page (58c)", () => {
       .getByRole("button", { name: "Per serving" })
       .click();
     await expect(page.getByTestId("nutrition-page-kcal")).toHaveText("200");
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 });
 
@@ -338,7 +332,7 @@ test.describe("Add nutrition on the edit page (58b)", () => {
     await expect(
       page.getByRole("button", { name: "Save", exact: true }),
     ).toBeEnabled();
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Keep, then the bank write is its own click. */
     await page
@@ -394,7 +388,7 @@ test.describe("Settings › Conversions › Nutrition (58b)", () => {
     const name = form.getByLabel("Ingredient", { exact: true });
     await expectHydrated(name);
     await expect(page.getByTestId("nutrition-bank-empty")).toBeVisible();
-    await axeClean(page);
+    await expectNoViolations(page);
 
     const values: Record<string, string> = {
       "Calories (kcal)": "195",
@@ -430,7 +424,7 @@ test.describe("Settings › Conversions › Nutrition (58b)", () => {
       .filter({ hasText: "gochujang" });
     await expect(row).toContainText("Yours");
     await expect(row).toContainText("195 kcal");
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await row.getByRole("button", { name: "Remove gochujang" }).click();
     await expect(status).toHaveText("Removed gochujang.");
@@ -537,7 +531,7 @@ test.describe("Nutrition choices (59a)", () => {
       "330",
     ]);
     await expect(oilRow).toHaveAttribute("data-picked", "true");
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Back to butter: the label follows again. */
     await fat.getByRole("radio", { name: "Butter crust", exact: true }).click();
@@ -565,7 +559,7 @@ test.describe("Nutrition choices (59a)", () => {
     const butter = page.getByRole("combobox", { name: "Butter", exact: true });
     await expectHydrated(butter);
     await expect(butter).toHaveText("Salted (built in)");
-    await axeClean(page);
+    await expectNoViolations(page);
     await butter.click();
     await page.getByRole("option", { name: "Unsalted", exact: true }).click();
     const status = page.getByTestId("plain-names").getByRole("status");
@@ -623,7 +617,7 @@ test.describe("Nutrition choices (59a)", () => {
     await expect(panel.getByTestId("nutrition-compare-fallback")).toHaveCount(
       0,
     );
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 });
 
@@ -676,7 +670,7 @@ test.describe("Kind weights (60c)", () => {
     await expect(withSkin.getByTestId("kind-weight-usda")).toHaveText(
       "Built in from USDA: one breast 145 g (SR Legacy 171474, ½ breast, bone removed). Yours, if set, counts instead.",
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* A negative cup reaches the server (the form is noValidate, so the
      * browser's own tooltip for min=0 doesn't pre-empt it) and is said
@@ -709,7 +703,7 @@ test.describe("Kind weights (60c)", () => {
     await expect(withSkin.getByRole("alert")).toHaveCount(0);
     /* The row stays mounted: the focus is on its first field, not the body. */
     await expect(field).toBeFocused();
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Clear keeps the focus too, and then says there is nothing to clear. */
     const clear = withSkin.getByRole("button", {
@@ -760,6 +754,6 @@ test.describe("Kind weights (60c)", () => {
     await expect(page.getByTestId("nutrition-line").first()).toContainText(
       "2 × breast, 200 g each (your weight)",
     );
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 });

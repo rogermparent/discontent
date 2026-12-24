@@ -1,6 +1,5 @@
 import { createServer, type Server, type ServerResponse } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import {
@@ -10,7 +9,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { fixWidth, snapshotLocator } from "../support/visual";
 
 /*
@@ -197,11 +196,6 @@ const FIRST_VISIT = 30_000;
 /* A run: three model turns and two tools, in a job. */
 const RUN = 30_000;
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
-
 async function signInAndOpen(page: Page, path = "/curator") {
   await page.goto("/");
   await signIn(page);
@@ -365,7 +359,7 @@ test.describe("Curator", () => {
     );
     /* 46d: Claude's newer web tools are not offered to a local model. */
     await expect(page.getByTestId("curator-newer-web-tools")).toHaveCount(0);
-    await axeClean(page);
+    await expectNoViolations(page);
     await snapshotMain(page, "curator-idle.png");
 
     await start(page, "Find a pork shoulder braise I don't have yet");
@@ -432,7 +426,7 @@ test.describe("Curator", () => {
     await expect(review(page).getByTestId("curator-review-call")).toHaveCount(
       1,
     );
-    await axeClean(page);
+    await expectNoViolations(page);
     await snapshotMain(page, "curator-finished.png");
     const save = review(page).getByRole("button", {
       name: "Save 1 change",
@@ -457,7 +451,7 @@ test.describe("Curator", () => {
     await expect(page.getByTestId("curator-numbers")).toContainText(
       "3 of 40 turns · 2 tool calls",
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* A follow-up continues the same conversation. */
     await expectHydrated(followBox(page));
@@ -506,7 +500,7 @@ test.describe("Curator", () => {
       .getByRole("link", { name: "it (link fixed)" });
     await expect(fixed).toHaveAttribute("href", `/recipe/${SLUG}`);
     await expect(fixed).not.toHaveAttribute("target", "_blank");
-    await axeClean(page);
+    await expectNoViolations(page);
     expect(asked).toEqual([
       "Find a pork shoulder braise I don't have yet",
       "and tag it braises",
@@ -534,7 +528,7 @@ test.describe("Curator", () => {
       `/curator?run=${second}`,
     );
     await expect(recent.locator(`[data-run="${first}"]`)).toHaveCount(0);
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Its time: a fixed UTC form from the server, the reader's zone once
      * hydrated (the server's zone is not the reader's). */
@@ -591,7 +585,7 @@ test.describe("Curator", () => {
     await expect(
       missed.getByRole("link", { name: "Curator Lentil Stew" }),
     ).toHaveAttribute("href", "/recipe/curator-lentil-stew");
-    await axeClean(page);
+    await expectNoViolations(page);
     /* Saved, What changed lists it as 48a drew it. */
     const save = review(page).getByRole("button", {
       name: "Save 1 change",
@@ -656,7 +650,7 @@ test.describe("Curator", () => {
     });
     await expectHydrated(lamb);
     await expect(lamb).toBeChecked();
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* ⌘K's Go to → Curator carries the count. */
     await openPalette(page);
@@ -697,7 +691,7 @@ test.describe("Curator", () => {
       (await page.request.get("/recipe/curator-lamb-braise")).status(),
     ).toBe(404);
     await expect(stages.nth(2)).toContainText("2 reviewed");
-    await axeClean(page);
+    await expectNoViolations(page);
     const id = runIdOf(page);
     await page.goto("/curator/history");
     const row = page
@@ -874,7 +868,7 @@ test.describe("Curator", () => {
       timeout: RUN,
     });
     await expect.poll(() => asked.length, { timeout: RUN }).toBe(1);
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* A read that keeps failing says so, under a conversation already shown. */
     await expect(page.getByTestId("curator-ask")).toHaveCount(1);
@@ -936,7 +930,7 @@ test.describe("Curator", () => {
     await expect(page.getByTestId("palette-curator-note")).toHaveText(
       "qwen3:8b · free, on this machine · opens the ask filled in; you start it",
     );
-    await axeClean(page);
+    await expectNoViolations(page);
     await row.click();
     await expect(page).toHaveURL(/\/curator\?prompt=/, {
       timeout: FIRST_VISIT,
@@ -983,7 +977,7 @@ test.describe("Curator", () => {
     await expect(
       page.getByRole("button", { name: "Start", exact: true }),
     ).toBeDisabled();
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   test("fits a phone: no sideways scroll, nothing sticky, results before the log, targets at least 24 px", async ({
@@ -1014,7 +1008,7 @@ test.describe("Curator", () => {
       document.documentElement.dataset.stickyChrome = "off";
       return was;
     });
-    await axeClean(page);
+    await expectNoViolations(page);
     await page.evaluate((was) => {
       if (was === undefined)
         delete document.documentElement.dataset.stickyChrome;
@@ -1055,11 +1049,11 @@ test.describe("Curator", () => {
     );
     const send = page.getByRole("button", { name: "Send", exact: true });
     expect((await send.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
-    await axeClean(page);
+    await expectNoViolations(page);
     await snapshotMain(page, "curator-phone.png");
     await showSteps(page);
     expect(await overflow()).toBeLessThanOrEqual(0);
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   /* 66c: the wizard keeps every way in that worked before it — ⌘K's and
@@ -1128,7 +1122,7 @@ test.describe("Curator", () => {
         .getByRole("link", { name: /^Waiting on you/ });
       await expect(link).toHaveAttribute("aria-current", "page");
     }
-    await axeClean(page);
+    await expectNoViolations(page);
     await page
       .getByRole("navigation", { name: "Curator" })
       .getByRole("link", { name: "New ask" })
@@ -1150,7 +1144,7 @@ test.describe("Curator", () => {
         .getByTestId("curator-run-filter")
         .getByRole("button", { pressed: true }),
     ).toHaveText(/^To review \d+$/);
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   test("is not there for a guest, nor linked with no model", async ({
