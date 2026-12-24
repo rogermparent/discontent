@@ -43,6 +43,16 @@ export const MAX_BYTES = 25 * 1024 * 1024;
 /** `testBuild.ts`'s marker: a Playwright build is never published. */
 const TEST_BUILD_MARKER = ".playwright-export";
 
+/** An address on the machine that built it, which no visitor can open. */
+const LOCAL_ADDRESS =
+  /https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?![\w.-])/i;
+
+/** The site address baked into a build (Settings › Export), if there is one. */
+export function bakedAddress(out) {
+  const home = readFileSync(join(out, "index.html"), "utf8");
+  return /<link rel="canonical" href="([^"]+)"/.exec(home)?.[1];
+}
+
 /** What is in `out/`, and why it can't be published (none: it can). */
 export function checkBuild(
   out,
@@ -58,6 +68,7 @@ export function checkBuild(
     };
   }
   const problems = [];
+  const local = [];
   let files = 0;
   const walk = (directory) => {
     for (const name of readdirSync(directory)) {
@@ -75,9 +86,21 @@ export function checkBuild(
             `${maxBytes / 1024 / 1024} MiB.`,
         );
       }
+      if (/\.(?:html|xml)$/.test(name)) {
+        if (LOCAL_ADDRESS.test(readFileSync(path, "utf8"))) {
+          local.push(relative(out, path));
+        }
+      }
     }
   };
   walk(out);
+  if (local.length > 0) {
+    problems.push(
+      `${local[0]}${local.length > 1 ? ` and ${local.length - 1} more` : ""} ` +
+        "has an address on this machine (localhost). Set the site address on " +
+        "Settings › Export, then Build again.",
+    );
+  }
   if (files > maxFiles) {
     problems.push(`${files} files; Pages takes ${maxFiles} on the free plan.`);
   }
@@ -346,6 +369,13 @@ async function main(flags) {
     const { files, problems } = checkBuild(out);
     if (problems.length > 0) return refuse(problems);
     console.log(`${files} of ${MAX_FILES} files Pages takes.`);
+    const address = bakedAddress(out);
+    console.log(
+      address
+        ? `Site address in the pages: ${address}`
+        : "No site address in the pages, so a shared link shows no photo. " +
+            "Set it on Settings › Export, then Build again.",
+    );
     if (flags.includes("--check")) return 0;
   }
 

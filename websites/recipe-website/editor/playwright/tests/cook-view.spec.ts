@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "../support/test";
 import { expectHydrated } from "../support/hydration";
+import { pressPhoneBack } from "../support/phoneBack";
 import { snapshotPage } from "../support/visual";
 import { expectMode, expectNoViolations } from "../support/a11y";
 
@@ -192,16 +193,116 @@ test.describe("Cook view, one step at a time (42c2)", () => {
       "2 of 4 steps done",
     );
 
-    /* sessionStorage, per recipe: the key is the recipe's. */
+    /* The app's stored state, about the recipe: ticks by their words. */
     const saved = await page.evaluate(
-      (slug) => sessionStorage.getItem(`cook-view:${slug}`),
+      (slug) => localStorage.getItem(`app-state:v1:cook-progress:${slug}`),
       SLUG,
     );
-    expect(JSON.parse(saved!)).toMatchObject({
-      done: [0, 1],
+    expect(JSON.parse(saved!).value).toMatchObject({
+      done: [
+        "Whisk the flour and salt. Cut in the butter. Chill for 30 minutes.",
+        "Roll it out on a floured counter.",
+      ],
+      /* As stored: its amount is a scaling tag. */
+      gathered: [expect.stringMatching(/cup packed brown sugar$/)],
       step: 2,
       layout: "list",
     });
+  });
+
+  test("ticks on the page are still there later, and are the cook view's", async ({
+    page,
+    context,
+  }) => {
+    await page.goto(`/recipe/${SLUG}`);
+    const flour = page.getByRole("checkbox", {
+      name: "1 1/4 cups all-purpose flour",
+    });
+    const whisk = page.getByRole("checkbox", { name: /^Whisk the flour/ });
+    await expectHydrated(flour);
+    await flour.click();
+    await whisk.click();
+    await expect(whisk).toBeChecked();
+
+    /* Another page, and back; and another browser tab. */
+    await page.goto("/recipes");
+    await page.goto(`/recipe/${SLUG}`);
+    await expect(flour).toBeChecked();
+    await expect(whisk).toBeChecked();
+    const other = await context.newPage();
+    await other.goto(`/recipe/${SLUG}`);
+    await expect(
+      other.getByRole("checkbox", { name: "1 1/4 cups all-purpose flour" }),
+    ).toBeChecked();
+    await other.close();
+
+    /* The cook view opens on the first step not done, with the same ticks. */
+    const view = await openCookView(page);
+    await expect(view.getByTestId("cook-progress")).toHaveText("Step 2 of 4");
+    await view.getByText("All ingredients").click();
+    await expect(
+      view.getByRole("checkbox", { name: "1 1/4 cups all-purpose flour" }),
+    ).toBeChecked();
+    await view.getByTestId("cook-done").click();
+    await view.getByRole("button", { name: "Close cook view" }).click();
+    await expect(
+      page.getByRole("checkbox", { name: /^Roll it out/ }),
+    ).toBeChecked();
+
+    /* Reset clears each list, for good. */
+    for (const reset of await page
+      .getByRole("button", { name: "Reset" })
+      .all()) {
+      await reset.click();
+    }
+    await expect(flour).not.toBeChecked();
+    await page.reload();
+    await expectHydrated(flour);
+    await expect(flour).not.toBeChecked();
+    await expect(whisk).not.toBeChecked();
+  });
+
+  test("a phone's Back closes what is open and stays on the recipe", async ({
+    page,
+  }) => {
+    await page.goto("/recipes");
+    await page.goto(`/recipe/${SLUG}`);
+    const view = await openCookView(page);
+
+    /* A dialog over the cook view goes first. */
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await expect(palette).toBeVisible();
+    await pressPhoneBack(page);
+    await expect(palette).toHaveCount(0);
+    await expect(view).toBeVisible();
+
+    await pressPhoneBack(page);
+    await expect(view).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+    await expect(page.getByRole("button", { name: "Cook view" })).toBeFocused();
+
+    /* It opens and closes again, and Escape does the same. */
+    await openCookView(page);
+    await pressPhoneBack(page);
+    await expect(view).toHaveCount(0);
+    await openCookView(page);
+    await page.keyboard.press("Escape");
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a plan's link into the cook view closes the same way", async ({
+    page,
+  }) => {
+    await page.goto(`/recipe/${SLUG}?cook=1`);
+    const view = page.getByRole("dialog", { name: `Cook view: ${NAME}` });
+    await expect(view).toBeVisible();
+    await expect(
+      view.getByRole("button", { name: "Close cook view" }),
+    ).toBeFocused();
+    await pressPhoneBack(page);
+    await expect(view).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
   });
 });
 
@@ -290,10 +391,45 @@ test.describe("Timer buttons in step text (42c2)", () => {
     const pausedAt = await timer("Step 4 · 50 minutes").textContent();
     await page.clock.fastForward("05:00");
     await expect(timer("Step 4 · 50 minutes")).toHaveText(pausedAt!);
+    /* Done five minutes ago, and ringing since. */
     await tray
-      .getByRole("button", { name: "Clear Step 4 · 25 minutes" })
+      .getByRole("button", { name: "Stop Step 4 · 25 minutes" })
       .click();
     await expect(tray.getByTestId("timer-row")).toHaveCount(1);
+  });
+
+  test("a finished timer rings until Stop, on the page and in the cook view", async ({
+    page,
+  }) => {
+    await page.goto(`/recipe/${SLUG}`);
+    const cover = page.getByRole("button", { name: "Start timer: 25 minutes" });
+    await expectHydrated(cover);
+    await cover.click();
+    await page.getByRole("button", { name: "Start timer: 30 minutes" }).click();
+    await page.clock.fastForward("25:01");
+    const tray = page.getByRole("region", { name: "Timers" });
+    const stop = tray.getByRole("button", { name: "Stop Step 4 · 25 minutes" });
+    await expect(stop).toBeInViewport();
+    /* Over a dialog opened on top, the search palette, which hides what is
+       outside it from roles: found by its test id, pressed all the same. */
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.locator("[data-timer-ringing]").getByText("Stop").click();
+    await expect(page.getByTestId("timer-row")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    const view = await openCookView(page);
+    await page.clock.fastForward("05:00");
+    const viewStop = view.getByRole("button", {
+      name: "Stop Step 1 · 30 minutes",
+    });
+    await expect(viewStop).toBeInViewport();
+    await view.getByRole("button", { name: "Ring once from now on" }).click();
+    await expect(viewStop).toBeHidden();
+    await expect(
+      view.getByRole("button", { name: "Clear Step 1 · 30 minutes" }),
+    ).toBeVisible();
   });
 });
 
@@ -324,6 +460,32 @@ test.describe("Cook view accessibility (42c2)", () => {
         .getByRole("group", { name: "Layout" })
         .getByRole("button", { name: "All steps" })
         .click();
+      await expectNoViolations(page);
+    });
+
+    test(`a ringing timer stays WCAG 2.2 AA in ${mode} mode`, async ({
+      page,
+    }, testInfo) => {
+      await page.clock.install({ time: new Date("2026-10-19T17:00:00Z") });
+      await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+      await page.goto(`/recipe/${SLUG}`);
+      await expectMode(page, mode);
+      const cover = page.getByRole("button", {
+        name: "Start timer: 25 minutes",
+      });
+      await expectHydrated(cover);
+      await cover.click();
+      await page.clock.fastForward("27:00");
+      await expect(
+        page.getByRole("button", { name: "Stop Step 4 · 25 minutes" }),
+      ).toBeVisible();
+      await expectNoViolations(page);
+      await testInfo.attach(`ringing-${mode}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+      const view = await openCookView(page);
+      await expect(view.locator("[data-timer-ringing]")).toHaveCount(1);
       await expectNoViolations(page);
     });
   }

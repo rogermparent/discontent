@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type {
   Ingredient,
   Instruction,
@@ -28,7 +28,6 @@ import {
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { VideoTime } from "./VideoTime";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { INSTRUCTIONS_ID } from "../JumpLinks";
 import { IngredientLineText } from "../Ingredients";
 import type { StepLines } from "../../../util/stepIngredients";
@@ -37,9 +36,17 @@ import { StepText } from "../Timers";
 import { stepPlainText } from "../../../util/stepPlainText";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { linkNoteRefs } from "../../../util/recipeNotes";
+import { TickBox, useCookAbout } from "../Ticks";
+import {
+  changeProgress,
+  stepElsewhere,
+  stepTicks,
+} from "../Ticks/cookProgress";
 
 /** How many notes the recipe has (47j): a step's "(Note 2)" links to one. */
 const NoteCount = createContext(0);
+/** What the recipe's ticks are about (`useCookAbout`). */
+const TicksAbout = createContext("");
 
 const stepComponents = {
   Multiplyable: { component: Multiplyable },
@@ -101,8 +108,11 @@ function StepItem({
   uses,
   ingredients,
   inGroup = false,
+  tick,
 }: {
   step: Instruction;
+  /** Its name among the ticks (`stepTicks`). */
+  tick: string;
   number: number;
   /** Its anchor: `stepId(number)`, or an option's (45e, G4). */
   id?: string;
@@ -119,6 +129,7 @@ function StepItem({
   const noteCount = useContext(NoteCount);
   /* 65k2: a plan row's fill-in, where its default's words stand. */
   const fillStep = useFillStep();
+  const about = useContext(TicksAbout);
   return (
     <li
       id={id}
@@ -136,7 +147,13 @@ function StepItem({
         <label className="flex flex-row flex-nowrap items-center gap-2 print:h-auto">
           {/* Named by the words alone (42c2): the label also holds the
               step's timer buttons, whose countdowns change twice a second. */}
-          <Checkbox className="m-2 shrink-0" aria-label={stepPlainText(text)} />
+          <TickBox
+            about={about}
+            list="done"
+            tick={tick}
+            className="m-2 shrink-0"
+            aria-label={stepPlainText(text)}
+          />
           {/* One flex item: the timer rule splits the text into pieces,
               and markdown-to-jsx returns them unwrapped, so each would be
               its own item of this no-wrap row (sideways scroll on a phone). */}
@@ -161,6 +178,7 @@ const stepListStyle = "flex flex-col gap-2.5";
 function GroupItem({
   entry,
   steps,
+  ticks,
   uses,
   ingredients,
   shownLines,
@@ -170,6 +188,7 @@ function GroupItem({
   entry: InstructionGroup;
   /** Each step's place on the path (45e). */
   steps: PathStep[];
+  ticks: string[];
   /** On the path: false for an option not chosen (hidden on screen). */
   shown: boolean;
   /** An option of a set (45e): its yield shows beside its steps. */
@@ -211,6 +230,7 @@ function GroupItem({
           <StepItem
             key={j}
             step={step}
+            tick={ticks[j]}
             number={steps[j].number}
             id={steps[j].id}
             timerKey={steps[j].timerKey}
@@ -238,12 +258,15 @@ function shownUses(
 }
 
 export function Instructions({
+  slug,
   instructions,
   ingredients = [],
   uses,
   noteCount = 0,
   className,
 }: {
+  /** The recipe's: what its ticks are kept under. */
+  slug: string;
   instructions: InstructionEntry[] | undefined;
   /** The recipe's ingredient lines, for each step's "Uses" list (42c1). */
   ingredients?: Ingredient[];
@@ -254,8 +277,7 @@ export function Instructions({
   /** Placement in the recipe page's grid (42c1). */
   className?: string;
 }) {
-  // Reset clears the checklist by remounting the list (see Ingredients).
-  const [resetKey, setResetKey] = useState(0);
+  const about = useCookAbout(slug);
   const context = useChoices();
 
   if (!instructions) return null;
@@ -267,6 +289,7 @@ export function Instructions({
   const shownLines = path.lines;
   /* 65k: a picked side of an "X or Y" line reads alone in "Uses" too. */
   const pathLines = pathIngredients(ingredients, path);
+  const ticks = stepTicks(instructions);
 
   const items: ReactNode[] = [];
   for (let i = 0; i < instructions.length; i++) {
@@ -282,6 +305,7 @@ export function Instructions({
             key={g}
             entry={instructions[g] as InstructionGroup}
             steps={path.steps[g]}
+            ticks={ticks[g]}
             shown={path.entries[g]}
             option
             uses={uses?.[g]}
@@ -316,6 +340,7 @@ export function Instructions({
           key={i}
           entry={entry}
           steps={path.steps[i]}
+          ticks={ticks[i]}
           shown={path.entries[i]}
           uses={uses?.[i]}
           ingredients={pathLines}
@@ -329,6 +354,7 @@ export function Instructions({
       <StepItem
         key={i}
         step={entry}
+        tick={ticks[i][0]}
         number={step.number}
         id={step.id}
         timerKey={step.timerKey}
@@ -356,15 +382,19 @@ export function Instructions({
           size="sm"
           variant="secondary"
           className="ml-2 print:hidden"
-          onClick={() => setResetKey((k) => k + 1)}
+          onClick={() =>
+            changeProgress(about, (kept) =>
+              stepElsewhere({ ...kept, done: [] }),
+            )
+          }
         >
           Reset
         </Button>
       </h2>
       <NoteCount.Provider value={noteCount}>
-        <ol key={resetKey} className={stepListStyle}>
-          {items}
-        </ol>
+        <TicksAbout.Provider value={about}>
+          <ol className={stepListStyle}>{items}</ol>
+        </TicksAbout.Provider>
       </NoteCount.Provider>
     </section>
   );

@@ -149,7 +149,7 @@ The Pi _host_ needs `git-annex` too (`apt install`), since ssh transfers run
 The export package is not in the image, so the Export page says "Exporting
 isn't available in this deployment — run it from a full checkout." in place of
 its buttons. That's `src/app/(editor)/(settings)/export/availability.ts`, and
-`commandAction` refuses too. So the Pi never builds the export, and the
+`runCommand` refuses too. So the Pi never builds the export, and the
 Export page's "Share my saved inventory on the export" switch (usability
 pass U6, off by default; `ui-overhaul.md`) matters only on the workstation:
 it is a per-instance setting, never sent to a mirror.

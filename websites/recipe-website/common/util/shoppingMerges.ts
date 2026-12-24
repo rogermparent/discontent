@@ -530,6 +530,7 @@ export function consolidateAmounts(
     qty,
     unit: largest.unit,
     family: largest.family,
+    ...(largest.ounces ? { ounces: true } : {}),
   };
   const parts: AmountPart[] = [];
   let placed = false;
@@ -627,8 +628,13 @@ export function amountInUnit(
   unit: AskableUnit,
   gramsPerCup?: number,
 ): InUnit {
-  const target = normalizeUnit(unit);
   const parts = amount.parts.filter((part) => part.qty > 0);
+  /* Ounces of what is poured are fluid ones. */
+  const fluid =
+    unit === "oz" &&
+    parts.some((part) => part.ounces) &&
+    parts.every((part) => kindOf(part.family) === "volume");
+  const target = normalizeUnit(fluid ? "fl oz" : unit);
   if (!target || parts.length === 0) return { ok: false, why: "none" };
   const want = kindOf(target.family);
   let metric = 0;

@@ -222,6 +222,12 @@ never passed, in the run's summary page under "Recipe Playwright: retried
 tests". It also uploads them as `flaky.json` in the `playwright-results`
 artifact, next to the merged `results.json`.
 
+A spec scans for accessibility with `expectNoViolations`
+(`editor/playwright/support/a11y.ts`), never its own `new AxeBuilder`. axe
+reads colours as they are drawn, so a scan during a fade fails on a contrast
+the page never rests at; the helper waits for the page to be still first.
+`include`, `exclude`, `disable` and `only` narrow the scan.
+
 The unit suite is Vitest, run from the repo root with `pnpm exec vitest run`.
 The full gate list (typechecks, Vitest, Playwright) and the worktree setup
 the e2e suite needs are under "Verification" and "Worktrees" in

@@ -18,12 +18,23 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { deviceSizes, imageSizes } from "../imageSizes.mjs";
 
 const VARIANT = /-w(\d+)q\d+\.webp$/;
+/** A shared link's picture, and the version `shareImage.ts` makes now. */
+const SHARED = /-share(\d+)\.jpg(\.[\w-]+\.partial)?$/;
+const SHARE_VERSION = 1;
 
 /**
  * Whether `out/image/<path>` is a file this export can ask for: a width it
- * makes, of an upload that is still in `out/uploads`.
+ * makes, or a shared link's picture, of an upload that is still in
+ * `out/uploads`.
  */
 export function isWanted(path, { widths, hasUpload }) {
+  const shared = SHARED.exec(path);
+  if (shared) {
+    const [, version, partial] = shared;
+    return (
+      !partial && Number(version) === SHARE_VERSION && hasUpload(dirname(path))
+    );
+  }
   const width = VARIANT.exec(path)?.[1];
   if (!width) return true;
   return widths.has(Number(width)) && hasUpload(dirname(path));

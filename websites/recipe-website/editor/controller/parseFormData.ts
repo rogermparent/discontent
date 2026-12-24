@@ -542,6 +542,11 @@ const RecipeFormSchema = z.object({
     .string()
     .optional()
     .transform((text) => pageNutritionFromText(text)),
+  /* 71b: an import's "the page has a video", a hidden field. */
+  pageVideo: z
+    .string()
+    .optional()
+    .transform((value) => (value === "1" ? (true as const) : undefined)),
   timelines: z
     .array(
       z.object({

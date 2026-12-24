@@ -348,8 +348,8 @@ describe("shardCount", () => {
     expect(
       shipReady("Why: faster\r\n\r\nShip: ready\r\nShip-Deploy: none"),
     ).toBe(true);
-    // The runner's `parseShipLines`: any case, spaces around the colon and
-    // at either end.
+    // The runner's rule: any case, spaces around the colon and at either
+    // end.
     expect(shipReady("  ship :  READY  ")).toBe(true);
     expect(shipReady("Ship: ready now")).toBe(false);
     expect(shipReady("Ship-Gate: quick")).toBe(false);

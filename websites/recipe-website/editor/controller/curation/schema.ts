@@ -353,6 +353,8 @@ export const RecipeInputSchema = z.strictObject({
   /** A video the site links rather than hosts. */
   videoUrl: z.string().optional(),
   videoImportUrl: z.string().optional(),
+  /** The source page has a video this recipe doesn't embed (71b). */
+  pageVideo: z.boolean().optional(),
 });
 
 /** The fields a patch takes `null` for: on a create, `null` is "none" (47h). */
@@ -372,6 +374,7 @@ const NONE_ON_CREATE = [
   "imageImportUrl",
   "videoUrl",
   "videoImportUrl",
+  "pageVideo",
 ] as const;
 
 /**
@@ -435,6 +438,8 @@ export const RecipePatchSchema = z.strictObject({
   clearImage: z.boolean().optional(),
   videoUrl: z.string().nullable().optional(),
   videoImportUrl: z.string().nullable().optional(),
+  /** The source page has a video (71b); `false` or `null` takes it off. */
+  pageVideo: z.boolean().nullable().optional(),
 });
 
 export type RecipePatch = z.infer<typeof RecipePatchSchema>;

@@ -625,6 +625,67 @@ describe("OutboxSync", () => {
     expect(last().reachable).toBe(true);
   });
 
+  it("an answer on its way when the browser went offline doesn't say online", async () => {
+    const server = fakeServer();
+    const { sync, last } = setup({ server });
+    await sync.attach();
+    let arrive = () => {};
+    server.answer(
+      () =>
+        /* Its body still coming in when the browser goes offline. */
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              arrive = () => controller.close();
+            },
+          }),
+        ),
+    );
+    const probe = sync.probe();
+    await run(0);
+    sync.markUnreachable();
+    expect(last().status).toBe("offline");
+    arrive();
+    expect(await probe).toBe(false);
+    expect(last().status).toBe("offline");
+
+    /* The next look, sent since, does. */
+    server.answer(() => new Response("{}"));
+    await run(REPROBE_MS);
+    expect(last().reachable).toBe(true);
+  });
+
+  it("a change saved from before the browser went offline is done, and the page stays offline", async () => {
+    const server = fakeServer();
+    const { sync, last, store } = setup({ server });
+    await sync.attach();
+    let arrive = () => {};
+    server.answer(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              arrive = () => {
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    JSON.stringify({ items: [{ id: "eggs", text: "eggs" }] }),
+                  ),
+                );
+                controller.close();
+              };
+            },
+          }),
+        ),
+    );
+    sync.tick(["eggs"], true, label);
+    await run(FLUSH_DELAY_MS);
+    sync.markUnreachable();
+    arrive();
+    await run(0);
+    expect((await store.readOutbox()).size).toBe(0);
+    expect(last().status).toBe("offline");
+  });
+
   it("two pages on one store keep each other's changes", async () => {
     const store = memoryShoppingStore();
     const offline = fakeServer();

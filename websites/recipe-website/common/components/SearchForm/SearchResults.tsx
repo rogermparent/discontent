@@ -16,17 +16,21 @@ import {
   NoResults,
   ResultGrid,
   SeasonBands,
+  TEXT_BAND_ID,
   TermCard,
+  TextBand,
   type CardContext,
   type FocusTarget,
 } from "./SearchBands";
 import { SEARCH_MARKS } from "./SearchCard";
 import { useFacetModel } from "./useFacetModel";
+import { useTextSearch, useTextSearchOn } from "./useTextSearch";
 import { kindBands, queryWords, seasonBands, subjectOf } from "./searchView";
 import { countFilterTerms } from "./queryLanguage";
 import { countFacets, queryKind } from "../../util/facets";
 import { localDay } from "../../util/holidays";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import {
   Sheet,
   SheetContent,
@@ -43,7 +47,7 @@ import {
   type SearchSelectCard,
 } from "./searchSelectContext";
 import type { SelectToGroup } from "./SearchSelect";
-import { groupNameFromQuery, keepShown, toggleSlug } from "./selection";
+import { groupNameFromQuery, keepExisting, toggleSlug } from "./selection";
 
 /* The bar and its dialog load when Select is first turned on (65j). */
 const SelectBar = lazy(() =>
@@ -61,6 +65,9 @@ const SelectBar = lazy(() =>
  * - results of both kinds, with no Kind chosen, band into Drinks and Food
  *   (`KindBands`);
  * - anything else is one grid, revealed sixty at a time.
+ *
+ * With "Also look in steps and notes" on (71a), what only those found is a
+ * band under all of it (`TextBand`).
  *
  * Every layout is a partition of `displayedRecipes` in its order (sorted by
  * the Sort control), so what the engine ranks and the filter keeps is
@@ -89,11 +96,45 @@ export function SearchResultsPage({
   const model = useFacetModel();
   const filterCount = countFilterTerms(parsedQuery.filter);
   const [sort, setSort] = useState<RecipeSort>("relevance");
-  const sortedRecipes = useSortedRecipes(displayedRecipes, sort);
+  /*
+   * 71a: recipes only their steps or notes match. The page's results are
+   * the engine's and these together (the count, Narrow and Select read
+   * both); the layouts below draw them apart. A recipe the engine ranked on
+   * some of the words moves to the band when a step holds the rest.
+   */
+  const [textOn, setTextOn] = useTextSearchOn();
+  const text = useTextSearch(textOn);
+  const textToggle = useRef<HTMLButtonElement>(null);
+  const found = text.found?.size ? text.found : undefined;
+  const results = useMemo(() => {
+    if (!found || !displayedRecipes) return displayedRecipes;
+    const shown = new Set(displayedRecipes.map((recipe) => recipe.slug));
+    return [
+      ...displayedRecipes,
+      ...allRecipes.filter(({ slug }) => found.has(slug) && !shown.has(slug)),
+    ];
+  }, [found, displayedRecipes, allRecipes]);
+  const sortedRecipes = useSortedRecipes(results, sort);
+  const { indexed, inText } = useMemo(() => {
+    if (!found || !sortedRecipes) {
+      return { indexed: sortedRecipes, inText: [] };
+    }
+    const inText = sortedRecipes.filter(({ slug }) => found.has(slug));
+    if (sort === "relevance") {
+      /* The words together in one step before the words apart. */
+      const apart = ({ slug }: { slug: string }) =>
+        found.get(slug)?.phrase ? 0 : 1;
+      inText.sort((a, b) => apart(a) - apart(b));
+    }
+    return {
+      indexed: sortedRecipes.filter(({ slug }) => !found.has(slug)),
+      inText,
+    };
+  }, [found, sortedRecipes, sort]);
   const [narrowOpen, setNarrowOpen] = useState(false);
   const owner = useIsOwner();
   const selectable = !!select && owner;
-  const [selection, setSelection] = useSelectionState(selectable);
+  const [selection, setSelection] = useSelectionState(selectable, query);
 
   const counts = useMemo(
     () => countFacets(model, sortedRecipes ?? []),
@@ -107,16 +148,16 @@ export function SearchResultsPage({
   const words = useMemo(() => queryWords(parsedQuery.text), [parsedQuery]);
   /* The layouts, once per results (the reveal and the sheet re-render). */
   const layout = useMemo(() => {
-    if (!sortedRecipes || sortedRecipes.length === 0) return undefined;
+    if (!indexed || indexed.length === 0) return undefined;
     const seasons = subject
-      ? seasonBands(model, sortedRecipes, subject, localDay(new Date()))
+      ? seasonBands(model, indexed, subject, localDay(new Date()))
       : undefined;
     const kinds =
       !seasons && queryKind(model, query) === undefined
-        ? kindBands(model, sortedRecipes)
+        ? kindBands(model, indexed)
         : undefined;
     return { seasons, kinds };
-  }, [model, sortedRecipes, subject, query]);
+  }, [model, indexed, subject, query]);
 
   /*
    * A band's "All N" and the term card's Narrower chips rewrite the query
@@ -141,19 +182,19 @@ export function SearchResultsPage({
   });
 
   /*
-   * 65j: a changed search (a Narrow chip, new words) keeps the picks it still
-   * shows; the rest go. Only once the results are in, so a selection read
-   * from the hash isn't pruned against a corpus still loading.
+   * 71d: a changed search keeps every pick, so a set can be gathered over
+   * several; the bar says how many it doesn't show. Only a pick that is no
+   * recipe any more goes, once the corpus is in to tell.
    */
-  const ready = !!sortedRecipes && !isSearching && status === "success";
+  const corpusReady = status === "success" && allRecipes.length > 0;
   useEffect(() => {
-    if (!selectable || !ready || !sortedRecipes) return;
-    const shown = new Set(sortedRecipes.map((recipe) => recipe.slug));
+    if (!selectable || !corpusReady) return;
+    const corpus = new Set(allRecipes.map((recipe) => recipe.slug));
     setSelection((current) => {
-      const slugs = keepShown(current.slugs, shown);
+      const slugs = keepExisting(current.slugs, corpus);
       return slugs === current.slugs ? current : { ...current, slugs };
     });
-  }, [selectable, ready, sortedRecipes, setSelection]);
+  }, [selectable, corpusReady, allRecipes, setSelection]);
 
   const selectCard = useMemo((): SearchSelectCard | undefined => {
     if (!selectable) return undefined;
@@ -212,18 +253,31 @@ export function SearchResultsPage({
   let body;
   if (isSearching) {
     body = <SearchSkeleton />;
-  } else if (!sortedRecipes || sortedRecipes.length === 0) {
-    body = hasFilter ? (
+  } else if (!sortedRecipes || !indexed || sortedRecipes.length === 0) {
+    /* Not "nothing mentions it" while the steps are still to be read. */
+    body = text.loading ? (
+      <SearchSkeleton />
+    ) : hasFilter ? (
       <NoResults
         model={model}
         text={parsedQuery.text}
         query={query}
         corpusSize={allRecipes.length}
+        textRead={textOn && !text.failed}
+        onReadText={
+          textOn
+            ? undefined
+            : () => {
+                setTextOn(true);
+                /* The button goes; the switch it stands for stays. */
+                textToggle.current?.focus();
+              }
+        }
       />
     ) : null;
   } else {
     const { seasons, kinds } = layout ?? {};
-    body = seasons ? (
+    const main = seasons ? (
       <SeasonBands
         bands={seasons.bands}
         rest={seasons.rest}
@@ -232,8 +286,20 @@ export function SearchResultsPage({
       />
     ) : kinds ? (
       <KindBands bands={kinds} card={card} />
-    ) : (
-      <ResultGrid key={revealKey} recipes={sortedRecipes} card={card} />
+    ) : indexed.length > 0 ? (
+      <ResultGrid key={revealKey} recipes={indexed} card={card} />
+    ) : null;
+    body = (
+      <>
+        {main}
+        {inText.length > 0 && (
+          <TextBand
+            recipes={inText}
+            card={{ ...card, found }}
+            revealKey={revealKey}
+          />
+        )}
+      </>
     );
   }
 
@@ -295,6 +361,54 @@ export function SearchResultsPage({
         )}
         <RecipeSortControl value={sort} onChange={setSort} />
       </div>
+      {/* 71a: only beside words to look for; `tag:` alone reads no steps. */}
+      {parsedQuery.text.trim() && (
+        <div className="flex flex-wrap items-center gap-x-4 text-sm">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
+            <Checkbox
+              ref={textToggle}
+              checked={textOn}
+              onCheckedChange={(next) => setTextOn(next === true)}
+              data-testid="search-text-toggle"
+            />
+            Also look in steps and notes
+          </label>
+          {text.failed ? (
+            <span role="status" className="text-muted-foreground">
+              Steps and notes didn&apos;t load.{" "}
+              <button
+                type="button"
+                onClick={text.retry}
+                className="min-h-6 underline underline-offset-2 hover:text-foreground"
+              >
+                Try again
+              </button>
+            </span>
+          ) : text.loading ? (
+            <span role="status" className="text-muted-foreground">
+              Reading steps and notes…
+            </span>
+          ) : (
+            indexed &&
+            indexed.length > 0 &&
+            inText.length > 0 &&
+            !isSearching && (
+              <button
+                type="button"
+                data-testid="search-text-jump"
+                onClick={() => {
+                  const heading = document.getElementById(TEXT_BAND_ID);
+                  heading?.focus({ preventScroll: true });
+                  heading?.scrollIntoView();
+                }}
+                className="min-h-11 font-medium text-primary underline-offset-4 hover:underline"
+              >
+                {inText.length} in steps and notes
+              </button>
+            )
+          )}
+        </div>
+      )}
       {/* One chip per typed term — nothing at all for a plain search. */}
       <QueryChips />
       {/* Idle: recents and the group rail are the browse affordance; groups
@@ -353,13 +467,9 @@ export function SearchResultsPage({
               ).filter(Boolean)
             }
             results={(sortedRecipes ?? []).map((recipe) => recipe.slug)}
+            settled={!!sortedRecipes && !isSearching && !text.loading}
             names={
-              new Map(
-                (sortedRecipes ?? []).map((recipe) => [
-                  recipe.slug,
-                  recipe.name,
-                ]),
-              )
+              new Map(allRecipes.map((recipe) => [recipe.slug, recipe.name]))
             }
             defaultName={groupNameFromQuery(
               parsedQuery.text,

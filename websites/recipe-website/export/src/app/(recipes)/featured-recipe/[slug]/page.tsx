@@ -8,6 +8,11 @@ import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups
 import { recipeItems } from "recipe-website-common/controller/data/readRecipeItem";
 import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import { resolveTermPage } from "recipe-website-common/controller/data/readTermPage";
+import {
+  groupShareMetadata,
+  recipeShareMetadata,
+  termShareMetadata,
+} from "recipe-website-common/controller/data/readShareMetadata";
 import { tagTermReads } from "recipe-website-common/controller/data/readTagTerms";
 import { facetTermsFromTree } from "recipe-website-common/util/facets";
 import FeaturedRecipeDetailPage from "recipe-website-common/components/FeaturedRecipeDetailPage";
@@ -32,13 +37,17 @@ export async function generateMetadata({
    * and why a missing record degrades to the slug. */
   if (featuredRecipe.term) {
     const term = await resolveTermPage(featuredRecipe.term);
-    return { title: term?.label || featuredRecipe.term || slug };
+    /* A feature is a second address for what it features: the preview and the
+     * address a search engine lists are the original's. */
+    return term ? termShareMetadata(term) : { title: featuredRecipe.term };
   }
   /* A featured group (22g) — see the editor's twin for why this read is the
    * cached one and why a missing group degrades to the slug. */
   if (featuredRecipe.group) {
     const group = await groupItems.read(featuredRecipe.group);
-    return { title: group?.name || featuredRecipe.group || slug };
+    return group
+      ? groupShareMetadata(featuredRecipe.group, group)
+      : { title: featuredRecipe.group };
   }
   /*
    * A dangling reference has always been possible here — the recipe can be
@@ -48,7 +57,9 @@ export async function generateMetadata({
   const recipe = featuredRecipe.recipe
     ? await recipeItems.read(featuredRecipe.recipe)
     : null;
-  return { title: recipe?.name || featuredRecipe.recipe || slug };
+  return recipe && featuredRecipe.recipe
+    ? recipeShareMetadata(featuredRecipe.recipe, recipe)
+    : { title: featuredRecipe.recipe || slug };
 }
 
 export default async function FeaturedRecipePage({

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@discontent/component-library/components/ui/button";
 import type { DrinksPageData } from "../../controller/drinksPage";
@@ -28,9 +29,12 @@ import { SeasonPair } from "./Seasonal";
 export function DrinksPage({
   data,
   second,
+  forGuests,
 }: {
   data: DrinksPageData;
   second?: SecondList;
+  /** What the signed-in host has for a party (the editor's). */
+  forGuests?: ReactNode;
 }) {
   return (
     <PageMain>
@@ -62,6 +66,7 @@ export function DrinksPage({
               familyOf={data.familyOf}
               meta={data.meta}
             />
+            {forGuests}
             <SeasonPair holidays={data.seasonal} />
             <BarIndex
               data={{

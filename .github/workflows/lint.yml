@@ -1,6 +1,11 @@
+# No `run-name`: GitHub then reports the run under that name instead of the
+# workflow's, and the ship runner waits for a run named `Checks` (groupChecks).
 name: Checks
-run-name: Checks ${{ github.ref }}
-on: [push]
+on:
+  push:
+    # Where the ship runner puts a group of PRs together, one merge at a time;
+    # the finished commit is pushed to `ship-queue/**` and checked there.
+    branches-ignore: ["ship-build/**"]
 permissions: read-all
 # A newer push to the same branch supersedes the run in flight; main's runs are
 # never cancelled.

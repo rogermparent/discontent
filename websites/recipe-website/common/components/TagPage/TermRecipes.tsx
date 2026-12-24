@@ -16,7 +16,7 @@ import { buildFacetModel, type FacetTerm } from "../../util/facets";
 import { ClientListItem } from "../ClientList";
 import { RecipeCardPlaceholder, RecipeGrid, cardTime } from "../List/shared";
 import { PureRecipeImage } from "../RecipeImage/PureRecipeImage";
-import { Segmented } from "./parts";
+import { Segmented, SelectLink } from "./parts";
 
 /** Cards the filtered list shows before "See all N in search". */
 const SHOWN = 48;
@@ -41,6 +41,7 @@ export function TermRecipes({
   grid,
   shownCount,
   searchHref,
+  selectable = false,
 }: {
   slug: string;
   label: string;
@@ -55,6 +56,8 @@ export function TermRecipes({
   shownCount: number;
   /** `/search?q=tag:<term>` — the whole list. */
   searchHref: string;
+  /** 71d: signed in, **Select** opens the list on `/search` to pick from. */
+  selectable?: boolean;
 }) {
   const headingId = useId();
   const listId = useId();
@@ -108,6 +111,10 @@ export function TermRecipes({
    * under its own spelling, as the unpressed "See all N" link already does.
    */
   const fullQuery = spelledTagQuery([slug, ...selected], rows ?? []);
+  const fullHref =
+    selected.length > 0
+      ? `/search?q=${encodeURIComponent(fullQuery)}`
+      : searchHref;
 
   return (
     <>
@@ -189,6 +196,7 @@ export function TermRecipes({
                 Clear
               </button>
             )}
+            {selectable && total > 0 && <SelectLink searchHref={fullHref} />}
             {rows && (
               <Segmented
                 label="View"
@@ -241,11 +249,7 @@ export function TermRecipes({
           (selected.length === 0 && view === "grid" ? shownCount : SHOWN) && (
           <p className="my-2 text-sm">
             <Link
-              href={
-                selected.length > 0
-                  ? `/search?q=${encodeURIComponent(fullQuery)}`
-                  : searchHref
-              }
+              href={fullHref}
               className="underline underline-offset-4 hover:text-primary"
               data-testid="term-see-all"
             >

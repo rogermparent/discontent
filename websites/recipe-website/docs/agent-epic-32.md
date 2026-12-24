@@ -679,19 +679,13 @@ it.
 
 ## Shared-machine rules
 
-Other sessions run on the same machine.
+The machine runs other jobs too.
 
 - **Every heavy step takes the machine-wide heavy slot**, one wrap per step
   (each `next build`, each Playwright run, each export build, the full
-  `vitest run`). `orchestrator/heavy-pw.sh` wraps Playwright; anything else:
-
-  ```
-  HEAVY_LOCK_FILE=<heavy-slot repo>/.git/heavy-queue.lock \
-    node <heavy-slot repo>/scripts/queue-lock.mjs --heavy -- <cmd…>
-  ```
-
-  It waits for the slot, then for **MemAvailable ≥ 6000 MB**; "waiting for the
-  heavy slot" is normal. Never set `HEAVY=0`.
+  `vitest run`). `orchestrator/heavy-pw.sh` wraps Playwright.
+  It waits for the slot, then for **MemAvailable ≥ 6000 MB**, so a wait is
+  normal. Never bypass it.
 
 - **Local e2e is build+start only**: `PLAYWRIGHT_BUILD=1`, port 3019, under
   `setsid nohup` (which `heavy-pw.sh` does).
@@ -704,7 +698,7 @@ Other sessions run on the same machine.
   32-close `git -C /home/roger/Projects/recipe-content status` must be
   unchanged from that (or from wherever the workstation sync moved it), with
   no commits by this epic.
-- **Never touch :3001** — another project's live editor.
+- **Use no port but 3019**; the others may be taken.
 - **Sandbox:** git from script files, the Edit tool for exact edits, no
   heredocs or loops that name git twice.
 

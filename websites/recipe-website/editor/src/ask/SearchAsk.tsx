@@ -16,6 +16,7 @@ import { SearchPageWrapper } from "recipe-website-common/components/SearchForm/S
 import { useSearch } from "recipe-website-common/components/SearchForm/SearchContext";
 import type { SelectToGroup } from "recipe-website-common/components/SearchForm/SearchSelect";
 import type { PaletteAskAnswer } from "recipe-website-common/components/CommandPalette/askSlot";
+import { useOffline } from "@/pwa/offlineState";
 import { postAsk, useOpenAsk } from "./askClient";
 
 /**
@@ -24,13 +25,33 @@ import { postAsk, useOpenAsk } from "./askClient";
  * to `/api/ask` and opens the page it fills in ("Opening What can I make:
  * drinks with lime"); the toggle off is the search field again, as it was.
  */
-export function SearchWithAsk({ select }: { select?: SelectToGroup } = {}) {
+function SearchWithAsk({ select }: { select?: SelectToGroup }) {
   return (
     <SearchPageWrapper
       field={(input) => <AskableField input={input} />}
       select={select}
     />
   );
+}
+
+/**
+ * The editor's `/search`: with Ask when there is a model for it (`ask`).
+ * With the editor out of reach (71a: this page is a kept copy, or the
+ * browser says it is offline) it only searches: Ask and Select both need the
+ * editor, so neither is offered.
+ */
+export function EditorSearch({
+  ask,
+  select,
+}: {
+  ask: boolean;
+  select?: SelectToGroup;
+}) {
+  const offline = useOffline();
+  if (ask) {
+    return <SearchWithAsk select={offline ? undefined : select} />;
+  }
+  return <SearchPageWrapper select={offline ? undefined : select} />;
 }
 
 /** The question box's state: waiting on the model, then routing. */
@@ -55,6 +76,7 @@ function AskableField({ input }: { input: ReactNode }) {
   const statusId = useId();
   const hintId = useId();
   const open = useOpenAsk();
+  const offline = useOffline();
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -181,17 +203,20 @@ function AskableField({ input }: { input: ReactNode }) {
             input
           )}
         </div>
-        <Button
-          type="button"
-          variant={on ? "default" : "outline"}
-          aria-pressed={on}
-          onClick={toggle}
-          data-testid="search-ask-toggle"
-          className="h-auto min-h-14 shrink-0 rounded-xl px-4"
-        >
-          {on ? <X aria-hidden /> : <Sparkles aria-hidden />}
-          Ask
-        </Button>
+        {/* Offline only an open question box keeps it, to close with. */}
+        {(!offline || on) && (
+          <Button
+            type="button"
+            variant={on ? "default" : "outline"}
+            aria-pressed={on}
+            onClick={toggle}
+            data-testid="search-ask-toggle"
+            className="h-auto min-h-14 shrink-0 rounded-xl px-4"
+          >
+            {on ? <X aria-hidden /> : <Sparkles aria-hidden />}
+            Ask
+          </Button>
+        )}
       </div>
       {/* What Ask does: a description, never announced on its own. */}
       <p
