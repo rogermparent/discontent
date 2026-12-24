@@ -130,10 +130,18 @@ test.describe("Saved recipes offline (64c)", () => {
 
     /* 72a: every recipe is on the device too, as data. */
     await expect
-      .poll(() => page.evaluate(() => caches.has("library-v1")), {
-        timeout: 20_000,
-        message: "the library kept",
-      })
+      .poll(
+        () =>
+          page.evaluate(async () =>
+            /* The last thing written: the cache itself is there sooner. */
+            Boolean(
+              await (
+                await caches.open("library-v1")
+              ).match("/__library__/about"),
+            ),
+          ),
+        { timeout: 25_000, message: "the library kept" },
+      )
       .toBe(true);
 
     await context.setOffline(true);
