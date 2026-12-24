@@ -264,6 +264,21 @@ describe("with notifications", () => {
     expect(screen.queryByTestId("timer-tray")).toBeNull();
   });
 
+  it("never rings for one answered before the page woke to its end", async () => {
+    const { events, tell } = push();
+    kitchen({ events });
+    start();
+    await tell({
+      id: `${PAGE}#step-1-0`,
+      run: String(T0 + 60_000),
+      gone: false,
+    });
+    expect(screen.getByRole("timer")).toHaveTextContent("Done");
+    await pass(70_000);
+    expect(stop()).toBeNull();
+    expect(beeps).toEqual([]);
+  });
+
   it("turned down while another runs, tells the editor so", async () => {
     const { events, started, stopped } = push();
     kitchen({

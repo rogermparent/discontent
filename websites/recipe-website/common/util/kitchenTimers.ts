@@ -204,6 +204,33 @@ export function timerRun(timer: KitchenTimer): string | undefined {
   return end === undefined ? undefined : String(end);
 }
 
+/**
+ * A run of a timer that was answered on its notification: Done and quiet, or
+ * taken out (`gone`). The page may not have marked it done yet, having slept
+ * through its end. The same list when it isn't here.
+ */
+export function heardTimers(
+  timers: readonly KitchenTimer[],
+  { id, run, gone }: { id: string; run: string; gone: boolean },
+): readonly KitchenTimer[] {
+  const answered = (timer: KitchenTimer) =>
+    timer.id === id && timerRun(timer) === run;
+  if (!timers.some(answered)) return timers;
+  if (gone) return timers.filter((timer) => !answered(timer));
+  return timers.map((timer) =>
+    answered(timer)
+      ? {
+          ...timer,
+          status: "done",
+          endsAt: undefined,
+          remainingMs: 0,
+          since: Number(run),
+          ringing: undefined,
+        }
+      : timer,
+  );
+}
+
 /** Whether any timer still needs the clock to tick. */
 export function anyRunning(timers: readonly KitchenTimer[]): boolean {
   return timers.some((timer) => timer.status === "running");

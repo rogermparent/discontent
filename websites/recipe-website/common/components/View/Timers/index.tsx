@@ -20,6 +20,7 @@ import {
   anyRinging,
   anyRunning,
   finishDue,
+  heardTimers,
   keptTimers,
   pauseTimer,
   quietOverdue,
@@ -318,17 +319,9 @@ function TimersHost({
 
   /* 69n: the push side can ask what still rings here while mounted, and
      says which was answered on its notification. */
-  const heard = useCallback(({ id, run, gone }: HeardTimer) => {
-    const answered = (timer: KitchenTimer) =>
-      timer.id === id && timerRun(timer) === run;
-    const update = (current: readonly KitchenTimer[]) =>
-      gone
-        ? current.some(answered)
-          ? current.filter((timer) => !answered(timer))
-          : current
-        : quietTimers(current, answered);
-    timersRef.current = update(timersRef.current);
-    setTimers(update);
+  const heard = useCallback((one: HeardTimer) => {
+    timersRef.current = heardTimers(timersRef.current, one);
+    setTimers((current) => heardTimers(current, one));
   }, []);
   useEffect(
     () => events?.attach(() => timersRef.current, heard),
