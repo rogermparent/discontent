@@ -429,6 +429,11 @@ const EDITOR_PAGES: Array<{
     ready: (page) => headingVisible(page, "Account & devices"),
   },
   {
+    path: "/settings/account/password",
+    fixture: "three-recipes",
+    ready: (page) => headingVisible(page, "Change password"),
+  },
+  {
     path: "/export",
     fixture: "three-recipes",
     ready: (page) =>

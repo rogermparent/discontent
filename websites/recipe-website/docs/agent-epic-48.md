@@ -887,10 +887,12 @@ devices" in place of Content Sync and Maintenance.
 
 #### Left out, or for later (48d)
 
-- Photos in What moved (each change has its kind's glyph); recipe, tag and
-  plan counts in the in-sync lede; the sidebar's status dot; "Compare every
-  field" and "Open the recipe" on a conflict; "Change password" (there is
-  no flow); "last used" for tokens (27b D6).
+- ~~Photos in What moved (each change has its kind's glyph)~~ **done in 71h**:
+  a change about one recipe, or a homepage feature of one, shows that
+  recipe's photo as it is now (`commitPhoto`, `historyNames.ts`), and the rest
+  keep their glyph, as B drew them; recipe, tag and plan counts in the in-sync lede; the sidebar's status dot; "Compare every
+  field" and "Open the recipe" on a conflict; ~~"Change password"
+  (there is no flow)~~ **done in 71h** (`agent-epic-47.md`, 47e De14); "last used" for tokens (27b D6).
 
 #### Roger to confirm (48d)
 
