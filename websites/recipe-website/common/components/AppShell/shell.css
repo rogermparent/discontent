@@ -24,3 +24,32 @@
 html[data-resuming] main {
   visibility: hidden;
 }
+
+/*
+ * 70j: middle-button scrolling (`autoscroll/autoscroll.ts`): a pane over
+ * everything while it runs, a modal's `pointer-events: none` body included,
+ * and the marker where the press was. It comes and goes without a fade.
+ */
+[data-autoscroll] {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: auto;
+  touch-action: none;
+}
+[data-autoscroll] > svg {
+  position: absolute;
+  width: 2rem;
+  height: 2rem;
+  translate: -50% -50%;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  fill: var(--card-foreground);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+@media print {
+  [data-autoscroll] {
+    display: none;
+  }
+}
