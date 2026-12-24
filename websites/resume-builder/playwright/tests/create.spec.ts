@@ -126,6 +126,37 @@ test.describe("Resume Create Operations", () => {
 
       await expect(page.getByText("Failed to create Resume.")).toBeVisible();
     });
+
+    test("should keep the filled-in copy when its slug is taken", async ({
+      page,
+      resetData,
+    }) => {
+      await resetData("one-resume");
+      await page.goto("/resume/acme-corp-engineer/copy");
+
+      await page.getByLabel("Company").fill("Acme Corp");
+      await page.getByLabel("Job").fill("Engineer");
+      /* Clicked until it takes: the page may not be hydrated yet. */
+      const skill = page.locator('input[name="skills[0]"]');
+      await expect(async () => {
+        await page.getByRole("button", { name: "Append Skill" }).click();
+        await expect(skill).toBeVisible({ timeout: 1000 });
+      }).toPass();
+      await skill.fill("Welding");
+      await page.getByRole("button", { name: "Submit" }).click();
+
+      await expect(
+        page.getByText('another resume is already at "acme-corp-engineer"'),
+      ).toBeVisible();
+      await expect(page.getByLabel("Company")).toHaveValue("Acme Corp");
+      await expect(skill).toHaveValue("Welding");
+
+      await page.getByLabel("Job").fill("Welder");
+      await page.getByRole("button", { name: "Submit" }).click();
+
+      await expect(page).toHaveURL(/\/resume\/acme-corp-welder/);
+      await expect(page.getByText("Welding")).toBeVisible();
+    });
   });
 
   test.describe("Rapid Operations", () => {
