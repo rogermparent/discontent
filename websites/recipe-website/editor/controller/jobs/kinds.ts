@@ -133,7 +133,14 @@ export type JobSpec =
       options: ImportWriteOptions & ReadOptions & { photoAsImage?: boolean };
     })
   /** `recipes inspect`, `/api/inspect`, MCP `page_inspect`. */
-  | { kind: "inspect"; url: string; llm?: LlmMode; model?: ModelChoice }
+  | {
+      kind: "inspect";
+      url: string;
+      llm?: LlmMode;
+      model?: ModelChoice;
+      /** Db10, as the fills': a read-scoped token asked — never the Claude API. */
+      noClaude?: true;
+    }
   /**
    * A roundup's list (34f): CLI, API, MCP, the form's picker; with
    * `linked` (62a), the recipes a recipe page links to.
@@ -1160,9 +1167,14 @@ export function jobResources(spec: JobSpec): string[] {
  * "off"` reads with none, so nothing is chosen) and whether it reads a
  * photo. Undefined for every other kind.
  */
-export function importModelAsk(
-  spec: JobSpec,
-): { choice?: ModelChoice; reads: boolean; vision: boolean } | undefined {
+export function importModelAsk(spec: JobSpec):
+  | {
+      choice?: ModelChoice;
+      reads: boolean;
+      vision: boolean;
+      noClaude?: true;
+    }
+  | undefined {
   switch (spec.kind) {
     case "import-url":
       return {
@@ -1175,7 +1187,12 @@ export function importModelAsk(
     case "import-photo":
       return { choice: spec.options.model, reads: true, vision: true };
     case "inspect":
-      return { choice: spec.model, reads: spec.llm !== "off", vision: false };
+      return {
+        choice: spec.model,
+        reads: spec.llm !== "off",
+        vision: false,
+        ...(spec.noClaude ? { noClaude: true as const } : {}),
+      };
     case "import-list":
       return {
         choice: spec.options.model,
@@ -1232,9 +1249,15 @@ async function withImportModel<T>(
     }
   }
   const choice = asked.choice ?? (await readImportModelSetting());
+  /* Db10: barred after the check above, so a Claude-only editor (the Pi)
+   * reads a read token's page with no model, not with its own, Claude. */
+  const barred = asked.noClaude
+    ? (await import("../llm/taskModel")).withoutClaude(aiModels())
+    : undefined;
   const decision = await chooseModel("import", choice, {
     explicit: asked.choice !== undefined,
     job,
+    ...(barred ? { models: barred } : {}),
     ...(asked.vision
       ? { vision: true, localVision: () => visionConfig() }
       : {}),
@@ -1299,6 +1322,7 @@ export function taskModelAsk(
       return {
         task: "shopping",
         choice: fromBackend(spec.model, spec.backend),
+        ...(spec.noClaude ? { noClaude: true } : {}),
       };
     /* Tidy's `model` is resolved by `tidyModelAsk` (a named local model). */
     case "shopping-tidy":

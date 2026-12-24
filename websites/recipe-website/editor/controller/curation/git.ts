@@ -335,6 +335,43 @@ function assertArgument(value: string, field: string): string {
   return trimmed;
 }
 
+/**
+ * The commit `value` names in this repository, or `validation`. A diff is
+ * made between two of these and never between the words of a request: git
+ * reads `git diff <a> <b>` as two *files* when they are not revisions, and
+ * prints them from anywhere on the disk.
+ */
+async function resolveCommit(
+  git: SimpleGit,
+  value: string,
+  field: string,
+): Promise<string> {
+  const safe = assertArgument(value, field);
+  let oid = "";
+  try {
+    oid = String(
+      await git.raw(["rev-parse", "--verify", "--quiet", `${safe}^{commit}`]),
+    ).trim();
+  } catch {
+    oid = "";
+  }
+  if (!/^[0-9a-f]{40,64}$/.test(oid)) {
+    throw new ValidationError("Invalid input", [
+      { path: field, message: `No commit "${value}" in this repository` },
+    ]);
+  }
+  return oid;
+}
+
+/**
+ * The pathspecs of a diff anyone who may read the content gets: `target`, or
+ * everything, without `users/` — the accounts, a password's hash among them,
+ * which no recipe reader needs. (An exclusion holds whatever `target` says.)
+ */
+function readablePathspecs(target = "."): string[] {
+  return ["--", target, ":(top,exclude)users"];
+}
+
 function assertSlug(slug: string): string {
   const value = assertArgument(slug, "slug");
   if (value === "." || value === ".." || /[/\\]/.test(value)) {
@@ -386,6 +423,18 @@ export async function mergeInProgress(
   return fileExists(path.join(contentDirectory, ".git", "MERGE_HEAD"));
 }
 
+/** Refuse a remote this repository does not have by that name. */
+async function assertRemote(git: SimpleGit, remote: string): Promise<void> {
+  const names = (await git.getRemotes()).map((entry) => entry.name);
+  if (names.includes(remote)) return;
+  throw new ValidationError(
+    names.length === 0
+      ? "This content repository has no remote: add one with git remote add."
+      : `No remote named "${remote}" (remotes: ${names.join(", ")}).`,
+    [{ path: "remote", message: "No such remote" }],
+  );
+}
+
 /**
  * `git fetch --prune`, from the remote that matters (27b).
  *
@@ -394,12 +443,17 @@ export async function mergeInProgress(
  * upstream, every remote. Answers with the remote fetched, or `null` for "all"
  * or "there were none". `--prune` so a branch deleted on the Pi does not linger
  * here as a remote-tracking ref.
+ *
+ * A `remote` is one this repository has, by name. `git fetch` also takes an
+ * address, and would then call any server, or read any repository on this
+ * machine, for whoever may ask for a fetch.
  */
 async function fetchRemote(
   git: SimpleGit,
   remote?: string,
 ): Promise<string | null> {
   if (remote) {
+    await assertRemote(git, remote);
     await git.raw(["fetch", "--prune", remote]);
     return remote;
   }
@@ -847,7 +901,7 @@ export async function gitLog(
   };
 }
 
-/** One commit's diff, as `git show` prints it. */
+/** One commit's diff, as `git show` prints it (without `users/`). */
 export async function gitShow(
   ctx: CurationContext,
   hash: string,
@@ -855,7 +909,8 @@ export async function gitShow(
 ): Promise<ShowResult> {
   assertHash(hash);
   const git = await requireRepo(ctx);
-  const raw = String(await git.show([hash]));
+  const commit = await resolveCommit(git, hash, "hash");
+  const raw = String(await git.show([commit, ...readablePathspecs()]));
   return { hash, ...truncateDiff(raw, maxChars) };
 }
 
@@ -919,7 +974,7 @@ export interface GitDiffOptions {
   path?: string;
 }
 
-/** The diff between two revisions, optionally narrowed to one path. */
+/** The diff between two commits, optionally narrowed to one path (never `users/`). */
 export async function gitDiff(
   ctx: CurationContext,
   { from, to = "HEAD", path: target }: GitDiffOptions,
@@ -929,8 +984,12 @@ export async function gitDiff(
   const safePath =
     target === undefined ? undefined : assertArgument(target, "path");
   const git = await requireRepo(ctx);
-  const args = ["diff", safeFrom, safeTo];
-  if (safePath) args.push("--", safePath);
+  const args = [
+    "diff",
+    await resolveCommit(git, safeFrom, "from"),
+    await resolveCommit(git, safeTo, "to"),
+    ...readablePathspecs(safePath),
+  ];
   const raw = String(await git.raw(args));
   return {
     from: safeFrom,
@@ -1362,6 +1421,7 @@ export async function gitPull(
   const safeRemote =
     remote === undefined ? undefined : assertArgument(remote, "remote");
   const git = await requireRepo(ctx);
+  if (safeRemote !== undefined) await assertRemote(git, safeRemote);
   const lockOptions =
     lockTimeoutMs === undefined ? {} : { timeoutMs: lockTimeoutMs };
   const status = fetched

@@ -378,6 +378,53 @@ describe("gitShow / gitFileAt / gitDiff", () => {
     expect(narrowed.diff).toContain("recipes/data/naan/recipe.json");
     expect(narrowed.diff).not.toContain("groups/data/week-one/group.json");
   });
+
+  it("compares commits only: two files named as revisions are refused, not printed", async () => {
+    await createRecipe(ctx, { name: "Naan" });
+    const outside = await scratchDir("diff-outside-");
+    const secret = join(outside, "secret.txt");
+    await outputFile(secret, "not in the repository\n");
+    for (const given of [
+      { from: "/dev/null", to: secret },
+      { from: secret },
+      { from: "HEAD", to: secret },
+      { from: "HEAD~1..HEAD" },
+      { from: "HEAD:recipes" },
+    ]) {
+      await expect(gitDiff(ctx, given), given.from).rejects.toMatchObject({
+        code: "validation",
+      });
+    }
+    /* A path outside the repository is git's own refusal. */
+    await expect(
+      gitDiff(ctx, { from: "HEAD~1", path: secret }),
+    ).rejects.toThrow(/outside repository/);
+  });
+
+  it("leaves the accounts out of a diff and a commit's diff", async () => {
+    const initial = await head();
+    await outputFile(
+      join(contentDirectory, "users", "someone@example.com"),
+      '{"password": "a-password-hash"}\n',
+    );
+    await outputFile(join(contentDirectory, "notes.txt"), "kept\n");
+    await git.add(["--force", "users", "notes.txt"]);
+    await git.commit("Add an account and a note");
+    const hash = await head();
+
+    const shown = await gitShow(ctx, hash);
+    expect(shown.diff).toContain("notes.txt");
+    expect(shown.diff).not.toContain("a-password-hash");
+    const all = await gitDiff(ctx, { from: initial });
+    expect(all.diff).toContain("notes.txt");
+    for (const path of [undefined, "users", "users/someone@example.com", "."]) {
+      const { diff } = await gitDiff(ctx, {
+        from: initial,
+        ...(path ? { path } : {}),
+      });
+      expect(diff, path).not.toContain("a-password-hash");
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -714,6 +761,26 @@ async function piPair() {
 }
 
 describe("gitFetch / gitPull", () => {
+  it("takes a remote by its name only, never an address", async () => {
+    const { clone } = await piPair();
+    await expect(gitFetch(ctx, { remote: "uraninite" })).resolves.toMatchObject(
+      { remote: "uraninite" },
+    );
+    for (const remote of [
+      clone,
+      `file://${clone}`,
+      "https://example.invalid/x.git",
+      "nowhere",
+    ]) {
+      await expect(gitFetch(ctx, { remote }), remote).rejects.toMatchObject({
+        code: "validation",
+      });
+      await expect(gitPull(ctx, { remote }), remote).rejects.toMatchObject({
+        code: "validation",
+      });
+    }
+  });
+
   it("fast-forwards the Pi's recipe and group in, and every index sees them", async () => {
     const { piWrite } = await piPair();
     await piWrite(

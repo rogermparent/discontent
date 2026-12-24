@@ -20,6 +20,10 @@ import {
   readImageFile,
 } from "../websites/recipe-website/editor/controller/imageImport";
 import {
+  UPLOAD_DOCUMENT_POLICY,
+  uploadHeaders,
+} from "../websites/recipe-website/editor/controller/uploadContentType";
+import {
   DEFAULT_403_DELAY_MS,
   RECIPE_FETCH_HEADERS,
 } from "recipe-website-common/util/importRecipeData";
@@ -318,5 +322,42 @@ describe("probeImageFile", () => {
     expect(await probeImageFile("https://x.com/a.jpg")).toMatchObject({
       error: expect.stringContaining("ENOTFOUND"),
     });
+  });
+});
+
+describe("an SVG", () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+
+  it("is never kept, whatever the site calls it", async () => {
+    for (const [url, type] of [
+      ["https://x.com/logo.svg", "image/svg+xml"],
+      ["https://x.com/photo", "image/svg+xml; charset=utf-8"],
+      ["https://x.com/photo.jpg", "image/svg+xml"],
+      /* Served later by its name, so its name counts too. */
+      ["https://x.com/photo.svg", "image/png"],
+      ["https://x.com/photo.SVG", "image/png"],
+    ] as const) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => respond(SVG, { type })),
+      );
+      await expect(fetchImageFile(url), url).rejects.toThrow(/an SVG/);
+      expect((await probeImageFile(url)).error, url).toMatch(/an SVG/);
+    }
+  });
+
+  it("is served as a document that can run nothing; a photo is served as before", () => {
+    const svg = new Headers(uploadHeaders("drawing.svg"));
+    expect(svg.get("content-type")).toBe("image/svg+xml");
+    expect(svg.get("content-security-policy")).toBe(UPLOAD_DOCUMENT_POLICY);
+    expect(UPLOAD_DOCUMENT_POLICY).toMatch(/; sandbox$/);
+    const page = new Headers(uploadHeaders("page.html"));
+    expect(page.get("content-type")).toBeNull();
+    expect(page.get("content-security-policy")).toBe(UPLOAD_DOCUMENT_POLICY);
+    for (const name of ["photo.jpg", "clip.mp4"]) {
+      const headers = new Headers(uploadHeaders(name));
+      expect(headers.get("content-security-policy")).toBeNull();
+      expect(headers.get("x-content-type-options")).toBe("nosniff");
+    }
   });
 });
