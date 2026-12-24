@@ -1,8 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { ShellSnapshot } from "./shell/shell";
-import { appShell } from "./shellInstance";
+import type { ShellSnapshot } from "../../shell/shell";
+import { appShell } from "../../shell/appShell";
 
 const subscribe = (listener: () => void) =>
   appShell()?.subscribe(listener) ?? (() => undefined);

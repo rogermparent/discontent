@@ -745,6 +745,10 @@ export function createShell(
       let pages = stored.pages;
       let beside: Going | null = loadType === "navigate" ? stored.going : null;
       const last = activePage(pages);
+      const key = entryKey();
+      /* A page that sent the reader on (a renamed recipe's old address in
+       * the export) keeps its entry: Back is not to it. */
+      const sentOn = key !== null && !!last?.keys?.includes(key);
       if (loadType === "reload" && leaving) {
         /* Reloaded on the way back to a page: still on the way. */
         back = pages.pages.find((page) => page.id === stored.going?.id);
@@ -766,10 +770,10 @@ export function createShell(
             type:
               loadType === "back_forward"
                 ? "traverse"
-                : loadType === "navigate"
+                : loadType === "navigate" && !sentOn
                   ? "push"
                   : "replace",
-            key: entryKey(),
+            key,
             url,
             loaded: true,
           },

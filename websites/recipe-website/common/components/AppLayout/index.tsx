@@ -319,8 +319,8 @@ export interface AppLayoutProps {
    */
   ownerAction?: ReactNode;
   /**
-   * Editor-only (70e): the installed app's Tabs button in the phone's bar.
-   * It renders nothing in a browser tab; the export never passes it.
+   * The installed app's Tabs button in the phone's bar (70e; the export's
+   * too since 70f). It renders nothing in a browser tab.
    */
   phoneTabs?: ReactNode;
   /** Owner-only "Manage" column for the footer (editor app only). */

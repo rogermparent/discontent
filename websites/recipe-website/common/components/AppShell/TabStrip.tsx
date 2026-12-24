@@ -14,8 +14,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@discontent/component-library/components/ui/popover";
-import type { ShellSnapshot } from "./shell/shell";
-import { appShell } from "./shellInstance";
+import type { ShellSnapshot } from "../../shell/shell";
+import { appShell } from "../../shell/appShell";
 import { TabList } from "./TabList";
 import { tabName, useShell } from "./useShell";
 
@@ -172,7 +172,7 @@ function Strip({ shell }: { shell: ShellSnapshot }) {
 /**
  * 70e: the installed app's tabs, under the masthead from `sm` up (D7 gives
  * the phone a sheet instead). The element is always there and shown by
- * `globals.css` in the app's own window only, so its room is kept from the
+ * `shell.css` in the app's own window only, so its room is kept from the
  * first paint; the tabs come with the shell.
  */
 export function TabStrip() {

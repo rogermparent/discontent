@@ -18,13 +18,10 @@ import { ThemeColorSync } from "recipe-website-common/components/AppLayout/Theme
 import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
-import { AppShell } from "@/pwa/AppShell";
-import { PhoneTabs } from "@/pwa/PhoneTabs";
-import { TabStrip } from "@/pwa/TabStrip";
-import { appWindowPrePaintScript } from "@/pwa/shell/capture";
-import { ShellProvider } from "@/pwa/ShellProvider";
+import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "@/pwa/shell";
+import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
-import { resumePrePaintScript } from "@/pwa/shell/session";
+import { resumePrePaintScript } from "recipe-website-common/shell/session";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
@@ -106,7 +103,7 @@ export default async function RootLayout({
       <script dangerouslySetInnerHTML={{ __html: appWindowPrePaintScript() }} />
       <TabStrip />
       {/* 70c: opened from the icon with a page to go back to, the start page
-          isn't shown on the way (`globals.css`, `data-resuming`). */}
+          isn't shown on the way (`shell.css`, `data-resuming`). */}
       <script
         dangerouslySetInnerHTML={{
           __html: resumePrePaintScript(SHELL_NAME, START_URL),

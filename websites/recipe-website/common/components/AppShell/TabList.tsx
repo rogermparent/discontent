@@ -2,8 +2,8 @@
 
 import { AppWindowIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import type { ShellSnapshot } from "./shell/shell";
-import { appShell } from "./shellInstance";
+import type { ShellSnapshot } from "../../shell/shell";
+import { appShell } from "../../shell/appShell";
 import { tabName, useDesktop } from "./useShell";
 
 const ROW =

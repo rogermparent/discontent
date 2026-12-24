@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   addPage,
   closePage,
@@ -16,20 +16,23 @@ import {
   stepOf,
   withoutKeys,
   type OpenPage,
-} from "../websites/recipe-website/editor/src/pwa/shell/pages";
+} from "../websites/recipe-website/common/shell/pages";
 import {
   readSession,
   writeSession,
   type SessionRecord,
-} from "../websites/recipe-website/editor/src/pwa/shell/session";
-import { tabKey } from "../websites/recipe-website/editor/src/pwa/shell/keys";
-import { isOwnLaunch } from "../websites/recipe-website/editor/src/pwa/shell/launch";
+} from "../websites/recipe-website/common/shell/session";
+import { tabKey } from "../websites/recipe-website/common/shell/keys";
+import { isOwnLaunch } from "../websites/recipe-website/common/shell/launch";
 import { mayHoldWork } from "../websites/recipe-website/editor/src/pwa/heldPages";
-import { pageTitle } from "../websites/recipe-website/editor/src/pwa/pageTitle";
+import {
+  pageTitle,
+  tabTitle,
+} from "../websites/recipe-website/common/components/AppShell/pageTitle";
 import { shellAddress } from "../websites/recipe-website/editor/src/pwa/shellInstance";
 
 /*
- * 70b: the app shell's pure rules (`editor/src/pwa/shell/`). The click rules
+ * 70b: the app shell's pure rules (`common/shell/`). The click rules
  * are in `shellSpike.test.ts`; the browser behaviour is in
  * `app-window.spec.ts`.
  */
@@ -580,6 +583,21 @@ describe("pageTitle (70e)", () => {
     ]) {
       expect(named(url), url).toBe(name);
     }
+  });
+});
+
+describe("tabTitle (70f)", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    document.title = "";
+  });
+  it("says nothing for the worker's offline page: the tab keeps its name", () => {
+    document.title = "Offline";
+    expect(tabTitle("Offline", "/recipe/naan")).toBe("Offline");
+    document.body.innerHTML = '<div data-testid="offline-page"></div>';
+    expect(tabTitle("Offline", "/recipe/naan")).toBe("");
+    /* Another window's page, handed to this one. */
+    expect(tabTitle("Naan", "/recipe/naan")).toBe("Naan");
   });
 });
 

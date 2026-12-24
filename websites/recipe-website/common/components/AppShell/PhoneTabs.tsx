@@ -9,8 +9,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@discontent/component-library/components/ui/sheet";
-import { phoneTabClass } from "recipe-website-common/components/AppLayout/nav";
-import { appShell } from "./shellInstance";
+import { phoneTabClass } from "../AppLayout/nav";
+import { appShell } from "../../shell/appShell";
 import { TabList } from "./TabList";
 import { useShell } from "./useShell";
 

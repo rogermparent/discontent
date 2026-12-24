@@ -10,8 +10,9 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 🟡 70e, tabs, is **built** and in review (not merged, not
-deployed), ahead of 70d: a switch asks before it drops typing instead (De5).
+**Now:** 🟡 70e, tabs, and 70f, the export site, are **built** and in review
+(not merged, not deployed), ahead of 70d: a switch asks before it drops
+typing instead (De5).
 70a (#87, `3deac662`), 70b (#103, `90f0da79`) and 70c (#105, `126f7466`) are
 merged. 70d, drafts, is next.
 
@@ -85,16 +86,16 @@ point."
 
 ## Roadmap
 
-| Phase | Branch                   | Status | What                                                                                                                                                                                                                                                                            |
-| ----- | ------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 70a   | `claude/70-shell`        | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
-| 70b   | `claude/70b-one-window`  | ✅     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
-| 70c   | `claude/70c-resume`      | ✅     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
-| 70d   |                          | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
-| 70e   | `claude/70e-tabs-09ez0g` | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
-| 70f   |                          | 📝     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
-| 70g   |                          | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
-| 70h   |                          | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
+| Phase | Branch                         | Status | What                                                                                                                                                                                                                                                                            |
+| ----- | ------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 70a   | `claude/70-shell`              | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
+| 70b   | `claude/70b-one-window`        | ✅     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
+| 70c   | `claude/70c-resume`            | ✅     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
+| 70d   |                                | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
+| 70e   | `claude/70e-tabs-09ez0g`       | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
+| 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
+| 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
+| 70h   |                                | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 
 ## 70a — The spike
 
@@ -715,7 +716,7 @@ wide}`. Saved as things change (at most every 300 ms), on hidden and on
 For the pages, in `common/`, which knows nothing of the shell:
 
 - `context/PageKeeper.tsx`: `useKeptState(name, value, restore, {forMs})`.
-  Without a shell (a browser tab, the export) it does nothing.
+  Without a shell (a browser tab) it does nothing.
 - The cook view (open, step, ticks) and the recipe's scale, 12 hours (D5);
   the curator's ask, Build it panel and picks; the shopping walkthrough's
   card and answers, 12 hours; the search box, per page.
@@ -854,6 +855,57 @@ Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
 3. Phone: Tabs in the bottom bar; New tab; share a link while a recipe is
    open, then find the recipe in Tabs.
 4. Phone: Android's Back after switching tabs goes to the tab you were on.
+
+## 70f — The read-only site
+
+### What was built
+
+- **One shell, in `common/`.** The framework-free modules moved from
+  `editor/src/pwa/shell/` to `common/shell/`, and the strip, the sheet, the
+  list and the provider from `editor/src/pwa/` to
+  `common/components/AppShell/`, with their CSS (`shell.css`, which both
+  apps' `globals.css` import). Earlier sections name the old paths.
+- `common/shell/appShell.ts`: the document's one shell. An app says what its
+  shell is with `defineShell` in its `src/pwa/shellInstance.ts`, and its
+  layout takes the components from `src/pwa/shell.ts`, which imports that
+  first.
+- **The export's layout** has the strip, the phone's Tabs button, the
+  provider and the shell, as the editor's does, and its manifest has
+  `launch_handler`. So the installed site has one window, tabs, its own back
+  and forward per tab, Alt+1 to 9 and Alt+W, and opens where it was left:
+  the cook view's step, the scale and the search too (70c).
+- **Kitchen timers are above the pages there too**, in a browser tab as well
+  (Dc4).
+
+### Decisions
+
+- **Df1: nobody's session.** Nobody signs in there, so the record's owner is
+  always null and nothing clears it but the browser's site data.
+- **Df2: no form pages.** `holdsWork` is always false there: a launch opens
+  in front. A line typed on `/shopping`, or a new list's name, is still seen
+  (`work.ts`), and leaving asks.
+- **Df3: a page that sends the reader on is no step.** The export's page at a
+  former slug does a `location.replace`; the new document has the old one's
+  history key, so it takes the old address's place in the tab, whose Back
+  would otherwise lead to it and straight on again.
+- **Df4: the worker's offline page doesn't rename a tab** (the editor's
+  neither): the tab keeps the name it had, not "Offline".
+- No shortcuts on the icon: 66d left them out, and nothing here needs them.
+
+### Traps
+
+- **Import the components through the app's own `src/pwa/shell.ts`.** Straight
+  from `common/` nothing has said what the shell is, and it stays null.
+- **Offline, a switch is a full page load**: Next can't fetch the page's data
+  and loads the page, which the worker answers. The record says where it was
+  going, so the tab is right.
+
+### To check by hand, once published
+
+1. Phone: install the site, open two recipes with Tabs, close it in Recents,
+   open it from its icon: the same tabs, the same place.
+2. Phone, in aeroplane mode: the icon opens the last recipe.
+3. Desktop: the strip, a middle click, Alt+2.
 
 ## 70g — Views and layouts
 

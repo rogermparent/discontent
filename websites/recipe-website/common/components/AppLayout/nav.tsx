@@ -274,8 +274,8 @@ export const phoneTabClass =
  * like the masthead and simply ends the page. Never also give it `sticky`:
  * see theme.css.
  *
- * `tabs` is the editor's (70e): the installed app's Tabs button, a fifth
- * column there and nothing at all in a browser.
+ * `tabs` is the installed app's Tabs button (70e, 70f): a fifth column there
+ * and nothing at all in a browser.
  */
 export function PhoneTabBar({ tabs }: { tabs?: ReactNode }) {
   const pathname = usePathname();

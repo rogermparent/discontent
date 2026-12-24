@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   watchWork,
   type Work,
-} from "../websites/recipe-website/editor/src/pwa/shell/work";
+} from "../websites/recipe-website/common/shell/work";
 
 /*
  * 70e: when the installed app asks before a tab switch
- * (`editor/src/pwa/shell/work.ts`): the page holds typing nothing keeps.
+ * (`common/shell/work.ts`): the page holds typing nothing keeps.
  */
 
 let work: Work;

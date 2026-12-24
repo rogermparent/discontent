@@ -23,12 +23,12 @@ import {
 import {
   useRegisterPaletteAction,
   type PaletteAction,
-} from "recipe-website-common/components/CommandPalette/actionSlot";
-import { appShell } from "./shellInstance";
+} from "../CommandPalette/actionSlot";
+import { appShell } from "../../shell/appShell";
 import { tabName, useDesktop, useShell } from "./useShell";
 
 /**
- * 70b: the installed app's window. It mounts the shell (`shell/shell.ts`)
+ * 70b: the installed app's window. It mounts the shell (`common/shell/shell.ts`)
  * with Next's router, offers "Open in new window" in ⌘K, says when a page
  * opened behind this one, and asks before a switch would drop typing (70e).
  * The tabs themselves are `TabStrip.tsx` and `PhoneTabs.tsx`. In a browser

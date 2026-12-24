@@ -1,3 +1,5 @@
+import { getSiteConfig } from "../../config/site";
+
 /**
  * What a tab is called (70e). Most pages say their own title; the forms, the
  * search and Settings have only the site's, which would make every such tab
@@ -44,4 +46,17 @@ export function pageTitle(title: string, url: string, site: string): string {
   /* `/settings/my-days`: "Settings: my days". */
   const [first, ...rest] = pathname.split("/").filter(Boolean).map(words);
   return sentence([first, rest.join(" ")].filter(Boolean).join(": "));
+}
+
+/**
+ * The page on screen is the service worker's "You're offline", in place of a
+ * page this device has no copy of.
+ */
+export const offlinePageShown = (): boolean =>
+  document.querySelector('[data-testid="offline-page"]') !== null;
+
+/** `pageTitle` in this document: a page that couldn't be shown says nothing. */
+export function tabTitle(title: string, url: string): string {
+  if (title === document.title && offlinePageShown()) return "";
+  return pageTitle(title, url, getSiteConfig().title);
 }

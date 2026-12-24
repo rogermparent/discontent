@@ -8,6 +8,9 @@
 @import "../../node_modules/recipe-website-common/components/View/recipe.css";
 /* The run sheet's torn docket (43p2); the export imports the same file. */
 @import "../../node_modules/recipe-website-common/components/GroupDetailPage/plan.css";
+/* The installed app's tab strip and its resume (70c, 70e, 70f); the export
+ * imports the same file. */
+@import "../../node_modules/recipe-website-common/components/AppShell/shell.css";
 @source "../../node_modules/recipe-website-common/components";
 @source "../../node_modules/@discontent/component-library/components";
 
@@ -143,31 +146,4 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/*
- * 70e: the installed app's tab strip (`src/pwa/TabStrip.tsx`), from `sm` up;
- * below it the phone's bar has Tabs. `data-app-window` is on `<html>` before
- * the first paint, so the page never moves for it, and everything that pins
- * under the masthead pins under both.
- */
-@media screen and (min-width: 40rem) {
-  html[data-app-window] {
-    --tab-strip-height: 2.25rem;
-    --header-height: calc(var(--masthead-height) + var(--tab-strip-height));
-  }
-  html[data-app-window] [data-tab-strip] {
-    display: block;
-  }
-}
-@media screen and (min-width: 40rem) and (pointer: coarse) {
-  html[data-app-window] {
-    --tab-strip-height: 2.75rem;
-  }
-}
-
-/* 70c: the installed app is on its way back to the page you were on
- * (`resumePrePaintScript`): the start page it opens at stays out of sight. */
-html[data-resuming] main {
-  visibility: hidden;
 }

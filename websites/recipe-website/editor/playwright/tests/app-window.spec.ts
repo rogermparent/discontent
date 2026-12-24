@@ -13,7 +13,7 @@ import {
 import { expectHydrated } from "../support/hydration";
 
 /*
- * 70b: the installed app's one window (`src/pwa/shell/`). Playwright's pages
+ * 70b: the installed app's one window (`common/shell/`). Playwright's pages
  * are browser tabs: `support/appWindow.ts` makes them an app's windows. What
  * Chromium itself does with an installed app was measured by hand
  * (`agent-epic-70.md`, 70b).

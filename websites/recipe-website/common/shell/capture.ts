@@ -190,7 +190,7 @@ export function isAppWindow(win: Window): boolean {
 }
 
 /**
- * Runs before the page paints, so the strip's room (`globals.css`) is there
+ * Runs before the page paints, so the strip's room (`shell.css`) is there
  * from the first frame and the page doesn't move as the shell starts.
  */
 export function appWindowPrePaintScript(): string {
