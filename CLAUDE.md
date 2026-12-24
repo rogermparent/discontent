@@ -747,6 +747,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
+  pages picked on each device (Settings › Bottom bar, or the phone's menu), and
+  the number of things left to buy on Shopping.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
   see) and `/drinks/round`, several drinks made at once.
@@ -763,9 +766,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
-- `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
-  pages picked on each device (Settings › Bottom bar, or the phone's menu), and
-  the number of things left to buy on Shopping.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in

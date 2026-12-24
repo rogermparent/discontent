@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { ChevronDownIcon } from "lucide-react";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { useAppState } from "../../state/useAppState";
 import { phoneBar } from "../../state/kinds";
@@ -68,5 +69,23 @@ export function PhoneBarPicker() {
         })}
       </div>
     </fieldset>
+  );
+}
+
+/** "Bottom bar" in the phone's sheet: its picker, folded. */
+export function BottomBarField() {
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md p-2 [&::-webkit-details-marker]:hidden">
+        Bottom bar
+        <ChevronDownIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="px-2 pt-1 pb-2">
+        <PhoneBarPicker />
+      </div>
+    </details>
   );
 }

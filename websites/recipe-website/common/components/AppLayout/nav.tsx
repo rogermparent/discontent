@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useState, useSyncExternalStore } from "react";
-import { ChevronDownIcon, MenuIcon } from "lucide-react";
+import { MenuIcon } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
@@ -22,7 +22,7 @@ import { PaletteTrigger } from "../CommandPalette/PaletteTrigger";
 import { StickyChromeToggle } from "./useStickyChrome";
 import { WideRecipeToggle } from "./useWideRecipe";
 import { useIsOwner } from "./OwnerContext";
-import { PhoneBarPicker, usePhoneBar } from "./PhoneBarPicker";
+import { BottomBarField, usePhoneBar } from "./PhoneBarPicker";
 import {
   HOLIDAYS_HREF,
   navCurrent,
@@ -240,11 +240,11 @@ export function HeaderNav({
             <nav aria-label="Menu" className="flex flex-col gap-1 text-lg">
               <SheetLinks items={sheetItems} onNavigate={close} />
               {extraNavItems}
-              <div className="mt-3 border-t border-border pt-3 sm:hidden">
-                <BottomBarField />
-              </div>
               <div className="mt-3 border-t border-border pt-3">
                 <AppearanceControls extraControls={stickyChromeField} />
+              </div>
+              <div className="mt-3 border-t border-border pt-3 sm:hidden">
+                <BottomBarField />
               </div>
             </nav>
           </SheetContent>
@@ -279,24 +279,6 @@ function SheetLinks({
       onNavigate={onNavigate}
     />
   ));
-}
-
-/** "Bottom bar" in the phone's sheet: its picker, folded. */
-function BottomBarField() {
-  return (
-    <details className="group">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md p-2 [&::-webkit-details-marker]:hidden">
-        Bottom bar
-        <ChevronDownIcon
-          aria-hidden="true"
-          className="size-4 shrink-0 transition-transform group-open:rotate-180"
-        />
-      </summary>
-      <div className="px-2 pt-1 pb-2">
-        <PhoneBarPicker />
-      </div>
-    </details>
-  );
 }
 
 /** One destination in the phone's bar. */
