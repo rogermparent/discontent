@@ -72,7 +72,10 @@ test.describe("Saving over a newer version", () => {
     await page.getByRole("button", { name: "Save as a new recipe" }).click();
 
     await expect(page).toHaveURL(/\/recipe\/first-recipe$/);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    /* By name: the app's own title is a level-1 heading too. */
+    await expect(
+      page.getByRole("heading", { level: 1, name: "First Recipe" }),
+    ).toBeVisible();
   });
 
   test("a plan's save keeps a dish added elsewhere", async ({
