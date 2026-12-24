@@ -1,0 +1,13 @@
+{
+  "name": "New Year Brunch",
+  "date": 1797955200000,
+  "kind": "meal-plan",
+  "tags": [
+    "new-years-day"
+  ],
+  "items": [
+    {
+      "recipe": "oat-scones"
+    }
+  ]
+}

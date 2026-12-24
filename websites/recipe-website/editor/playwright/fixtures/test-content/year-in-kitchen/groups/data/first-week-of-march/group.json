@@ -1,0 +1,13 @@
+{
+  "name": "First Week of March",
+  "date": 1772409600000,
+  "kind": "meal-plan",
+  "items": [
+    {
+      "recipe": "black-bean-enchiladas"
+    },
+    {
+      "recipe": "pad-thai"
+    }
+  ]
+}
