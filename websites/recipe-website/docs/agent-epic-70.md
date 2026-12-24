@@ -93,6 +93,7 @@ point."
 | 70d   | `claude/project-thread-gzkrqh` | 🟡     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
 | 70e   | `claude/70e-tabs-09ez0g`       | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
 | 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
+| 70j   |                                | 🟡     | **The middle button scrolls** in the installed app, where the browser doesn't do it, and knows the app's own areas. See "70j — Middle-button scrolling".                                                                                                                        |
 | 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
 | 70h   |                                | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 | 70i   | `claude/project-thread-w0qufh` | 🟡     | **The menu on a link:** held down on a phone or right-clicked in the app's window, with actions by what the link leads to. See "70i — The menu on a link".                                                                                                                      |
@@ -984,6 +985,59 @@ leaving the page, a tab switch, a reload, or the app closed.
    open it from its icon: the same tabs, the same place.
 2. Phone, in aeroplane mode: the icon opens the last recipe.
 3. Desktop: the strip, a middle click, Alt+2.
+
+## 70j — Middle-button scrolling
+
+Roger, 2026-12-24: "Can we recreate middle click scroll on the pwas? It's
+missing in chrome and the flag makes an obnoxious warning." Going further than
+Chrome, he named one thing: "better handling of using it on different
+containers we know about".
+
+### What was built
+
+- `common/autoscroll/`, started by `ShellProvider` on both sites: press the middle
+  button on open ground, move away, and what is under the press scrolls, faster
+  the farther you go. Let go in place and it runs until a press, a key or the
+  wheel; press, drag and let go, and it ends as you do.
+- The feel is Chromium's: its still zone (15 px), its curve (`speed.ts`) and
+  its hold or click rule, read from `autoscroll_controller.cc`.
+- **Areas** (`areas.ts`). Each direction has its own: over a sideways row (the
+  aisles, the timeline, the day grid, wide tables) left and right move the row
+  while up and down move the page. An area is taken as the pointer sets off and
+  kept until it turns. So the ingredients rail stops at its end, and setting off
+  again moves the page; a list that loads more goes on. A dialog, a sheet or the
+  cook view never moves the page behind it.
+- **A link:** a click still opens its tab. Dragging off from one scrolls, since
+  a page of cards is nearly all links.
+
+### Decisions
+
+- **Dj1.** Only in the app's own window (`data-app-window`), and not on Windows,
+  where Chromium has it. That is by the platform's name, as no API says so. With
+  the flag on, this one replaces the browser's: the press is cancelled.
+- **Dj2.** Less motion (`prefers-reduced-motion`) lowers the top speed. It is
+  still on: it moves only as the hand says, and the marker never animates.
+- **Dj3.** A press in a text field, on a scrollbar, or one something else
+  cancels (the tab strip) is left alone.
+
+### Traps
+
+- **A cancelled press leaves the caret in its field**, and Linux pastes the
+  selection there as the button comes up. `paste` is refused from the press
+  until 400 ms after the release.
+- **The ending press must land on nothing.** The shell's link capture is on the
+  window's capture phase too and may be first, so stopping the event isn't
+  enough: the pane stays until the button is up.
+- **`overflow-x: auto` makes `overflow-y` `auto` as well.** A row with room for
+  a focus ring then "scrolls" 3 px up and down. Under 8 px is no area.
+- Playwright's "Desktop Chrome" says it is Windows: the spec sets its own.
+
+### To check by hand, once deployed
+
+1. Desktop: middle click on a recipe page's margin, then move; on a card, a
+   middle click (a tab) and a press and drag (a scroll).
+2. Select some words, put the caret in a field, middle click beside it: nothing
+   is pasted. Middle click in the field: it is.
 
 ## 70g — Views and layouts
 
