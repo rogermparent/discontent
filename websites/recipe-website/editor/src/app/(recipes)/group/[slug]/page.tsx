@@ -14,7 +14,20 @@ import { planDocket } from "recipe-website-common/util/planSheet";
 import {
   cookedBefore,
   loggedTicks,
+  type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
+import { itemVariationView } from "recipe-website-common/util/itemVariation";
+import { readVariations } from "recipe-website-common/util/readChoices";
+import {
+  lookBackHref,
+  lookBackOf,
+  lookBackRows,
+  nextHolidayYear,
+  nextPlanHref,
+  nextPlanLine,
+  planOverDay,
+} from "recipe-website-common/util/planLookBack";
+import { readPlanHoliday } from "recipe-website-common/controller/data/readPlanPage";
 import type {
   Group,
   GroupItem,
@@ -37,6 +50,7 @@ import {
 } from "recipe-editor/controller/actions/shopping";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { readCookedLog } from "recipe-editor/controller/curation/cooked";
+import { readLookBacks } from "recipe-editor/controller/curation/lookBack";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import {
   createShoppingList,
@@ -47,6 +61,7 @@ import { toErrorObject } from "recipe-editor/controller/curation/errors";
 import { dayKey, localDay } from "recipe-website-common/util/holidays";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
 import { auth } from "@/auth";
+import { LookBack, type LookBackProps } from "@/lookBack/LookBack";
 
 export const dynamic = "force-dynamic";
 
@@ -129,20 +144,16 @@ async function shoppingSummary(
 
 /**
  * The cooked log on this plan (72a): each dish's last time and note, and the
- * rows ticked. One read of the log per page. A log that can't be read leaves
- * the plan with this browser's ticks, as a guest's.
+ * rows ticked. A log that can't be read leaves the plan with this browser's
+ * ticks, as a guest's.
  */
-async function planCooked(
-  email: string,
+function planCooked(
+  log: readonly CookedEntry[],
   slug: string,
   group: Group,
   items: readonly ResolvedGroupItem[],
-): Promise<PlanCooked | undefined> {
+): PlanCooked {
   const formerSlugs = group.formerSlugs ?? [];
-  const log = await readCookedLog(curationContextFor(email)).catch(
-    () => undefined,
-  );
-  if (!log) return undefined;
   return {
     before: cookedBefore(
       log,
@@ -167,16 +178,124 @@ async function planCooked(
   };
 }
 
+/**
+ * "How did it go?" on this plan (72b): its dishes, what was answered before,
+ * and what the next plan starts with. Nothing for a plan with no dish of its
+ * own, or one still to come.
+ */
+async function planLookBack(
+  email: string,
+  log: readonly CookedEntry[],
+  slug: string,
+  group: Group,
+  resolved: readonly ResolvedGroupItem[],
+  opened: boolean,
+  today: string,
+): Promise<LookBackProps | undefined> {
+  const lookBacks = await readLookBacks(curationContextFor(email)).catch(
+    () => undefined,
+  );
+  if (!lookBacks) return undefined;
+  const formerSlugs = group.formerSlugs ?? [];
+  const plans = [slug, ...formerSlugs];
+  const mine = log.filter((entry) => plans.includes(entry.plan ?? ""));
+  const items = resolved.map(({ item }) => item);
+  const holiday = await readPlanHoliday(group.tags);
+  const rule = holiday?.rule;
+  const over = planOverDay(
+    { date: group.date, ...(rule ? { rule } : {}) },
+    items,
+    mine[0]?.date,
+  );
+  if (over !== undefined && today < over) return undefined;
+  const asked = lookBackRows(items).flatMap(({ row, recipe, index }) => {
+    const found = resolved[index].recipe;
+    if (!found) return [];
+    const variation = itemVariationView(
+      readVariations(found),
+      items[index],
+    )?.label;
+    return [
+      {
+        row,
+        recipe,
+        name: variation ? `${found.name} · ${variation}` : found.name,
+        entry: mine.find(
+          (entry) => entry.row === row && entry.recipe === recipe,
+        ),
+      },
+    ];
+  });
+  if (asked.length === 0) return undefined;
+
+  const lookBack = lookBackOf(lookBacks, { slug, formerSlugs }, over);
+  const holidayYear = nextHolidayYear(
+    { date: group.date, ...(rule ? { rule } : {}) },
+    today,
+  );
+  const year = holidayYear ?? Number(today.slice(0, 4));
+  return {
+    slug,
+    rows: asked.map(({ row, name, entry }) => ({
+      row,
+      name,
+      logged: entry !== undefined,
+    })),
+    answers: Object.fromEntries(
+      asked.map(({ row, recipe, entry }) => {
+        const dish = lookBack?.dishes.find(
+          (each) => each.row === row && each.recipe === recipe,
+        );
+        return [
+          row,
+          {
+            ...(dish ? { answer: dish.answer } : {}),
+            ...(dish?.amount ? { amount: dish.amount } : {}),
+            ...(entry?.note ? { note: entry.note } : {}),
+          },
+        ];
+      }),
+    ),
+    holiday: holidayYear !== undefined,
+    ...(over ? { over } : {}),
+    opened,
+    ...(lookBack
+      ? {
+          saved: {
+            line: nextPlanLine(
+              items,
+              lookBack,
+              Object.fromEntries(
+                resolved.flatMap(({ item, recipe }) =>
+                  item.recipe && recipe ? [[item.recipe, recipe.name]] : [],
+                ),
+              ),
+            ),
+            href: nextPlanHref(slug, year),
+            label: holidayYear
+              ? `Start a ${year} plan`
+              : "Start another from it",
+          },
+        }
+      : {}),
+    serverDay: today,
+  };
+}
+
 export default async function GroupPage({
   params,
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ mode?: string | string[] }>;
+  searchParams: Promise<{
+    mode?: string | string[];
+    "look-back"?: string | string[];
+  }>;
 }) {
   const { slug } = await params;
   /* `?mode=cook` from /groups' Cook button: rendered Cook from the start. */
-  const { mode } = await searchParams;
+  const { mode, "look-back": lookingBack } = await searchParams;
+  const today = dayKey(localDay(new Date()));
   let group;
   try {
     group = await getGroupBySlug({ slug });
@@ -203,19 +322,32 @@ export default async function GroupPage({
   const email = (await auth())?.user?.email;
   let editor: PlanEditor | undefined;
   let second;
+  let lookBack: LookBackProps | undefined;
   if (email) {
     const lists = await readShoppingLists(curationContextFor(email)).catch(
       () => undefined,
     );
     /* 50d: the list made from this plan, newest first. */
     const planList = lists?.find((list) => list.plan === slug);
-    const [shopping, saved, cooked] = await Promise.all([
+    const [shopping, saved, log] = await Promise.all([
       shoppingSummary(email, slug, planList, lists),
       readInventory(curationContextFor(email)).catch(() => ({ items: [] })),
       group.kind === "meal-plan"
-        ? planCooked(email, slug, group, items)
+        ? readCookedLog(curationContextFor(email)).catch(() => undefined)
         : undefined,
     ]);
+    const cooked = log && planCooked(log, slug, group, items);
+    lookBack =
+      log &&
+      (await planLookBack(
+        email,
+        log,
+        slug,
+        group,
+        items,
+        lookingBack !== undefined,
+        today,
+      ));
     /* Take it off the list the summary is about. */
     const summaryList = shopping?.list?.id ?? planList?.id ?? "main";
     second = { kind: "saved" as const, items: saved.items };
@@ -245,6 +377,7 @@ export default async function GroupPage({
           : { ok: true as const };
       },
       ...(cooked ? { cooked } : {}),
+      ...(lookBack ? { lookBackHref: lookBackHref(slug) } : {}),
       ...(lists ? { lists } : {}),
       createList: createSavedShoppingList,
       ...(planList ? { planList } : {}),
@@ -276,7 +409,8 @@ export default async function GroupPage({
       editor={editor}
       second={second}
       mode={typeof mode === "string" ? mode : undefined}
-      serverDay={dayKey(localDay(new Date()))}
+      serverDay={today}
+      lookBack={lookBack && <LookBack {...lookBack} />}
     />
   );
 }

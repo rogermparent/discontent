@@ -1,7 +1,8 @@
 # Made it — the cooked log (71f)
 
 Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. Since
-72a a plan's ticks are in it, and the planner reads it.
+72a a plan's ticks are in it, and the planner reads it. Since 72b a finished
+plan asks how it went.
 
 ## What it does
 
@@ -29,6 +30,35 @@ Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. Since
   can't take (offline, busy) stays in the browser and the page says so. Ticks
   made before 72a stay where they are and aren't logged.
 - **"Next time: …"** shows under each dish with a note, in Plan and Cook.
+
+## How did it go? (72b)
+
+- **The questions** are on the plan's own page from the day after it was eaten,
+  for 30 days, signed in: each dish **Again**, **Change** (too much, too
+  little) or **Skip**, with a note. A holiday's plan has them open; any other
+  plan offers them. "Not now" puts them off on that device, and **More › How
+  did it go?** opens them at any time. The homepage asks too, for two weeks
+  after a holiday with a plan.
+- **When a plan is over:** its last day (whole days, day labels, the date set
+  on it), else its holiday's, else the last day a dish was ticked off it.
+- **The notes go in this log**, as the dish's "Next time: …", so the recipe's
+  page and the next plan show them. A dish to make again or to change was
+  made: a row not ticked off is logged by the save, on the day it was eaten,
+  and the form says how many.
+- **The answers** are `<content>/cooked/plans/<plan>.json`:
+  `{ "at": "YYYY-MM-DD", "dishes": [{ "row", "recipe", "answer", "amount"? }] }`,
+  one file a plan and one commit a save, notes included. A recipe's rename
+  rewrites them; a plan's is followed through its former slugs. A plan moved
+  to another year is asked about again.
+- **Never public.** A plan's rows and description are on the public site, so
+  no answer or note is written on the plan.
+- **The next plan** is `/group/new?from=<plan>&year=<year>`: the same rows with
+  their labels, notes, picks and scales, less the dishes skipped (and their
+  leftovers), too much at half the scale and too little at one and a half. It
+  takes the holiday's day in that year. Nothing is saved until the form is.
+  The homepage offers it beside "Start a 2027 plan" when the holiday has no
+  plan that year, with what changes once the last one was looked back on.
+- Answers not saved yet are kept in the browser (`look-back`, `app-state.md`).
 
 ## The planner (72a)
 
@@ -78,6 +108,10 @@ keeps bringing the same dishes back. No plan came back short.
 - `editor/src/cooked/MadeIt.tsx`: the button, form and list, handed to
   `RecipeView` as `cookedLog` and `afterCooking`. The export passes neither.
 - `common/util/cookedEntry.ts`: the entry's type and words.
+- `editor/controller/curation/lookBack.ts` reads and writes a plan's answers;
+  `common/util/planLookBack.ts` says when to ask and works out the next plan;
+  `editor/src/lookBack/LookBack.tsx` is the form, handed to the plan page as
+  `lookBack`.
 - `usePlanTicks` (`GroupDetailPage/planState.ts`): the plan page's ticks. The
   plan page is the export's too, so it knows only the shapes in
   `common/util/planCooked.ts`, and the export hands it none.
@@ -98,3 +132,6 @@ keeps bringing the same dishes back. No plan came back short.
 - m04 a tick off a plan is logged for the day it is ticked, not the plan's day.
 - m05 three weeks away, planned or cooked.
 - m06 "Start over" keeps the log.
+- m07 "Too much" starts the next plan at half, "Too little" at one and a half.
+- m08 answering Again or Change logs a dish that was never ticked off.
+- m09 a week's plan offers the questions; only a holiday's opens them.

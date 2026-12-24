@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { DishAnswer } from "recipe-website-common/util/planLookBack";
 import { curationContextFor } from "../apiContext";
 import {
   addCooked,
@@ -10,12 +11,13 @@ import {
   updateCooked,
 } from "../curation/cooked";
 import type { CurationContext } from "../curation/context";
+import { saveLookBack } from "../curation/lookBack";
 import { toErrorObject } from "../curation/errors";
 import { authenticateUser } from "./shared";
 
 /**
- * The recipe page's "Made it" (71f) and a plan's ticks (72a). Each write is one commit authored by
- * whoever is signed in. The answer says only whether it was saved: the page
+ * The recipe page's "Made it" (71f), a plan's ticks (72a) and "How did it go?"
+ * (72b). Each write is one commit authored by whoever is signed in. The answer says only whether it was saved: the page
  * reads the log per request, and `revalidatePath` sends it back, re-rendered,
  * with the action's own response.
  */
@@ -88,6 +90,22 @@ export async function tickPlanRow(
   return cookedWrite(`/group/${plan}`, (ctx) =>
     tickCooked(ctx, { recipe, plan, row, date }),
   );
+}
+
+/**
+ * "How did it go?" (72b): a plan's answers saved, and its dishes' notes in the
+ * log. The homepage offers the next plan from them.
+ */
+export async function savePlanLookBack(
+  plan: string,
+  at: string,
+  dishes: Array<{ row: string } & DishAnswer>,
+): Promise<CookedResult> {
+  const saved = await cookedWrite(`/group/${plan}`, (ctx) =>
+    saveLookBack(ctx, { plan, at, dishes }),
+  );
+  if ("ok" in saved) revalidatePath("/");
+  return saved;
 }
 
 /** One of a plan's ticks taken back, or all of them ("Start over"). */

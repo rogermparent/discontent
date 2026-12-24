@@ -67,7 +67,7 @@ const DAY_MS = 24 * 60 * 60_000;
  * Not in the future. The day is the cook's own calendar's, which may be a day
  * ahead of the server's UTC one.
  */
-const CookedDaySchema = z
+export const CookedDaySchema = z
   .string()
   .refine(isCookedDay, "A date is YYYY-MM-DD")
   .refine(
@@ -75,7 +75,7 @@ const CookedDaySchema = z
     "The date is in the future",
   );
 
-const CookedNoteSchema = z
+export const CookedNoteSchema = z
   .string()
   .trim()
   .max(COOKED_NOTE_MAX, `A note is at most ${COOKED_NOTE_MAX} characters`);
@@ -115,7 +115,8 @@ const StoredEntrySchema = z.object({
   row: z.string().optional(),
 });
 
-function entryFile(id: string): string {
+/** An entry's file, relative to the content directory. */
+export function cookedFile(id: string): string {
   return path.join(COOKED_DIRECTORY, `${id}.json`);
 }
 
@@ -123,7 +124,8 @@ function absolute(contentDirectory: string, relative: string): string {
   return path.join(contentDirectory, relative);
 }
 
-function serialize({
+/** An entry's file as it is written. */
+export function serializeCooked({
   recipe,
   name,
   date,
@@ -157,7 +159,7 @@ async function readEntry(
     const parsed = StoredEntrySchema.safeParse(
       JSON.parse(
         await readFile(
-          /*turbopackIgnore: true*/ absolute(contentDirectory, entryFile(id)),
+          /*turbopackIgnore: true*/ absolute(contentDirectory, cookedFile(id)),
           "utf8",
         ),
       ),
@@ -212,38 +214,40 @@ export async function readCooked(
   return (await readCookedLog(ctx)).filter(({ recipe }) => slugs.has(recipe));
 }
 
-interface EntryChange {
-  id: string;
-  /** The file's bytes before and after; `null` is no file. */
+/** One file under `cooked/`, before and after; `null` is no file. */
+export interface CookedFileChange {
+  /** Relative to the content directory. */
+  file: string;
   before: string | null;
   after: string | null;
 }
 
 /**
- * Write entries' files (`null` deletes one) as one commit. A commit that
- * fails puts every file back as it was, so nothing is left uncommitted.
+ * Write files under `cooked/` (`null` deletes one) as one commit, inside the
+ * caller's write lock. A commit that fails puts every file back as it was, so
+ * nothing is left uncommitted.
  */
-async function commitEntries(
+export async function commitCookedFiles(
   ctx: CurationContext,
-  changes: readonly EntryChange[],
+  changes: readonly CookedFileChange[],
   message: string,
 ): Promise<void> {
-  const put = (id: string, bytes: string | null) => {
-    const file = absolute(ctx.contentDirectory, entryFile(id));
+  const put = (relative: string, bytes: string | null) => {
+    const file = absolute(ctx.contentDirectory, relative);
     return bytes === null
       ? rm(file, { force: true })
       : writeFileAtomic(file, bytes);
   };
   try {
-    for (const { id, after } of changes) await put(id, after);
+    for (const { file, after } of changes) await put(file, after);
     await commitContentChanges(
       message,
       ctx.author,
-      changes.map(({ id }) => entryFile(id)),
+      changes.map(({ file }) => file),
       ctx.contentDirectory,
     );
   } catch (error) {
-    for (const { id, before } of changes) await put(id, before);
+    for (const { file, before } of changes) await put(file, before);
     throw error;
   }
 }
@@ -251,14 +255,18 @@ async function commitEntries(
 async function commitEntry(
   ctx: CurationContext,
   id: string,
-  { before, after }: Omit<EntryChange, "id">,
+  { before, after }: Omit<CookedFileChange, "file">,
   message: string,
 ): Promise<void> {
-  await commitEntries(ctx, [{ id, before, after }], message);
+  await commitCookedFiles(
+    ctx,
+    [{ file: cookedFile(id), before, after }],
+    message,
+  );
 }
 
 /** The recipe as stored, for an entry's name; one that is gone is refused. */
-async function cookedRecipe(
+export async function cookedRecipe(
   ctx: CurationContext,
   slug: string,
 ): Promise<Recipe> {
@@ -297,7 +305,7 @@ export async function addCooked(
       await commitEntry(
         ctx,
         ticked.id,
-        { before: serialize(ticked), after: serialize(noted) },
+        { before: serializeCooked(ticked), after: serializeCooked(noted) },
         `Update made it: ${noted.name} (${noted.date})`,
       );
       return noted;
@@ -312,7 +320,7 @@ export async function addCooked(
     await commitEntry(
       ctx,
       entry.id,
-      { before: null, after: serialize(entry) },
+      { before: null, after: serializeCooked(entry) },
       `Made it: ${entry.name} (${entry.date})`,
     );
     return entry;
@@ -350,7 +358,10 @@ export async function tickCooked(
     await commitEntry(
       ctx,
       entry.id,
-      { before: loose ? serialize(loose) : null, after: serialize(entry) },
+      {
+        before: loose ? serializeCooked(loose) : null,
+        after: serializeCooked(entry),
+      },
       `Made it: ${entry.name} (${entry.date}), off a plan`,
     );
     return entry;
@@ -390,14 +401,14 @@ export async function untickCooked(
       void _row;
       const goes = row !== undefined && !entry.note;
       return {
-        id: entry.id,
-        before: serialize(entry),
-        after: goes ? null : serialize(loose),
+        file: cookedFile(entry.id),
+        before: serializeCooked(entry),
+        after: goes ? null : serializeCooked(loose),
       };
     });
     const removed = changes.filter(({ after }) => after === null).length;
     if (changes.length > 0) {
-      await commitEntries(
+      await commitCookedFiles(
         ctx,
         changes,
         row === undefined
@@ -440,8 +451,8 @@ export async function updateCooked(
       date: input.date ?? current.date,
       ...(note ? { note } : {}),
     };
-    const before = serialize(current);
-    const after = serialize(next);
+    const before = serializeCooked(current);
+    const after = serializeCooked(next);
     if (before !== after) {
       await commitEntry(
         ctx,
@@ -465,7 +476,7 @@ export async function removeCooked(
     await commitEntry(
       ctx,
       id,
-      { before: serialize(entry), after: null },
+      { before: serializeCooked(entry), after: null },
       `Remove made it: ${entry.name} (${entry.date})`,
     );
     return entry;
@@ -473,7 +484,11 @@ export async function removeCooked(
 }
 
 /** A plan row's tick key names its recipe (`recipe:pie~crust:oat#1`). */
-function repointRow(row: string, previousSlug: string, slug: string): string {
+export function repointRow(
+  row: string,
+  previousSlug: string,
+  slug: string,
+): string {
   const head = `recipe:${previousSlug}`;
   return row.startsWith(head) && !/^[a-z0-9-]/.test(row.slice(head.length))
     ? `recipe:${slug}${row.slice(head.length)}`
@@ -498,10 +513,10 @@ export async function repointCooked(
   try {
     for (const entry of await readCookedLog({ contentDirectory })) {
       if (entry.recipe !== previousSlug) continue;
-      const relative = entryFile(entry.id);
+      const relative = cookedFile(entry.id);
       await writeFileAtomic(
         absolute(contentDirectory, relative),
-        serialize({
+        serializeCooked({
           ...entry,
           recipe: slug,
           ...(entry.row

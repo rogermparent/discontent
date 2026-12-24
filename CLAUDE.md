@@ -768,7 +768,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export. Since 72a a
   signed-in tick on a meal plan is an entry too, and the planner leaves out
-  what was cooked or planned in the last three weeks.
+  what was cooked or planned in the last three weeks. Since 72b a finished
+  plan asks "How did it go?" and the next one starts from the answers
+  (`cooked/plans/<plan>.json`; the notes go in the log, never on the plan,
+  which is public).
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

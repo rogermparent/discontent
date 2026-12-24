@@ -84,6 +84,8 @@ export interface PlanEditor {
   >;
   /** 72a: the cooked log. Absent when it could not be read. */
   cooked?: PlanCooked;
+  /** 72b: "How did it go?" in the More menu: its address, once it can be asked. */
+  lookBackHref?: string;
 }
 
 /** The page's server-rendered pieces, handed to the client page. */
@@ -92,6 +94,8 @@ export interface PlanSlots {
   description?: ReactNode;
   /** The plan's own picture, rendered. */
   media?: ReactNode;
+  /** 72b: "How did it go?", the signed-in editor's only. */
+  lookBack?: ReactNode;
   /** "Appears in": the plans this one is part of. */
   appearsIn?: ReactNode;
   /** Each recipe's picture by slug, rendered on the server (both apps). */

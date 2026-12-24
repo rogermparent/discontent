@@ -127,7 +127,7 @@ describe("the export never carries the saved inventory (U6)", () => {
   /* 71f: "Made it" and its notes are the cook's own. */
   it("reaches nothing that reads the cooked log", () => {
     const readers = files.filter((file) =>
-      /readCooked|COOKED_DIRECTORY|util\/cookedEntry|curation\/cooked/.test(
+      /readCooked|COOKED_DIRECTORY|util\/cookedEntry|curation\/cooked|readLookBacks|LOOK_BACK_DIRECTORY|curation\/lookBack/.test(
         code(file),
       ),
     );
@@ -139,7 +139,11 @@ describe("the export never carries the saved inventory (U6)", () => {
     /* 72a: the plan page takes it only with the editor's writes. */
     const plan = "export/src/app/(recipes)/group/[slug]/page.tsx";
     expect(files.map(rel)).toContain(plan);
-    expect(code(join(site, plan))).not.toMatch(/editor=|cooked/i);
+    expect(code(join(site, plan))).not.toMatch(/editor=|cooked|lookBack/i);
+    /* 72b: so do the homepage's "How did it go?" and next year's plan. */
+    const home = "export/src/app/(recipes)/page.tsx";
+    expect(files.map(rel)).toContain(home);
+    expect(code(join(site, home))).not.toMatch(/editor|lookBacks/);
   });
 
   it("does not depend on the editor package", () => {

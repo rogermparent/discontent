@@ -16,6 +16,7 @@ import { HomeDayProvider } from "./HomeDay";
 import { HomeIntro } from "./HomeIntro";
 import { HomeRail } from "./HomeRail";
 import { NewInCollection, type NewRecipe } from "./NewInCollection";
+import { HomeLookBack, type AskedPlan } from "./HomeLookBack";
 import { HomePrep } from "./HomePrep";
 import { PlanPanel, type PlanLine } from "./PlanPanel";
 import type { PlanTask } from "../PlanPrep";
@@ -32,6 +33,8 @@ import type { PlanTask } from "../PlanPrep";
  *   you (N)" beside the date.
  * - **Start this today**, for the editor, on a day a plan has something to
  *   start: a thaw, a marinade, a dough's chill (`HomePrep`).
+ * - **"How did Christmas 2026 go?"**, for the editor, for two weeks after a
+ *   holiday with a plan (`HomeLookBack`).
  * - **The calendar:** dated plans and holidays in date order — **Next up**
  *   the next holiday as its menu by course; **Then** the two after it and
  *   the dated plans among them. Each holiday lists its plans, this
@@ -63,6 +66,7 @@ export default function Homepage({
   planLines,
   showShopping = false,
   prep = [],
+  howItWent = [],
   recipes,
   batches,
   cuisines,
@@ -104,6 +108,8 @@ export default function Homepage({
   showShopping?: boolean;
   /** Editor only: the plans' make-ahead work around the server's day. */
   prep?: PlanTask[];
+  /** Editor only (72b): the holidays' plans just over, not looked back on. */
+  howItWent?: AskedPlan[];
   /** New in the collection's candidates, newest first. */
   recipes: NewRecipe[];
   batches: FreshBatch[];
@@ -164,9 +170,10 @@ export default function Homepage({
           names={names}
         >
           <div className="flex flex-col gap-10 lg:gap-12">
-            {prep.length > 0 ? (
+            {prep.length > 0 || howItWent.length > 0 ? (
               <div className="flex flex-col gap-6">
                 {intro}
+                <HomeLookBack plans={howItWent} />
                 <HomePrep prep={prep} />
               </div>
             ) : (
