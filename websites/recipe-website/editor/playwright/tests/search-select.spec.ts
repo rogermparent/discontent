@@ -325,6 +325,15 @@ test.describe("Search — Select to a group", () => {
     await toggle(page).click();
     await check(page, "Linzer Cookies").click();
     await expect(bar(page)).toContainText("1 selected");
+    /* The bar's buttons fade in as the pick enables them: axe read Make a
+       group part-way, at 4.27:1 (CI, 71d). */
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .map((animation) => animation.finished.then(() => undefined)),
+      ).then(() => undefined),
+    );
     const results = await new AxeBuilder({ page })
       .withTags(WCAG_TAGS)
       .analyze();
