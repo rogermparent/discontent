@@ -51,21 +51,29 @@ export function RereadTagsDialog({
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
 
-  const read = async () => {
-    try {
-      const answer = await reread.preview(slugs);
-      if ("error" in answer) {
-        setError(answer.error);
-        return;
-      }
-      setTicks(startingTicks(answer.recipes));
-      setPreview(answer);
-    } catch {
-      setError(UNREACHED);
-    }
-  };
-  const readOnOpen = useEffectEvent(() => void read());
-  useEffect(() => readOnOpen(), []);
+  /* Reads on opening, and again on Try again (`attempt`). */
+  const [attempt, setAttempt] = useState(0);
+  const ask = useEffectEvent(() => reread.preview(slugs));
+  useEffect(() => {
+    let open = true;
+    ask().then(
+      (answer) => {
+        if (!open) return;
+        if ("error" in answer) {
+          setError(answer.error);
+          return;
+        }
+        setTicks(startingTicks(answer.recipes));
+        setPreview(answer);
+      },
+      () => {
+        if (open) setError(UNREACHED);
+      },
+    );
+    return () => {
+      open = false;
+    };
+  }, [attempt]);
 
   const picks = pickedChanges(preview?.recipes ?? [], ticks);
   const count = changeCount(picks);
@@ -181,7 +189,7 @@ export function RereadTagsDialog({
               className="min-h-11"
               onClick={() => {
                 setError(undefined);
-                void read();
+                setAttempt((count) => count + 1);
               }}
             >
               Try again
