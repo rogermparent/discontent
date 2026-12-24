@@ -12,9 +12,12 @@
  * Pure and browser-safe.
  */
 import { AMOUNT_NUMBER_SOURCE, createIngredient } from "./parseIngredients";
+import { joinSplitNumbers, storedNumber } from "./writtenNumbers";
 
 /** The stored markup for one scaling number. */
 export const MULTIPLYABLE_RE = /<Multiplyable\s+baseNumber="([^"]*)"\s*\/>/g;
+
+const MULTIPLYABLE_ANY_RE = /<Multiplyable\b/;
 
 /** One number in a line, where it sits in the line's plain text. */
 export interface LineNumber {
@@ -62,7 +65,7 @@ function plainNumbers(text: string, offset: number): LineNumber[] {
  * tagged or not. A tag's number reads as its `baseNumber`.
  */
 export function lineNumbers(stored: string): LineNumbers {
-  const text = stored ?? "";
+  const text = joinSplitNumbers(stored ?? "");
   let plain = "";
   const numbers: LineNumber[] = [];
   let last = 0;
@@ -86,9 +89,9 @@ export function lineNumbers(stored: string): LineNumbers {
   return { plain, numbers };
 }
 
-/** The markup for a number that scales ("2 and 1/2" stored as "2 1/2"). */
+/** The markup for a number that scales ("2 and 1/2", "2-1/2" stored as "2 1/2"). */
 function tag(text: string): string {
-  return `<Multiplyable baseNumber="${text.replace(" and ", " ")}" />`;
+  return `<Multiplyable baseNumber="${storedNumber(text)}" />`;
 }
 
 /** A line written back: its plain text with each scaling number tagged. */
@@ -185,8 +188,8 @@ export function carryScaling(before: string, next: string): string {
   if (!now.numbers.length) return next;
   const numbers = now.numbers.map((number) => ({ ...number }));
   for (const [a, b] of pairNumbers(
-    was.numbers.map((number) => number.text.replace(" and ", " ")),
-    now.numbers.map((number) => number.text.replace(" and ", " ")),
+    was.numbers.map((number) => storedNumber(number.text)),
+    now.numbers.map((number) => storedNumber(number.text)),
   )) {
     numbers[b].scales = was.numbers[a].scales;
   }
@@ -338,12 +341,15 @@ export interface ScalingDoubt {
   line: string;
   /** What reads wrong, in a person's words. */
   why: string;
+  /** The line as the automatic tags read it now, where that is the fix. */
+  proposed?: string;
 }
 
 /**
  * Scale tags: stored lines whose tags read wrong — a size, temperature or time that
  * scales ("cut into 2 inch pieces" with the 2 tagged), or a yield with a number and none of
- * it scaling. Read only: a person, or the AI ("Fix which numbers scale"),
+ * it scaling. And two the automatic tags once got wrong: one number stored as
+ * two ("1-1/2", "1,000"), and an "each" line with nothing scaling. Read only: a person, or the AI ("Fix which numbers scale"),
  * decides; a tag set on purpose may be listed and is left as it is.
  */
 export function scalingDoubts(recipe: {
@@ -353,6 +359,36 @@ export function scalingDoubts(recipe: {
   const out: ScalingDoubt[] = [];
   (recipe.ingredients ?? []).forEach((line, index) => {
     if (line.type === "heading") return;
+    const text = line.ingredient ?? "";
+    /* The page reads these as one number already (`joinSplitNumbers`). */
+    if (joinSplitNumbers(text) !== text) {
+      out.push({
+        field: "ingredients",
+        index,
+        line: text,
+        why: "one number is stored as two; the page reads them as one",
+        proposed: joinSplitNumbers(text),
+      });
+      return;
+    }
+    /*
+     * "8 thighs, each cut in half": a line with an "each" was once left with
+     * nothing scaling at all.
+     */
+    const marked =
+      /(?<![a-z])(?:each|ea\.)/i.test(text) && !MULTIPLYABLE_ANY_RE.test(text)
+        ? createIngredient(text)?.ingredient
+        : undefined;
+    if (marked && MULTIPLYABLE_ANY_RE.test(marked)) {
+      out.push({
+        field: "ingredients",
+        index,
+        line: text,
+        why: "says “each” and nothing in it scales, not even how many",
+        proposed: marked,
+      });
+      return;
+    }
     const stored = lineNumbers(line.ingredient ?? "");
     if (!stored.numbers.some((number) => number.scales)) return;
     const auto = createIngredient(stored.plain);
