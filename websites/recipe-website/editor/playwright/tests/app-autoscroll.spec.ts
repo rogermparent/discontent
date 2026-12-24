@@ -128,6 +128,8 @@ test.describe("70j: the middle button scrolls", () => {
       () => page.keyboard.press("j"),
       () => page.mouse.wheel(0, 1),
     ]) {
+      /* Back to the top: the link has scrolled up under the pointer. */
+      await page.evaluate(() => window.scrollTo(0, 0));
       await middle(page, 550, 130);
       await expect(marker(page)).toBeVisible();
       await end();
