@@ -1,6 +1,5 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "../support/test";
 import {
   openPalette,
@@ -11,7 +10,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { snapshotLocator } from "../support/visual";
-import { settleAnimations, WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 const SEARCH_TIMEOUT = 20_000;
 
@@ -31,13 +30,6 @@ const recipeRow = (page: Page, name: string | RegExp) =>
   page.getByTestId("palette-recipes-group").getByRole("option").filter({
     hasText: name,
   });
-
-const axeClean = async (page: Page) => {
-  /* The palette fades in: its colours are read once it has. */
-  await settleAnimations(page);
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-};
 
 /**
  * Sign in, then land back on a fully-loaded home page. The redirect after the
@@ -243,7 +235,7 @@ test.describe("Command palette", () => {
     await page.goto("/");
     await openPalette(page);
     await expect(palette(page)).toBeVisible();
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 });
 
@@ -427,7 +419,7 @@ test.describe("Command palette — search depth", () => {
       "true",
     );
     await expect(page.getByText("No results found.")).toHaveCount(0);
-    await axeClean(page);
+    await expectNoViolations(page);
 
     release();
     await expect(recipeRow(page, "Ginger Cookies")).toBeVisible({
@@ -632,7 +624,7 @@ test.describe("Command palette — search depth", () => {
     await expect(insertGroup(page)).toBeVisible({ timeout: SEARCH_TIMEOUT });
     // The count-free row shape matters here: a <button> inside a `role="option"`
     // would fail `nested-interactive`, a wcag2a rule.
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   test("the empty palette leads with RECENT, and ⌫ deletes the highlighted entry", async ({
@@ -724,16 +716,16 @@ test.describe("Command palette — search depth", () => {
     await expect(recipeRow(page, "Ginger Cookies")).toBeVisible({
       timeout: SEARCH_TIMEOUT,
     });
-    await axeClean(page);
+    await expectNoViolations(page);
 
     // Recents: the ⌫ row and its aria-hidden × — the `nested-interactive`
     // (wcag2a) guard for both delete affordances.
     await paletteInput(page).fill("");
     await expect(recentGroup(page).getByRole("option").first()).toBeVisible();
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await page.emulateMedia({ colorScheme: "dark" });
-    await axeClean(page);
+    await expectNoViolations(page);
     await expect(rows(page).first()).toBeVisible();
   });
 });
@@ -1086,8 +1078,8 @@ test.describe("Command palette — holidays", () => {
   test("the holiday rows are WCAG2AA-clean", async ({ page }) => {
     await openWithTerms(page);
     await expect(holidayGroup(page).getByRole("option")).toHaveCount(2);
-    await axeClean(page);
+    await expectNoViolations(page);
     await page.emulateMedia({ colorScheme: "dark" });
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 });

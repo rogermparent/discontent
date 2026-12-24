@@ -1,9 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 52d: "Refresh from the recipes", against the `shopping` fixture. A line
@@ -107,11 +106,9 @@ test.describe("Shopping list: refresh from the recipes", () => {
     await expect(cancel).toBeFocused();
     const group = page.getByRole("group", { name: "1 line will leave" });
     await expect(group).toBeVisible();
-    const confirmAxe = await new AxeBuilder({ page })
-      .include('[data-testid="shopping-refresh"]')
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(confirmAxe.violations).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="shopping-refresh"]'],
+    });
 
     /* Cancel writes nothing, and puts focus back on the button. */
     await cancel.click();
@@ -149,11 +146,9 @@ test.describe("Shopping list: refresh from the recipes", () => {
       "Refresh shopping list: 1 line updated, 1 gone",
     );
 
-    const results = await new AxeBuilder({ page })
-      .include('[data-testid="shopping-refresh"]')
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="shopping-refresh"]'],
+    });
 
     /* Nothing left to do: a second refresh says so and commits nothing. */
     await refresh.click();

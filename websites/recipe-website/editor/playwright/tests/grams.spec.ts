@@ -1,6 +1,5 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import {
@@ -9,7 +8,7 @@ import {
   signIn,
 } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -114,11 +113,6 @@ async function writeRecipe(
   expect(response.status()).toBe(201);
 }
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
-
 const ingredientInputs = (page: Page) =>
   page.locator('#recipe-form [name$="].ingredient"]');
 
@@ -201,7 +195,7 @@ test.describe("Add grams on the edit page (51f)", () => {
     await expect(ingredientInputs(page).nth(9)).toHaveValue(
       '<Multiplyable baseNumber="2" /> eggs (<Multiplyable baseNumber="100" />g)',
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Undo one: the line is as it was, and the paste won't propose it again. */
     await page
@@ -427,7 +421,7 @@ test.describe("Show grams on the recipe page (51f)", () => {
     await expect(list).toContainText("(190g) all-purpose flour");
     await page.getByRole("button", { name: /2× \(Double batch\)/ }).click();
     await expect(estimates.first()).toHaveText("≈ about 852g");
-    await axeClean(page);
+    await expectNoViolations(page);
     await toggle.getByRole("button", { name: "As written" }).click();
     await expect(page.getByTestId("grams-estimate")).toHaveCount(0);
   });
@@ -444,7 +438,7 @@ test.describe("Settings › Conversions (51f)", () => {
     await page.goto("/settings/conversions");
     const search = page.getByLabel("Search the bank", { exact: true });
     await expectHydrated(search);
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await search.fill("maple syrup");
     const row = page

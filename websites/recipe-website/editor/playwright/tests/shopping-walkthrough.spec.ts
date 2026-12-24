@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -151,14 +150,9 @@ test.describe("Shopping list: the walkthrough (50c)", () => {
     await expect(status(page)).toContainText(
       "0 accepted · 0 skipped · 4 to go",
     );
-    expect(
-      (
-        await new AxeBuilder({ page })
-          .include('[data-testid="shopping-walkthrough"]')
-          .withTags(WCAG_TAGS)
-          .analyze()
-      ).violations,
-    ).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="shopping-walkthrough"]'],
+    });
 
     /* A: the flours merge (a rule, as 49a's Merge); focus to the next card. */
     await title(page).focus();
@@ -339,14 +333,9 @@ test.describe("Shopping list: the walkthrough (50c)", () => {
       .poll(() => latestCommit(page, getContentGitLog), { timeout: 15_000 })
       .toBe("Update shopping list: rule off: call egg large eggs");
     await expect(page.getByLabel("4 eggs", { exact: true })).toBeVisible();
-    expect(
-      (
-        await new AxeBuilder({ page })
-          .include('[data-testid="shopping-changes"]')
-          .withTags(WCAG_TAGS)
-          .analyze()
-      ).violations,
-    ).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="shopping-changes"]'],
+    });
   });
 
   test("switching lists starts the walkthrough over: a run is its list's own (50d)", async ({
@@ -454,13 +443,8 @@ test.describe("Shopping list: the walkthrough on a phone (50c) @mobile", () => {
           document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
-    expect(
-      (
-        await new AxeBuilder({ page })
-          .include('[data-testid="shopping-walkthrough"]')
-          .withTags(WCAG_TAGS)
-          .analyze()
-      ).violations,
-    ).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="shopping-walkthrough"]'],
+    });
   });
 });

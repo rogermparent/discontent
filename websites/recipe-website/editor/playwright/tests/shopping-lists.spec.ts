@@ -1,9 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { snapshotLocator } from "../support/visual";
 
 /*
@@ -334,13 +333,9 @@ test.describe("Shopping list: saved lists", () => {
     await page.goto(`/shopping?list=${id}`);
     await ready(page);
     await openSwitcher(page);
-    expect(
-      (await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()).violations,
-    ).toEqual([]);
+    await expectNoViolations(page);
     await menu(page).getByRole("button", { name: "New list" }).click();
-    expect(
-      (await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()).violations,
-    ).toEqual([]);
+    await expectNoViolations(page);
     await page.keyboard.press("Escape");
 
     await page

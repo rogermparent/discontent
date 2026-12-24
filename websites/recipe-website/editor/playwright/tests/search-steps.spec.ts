@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { test, expect, type Page } from "../support/test";
 import { searchFor } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
@@ -100,11 +99,7 @@ test.describe("Search: steps and notes", () => {
       band(page).getByRole("heading", { name: "In steps and notes" }),
     ).toBeFocused();
 
-    const { violations } = await new AxeBuilder({ page })
-      .include("main")
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(violations).toEqual([]);
+    await expectNoViolations(page, { include: ["main"] });
 
     await toggle(page).click();
     await expect(band(page)).toHaveCount(0);

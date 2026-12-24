@@ -75,7 +75,37 @@ export async function expectMode(page: Page, mode: Mode): Promise<void> {
   }
 }
 
+/** Looks in a row, a frame apart, that must find nothing moving. */
+const STILL_LOOKS = 3;
+
+/**
+ * Wait for the page's CSS transitions and animations to end, for
+ * `STILL_LOOKS` frames in a row: axe reads colours as they are drawn, and a
+ * scan during a fade fails on a contrast the page never rests at. The recipe
+ * editor's `support/a11y.ts` says more; an endless animation is left out.
+ */
+export async function settleAnimations(page: Page): Promise<void> {
+  const looks = await page.evaluateHandle(() => ({ still: 0 }));
+  await page.waitForFunction(
+    ({ looks, enough }) => {
+      const still = document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== "running" ||
+            animation.effect?.getTiming().iterations === Infinity,
+        );
+      looks.still = still ? looks.still + 1 : 0;
+      return looks.still >= enough;
+    },
+    { looks, enough: STILL_LOOKS },
+  );
+  await looks.dispose();
+}
+
+/** No WCAG violations on the page, once its animations have settled. */
 export async function expectNoViolations(page: Page): Promise<void> {
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(results.violations).toEqual([]);
 }

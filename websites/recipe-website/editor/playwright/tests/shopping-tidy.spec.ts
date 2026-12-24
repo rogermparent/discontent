@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -166,11 +165,9 @@ test.describe("Shopping list: tidy with the model (50b)", () => {
       "Update shopping list: tidy with qwen3:8b (current): 3 suggestions",
     );
     await skipFlour(page);
-    const results = await new AxeBuilder({ page })
-      .include('[data-testid="shopping-walkthrough"]')
-      .withTags(WCAG_TAGS)
-      .analyze();
-    expect(results.violations).toEqual([]);
+    await expectNoViolations(page, {
+      include: ['[data-testid="shopping-walkthrough"]'],
+    });
 
     await walk(page)
       .getByRole("button", { name: "Accept: Check the cupboard first" })

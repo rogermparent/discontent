@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -136,11 +135,6 @@ const suggestion = (page: Page, step: number) =>
     name: new RegExp(`^Suggested by local model qwen3:8b for step ${step}: `),
   });
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-}
-
 async function storedSteps(request: APIRequestContext) {
   return (await (await request.get(`/api/recipe/${SLUG}`)).json()).instructions;
 }
@@ -202,7 +196,7 @@ test.describe("Fill gaps suggests what each step uses (47g)", () => {
     await expect(page.getByTestId("recipe-form-changes")).toHaveText(
       "1 change · not saved",
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Accept by keyboard: the chips become the suggestion, the mark stays
      * with Undo, and focus lands on Undo. */
@@ -234,7 +228,7 @@ test.describe("Fill gaps suggests what each step uses (47g)", () => {
     await expect(page.getByTestId("recipe-form-changes")).toHaveText(
       "2 changes · not saved",
     );
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Undo by keyboard: back to the guess, the offers back, focus on Accept. */
     await page.keyboard.press("Enter");

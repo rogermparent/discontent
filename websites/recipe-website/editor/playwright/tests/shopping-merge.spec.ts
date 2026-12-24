@@ -1,9 +1,8 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { snapshotLocator } from "../support/visual";
 
 /*
@@ -218,9 +217,7 @@ test.describe("Shopping list: same thing, different names", () => {
     await expect(
       proposal(page).getByLabel("Name", { exact: true }),
     ).toBeVisible();
-    expect(
-      (await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()).violations,
-    ).toEqual([]);
+    await expectNoViolations(page);
     await proposal(page)
       .getByRole("button", { name: /^Accept as edited/ })
       .click();
@@ -236,9 +233,7 @@ test.describe("Shopping list: same thing, different names", () => {
     await expect
       .poll(() => add.evaluate((element) => getComputedStyle(element).opacity))
       .toBe("1");
-    expect(
-      (await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()).violations,
-    ).toEqual([]);
+    await expectNoViolations(page);
   });
 
   test("the proposal @visual", async ({ page }) => {
