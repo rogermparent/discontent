@@ -234,6 +234,22 @@ test.describe("Shopping list", () => {
     await expect(list(page)).not.toContainText("6 onions");
   });
 
+  test("a party's gin is in fluid ounces, with the bottles to buy", async ({
+    page,
+  }) => {
+    await openList(page);
+    await page.getByTestId("shopping-add").fill("48 oz gin\n8 oz cream cheese");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const gin = rows(page).filter({ hasText: "gin" });
+    await expect(gin.locator("label")).toHaveText("48 fl oz gin");
+    await expect(gin.getByTestId("shopping-row-note")).toHaveText(
+      "2 bottles, 750 ml each",
+    );
+    await expect(
+      rows(page).filter({ hasText: "cream cheese" }).locator("label"),
+    ).toHaveText("8 oz cream cheese");
+  });
+
   test("a recipe page adds at the scale the reader set", async ({
     page,
     getContentGitLog,
