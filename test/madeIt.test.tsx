@@ -86,7 +86,10 @@ describe("the recipe page", () => {
       date: localDay(),
       note: "Longer rest",
     });
-    expect(screen.getByRole("button", { name: "Made it" })).toHaveFocus();
+    /* The focus moves back in an effect, a moment after the word is shown. */
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Made it" })).toHaveFocus(),
+    );
   });
 
   it("keeps the note when a save fails", async () => {
