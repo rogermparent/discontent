@@ -1,0 +1,171 @@
+// 71f: "Made it" on the recipe page and at the end of the cook view. The
+// actions are stood in for; `cooked.test.ts` runs the real ones.
+
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+
+const actions = vi.hoisted(() => ({
+  logCooked: vi.fn(),
+  changeCooked: vi.fn(),
+  forgetCooked: vi.fn(),
+}));
+vi.mock("recipe-editor/controller/actions/cooked", () => actions);
+
+import {
+  CookedLog,
+  MadeItAfterCooking,
+} from "../websites/recipe-website/editor/src/cooked/MadeIt";
+import { FocusViewButton } from "recipe-website-common/components/View/FocusView";
+import { MultiplierProvider } from "recipe-website-common/components/View/Multiplier/Provider";
+import { TimersProvider } from "recipe-website-common/components/View/Timers";
+import { UnitProvider } from "recipe-website-common/components/View/Units";
+import { localDay } from "recipe-website-common/util/cookedEntry";
+
+const ENTRIES = [
+  { id: "b", recipe: "pie", name: "Pie", date: "2026-12-12" },
+  {
+    id: "a",
+    recipe: "pie",
+    name: "Pie",
+    date: "2026-11-01",
+    note: "Less salt",
+  },
+];
+
+beforeEach(() => {
+  for (const action of Object.values(actions)) {
+    action.mockReset().mockResolvedValue({ ok: true });
+  }
+  sessionStorage.clear();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+const open = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Made it" }));
+const note = () => screen.getByLabelText("Note for next time (optional)");
+
+describe("the recipe page", () => {
+  it("offers only the button before the first time", () => {
+    render(<CookedLog recipe="pie" entries={[]} />);
+    expect(screen.getByRole("button", { name: "Made it" })).toBeVisible();
+    expect(screen.queryByText(/^Made (once|\d)/)).toBeNull();
+    expect(screen.queryByTestId("next-time")).toBeNull();
+  });
+
+  it("says when it was last made, with the newest note", () => {
+    render(<CookedLog recipe="pie" entries={ENTRIES} />);
+    expect(
+      screen.getByText("Made 2 times, last on Dec 12, 2026"),
+    ).toBeVisible();
+    expect(screen.getByTestId("next-time")).toHaveTextContent(
+      "Next time: Less salt",
+    );
+    expect(screen.getAllByTestId("cooked-entry")).toHaveLength(2);
+  });
+
+  it("logs today unless another day is picked, then says so", async () => {
+    render(<CookedLog recipe="pie" entries={[]} />);
+    open();
+    expect(screen.getByLabelText("Day you made it")).toHaveValue(localDay());
+    fireEvent.change(note(), { target: { value: "Longer rest" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved")).toBeVisible();
+    expect(actions.logCooked).toHaveBeenCalledExactlyOnceWith("pie", {
+      date: localDay(),
+      note: "Longer rest",
+    });
+    expect(screen.getByRole("button", { name: "Made it" })).toHaveFocus();
+  });
+
+  it("keeps the note when a save fails", async () => {
+    actions.logCooked.mockRejectedValueOnce(new Error("offline"));
+    render(<CookedLog recipe="pie" entries={[]} />);
+    open();
+    fireEvent.change(note(), { target: { value: "Longer rest" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't reach the editor.",
+    );
+    expect(note()).toHaveValue("Longer rest");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(actions.logCooked).toHaveBeenCalledTimes(2));
+  });
+
+  it("edits and removes one entry", async () => {
+    const { container } = render(<CookedLog recipe="pie" entries={ENTRIES} />);
+    container.querySelector("details")!.open = true;
+    const row = screen.getAllByTestId("cooked-entry")[1];
+    fireEvent.click(within(row).getByText("Edit"));
+    fireEvent.change(note(), { target: { value: "No salt" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(actions.changeCooked).toHaveBeenCalledWith("pie", "a", {
+        date: "2026-11-01",
+        note: "No salt",
+      }),
+    );
+    fireEvent.click(await within(row).findByText("Edit"));
+    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(actions.forgetCooked).toHaveBeenCalledWith("pie", "a"),
+    );
+  });
+
+  it("reads but does not write while the editor is out of reach", () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(<CookedLog recipe="pie" entries={ENTRIES} />);
+    expect(screen.getByTestId("next-time")).toBeVisible();
+    expect(screen.getByTestId("offline-disabled")).toBeVisible();
+    expect(screen.queryByText("Edit")).toBeNull();
+  });
+});
+
+describe("the cook view", () => {
+  const view = (afterCooking?: ReactNode) =>
+    render(
+      <MultiplierProvider>
+        <UnitProvider lines={[]}>
+          <TimersProvider recipe="Pie" page="/recipe/pie">
+            <FocusViewButton
+              name="Pie"
+              slug="pie"
+              instructions={[{ text: "Roll." }, { text: "Bake." }]}
+              afterCooking={afterCooking}
+            />
+          </TimersProvider>
+        </UnitProvider>
+      </MultiplierProvider>,
+    );
+
+  it("asks once the last step is done, and Escape closes the form alone", async () => {
+    view(<MadeItAfterCooking recipe="pie" />);
+    fireEvent.click(screen.getByRole("button", { name: "Cook view" }));
+    fireEvent.click(screen.getByTestId("cook-done"));
+    expect(screen.queryByTestId("made-it-after")).toBeNull();
+    fireEvent.click(screen.getByTestId("cook-done"));
+    expect(screen.getByTestId("made-it-after")).toBeVisible();
+
+    open();
+    fireEvent.keyDown(note(), { key: "Escape" });
+    expect(screen.queryByTestId("made-it-form")).toBeNull();
+    expect(screen.getByTestId("focus-view")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "All steps" }));
+    expect(screen.getByTestId("made-it-after")).toBeVisible();
+  });
+
+  it("has nothing to add where the page passes nothing", () => {
+    view();
+    fireEvent.click(screen.getByRole("button", { name: "Cook view" }));
+    fireEvent.click(screen.getByRole("button", { name: "All steps" }));
+    expect(screen.queryByTestId("made-it-after")).toBeNull();
+  });
+});

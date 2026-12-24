@@ -191,7 +191,7 @@ export async function reindexWhenForeign(
     (await advanceStampPastUnindexed(contentDirectory))
   ) {
     console.info(
-      "[instance] HEAD moved outside the editor in shopping/ or inventory/ only; no reindex",
+      "[instance] HEAD moved outside the editor only in files no index reads; no reindex",
     );
     return false;
   }

@@ -714,6 +714,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
+  on the recipe page and in the cook view, one committed file per cooking in
+  `<content>/cooked/`, never indexed and never on the export; the planner does
+  not read it yet.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
