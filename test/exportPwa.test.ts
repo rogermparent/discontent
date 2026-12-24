@@ -320,6 +320,8 @@ describe("the export's service worker", () => {
     const { helpers } = loadWorker();
     expect(helpers.isDataPath("/search/all")).toBe(true);
     expect(helpers.isDataPath("/search/term-descriptions")).toBe(true);
+    /* 71a: kept once read, never fetched at install. */
+    expect(helpers.isDataPath("/search/text")).toBe(true);
     expect(helpers.isDataPath("/recipes/head")).toBe(true);
     expect(helpers.isDataPath("/recipes/page/3")).toBe(true);
     expect(helpers.isDataPath("/search")).toBe(false);

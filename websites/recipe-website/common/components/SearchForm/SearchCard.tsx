@@ -20,6 +20,7 @@ import {
   recipeCardImageClassName,
 } from "../List/shared";
 import { recipeMeta, whyMatch } from "./searchView";
+import type { TextHit } from "../../util/textMatch";
 import { SELECT_SLUG_ATTR, useSearchSelect } from "./searchSelectContext";
 
 /* 65j: only a page in Select mode loads the checkbox. */
@@ -43,7 +44,8 @@ export const SEARCH_MARKS =
  * One result on `/search` (43s): a 4:5 picture, the name with the free text
  * marked, a mono meta line (what it is · how long), and the "why" line —
  * the ingredient the words matched, its amount in mono, or the description
- * when that is where they matched.
+ * when that is where they matched. A recipe only its steps or notes brought
+ * in (71a) says which step or note instead, and the words around it.
  */
 export function SearchCard({
   recipe,
@@ -51,6 +53,7 @@ export function SearchCard({
   highlightQuery,
   words,
   onOpen,
+  found,
 }: {
   recipe: MassagedRecipeEntry;
   model: FacetModel;
@@ -59,10 +62,12 @@ export function SearchCard({
   /** The same, folded into words (`queryWords`). */
   words: readonly string[];
   onOpen?: () => void;
+  /** 71a: the step or note the words were found in. */
+  found?: TextHit;
 }) {
   const { slug, name, image } = recipe;
   const meta = recipeMeta(model, recipe);
-  const why = whyMatch(recipe, words);
+  const why = found ? undefined : whyMatch(recipe, words);
   const select = useSearchSelect();
   const press = useRef<{
     timer?: ReturnType<typeof setTimeout>;
@@ -164,6 +169,17 @@ export function SearchCard({
             className="mx-2 mt-0.5 font-mono text-xs tabular-nums text-muted-foreground"
           >
             {meta.join(" · ")}
+          </p>
+        )}
+        {found && (
+          <p
+            data-testid="card-found"
+            className="mx-2 mt-1.5 line-clamp-4 text-xs text-muted-foreground"
+          >
+            <b className="font-mono text-[0.7rem] font-medium tabular-nums text-primary">
+              {found.field === "steps" ? "Step" : "Note"} {found.number}
+            </b>{" "}
+            {highlightText(found.text, highlightQuery) || found.text}
           </p>
         )}
         {why?.kind === "ingredient" && (

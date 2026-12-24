@@ -100,6 +100,7 @@ describe("ContentFreshness (67r)", () => {
     expect(h.last()).toEqual([
       "groups",
       "recipe-ingredients",
+      "recipe-text",
       "recipes",
       "terms",
     ]);
@@ -131,6 +132,7 @@ describe("ContentFreshness (67r)", () => {
     const V2 = V1.replace("r1", "r2");
     h.freshness.observe("recipes", V2);
     h.freshness.observe("recipe-ingredients", V2);
+    h.freshness.observe("recipe-text", V2);
     h.state.version = V2;
     await h.freshness.check({ force: true });
     expect(h.last()).toEqual(["groups", "terms"]);
@@ -152,6 +154,7 @@ describe("ContentFreshness (67r)", () => {
     expect(h.last()).toEqual([
       "groups",
       "recipe-ingredients",
+      "recipe-text",
       "recipes",
       "term-descriptions",
       "terms",
@@ -246,6 +249,7 @@ describe("ContentFreshness (67r)", () => {
     expect(h.last()).toEqual([
       "groups",
       "recipe-ingredients",
+      "recipe-text",
       "recipes",
       "terms",
     ]);
@@ -298,6 +302,7 @@ describe("ContentFreshness (67r)", () => {
     expect(h.last()).toEqual([
       "groups",
       "recipe-ingredients",
+      "recipe-text",
       "recipes",
       "terms",
     ]);
