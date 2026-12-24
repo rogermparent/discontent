@@ -15,8 +15,9 @@
  *   was weighed, and `120 g` turned into cups would be a guess. `oz` is a
  *   weight unless it says `fl oz`.
  * - Containers (`can`, `clove`, `bunch`, …) are each their own unit. A size
- *   written before one (`1 (15-ounce) can`, `2 14.5oz cans`) describes the
- *   container, so the line is counted in cans. A size before anything else
+ *   written with one (`1 (15-ounce) can`, `2 14.5oz cans`, `1 can (28 oz)`)
+ *   describes the container, so the line is counted in cans of that size, and
+ *   only cans of one size add up. A size before anything else
  *   is each one's (`4 6-oz fillets` and `4 (6 oz) fillets` are both 24 oz),
  *   unless a bracket says it is the total (`8 (about 2 lb) thighs`); a
  *   dimension (`2 9-inch pie crusts`) leaves a count.
@@ -32,6 +33,7 @@
 import type Fraction from "fraction.js";
 import { detectHeading } from "./detectHeading";
 import {
+  DOZEN_RE,
   joinMixedNumbers,
   NUMBER,
   QUANTITY_RE,
@@ -60,6 +62,10 @@ export interface AmountPart {
   /** Canonical and singular (`tbsp`, `fl oz`, `can`); `""` for a count. */
   unit: string;
   family: UnitFamily;
+  /** A package's size: the 28 oz of `1 (28 oz) can`. */
+  size?: AmountPart;
+  /** How a can's food comes, when that is what's bought: `crushed`, `diced`. */
+  form?: string;
 }
 
 /**
@@ -350,6 +356,94 @@ function part(qty: number, written: string): AmountPart {
     : { qty, unit: "", family: "count" };
 }
 
+/** Containers sold in sizes: a clove, a stick or a bunch has none to buy by. */
+const PACKAGES = new Set([
+  "can",
+  "tin",
+  "jar",
+  "bottle",
+  "package",
+  "packet",
+  "envelope",
+  "bag",
+  "box",
+  "carton",
+  "container",
+]);
+
+/** What a package's label is never in: `1 can (1 1/2 cups) beans` is a remark. */
+const NOT_LABEL_UNITS = new Set(["tsp", "tbsp", "cup", "inch"]);
+
+const FORM = "crushed|diced|chopped|sliced|whole";
+/**
+ * Crushed, diced and whole tomatoes are three different cans, though their
+ * name (what Make, the merges and a tick go by) is one. Before the noun only:
+ * `1 can chickpeas, drained and chopped` is what the cook does.
+ */
+const CAN_FORM_RE = new RegExp(
+  `^(?:(?!and\\b)[\\p{L}-]+\\s+){0,3}?((?:${FORM})(?:\\s+or\\s+(?:${FORM}))?)(?=\\s+\\p{L})(?!\\s+(?:kernel|berry|milk|wheat|grain)\\b)`,
+  "iu",
+);
+const BARE_FORM_RE = new RegExp(`^(?:${FORM})(?:\\s+or\\s+(?:${FORM}))?$`, "i");
+
+/**
+ * A container and what follows it: `2 cans`, with the size it was written
+ * with (before it, `size`, or after it, in a bracket or `/398ml`) and, for a
+ * can, the form its food comes in.
+ */
+function containerPart(
+  qty: number,
+  written: string,
+  after: string,
+  size?: { size: AmountPart; total: boolean } | null,
+): Read {
+  const rest = skipAfterUnit(after);
+  const counted = part(qty, written);
+  if (!PACKAGES.has(counted.unit)) {
+    return { amount: { parts: [counted] }, rest };
+  }
+  const sized = size ?? sizeAfterUnit(after);
+  /* "2 cans (about 30 oz total)": all of them, so not a size to buy by. */
+  const label =
+    sized &&
+    !(sized.total && qty > 1) &&
+    LADDERS[sized.size.family] &&
+    !NOT_LABEL_UNITS.has(sized.size.unit)
+      ? sized.size
+      : undefined;
+  const name = rest.split(/[,(]/)[0].trim();
+  const form =
+    counted.unit === "can" || counted.unit === "tin"
+      ? (CAN_FORM_RE.exec(name)?.[1] ?? BARE_FORM_RE.exec(name)?.[0])
+      : undefined;
+  return {
+    amount: {
+      parts: [
+        {
+          ...counted,
+          ...(label ? { size: label } : {}),
+          ...(form ? { form: form.toLowerCase().replace(/\s+/g, " ") } : {}),
+        },
+      ],
+    },
+    rest,
+  };
+}
+
+/** `(28 oz)` or `/398ml` right after a container. */
+function sizeAfterUnit(
+  after: string,
+): { size: AmountPart; total: boolean } | null {
+  const or = UNIT_OR_RE.exec(after);
+  const rest = or ? after.slice(or[0].length) : after;
+  const alt = UNIT_ALT_RE.exec(rest);
+  if (alt) {
+    const measure = readMeasure(alt[0].replace(/^\/\s*/, ""), true);
+    return measure && { size: measure.part, total: false };
+  }
+  return rest.startsWith("(") ? readSize(rest) : null;
+}
+
 /** After a unit: `or can`, `/1.5kg`, `(420 ml)`, `of`. */
 function skipAfterUnit(rest: string): string {
   let after = rest;
@@ -427,7 +521,7 @@ function readQuantity(text: string): Read | "vague" | null {
   if (count === null) return "vague";
 
   /* `2 dozen eggs`, `a dozen`. */
-  const dozen = /^dozens?\b\s*/i.exec(rest);
+  const dozen = DOZEN_RE.exec(rest);
   if (dozen) {
     count *= 12;
     rest = rest.slice(dozen[0].length);
@@ -452,10 +546,7 @@ function readQuantity(text: string): Read | "vague" | null {
   ) {
     const container = measured;
     if (container?.unit && part(1, container.unit).family === "container") {
-      return {
-        amount: { parts: [part(count, container.unit)] },
-        rest: skipAfterUnit(container.rest),
-      };
+      return containerPart(count, container.unit, container.rest, sized);
     }
     if (DIMENSIONS.has(sized.size.unit)) {
       return { amount: { parts: [part(count, "")] }, rest: sized.rest };
@@ -470,8 +561,9 @@ function readQuantity(text: string): Read | "vague" | null {
     return { amount: { parts: [part(count, "")] }, rest };
   }
   if (unit.vague) return "vague";
-  let parts = [part(count, unit.unit!)];
-  rest = skipAfterUnit(unit.rest);
+  const measure = containerPart(count, unit.unit!, unit.rest);
+  let parts = measure.amount.parts;
+  rest = measure.rest;
 
   /* `10 inch tortillas`: a dimension before a plural noun, one of them. */
   if (
@@ -499,10 +591,10 @@ function readQuantity(text: string): Read | "vague" | null {
     parts[0].family !== "container" &&
     part(1, container.unit).family === "container"
   ) {
-    return {
-      amount: { parts: [part(1, container.unit)] },
-      rest: skipAfterUnit(container.rest),
-    };
+    return containerPart(1, container.unit, container.rest, {
+      size: parts[0],
+      total: false,
+    });
   }
 
   /*
@@ -645,7 +737,39 @@ export function parseAmount(line: string): Amount | null {
 
 /** What two parts must share to add: a family, and a container's own unit. */
 function partKey(part: AmountPart): string {
-  return part.family === "container" ? `container:${part.unit}` : part.family;
+  return part.family === "container"
+    ? `container:${part.unit}:${part.form ?? ""}`
+    : part.family;
+}
+
+/** Grams or millilitres in a family's smallest unit (tsp, ml, oz, g). */
+const METRIC_BASE: Partial<Record<UnitFamily, number>> = {
+  "us-volume": 4.92892,
+  "metric-volume": 1,
+  "us-weight": 28.3495,
+  "metric-weight": 1,
+};
+
+/** Labels this close are one can on a shelf: 14.5, 15 and 15.5 oz; 400 g. */
+const SAME_SIZE = 0.1;
+
+/**
+ * Whether two packages are the same size to buy: both unsaid, or two labels of
+ * one kind (weight or volume) within a tenth. One said and one not is "no": the
+ * list can't tell which size the other means.
+ */
+function sameSize(a?: AmountPart, b?: AmountPart): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.family.endsWith("weight") !== b.family.endsWith("weight")) return false;
+  const [x, y] = [a, b].map((p) => baseQty(p) * (METRIC_BASE[p.family] ?? 1));
+  return Math.abs(x - y) <= Math.max(x, y) * SAME_SIZE;
+}
+
+/** The larger of two labels: a list that buys the small one runs short. */
+function largerSize(a?: AmountPart, b?: AmountPart): AmountPart | undefined {
+  if (!a || !b) return a ?? b;
+  const [x, y] = [a, b].map((p) => baseQty(p) * (METRIC_BASE[p.family] ?? 1));
+  return y > x ? b : a;
 }
 
 function factor(unit: string): number {
@@ -664,14 +788,18 @@ export function unitSize(unit: string): number {
 /**
  * The amounts together. Parts of one family add — in the smaller of their
  * two units, so nothing is rounded here — and parts of different families
- * stay side by side: `1 lb` and `2 cups` of butter are both on the list. An
+ * stay side by side: `1 lb` and `2 cups` of butter are both on the list, and so
+ * do packages of different sizes or forms: `1 can (28 oz) crushed` and `1 can
+ * (14.5 oz) diced`. An
  * as-needed amount adds nothing: `1 tsp` and "salt to taste" is `1 tsp`.
  */
 export function addAmounts(...amounts: Amount[]): Amount {
   const parts: AmountPart[] = [];
   for (const amount of amounts) {
     for (const next of amount.parts) {
-      const index = parts.findIndex((p) => partKey(p) === partKey(next));
+      const index = parts.findIndex(
+        (p) => partKey(p) === partKey(next) && sameSize(p.size, next.size),
+      );
       if (index < 0) {
         parts.push({ ...next });
         continue;
@@ -682,7 +810,8 @@ export function addAmounts(...amounts: Amount[]): Amount {
       const qty =
         (current.qty * factor(current.unit) + next.qty * factor(next.unit)) /
         factor(unit);
-      parts[index] = { ...current, unit, qty };
+      const size = largerSize(current.size, next.size);
+      parts[index] = { ...current, unit, qty, ...(size ? { size } : {}) };
     }
   }
   return { parts };
@@ -790,6 +919,23 @@ export function tablespoons(exact: number): string {
   return `${whole} tbsp + ${shown(rest, 1 / 4).text} tsp`;
 }
 
+/** A package's label as it is printed: `28 oz`, `14.5 oz`, `400 g`, never `1¾ lb`. */
+function sizeLabel(size: AmountPart): string {
+  const value = Math.round(size.qty * 100) / 100;
+  return `${value} ${unitLabel(size.unit, value, size.family)}`;
+}
+
+/** A container amount's size and form dropped: `2 cans`, for a sentence. */
+export function withoutSizes(amount: Amount): Amount {
+  return {
+    parts: amount.parts.map(({ qty, unit, family }) => ({
+      qty,
+      unit,
+      family,
+    })),
+  };
+}
+
 function formatPart(part: AmountPart): string {
   const ladder = LADDERS[part.family];
   if (part.family === "metric-weight" || part.family === "metric-volume") {
@@ -798,9 +944,12 @@ function formatPart(part: AmountPart): string {
   }
   if (!ladder) {
     const { value, text } = shown(part.qty, 1 / 8);
-    return part.unit
-      ? `${text} ${unitLabel(part.unit, value, part.family)}`
-      : text;
+    if (!part.unit) return text;
+    return [
+      `${text} ${unitLabel(part.unit, value, part.family)}`,
+      ...(part.size ? [`(${sizeLabel(part.size)})`] : []),
+      ...(part.form ? [part.form] : []),
+    ].join(" ");
   }
   const base = part.qty * factor(part.unit);
   for (const unit of ladder) {
@@ -824,7 +973,7 @@ function formatPart(part: AmountPart): string {
  * to at least one (or ¼ ⅓ ½ ⅔ ¾ cup), to the nearest eighth (half, for
  * teaspoons; exact thirds kept) and never rounded to nothing; metric in
  * whole g/ml or tenths of a kg/l, rounded up. Joined with `+` — `1 lb + 2
- * cups`, `1½ cups`, `⅓ cup`, `1.8 kg`, `3 cans`. No parts, or none above
+ * cups`, `1½ cups`, `⅓ cup`, `1.8 kg`, `3 cans`, `1 can (28 oz) crushed`. No parts, or none above
  * zero, reads `as needed`.
  */
 export function formatAmount(amount: Amount): string {

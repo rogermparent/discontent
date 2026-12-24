@@ -69,6 +69,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { ulid } from "../util/ulid";
 import { advanceIndexedHead } from "./indexStamp";
+import { noteOwnCommit } from "./ownCommits";
 import {
   directoryIsGitRepo,
   GitCommandError,
@@ -602,6 +603,8 @@ async function commitLocked(
           "this write's lock was taken over as stale before it could commit",
         );
       }
+      /* Before HEAD moves: a watcher may look the moment it does. */
+      noteOwnCommit(commit);
       try {
         await runGit(contentDirectory, [
           "update-ref",

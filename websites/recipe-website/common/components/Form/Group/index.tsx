@@ -15,6 +15,7 @@ import {
 import { useCurrentTimezone } from "@discontent/cms/hooks/useCurrentTimezone";
 import type { StaticImageProps } from "@discontent/next-static-image/src";
 import { ImageInput } from "recipe-website-common/components/Form/Image";
+import type { PictureInputs } from "recipe-website-common/components/Form/pictureCarry";
 import { RecipeSelectInput } from "recipe-website-common/components/Form/inputs/RecipeSelect";
 import { GroupSelectInput } from "recipe-website-common/components/Form/inputs/GroupSelect";
 import { groupSlugFromName } from "recipe-website-common/controller/createGroupSlug";
@@ -156,6 +157,7 @@ export default function GroupFields({
   defaultImage,
   tagPicker,
   holidays,
+  pictures,
 }: {
   group?: Partial<Group>;
   state?: GroupFormState;
@@ -179,6 +181,8 @@ export default function GroupFields({
    * the page; the browser picks the ones coming up). Absent: no chips.
    */
   holidays?: HolidayChoice[];
+  /** The picture input as it was before a remount (`pictureCarry`). */
+  pictures?: PictureInputs;
 }) {
   const { name, kind, description, date, items, tags } = group || {};
   const currentTimezone = useCurrentTimezone();
@@ -311,6 +315,8 @@ export default function GroupFields({
         id="group-form-image"
         existingAlt="Existing group image"
         defaultImage={defaultImage}
+        initialFile={pictures?.imageFile}
+        initialClear={pictures?.clearImage}
         errors={state?.errors?.image}
       />
 

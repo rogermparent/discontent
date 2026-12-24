@@ -1,17 +1,22 @@
 /**
  * Whether the page on screen holds typing that leaving it would drop (70e),
  * framework-free. Only the live tab runs (D1), and a page remembers only
- * what it was taught to keep (70c), so until drafts (70d) a switch asks
- * first. It can't know what a form has saved, so it errs towards asking.
+ * what it was taught to keep (70c, and a form's drafts, 70d), so for the rest
+ * a switch asks first. It can't know what a form has saved, so it errs
+ * towards asking.
  *
- * - On a form page, any typing counts, and a press in the form or a dialog.
+ * - Fields whose draft is kept are marked `data-draft-kept`: typing there is
+ *   no reason to ask, and neither is a press anywhere on their page.
+ * - On another form page, any typing counts, and a press in the form or a
+ *   dialog.
  * - On every page, a text field that says something else than it did.
  * - A page that knows it holds unsaved work says so with `data-holds-work`.
  * - What 70c keeps is marked `data-shell-kept`; a search field is no work.
  */
 
+const DRAFT_KEPT = "[data-draft-kept]";
 const NOT_WORK =
-  '[data-shell-kept], [role="search"], [type="search"], [cmdk-root], header.sticky-chrome';
+  '[data-shell-kept], [data-draft-kept], [role="search"], [type="search"], [cmdk-root], header.sticky-chrome';
 const HOLDS_WORK = "[data-holds-work]";
 const IN_FORM = 'form, [data-slot="dialog-content"]';
 /** What a press changes inside a form; Save and links are not changes. */
@@ -41,6 +46,9 @@ export function watchWork(
   let changed = false;
   const fields = new Map<Element, string>();
 
+  /** A form that keeps nothing by itself: anything done in it may be lost. */
+  const loose = () => onForm() && !win.document.querySelector(DRAFT_KEPT);
+
   const fieldOf = (event: Event) => {
     const target = event.target;
     return target instanceof win.Element && !target.closest(NOT_WORK)
@@ -54,7 +62,7 @@ export function watchWork(
   const onInput = (event: Event) => {
     const field = fieldOf(event);
     if (!field) return;
-    if (onForm()) changed = true;
+    if (loose()) changed = true;
     else if (
       !fields.has(field) &&
       /* A ticked box or a chosen option takes effect as it is made. */
@@ -67,7 +75,7 @@ export function watchWork(
   };
   const onPress = (event: Event) => {
     const target = fieldOf(event);
-    if (target?.closest(PRESSES) && target.closest(IN_FORM) && onForm()) {
+    if (target?.closest(PRESSES) && target.closest(IN_FORM) && loose()) {
       changed = true;
     }
   };

@@ -5,6 +5,7 @@ import { expectNoViolations } from "../support/a11y";
 import { asApp, shellReady, tab, tabRows, tabs } from "../support/appWindow";
 import { expectHydrated } from "../support/hydration";
 import { expectPageFits } from "../support/pageWidth";
+import { fixturePath } from "../support/tasks";
 
 /*
  * 70e: the installed app's tabs: a strip under the masthead, and on a phone
@@ -112,7 +113,7 @@ test.describe("70e: the tab strip", () => {
     await expect(tabs(page)).toHaveCount(1);
   });
 
-  test("leaving a form that was typed in asks; one that wasn't doesn't", async ({
+  test("leaving a form with a picked photo asks; an untouched one doesn't", async ({
     page,
     context,
   }) => {
@@ -133,6 +134,11 @@ test.describe("70e: the tab strip", () => {
     const name = page.getByLabel("Name", { exact: true }).first();
     await expectHydrated(name);
     await name.fill("Half a recipe");
+    /* Typing is kept as a draft (70d); a picked photo can't be. */
+    await page
+      .locator('input[type="file"][name="image"]')
+      .setInputFiles(fixturePath("images", "recipe-6-test-image.png"));
+    await expect(page.locator("[data-holds-work]")).not.toHaveCount(0);
     await strip(page)
       .locator("[data-current]")
       .getByRole("button", { name: /^Close/ })

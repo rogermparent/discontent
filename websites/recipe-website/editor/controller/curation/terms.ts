@@ -60,6 +60,7 @@ import type {
   UploadSpec,
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { readTaxonomyTerms } from "@discontent/cms/taxonomies/read";
 import {
   termTreeAggregate,
@@ -1285,6 +1286,25 @@ export async function updateTerm(
   { imageFile: uploaded }: TermWriteOptions = {},
 ): Promise<TermWriteResult> {
   const patch = parseInput(TermPatchSchema, rawPatch);
+  await requireTerm(ctx, slug);
+  /* The picture first (the network, never under the lock), then the read,
+   * the checks and the write in one lock scope: a patch laid over the record
+   * as it was before the wait would undo what landed meanwhile. */
+  const image = await termImageFile(uploaded, patch.imageImportUrl);
+  return withWriteLock(ctx.contentDirectory, `update term ${slug}`, () =>
+    updateTermLocked(ctx, slug, patch, image),
+  );
+}
+
+async function updateTermLocked(
+  ctx: CurationContext,
+  slug: string,
+  patch: ReturnType<typeof TermPatchSchema.parse>,
+  {
+    file: imageFile,
+    warning: imageWarning,
+  }: Awaited<ReturnType<typeof termImageFile>>,
+): Promise<TermWriteResult> {
   const current = await requireTerm(ctx, slug);
 
   const data: TagTerm = { ...current };
@@ -1335,10 +1355,6 @@ export async function updateTerm(
     else delete data.aliases;
   }
 
-  const { file: imageFile, warning: imageWarning } = await termImageFile(
-    uploaded,
-    patch.imageImportUrl,
-  );
   /* A file beats a clear as well as a URL — the recipe and group forms'
    * precedence — so "Remove Image" ticked beside a new file replaces it. */
   const clearImage = !imageFile && patch.imageImportUrl === null;
@@ -1400,7 +1416,18 @@ export async function updateTerm(
  * carrier that is not there was never a hazard — the tag is not on it either
  * way — so it stays a `missing` report (with its warning) and never throws.
  */
-export async function assignTerm(
+export function assignTerm(
+  ctx: CurationContext,
+  rawSlug: string,
+  raw: unknown,
+): Promise<TermAssignResult> {
+  /* The reads it plans from and its writes in one lock scope. */
+  return withWriteLock(ctx.contentDirectory, `assign term ${rawSlug}`, () =>
+    assignTermLocked(ctx, rawSlug, raw),
+  );
+}
+
+async function assignTermLocked(
   ctx: CurationContext,
   rawSlug: string,
   raw: unknown,
@@ -1510,7 +1537,18 @@ export async function assignTerm(
  * `term_merge`. The old slug stays on the record as an alias (34-D4), so
  * `/tags/a` and `tag:a` still reach it.
  */
-export async function renameTerm(
+export function renameTerm(
+  ctx: CurationContext,
+  slug: string,
+  raw: unknown,
+): Promise<TermRenameResult> {
+  /* The reads it plans from and its writes in one lock scope. */
+  return withWriteLock(ctx.contentDirectory, `rename term ${slug}`, () =>
+    renameTermLocked(ctx, slug, raw),
+  );
+}
+
+async function renameTermLocked(
   ctx: CurationContext,
   slug: string,
   raw: unknown,
@@ -1646,7 +1684,18 @@ export async function renameTerm(
  * Every write lands in one commit (F34), counted in its message:
  * `Merge term: a → b (5 recipes, 2 children, 1 feature)`.
  */
-export async function mergeTerm(
+export function mergeTerm(
+  ctx: CurationContext,
+  from: string,
+  raw: unknown,
+): Promise<TermMergeResult> {
+  /* The reads it plans from and its writes in one lock scope. */
+  return withWriteLock(ctx.contentDirectory, `merge term ${from}`, () =>
+    mergeTermLocked(ctx, from, raw),
+  );
+}
+
+async function mergeTermLocked(
   ctx: CurationContext,
   from: string,
   raw: unknown,
@@ -1952,10 +2001,21 @@ async function repointFeatures(
  * 1 feature)`, or the bare `Delete term: cookies` when only the record went.
  * A failure part-way commits what landed as `… (partial)` (D3).
  */
-export async function deleteTerm(
+export function deleteTerm(
   ctx: CurationContext,
   slug: string,
   { unassign = false }: { unassign?: boolean } = {},
+): Promise<TermDeleteResult> {
+  /* The reads it plans from and its writes in one lock scope. */
+  return withWriteLock(ctx.contentDirectory, `delete term ${slug}`, () =>
+    deleteTermLocked(ctx, slug, unassign),
+  );
+}
+
+async function deleteTermLocked(
+  ctx: CurationContext,
+  slug: string,
+  unassign: boolean,
 ): Promise<TermDeleteResult> {
   const [record, carriers] = await Promise.all([
     readTerm(ctx, slug),

@@ -25,6 +25,7 @@
 import { fold } from "./fold";
 import { detectHeading } from "./detectHeading";
 import {
+  DOZEN_RE,
   joinMixedNumbers,
   NUMBER,
   QUANTITY_RE,
@@ -984,7 +985,7 @@ function stripAmount(text: string): string {
     const match = QUANTITY_RE.exec(rest);
     if (!match || match[0].length === 0) break;
     hadQuantity = true;
-    rest = rest.slice(match[0].length);
+    rest = rest.slice(match[0].length).replace(DOZEN_RE, "");
     /* `(14 oz)` / `(420ml)` between the number and the name — and `2
      * (15-ounce cans) chickpeas` (43n). */
     rest = rest.replace(MEASURE_BRACKET_RE, (bracket) => {
