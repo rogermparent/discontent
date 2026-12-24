@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -170,8 +171,9 @@ export function AwayApp() {
     };
   }, []);
 
-  /* A link drawn here: the address moves, and the page follows it. */
-  useEffect(() => {
+  /* A link drawn here: the address moves, and the page follows it. In place
+   * as the page is drawn, so not even the first click misses it. */
+  useLayoutEffect(() => {
     if (back || !kept) return;
     const onClick = (event: MouseEvent) => {
       const url = linkOf(event);
