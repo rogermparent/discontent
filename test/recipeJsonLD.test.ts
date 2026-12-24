@@ -91,6 +91,13 @@ describe("buildRecipeJsonLD", () => {
     });
   });
 
+  it("leaves out a label from before 58c, which has no `perServing`", () => {
+    const old = { calories: "410 kcal" } as unknown as Recipe["nutrition"];
+    const jsonLD = buildRecipeJsonLD({ ...stew, nutrition: old }, undefined);
+    expect(jsonLD).toMatchObject({ name: "Stew" });
+    expect(jsonLD).not.toHaveProperty("nutrition");
+  });
+
   it("carries the description, yield and ISO-8601 times", () => {
     const jsonLD = buildRecipeJsonLD(stew, "/img/stew.jpg");
     expect(jsonLD).toMatchObject({
