@@ -709,7 +709,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     grams and nutrition);
   - then one window (70b), resume (70c), drafts in a store other views
     read (70d), tabs (70e), the export site (70f), views and layouts with
-    presets and a view bus (70g) and kiosk mode (70h).
+    presets and a view bus (70g) and kiosk mode (70h);
+  - since 70f both apps share one shell: `common/shell/` (framework-free) and
+    `common/components/AppShell/`, which each app sets up in its
+    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`.
 
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
