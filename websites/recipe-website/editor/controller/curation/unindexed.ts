@@ -10,7 +10,7 @@
  * and a whole-site revalidate (epic 28's D12) for a tick.
  *
  * `changesOnlyUnindexed` answers whether every path that differs between two
- * commits is under one of those two directories. When it is, the indexes
+ * commits is under one of `UNINDEXED_DIRECTORIES`. When it is, the indexes
  * still describe the new HEAD and the stamp can simply be moved to it. Any
  * doubt — no recorded stamp, a failed diff, one other path — answers false
  * and the caller rebuilds as before.
@@ -25,12 +25,14 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
 /**
  * Top-level directories whose files no index reads. 51f: `conversions`,
  * the gram bank — the recipe pages read it per request (the editor) or at
- * build time (the export), never through an index.
+ * build time (the export), never through an index. 71f: `cooked`, the
+ * "Made it" log, which the signed-in recipe page reads per request.
  */
 export const UNINDEXED_DIRECTORIES = [
   "shopping",
   "inventory",
   "conversions",
+  "cooked",
 ] as const;
 
 function isUnindexed(path: string): boolean {

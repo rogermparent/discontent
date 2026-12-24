@@ -18,6 +18,7 @@ import { useIsOwner } from "../AppLayout/OwnerContext";
 import { useSearch } from "./SearchContext";
 import { fetchContentDocument } from "../../context/contentFreshness";
 import { SearchCard } from "./SearchCard";
+import type { FoundInText } from "../../util/textMatch";
 import {
   breadcrumbOf,
   browseRoots,
@@ -43,6 +44,8 @@ export interface CardContext {
    * result.
    */
   focusAfter: (target: FocusTarget) => void;
+  /** 71a: where in a recipe's steps or notes the words were, by slug. */
+  found?: ReadonlyMap<string, FoundInText>;
 }
 
 /** `CardContext.focusAfter`'s places. */
@@ -91,6 +94,7 @@ function Cards({
             highlightQuery={card.highlightQuery}
             words={card.words}
             onOpen={card.onOpen}
+            found={card.found?.get(recipe.slug)}
           />
         </li>
       ))}
@@ -154,17 +158,21 @@ function BandHead({
   title,
   count,
   action,
+  focusable = false,
 }: {
   id: string;
   title: string;
   count: ReactNode;
   action?: ReactNode;
+  /** A control elsewhere on the page moves focus to the heading. */
+  focusable?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-b border-border pb-2">
       <h2
         id={id}
-        className="font-display text-xl font-semibold tracking-tight sm:text-2xl"
+        tabIndex={focusable ? -1 : undefined}
+        className="scroll-mt-24 font-display text-xl font-semibold tracking-tight focus-visible:outline-none sm:text-2xl"
       >
         {title}
       </h2>
@@ -337,22 +345,20 @@ export function ResultGrid({
   recipes,
   card,
   heading = true,
+  testId = "recipe-list",
 }: {
   recipes: MassagedRecipeEntry[];
   card: CardContext;
   /** The sr-only "Recipes" heading, for the outline (41f). */
   heading?: boolean;
+  testId?: string;
 }) {
   const [visible, setVisible] = useState(REVEAL_STEP);
   const remaining = recipes.length - visible;
   return (
     <>
       {heading && <h2 className="sr-only">Recipes</h2>}
-      <Cards
-        recipes={recipes.slice(0, visible)}
-        card={card}
-        testId="recipe-list"
-      />
+      <Cards recipes={recipes.slice(0, visible)} card={card} testId={testId} />
       {remaining > 0 && (
         <div className="my-6 flex justify-center">
           <Button
@@ -367,6 +373,45 @@ export function ResultGrid({
         </div>
       )}
     </>
+  );
+}
+
+/** The heading `TextBand` hangs under; the header's count moves to it. */
+export const TEXT_BAND_ID = "search-band-text";
+
+/**
+ * 71a: what only the steps and notes found, under everything the index did,
+ * each card saying the step or note and the words around the match.
+ */
+export function TextBand({
+  recipes,
+  card,
+  revealKey,
+}: {
+  recipes: MassagedRecipeEntry[];
+  card: CardContext;
+  revealKey: string;
+}) {
+  return (
+    <section
+      aria-labelledby={TEXT_BAND_ID}
+      className="flex flex-col gap-3.5"
+      data-testid="search-text-band"
+    >
+      <BandHead
+        id={TEXT_BAND_ID}
+        title="In steps and notes"
+        count={recipes.length}
+        focusable
+      />
+      <ResultGrid
+        key={revealKey}
+        recipes={recipes}
+        card={card}
+        heading={false}
+        testId="search-text-list"
+      />
+    </section>
   );
 }
 
@@ -487,12 +532,18 @@ export function NoResults({
   text,
   query,
   corpusSize,
+  textRead,
+  onReadText,
 }: {
   model: FacetModel;
   /** The free text, when that is what found nothing. */
   text: string;
   query: string;
   corpusSize: number;
+  /** 71a: the steps and notes were read too. */
+  textRead: boolean;
+  /** Read them; absent when that is on already. */
+  onReadText?: () => void;
 }) {
   const { submitSearch } = useSearch();
   const owner = useIsOwner();
@@ -505,7 +556,7 @@ export function NoResults({
       </h2>
       <p className="text-sm text-muted-foreground">
         {wordsOnly
-          ? `Not a name, tag, ingredient or description in ${corpusSize} ${corpusSize === 1 ? "recipe" : "recipes"}.`
+          ? `Not a name, tag, ingredient${textRead ? ", description, step or note" : " or description"} in ${corpusSize} ${corpusSize === 1 ? "recipe" : "recipes"}.`
           : `No recipe of ${corpusSize} matches all of it — take a term away to widen it.`}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -524,6 +575,11 @@ export function NoResults({
         >
           Clear search
         </Button>
+        {text && onReadText && (
+          <Button type="button" variant="outline" onClick={onReadText}>
+            Look in steps and notes
+          </Button>
+        )}
       </div>
       {roots.length > 0 && (
         <>

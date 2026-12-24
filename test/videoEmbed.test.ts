@@ -41,6 +41,11 @@ function videoOf(jsonLd: unknown): string | undefined {
     ?.videoImportUrl;
 }
 
+function pageVideoOf(jsonLd: unknown): true | undefined {
+  return mapRecipePage(PAGE_URL, parseRecipePage(page(jsonLd), PAGE_URL))
+    ?.pageVideo;
+}
+
 const JW_MP4 = "https://content.jwplatform.com/videos/pQlHqmUe-K3AjnAEN.mp4";
 
 describe("isEmbeddableVideoUrl", () => {
@@ -124,6 +129,20 @@ describe("an import's video (getVideoUrl)", () => {
       ),
     ).toBeUndefined();
     expect(videoOf(recipe(JW_MP4))).toBeUndefined();
+  });
+
+  it("says the page has a video it doesn't store (71b)", () => {
+    expect(pageVideoOf(recipe(JW_MP4))).toBe(true);
+    expect(
+      pageVideoOf(
+        recipe({
+          "@type": "VideoObject",
+          contentUrl: JW_MP4,
+          embedUrl: "https://www.youtube.com/embed/lfK15ESkoUU",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(pageVideoOf(recipe(undefined))).toBeUndefined();
   });
 
   it("takes a Vimeo url when the contentUrl is its file", () => {

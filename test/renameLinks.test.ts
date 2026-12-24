@@ -274,6 +274,16 @@ describe("relinkedOf / the rename notice", () => {
     ).toEqual({ recipes: [] });
   });
 
+  it("counts the shopping items only: the cooked log follows silently (71f)", () => {
+    const renamePaths = ["shopping/items/a.json", "cooked/b.json"];
+    expect(
+      relinkedOf({ ...result, renamePaths }, "custard-pie").shoppingItems,
+    ).toBe(1);
+    expect(
+      relinkedOf({ ...result, renamePaths: ["cooked/b.json"] }, "custard-pie"),
+    ).not.toHaveProperty("shoppingItems");
+  });
+
   it("round-trips through the redirect's query, features left out", () => {
     const query = renameNoticeQuery("pie", relinkedOf(result, "custard-pie"));
     expect(query).toBe("?renamed=pie&relinked=apple-pie&plans=2&shopping=2");

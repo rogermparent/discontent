@@ -1,18 +1,18 @@
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import { keptFileResponse } from "@discontent/cms/fs/keptFileResponse";
 import { resolveWithin } from "@discontent/cms/fs/resolveWithin";
-import { ReadStream } from "fs";
-import { open } from "fs/promises";
 import { notFound } from "next/navigation";
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { join, resolve } from "path";
 
 /**
  * Serve a transformed image. Same traversal guard as the uploads route —
  * `filePath` is attacker-controlled and `join`/`resolve` will happily walk up
- * out of the transformed-images tree.
+ * out of the transformed-images tree. The browser keeps each photo and only
+ * asks whether it changed.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   {
     params,
   }: {
@@ -35,11 +35,7 @@ export async function GET(
   }
 
   try {
-    const handle = await open(transformedImagePath);
-    const stream = ReadStream.toWeb(
-      handle.createReadStream(),
-    ) as ReadableStream;
-    return new NextResponse(stream);
+    return await keptFileResponse(request, transformedImagePath);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

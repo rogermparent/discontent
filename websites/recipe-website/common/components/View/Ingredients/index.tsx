@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 
 import Fraction from "fraction.js";
 import { DrinkSpec, Ingredient } from "../../../controller/types";
@@ -17,7 +17,6 @@ import {
 } from "../../../util/barUnits";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { MultiplierInput } from "../Multiplier";
 import { INGREDIENTS_ID } from "../JumpLinks";
 import { cn } from "@discontent/component-library/lib/utils";
@@ -28,6 +27,8 @@ import {
 } from "../../../util/alternatives";
 import { choiceSetId, offPath, useChoices } from "../Choices";
 import { GramsEstimate, ShowGramsToggle } from "../Grams";
+import { TickBox, useCookAbout } from "../Ticks";
+import { changeProgress, ingredientTicks } from "../Ticks/cookProgress";
 
 export function IngredientItem({
   ingredient,
@@ -36,7 +37,12 @@ export function IngredientItem({
   option,
   line,
   picked,
+  about,
+  tick,
 }: Ingredient & {
+  /** Whose tick its box is (`TickBox`). */
+  about: string;
+  tick: string;
   /** On the reader's path (45e): false for an option not chosen. */
   shown?: boolean;
   /** The option a heading starts, and its set's picker anchor (45e). */
@@ -87,7 +93,12 @@ export function IngredientItem({
   return (
     <li {...offPath(shown)}>
       <label className="my-2 flex flex-row flex-nowrap items-center gap-2 print:h-auto">
-        <Checkbox className="m-2 shrink-0" />
+        <TickBox
+          about={about}
+          list="gathered"
+          tick={tick}
+          className="m-2 shrink-0"
+        />
         <IngredientLineText ingredient={ingredient} />
         {picked && (
           <button
@@ -166,12 +177,15 @@ export function BatchingNote({
 }
 
 export function Ingredients({
+  slug,
   ingredients,
   drink,
   actions,
   footer,
   className,
 }: {
+  /** The recipe's: what its ticks are kept under. */
+  slug: string;
   ingredients?: Ingredient[];
   drink?: DrinkSpec;
   /** Placement in the recipe page's grid (42c1). */
@@ -185,9 +199,8 @@ export function Ingredients({
   /** 58b: the Nutrition panel, last in the rail, under the list it counts. */
   footer?: React.ReactNode;
 }) {
-  // Reset clears the checklist by remounting the list (the checkboxes are
-  // uncontrolled, so remounting returns them to their default unchecked state).
-  const [resetKey, setResetKey] = useState(0);
+  const about = useCookAbout(slug);
+  const ticks = ingredientTicks(ingredients ?? []);
   /* 45e: the lines on the reader's path; the others stay, hidden on screen. */
   const context = useChoices();
   const shownLines = context?.path.lines;
@@ -272,7 +285,9 @@ export function Ingredients({
               size="sm"
               variant="secondary"
               className="print:hidden"
-              onClick={() => setResetKey((k) => k + 1)}
+              onClick={() =>
+                changeProgress(about, (kept) => ({ ...kept, gathered: [] }))
+              }
             >
               Reset
             </Button>
@@ -283,11 +298,7 @@ export function Ingredients({
             <ShowGramsToggle />
           </div>
         </div>
-        <ul
-          key={resetKey}
-          aria-label="Ingredients"
-          className="text-lg print:text-sm"
-        >
+        <ul aria-label="Ingredients" className="text-lg print:text-sm">
           {pathLines.map(({ ingredient, type }, i) => (
             <IngredientItem
               key={i}
@@ -297,6 +308,8 @@ export function Ingredients({
               option={type === "heading" ? optionAt(i) : undefined}
               line={i}
               picked={pickedAt(i)}
+              about={about}
+              tick={ticks[i]}
             />
           ))}
         </ul>

@@ -36,7 +36,7 @@ import { groupCountLabel } from "../../util/groupCountLabel";
 import { groupKindLabel } from "../../util/groupKindLabel";
 import { TagBoard } from "./Board";
 import { HolidayWhen } from "./HolidayWhen";
-import { Leader } from "./parts";
+import { Leader, SelectLink } from "./parts";
 import { RootViews } from "./RootViews";
 import { TermRecipes } from "./TermRecipes";
 
@@ -317,12 +317,19 @@ export function TermPageBody({
   terms?: FacetTerm[];
   /** Editor-only affordances, top right; the export passes none. */
   actions?: ReactNode;
-  /** Signed in: the pin slot shows. */
+  /** Signed in: the pin slot and Select (71d) show. */
   signedIn?: boolean;
 }) {
   const ancestors = term.breadcrumb.slice(0, -1);
   if (isRootPage(term)) {
-    return <RootTermBody term={term} terms={terms} actions={actions} />;
+    return (
+      <RootTermBody
+        term={term}
+        terms={terms}
+        actions={actions}
+        signedIn={signedIn}
+      />
+    );
   }
   const { slug, label, recipes } = term;
   const query = tagQuery(slug, term.allRecipes);
@@ -400,6 +407,7 @@ export function TermPageBody({
           recipeCount={term.recipeCount}
           shownCount={recipes.length}
           searchHref={`/search?q=${query}`}
+          selectable={signedIn}
           grid={<RecipeList recipes={cards} meta={cardTime} />}
         />
       ) : (
@@ -549,10 +557,13 @@ export function RootTermBody({
   term,
   terms,
   actions,
+  signedIn = false,
 }: {
   term: TermPageData;
   terms?: FacetTerm[];
   actions?: ReactNode;
+  /** Signed in: Select (71d) shows. */
+  signedIn?: boolean;
 }) {
   const model = buildFacetModel(
     terms ??
@@ -680,6 +691,9 @@ export function RootTermBody({
                   href={`/make?q=${query}`}
                   className="flex-1 sm:flex-none"
                 />
+              )}
+              {signedIn && term.recipes.length > 0 && (
+                <SelectLink searchHref={`/search?q=${query}`} />
               )}
             </>
           }

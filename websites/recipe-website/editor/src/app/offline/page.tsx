@@ -21,6 +21,7 @@ export const metadata = {
 const KEPT = [
   { href: "/shopping", name: "Shopping list" },
   { href: "/bookmarks", name: "Saved recipes" },
+  { href: "/search", name: "Search" },
   { href: "/", name: "Home" },
 ];
 
@@ -35,8 +36,8 @@ export default function OfflinePage() {
         >
           <p>
             This page isn&apos;t kept on this device. The home page, Saved, the
-            shopping list and the recipes you opened recently are, as you last
-            saw them, until you sign out.
+            shopping list, search and the recipes you opened recently are, as
+            you last saw them, until you sign out.
           </p>
           <ul className="flex flex-wrap gap-4">
             {KEPT.map(({ href, name }) => (

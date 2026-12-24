@@ -1,5 +1,3 @@
-"use server";
-
 import { execa } from "execa";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { unstable_noStore } from "next/cache";
@@ -15,10 +13,11 @@ export type StreamActionResult = string | ReadableStream<Uint8Array>;
  * Run one of the export app's package scripts and stream its output back.
  *
  * This replaces the deleted `(editor)/build` and `(editor)/deploy` route
- * handlers. A server action rather than a route because the route form had no
- * auth at all — it was a GET endpoint that spawned a build.
+ * handlers, which had no auth at all. Not a server action itself: a
+ * `"use server"` export is a public POST, and would take the command and the
+ * environment from whoever sent it. Only server code (`buildExport`) calls it.
  */
-export async function commandAction(
+export async function runCommand(
   command: string,
   extraEnv?: Record<string, string>,
 ): Promise<StreamActionResult> {

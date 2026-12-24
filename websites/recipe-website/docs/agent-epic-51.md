@@ -95,7 +95,7 @@ Plan page and mock-up: https://claude.ai/artifact/V9LtB7eAeAf7DLaoQWpcLD.
   conservative, reversible option and goes under **Roger to confirm**.
 - **D11 — Never a real model in tests or CI.** Real-model runs go through
   the orchestrator, on a scratch clone of the content, with GPU etiquette
-  (VRAM under 2 GB, the transcription job paused).
+  (VRAM under 2 GB, nothing else running on it).
 
 ## Roadmap
 

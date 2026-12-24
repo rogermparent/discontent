@@ -66,19 +66,23 @@ function pageState(): Record<string, unknown> {
 }
 
 /**
- * The selection, in page state and the URL hash (`#select=a,b`). Until the
- * first change the hash is the state (so a reload restores it, with no
- * setState in an effect); from then on page state leads and is written back
- * with `replaceState` (no history entry per tick). Leaving the page drops it
- * with the component.
+ * The selection, in page state and the URL hash (`#select=a,b`). A hash the
+ * page opens on (a reload, a term page's Select) is taken over as page state,
+ * which leads from then on and is written back with `replaceState` (no
+ * history entry per tick). Leaving the page drops it with the component.
+ *
+ * `query` (71d): a new search keeps the picks, so the hash is written again
+ * with it. ⌘K's "All N results" opens `/search?q=…` over this very page, and
+ * a reload after that would otherwise lose them.
  */
-export function useSelectionState(enabled: boolean) {
+export function useSelectionState(enabled: boolean, query: string) {
   const hash = useSyncExternalStore(noSubscription, readHash, serverHash);
   const [own, setOwn] = useState<SelectHash>();
   const fromHash = useMemo(
     () => (enabled ? parseSelectHash(hash) : OFF),
     [enabled, hash],
   );
+  if (own === undefined && fromHash.active) setOwn(fromHash);
   const state = own ?? fromHash;
 
   useEffect(() => {
@@ -93,7 +97,7 @@ export function useSelectionState(enabled: boolean) {
        */
       history.replaceState(pageState(), "", url.toString());
     }
-  }, [enabled, own]);
+  }, [enabled, own, query]);
 
   const setState = useCallback(
     (next: (current: SelectHash) => SelectHash) =>
