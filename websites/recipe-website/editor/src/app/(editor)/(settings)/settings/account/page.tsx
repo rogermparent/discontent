@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Monitor, Smartphone, LogOut } from "lucide-react";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
@@ -12,7 +13,6 @@ import {
 import { auth, listOwnSessions, redirectToLogin } from "@/auth";
 import { signOutEverywhereAction } from "@/app/authActions";
 import { SignOutForm } from "@/app/SignOutForm";
-import { readSettings } from "@/settings";
 import { When } from "@/curator/time";
 import {
   deviceName,
@@ -23,6 +23,7 @@ import {
 import { listTokens } from "recipe-editor/controller/account/tokens";
 import { signOutSessionAction } from "recipe-editor/controller/actions/account";
 import { ApiTokens } from "./ApiTokens";
+import { otherEditorName } from "./otherEditor";
 
 export const dynamic = "force-dynamic";
 
@@ -36,28 +37,30 @@ export const metadata = { title: "Account & devices" };
  * Sessions are per editor (47e De8, De13) and the page says so: the
  * workstation and the Pi keep their own sign-ins, while users and tokens
  * live in the synced content and so reach both.
+ *
+ * 71h: Change password (canvas B's link) is a page of its own, which comes
+ * back here with `?password=` saying what it did.
  */
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const owner = await auth();
   if (!owner) {
     return redirectToLogin(`/settings/account`);
   }
   const mirror = isMirror();
-  const [listed, tokens, settings] = await Promise.all([
+  const [listed, tokens, otherEditor, { password }] = await Promise.all([
     listOwnSessions(),
     listTokens(getContentDirectory(), owner.user.email),
-    mirror ? Promise.resolve(null) : readSettings(),
+    otherEditorName(),
+    searchParams,
   ]);
   const workstation = getWorkstationName();
-  const mirrors = settings?.mirrors ?? [];
   const thisEditor = mirror
     ? `This editor — a mirror of ${workstation} —`
     : "This editor — the workstation —";
-  const otherEditor = mirror
-    ? `${workstation}'s editor`
-    : mirrors.length > 0
-      ? `${mirrors.join(" and ")}'s editor`
-      : "a mirror's editor";
   const sessions = orderSessions(listed?.sessions ?? [], listed?.currentId);
   const count = sessions.length;
 
@@ -71,13 +74,37 @@ export default async function AccountPage() {
           <h1 className="font-display text-3xl font-bold tracking-tight">
             Account &amp; devices
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Signed in as{" "}
-            <span className="font-mono text-foreground">
-              {owner.user.email}
-            </span>
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <p className="text-sm text-muted-foreground">
+              Signed in as{" "}
+              <span className="font-mono text-foreground">
+                {owner.user.email}
+              </span>
+            </p>
+            <Link
+              href="/settings/account/password"
+              className="inline-flex min-h-6 items-center text-sm font-medium underline underline-offset-2"
+            >
+              Change password
+            </Link>
+          </div>
         </header>
+
+        {password === "changed" && (
+          <p role="status" className="border-l-2 border-primary pl-3 text-sm">
+            Password changed. This device stays signed in, and any other on this
+            editor was signed out.
+          </p>
+        )}
+        {password === "changed-devices-left" && (
+          <p
+            role="status"
+            className="border-l-2 border-destructive pl-3 text-sm"
+          >
+            Password changed, but the other devices couldn&apos;t be signed out.
+            Sign them out below.
+          </p>
+        )}
 
         <section
           aria-labelledby="account-sessions"
