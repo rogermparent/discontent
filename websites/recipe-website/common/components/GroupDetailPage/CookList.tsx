@@ -53,7 +53,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** The recipe page with its cook view open, at the row's scale (and 65k pick). */
-function cookViewHref(
+export function cookViewHref(
   slug: string,
   scale?: string,
   variation?: string,

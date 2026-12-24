@@ -13,6 +13,7 @@ import { walkGroupRecipes } from "../../util/groupShoppingWalk";
 import { isDrinkRecipe } from "../../util/drinkCount";
 import { readPlanTimes } from "../../util/planTimes";
 import { readPrepSteps } from "../../util/prepSteps";
+import { clockTimerKeys, readClockSteps } from "../../util/dinnerSteps";
 import {
   readVariations,
   recipeOnPath,
@@ -76,6 +77,8 @@ export function planRecipeView(
   stored: Recipe,
   /** 65k: a row's picks — its option's times, yield and lines. */
   picks?: Picks,
+  /** With its steps for "Eat at": more to send, so only where it is shown. */
+  clock = false,
 ): PlanRecipeView {
   const recipe = recipeOnPath(stored, picks);
   /* The total the recipe page shows (46f, Df1): prep + cook when the
@@ -95,6 +98,9 @@ export function planRecipeView(
     drink: isDrinkRecipe(recipe),
     times: readPlanTimes(recipe),
     ...(prep.length > 0 ? { prep } : {}),
+    ...(clock
+      ? { clock: readClockSteps(recipe, clockTimerKeys(stored, picks)) }
+      : {}),
   };
 }
 
@@ -225,7 +231,12 @@ export async function readPlanPage(
             : undefined;
           return {
             item,
-            recipe: planRecipeView(item.recipe, recipe, item.variation?.picks),
+            recipe: planRecipeView(
+              item.recipe,
+              recipe,
+              item.variation?.picks,
+              group.kind === "meal-plan",
+            ),
             ...(variation ? { variation } : {}),
           };
         },

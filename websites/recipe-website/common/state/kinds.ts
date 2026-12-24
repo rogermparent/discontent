@@ -62,6 +62,54 @@ export const planStarted = defineState<string[]>({
       : undefined,
 });
 
+/** A meal on the clock ("Eat at", `dinnerClock.ts`). */
+export interface DinnerPlan {
+  /** Minutes past midnight of the day it is eaten; past 1440 when it slid. */
+  at: number;
+  /** By row: minutes after the meal starts (negative: before), or left out. */
+  shifts?: Record<string, number | "out">;
+  /** Rows whose make-ahead waits are done on the day after all. */
+  today?: string[];
+  /** By `stepKey`: when it was started, and when it was due (ms). */
+  started?: Record<string, { at: number; due: number }>;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** By plan slug, `~` and the meal where the plan has several. */
+export const dinnerPlan = defineState<DinnerPlan>({
+  name: "dinner-clock",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { at, shifts, today, started } = (value ?? {}) as Partial<DinnerPlan>;
+    return typeof at === "number" &&
+      Number.isFinite(at) &&
+      (shifts === undefined ||
+        (isRecord(shifts) &&
+          Object.values(shifts).every(
+            (each) => typeof each === "number" || each === "out",
+          ))) &&
+      (today === undefined || Array.isArray(today)) &&
+      (started === undefined ||
+        (isRecord(started) &&
+          Object.values(started).every(
+            (each) =>
+              isRecord(each) &&
+              typeof each.at === "number" &&
+              typeof each.due === "number",
+          )))
+      ? {
+          at,
+          ...(shifts ? { shifts } : {}),
+          ...(today ? { today } : {}),
+          ...(started ? { started } : {}),
+        }
+      : undefined;
+  },
+});
+
 /** A form's unsaved work (70d), as `draftKeeper.ts` writes it. */
 export interface Draft {
   /** When it was last typed in. */

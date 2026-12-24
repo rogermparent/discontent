@@ -5,6 +5,8 @@ import { hasRunSheet } from "../../util/planSheet";
 import { isLeftoverRow } from "../../util/planDayItems";
 import { StartToday } from "../PlanPrep";
 import { CookList } from "./CookList";
+import { DinnerClockList, DinnerClockPanel } from "./DinnerClock";
+import { useDinnerClock } from "./dinnerClockState";
 import { PlanDays } from "./PlanDays";
 import { PlanHead } from "./PlanHead";
 import { PlanList } from "./PlanList";
@@ -12,6 +14,7 @@ import {
   MakeAheadPanel,
   ShelfPanel,
   ShoppingPanel,
+  panelClass,
   useMakeAhead,
   usePlanShelf,
 } from "./PlanRail";
@@ -61,6 +64,7 @@ export function PlanPage({
   const shelf = usePlanShelf(data.slug, second);
   const makeAhead = useMakeAhead(data.rows);
   const prep = usePlanPrep(data, serverDay);
+  const clock = useDinnerClock(cooking);
   return (
     <div
       className="flex flex-col gap-6 pt-4 pb-8 sm:pt-7 sm:pb-12"
@@ -94,6 +98,13 @@ export function PlanPage({
             aria-label="What this plan needs"
             className="flex max-w-full min-w-0 flex-[1_1_340px] flex-col gap-4 lg:max-w-[360px]"
           >
+            {clock && (
+              <DinnerClockPanel
+                clock={clock}
+                onOpen={() => setMode("cook")}
+                className={panelClass}
+              />
+            )}
             {editor ? (
               <ShoppingPanel slug={data.slug} editor={editor} />
             ) : (
@@ -117,7 +128,8 @@ export function PlanPage({
           onMode={setMode}
         />
       ) : (
-        <div className="w-full max-w-xl">
+        <div className="flex w-full max-w-xl flex-col gap-6">
+          {clock && <DinnerClockList clock={clock} />}
           <CookList
             slug={data.slug}
             rows={cooking.rows}

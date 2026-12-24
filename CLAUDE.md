@@ -735,6 +735,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
+  one list of every dish's steps counted back from the meal, what happens when
+  it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.

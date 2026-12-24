@@ -217,10 +217,10 @@ const VERBS: Array<[PrepKind, RegExp]> = [
 ];
 
 /** Keeping what is already made, warming it again, or a thaw (`readThaws`). */
-const STORAGE_RE =
+export const STORAGE_RE =
   /\b(?:leftovers?|stor(?:e[sd]?|ing|age)|reheat\w*|thaw\w*|defrost\w*|(?:baked|cooled)\s+(?:cookies|cake|bread)|will\s+(?:keep|last|stay)|stays?\s+(?:good|fresh)|keeps?\s+(?:well|fresh|in|for))\b/i;
 /** A tip for somebody working ahead, not part of the recipe as written. */
-const TIP_RE =
+export const TIP_RE =
   /\b(?:make[- ]ahead|do\s+ahead|ahead\s+of\s+time|optional(?:ly)?|may\s+take)\b|^\W*(?:if|or)\b/i;
 /** Where a wait's own words end and something else's begin. */
 const OTHER_RE = /;|\b(?:bake|needs?|icing|glaze)\b/i;
