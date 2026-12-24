@@ -1,6 +1,6 @@
 import {
+  generateExportTagMetadata,
   generateExportTagStaticParams,
-  generateTagMetadata,
   tagRoute,
 } from "recipe-website-common/components/TagPage/routes";
 
@@ -13,5 +13,5 @@ import {
  */
 export default tagRoute;
 
-export const generateMetadata = generateTagMetadata;
+export const generateMetadata = generateExportTagMetadata;
 export const generateStaticParams = generateExportTagStaticParams;
