@@ -25,8 +25,6 @@ import {
   type PaletteAction,
 } from "../CommandPalette/actionSlot";
 import { appShell } from "../../shell/appShell";
-import { APP_WINDOW } from "../../shell/capture";
-import { installAutoscroll } from "../../autoscroll/autoscroll";
 import { tabName, useDesktop, useShell } from "./useShell";
 
 /**
@@ -58,14 +56,6 @@ export function AppShell({ session }: { session: string | null }) {
   useEffect(() => {
     appShell()?.setSession(session);
   }, [session]);
-  /* 70j: the middle button scrolls, in the app's own window. */
-  useEffect(
-    () =>
-      installAutoscroll(window, {
-        enabled: () => document.documentElement.hasAttribute(APP_WINDOW),
-      }),
-    [],
-  );
   /* Before paint, and after Next has scrolled: this is rendered below the
    * page. A page come back to is where it was from its first frame. */
   useLayoutEffect(() => {

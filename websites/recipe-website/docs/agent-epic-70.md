@@ -917,7 +917,7 @@ containers we know about".
 
 ### What was built
 
-- `common/autoscroll/`, started by `AppShell` on both sites: press the middle
+- `common/autoscroll/`, started by `ShellProvider` on both sites: press the middle
   button on open ground, move away, and what is under the press scrolls, faster
   the farther you go. Let go in place and it runs until a press, a key or the
   wheel; press, drag and let go, and it ends as you do.
