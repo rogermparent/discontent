@@ -114,6 +114,22 @@ the editor is off, as on any kept copy (64c). Drafts stay on the device (70d).
 
 No `indexVersion` change, so no reindex.
 
+### When the public site's address changes
+
+The site may answer at its `pages.dev` address first and at its own domain
+later. Nothing in the app names either. At the switch:
+
+1. Attach the domain ([deploy-export.md](deploy-export.md)) and see it answer.
+2. Change Settings › Export › Site address.
+3. Build and Deploy again: shared links' pictures and the sitemap carry the
+   address baked in.
+4. Open the app once at home on each device. The page tells its worker the new
+   address; until then that device reads the old one.
+
+Leave the `pages.dev` address answering, without a redirect: it serves the
+same site, so links already shared and devices not opened at home yet keep
+working.
+
 ### Not done
 
 - Adding to the shopping list, a plan or Saved groups from a recipe opened

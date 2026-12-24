@@ -531,6 +531,20 @@ describe("what the public site is told (72a)", () => {
     }
   });
 
+  it("goes to a changed address, once the editor has said it", async () => {
+    const w = await home();
+    /* The site moved: from its first address to its own domain. */
+    await w.message({ type: "site", address: "https://first.example" });
+    await w.message({ type: "site", address: `${SITE}/` });
+    w.editor.state = "refuses";
+    w.site.asOf = Date.now();
+    expect(await w.message({ type: "ask-site" })).toEqual({ state: "newer" });
+    expect(Object.keys((await w.kept()).recipes)).toContain("cake");
+    expect(w.asked.some(({ url }) => url.includes("first.example"))).toBe(
+      false,
+    );
+  });
+
   it("is nothing at home, and nothing with no address set", async () => {
     const w = await home();
     await w.get("/recipe/soup");
