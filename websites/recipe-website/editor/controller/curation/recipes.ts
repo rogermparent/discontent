@@ -27,6 +27,7 @@ import type {
   UploadSpec,
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
 import { claimSlug } from "@discontent/cms/content/formerSlugWrite";
 import { exists } from "fs-extra";
@@ -65,6 +66,7 @@ import {
 } from "./context";
 import { readTagResolver } from "./tagResolver";
 import { seatTags } from "../tagWrite";
+import { sameJson } from "../sync/conflictMerge";
 import { relinkedOf, type Relinked } from "../renameFollow";
 import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
@@ -683,6 +685,28 @@ export async function createRecipe(
   };
 }
 
+async function requireRecipe(
+  ctx: CurationContext,
+  slug: string,
+): Promise<Recipe> {
+  const recipe = await readContentFileOrNull<
+    Recipe,
+    RecipeEntryValue,
+    RecipeEntryKey
+  >({
+    config: recipeContentConfig,
+    slug,
+    contentDirectory: ctx.contentDirectory,
+  });
+  if (!recipe) throw new NotFoundError(`No recipe at slug "${slug}"`, slug);
+  return recipe;
+}
+
+/** What `updateLabel`'s answer rests on, of the stored record. */
+function labelFacts({ name, source, nutrition }: Recipe) {
+  return { name, source, nutrition };
+}
+
 export async function updateRecipe(
   ctx: CurationContext,
   currentSlug: string,
@@ -695,18 +719,50 @@ export async function updateRecipe(
   } = {},
 ): Promise<RecipeWriteResult> {
   const patch = parseInput(RecipePatchSchema, rawPatch);
-  const current = await readContentFileOrNull<
-    Recipe,
-    RecipeEntryValue,
-    RecipeEntryKey
-  >({
-    config: recipeContentConfig,
-    slug: currentSlug,
-    contentDirectory: ctx.contentDirectory,
-  });
-  if (!current) {
-    throw new NotFoundError(`No recipe at slug "${currentSlug}"`, currentSlug);
-  }
+  /*
+   * The network first, never under the write lock: a sent label's page and
+   * the picture. Then the lock, and the record read again inside it: the wait
+   * for the lock can be long (a big rename or a pull holds it), and a patch
+   * laid over the record as it was before would undo whatever landed
+   * meanwhile — a link or a tag a rename had just rewritten.
+   */
+  const before = await requireRecipe(ctx, currentSlug);
+  const label = await updateLabel(ctx, currentSlug, before, patch);
+  const image = patch.imageImportUrl
+    ? await fetchImageFilePaced(patch.imageImportUrl)
+    : undefined;
+  return withWriteLock(
+    ctx.contentDirectory,
+    `update recipe ${currentSlug}`,
+    () =>
+      updateRecipeLocked(ctx, currentSlug, patch, {
+        before,
+        label,
+        image,
+        reuseFormerSlug,
+      }),
+  );
+}
+
+/** `updateRecipe`'s read, build and write, in one lock scope. */
+async function updateRecipeLocked(
+  ctx: CurationContext,
+  currentSlug: string,
+  patch: RecipePatch,
+  {
+    before,
+    label: labelBefore,
+    image,
+    reuseFormerSlug,
+  }: {
+    /** The record the label was worked out for, before the lock. */
+    before: Recipe;
+    label: PageNutrition | null | undefined;
+    image: File | undefined;
+    reuseFormerSlug?: boolean;
+  },
+): Promise<RecipeWriteResult> {
+  const current = await requireRecipe(ctx, currentSlug);
 
   /*
    * A rename is explicit: a patch that only retitles a recipe must not move
@@ -737,9 +793,12 @@ export async function updateRecipe(
 
   const date = patch.date ?? current.date ?? Date.now();
   /* 59b: a sent label is the source page's, read again — or refused; a
-   * patch that moves the recipe off its page drops the old page's. The
-   * page is read here, before the write lock is taken. */
-  const label = await updateLabel(ctx, currentSlug, current, patch);
+   * patch that moves the recipe off its page drops the old page's. Worked
+   * out before the lock (the page is read there), and again only when the
+   * record's name, source or label is another by now. */
+  const label = sameJson(labelFacts(before), labelFacts(current))
+    ? labelBefore
+    : await updateLabel(ctx, currentSlug, current, patch);
   /* Slug refs: names become term slugs; a new one gets its record in this
    * write's commit. */
   const tags = await seatTags(ctx, patch.tags);
@@ -748,6 +807,7 @@ export async function updateRecipe(
     {
       date,
       current,
+      ...(image ? { fetchImage: async () => image } : {}),
       ...(label !== undefined ? { pageNutrition: label } : {}),
     },
   );
@@ -835,6 +895,19 @@ export async function setPageLabel(
   if (!checked) {
     throw new ValidationError(`No label to store on "${slug}".`);
   }
+  /* Read, checked and written in one lock scope: the label is laid on the
+   * record as it is, never on one another write has since replaced. */
+  return withWriteLock(ctx.contentDirectory, `page label ${slug}`, () =>
+    setPageLabelLocked(ctx, slug, checked, { sourceUrl, name }),
+  );
+}
+
+async function setPageLabelLocked(
+  ctx: CurationContext,
+  slug: string,
+  checked: PageNutrition,
+  { sourceUrl, name }: { sourceUrl: string; name: string | undefined },
+): Promise<SetPageLabelOutcome> {
   const current = await readContentFileOrNull<
     Recipe,
     RecipeEntryValue,

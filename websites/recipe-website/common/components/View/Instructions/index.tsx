@@ -35,6 +35,7 @@ import type { StepLines } from "../../../util/stepIngredients";
 import { stepId } from "./stepId";
 import { StepText } from "../Timers";
 import { stepPlainText } from "../../../util/stepPlainText";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { linkNoteRefs } from "../../../util/recipeNotes";
 
 /** How many notes the recipe has (47j): a step's "(Note 2)" links to one. */
@@ -199,7 +200,7 @@ function GroupItem({
             >
               makes{" "}
               <StyledMarkdown forceInline className="" components={yieldParts}>
-                {optionYield}
+                {joinSplitNumbers(optionYield)}
               </StyledMarkdown>
             </span>
           )}

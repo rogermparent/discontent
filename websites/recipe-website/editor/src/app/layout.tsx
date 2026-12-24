@@ -18,10 +18,10 @@ import { ThemeColorSync } from "recipe-website-common/components/AppLayout/Theme
 import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
-import { AppShell } from "@/pwa/AppShell";
-import { ShellProvider } from "@/pwa/ShellProvider";
+import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "@/pwa/shell";
+import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
-import { resumePrePaintScript } from "@/pwa/shell/session";
+import { resumePrePaintScript } from "recipe-website-common/shell/session";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
@@ -96,9 +96,14 @@ export default async function RootLayout({
       /* 65f: the curator in the masthead, phone included — when its page
        * exists (`curatorSetup`, the page's own rule; else a 404). */
       ownerAction={curator ? <CuratorNavLink /> : undefined}
+      phoneTabs={<PhoneTabs />}
     >
+      {/* 70e: the installed app's tabs, right under the masthead; its room
+          is there from the first paint. Nothing in a browser tab. */}
+      <script dangerouslySetInnerHTML={{ __html: appWindowPrePaintScript() }} />
+      <TabStrip />
       {/* 70c: opened from the icon with a page to go back to, the start page
-          isn't shown on the way (`globals.css`, `data-resuming`). */}
+          isn't shown on the way (`shell.css`, `data-resuming`). */}
       <script
         dangerouslySetInnerHTML={{
           __html: resumePrePaintScript(SHELL_NAME, START_URL),
@@ -144,7 +149,7 @@ export default async function RootLayout({
           allowLoopback={!!process.env.TEST_MODE}
         />
       </Suspense>
-      {/* 70b: the installed app's one window and its open pages; here, above
+      {/* 70b: the installed app's one window and its tabs; here, above
           every route, since a refresh drops what a page holds (the epic
           70 doc's Router traps). Nothing in a browser tab. */}
       <Suspense fallback={null}>

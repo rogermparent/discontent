@@ -1,4 +1,5 @@
 import type { ContentFormState } from "recipe-website-common/controller/formState";
+import type { Group } from "recipe-website-common/controller/types";
 
 export interface GroupFormErrors extends Record<string, string[] | undefined> {
   name?: string[];
@@ -15,4 +16,9 @@ export interface GroupFormErrors extends Record<string, string[] | undefined> {
   items?: string[];
 }
 
-export type GroupFormState = ContentFormState<GroupFormErrors>;
+/** The values a refused save hands back, as the form parsed them. */
+export type GroupFormData = Partial<
+  Pick<Group, "name" | "kind" | "description" | "date" | "tags" | "items">
+> & { slug?: string };
+
+export type GroupFormState = ContentFormState<GroupFormErrors, GroupFormData>;

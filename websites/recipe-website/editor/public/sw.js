@@ -23,6 +23,7 @@
  *   copy carries when it was kept (`x-kept-at`) and when that session ends
  *   (`x-kept-until`): past that it is never served (D8: a sign-out
  *   elsewhere can't reach an offline device sooner).
+ *   An editor that says nothing at all for SLOW_MS counts as a failed fetch.
  * - The shell, per build (`shell-<build>`): `/offline`, shown offline for
  *   every page not kept, with its static files. Install fails without it, so
  *   the worker before stays in charge; an older build's shell is deleted
@@ -94,6 +95,10 @@ const PAGE_LIMIT = 60;
 const STATIC_LIMIT = 600;
 /** "keep" fetches no page whose copy is younger than this (the Pi renders twice otherwise). */
 const KEEP_FRESH_MS = 5 * 60 * 1000;
+/** With nothing back from the editor after this, a kept page's copy is shown. */
+const SLOW_MS = 4_000;
+/** The same for any other page (and a Reload): then the offline page. */
+const UNREACHABLE_MS = 30_000;
 const KEPT_AT = "x-kept-at";
 const KEPT_UNTIL = "x-kept-until";
 
@@ -357,35 +362,69 @@ function rememberServed(clientId, hit) {
   }
 }
 
+/** How a navigation's fetch stands after `ms`: `{response}`, `{failed}` or `{late}`. */
+function answerWithin(answered, ms) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ late: true }), ms);
+  });
+  return Promise.race([
+    answered.then(
+      (response) => ({ response }),
+      () => ({ failed: true }),
+    ),
+    late,
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** A person pressed Reload: they asked for the editor's page, not the copy. */
+function isReload(request) {
+  return request.cache === "reload" || request.cache === "no-cache";
+}
+
 /**
- * A navigation: the network's answer whenever there is one. Only when the
- * fetch itself fails (no network, the editor unreachable) a kept copy of a
- * kept page, else the offline page.
+ * A navigation: the network's answer whenever there is one in time. When the
+ * fetch fails (no network, the editor unreachable), or nothing at all has come
+ * back after SLOW_MS, a kept copy of a kept page; else the offline page, after
+ * UNREACHABLE_MS of silence. Away from home, a phone network can drop what is
+ * sent to the editor's private address instead of refusing it, and the browser
+ * alone waits minutes. A page that has begun to answer is never cut off, and an
+ * answer that comes late still renews the kept copy.
  */
 async function navigate(event, kind) {
   const url = new URL(event.request.url);
   const gen = generation;
-  let response;
-  try {
-    response = await fetch(event.request);
-  } catch {
+  const answered = fetch(event.request).then((response) => {
     if (kind === "page") {
-      const hit = await keptPage(url).catch(() => null);
-      if (hit) {
-        rememberServed(event.resultingClientId, hit);
-        return hit;
+      if (keepable(response)) {
+        event.waitUntil(keepPage(url, response.clone(), gen));
+      } else if (gone(response)) {
+        event.waitUntil(dropPage(url));
       }
     }
-    return offlinePage();
-  }
+    return response;
+  });
+  event.waitUntil(answered.catch(() => {}));
+  const started = Date.now();
+  let answer = await answerWithin(
+    answered,
+    kind === "page" && !isReload(event.request) ? SLOW_MS : UNREACHABLE_MS,
+  );
+  if (answer.response) return answer.response;
   if (kind === "page") {
-    if (keepable(response)) {
-      event.waitUntil(keepPage(url, response.clone(), gen));
-    } else if (gone(response)) {
-      event.waitUntil(dropPage(url));
+    const hit = await keptPage(url).catch(() => null);
+    if (hit) {
+      rememberServed(event.resultingClientId, hit);
+      return hit;
     }
   }
-  return response;
+  if (answer.late) {
+    answer = await answerWithin(
+      answered,
+      Math.max(0, UNREACHABLE_MS - (Date.now() - started)),
+    );
+  }
+  return answer.response || offlinePage();
 }
 
 /** "keep": a kept page reached by a soft navigation, fetched as a page. */

@@ -322,6 +322,8 @@ export interface RecipeFormRailProps {
    * With it, or with any change counted, Cancel asks before discarding.
    */
   askBeforeCancel?: boolean;
+  /** Discard was pressed there: the draft goes too (70d). */
+  onDiscard?: () => void;
   /** A roundup run holds Create (35r). */
   busy?: boolean;
   /** The server's answer to the last save (a slug conflict, a bad field). */
@@ -370,6 +372,7 @@ export function RecipeFormRail(props: RecipeFormRailProps) {
     saveLabel,
     cancelHref,
     askBeforeCancel = false,
+    onDiscard,
     busy,
     message,
     overwrite,
@@ -488,7 +491,8 @@ export function RecipeFormRail(props: RecipeFormRailProps) {
   );
   const cancelClass = cn(buttonVariants({ variant: "ghost" }), "h-11 lg:h-9");
   /* 46h (43e1-28): a new recipe with anything typed or imported asks first;
-   * an untouched one, and the edit page, still just go. */
+   * an untouched one, and the edit page, still just go. What was typed on the
+   * edit page is kept as a draft (70d). */
   const cancel =
     mode === "create" && (changes > 0 || askBeforeCancel) ? (
       <AlertDialog>
@@ -511,6 +515,7 @@ export function RecipeFormRail(props: RecipeFormRailProps) {
               <Link
                 href={cancelHref}
                 className={buttonVariants({ variant: "destructive" })}
+                onClick={onDiscard}
               >
                 Discard
               </Link>

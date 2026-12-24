@@ -30,9 +30,10 @@ import { revalidatePath } from "next/cache";
 import { join } from "node:path";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
-import type {
-  RecipeFormData,
-  RecipeFormState,
+import {
+  SAVE_AS_FIELD,
+  type RecipeFormData,
+  type RecipeFormState,
 } from "recipe-website-common/controller/formState";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
@@ -501,6 +502,33 @@ export const overwriteUpdateRecipe = reportImageImportErrors(
   recipeActions.overwriteUpdate,
 );
 export const deleteRecipe = recipeActions.delete;
+
+/**
+ * The edit form's one action, so every answer lands in one state: Save, and
+ * the two saves a refusal can offer (the `SAVE_AS_FIELD` its button sets) —
+ * Overwrite, for a slug that is taken, and a new recipe, for one deleted
+ * since the form was opened.
+ */
+export async function saveRecipe(
+  currentDate: number,
+  currentSlug: string,
+  prevState: RecipeFormState | null,
+  formData: FormData,
+): Promise<RecipeFormState> {
+  switch (formData.get(SAVE_AS_FIELD)) {
+    case "overwrite":
+      return overwriteUpdateRecipe(
+        currentDate,
+        currentSlug,
+        prevState,
+        formData,
+      );
+    case "new":
+      return createRecipe(prevState, formData);
+    default:
+      return updateRecipe(currentDate, currentSlug, prevState, formData);
+  }
+}
 
 const remoteSchema = z.object({
   remoteName: z.string().min(1, "Remote Name is required"),
