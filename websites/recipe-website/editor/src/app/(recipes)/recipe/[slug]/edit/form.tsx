@@ -30,7 +30,18 @@ import {
   type PictureInputs,
 } from "recipe-website-common/components/Form/pictureCarry";
 import { Recipe } from "recipe-website-common/controller/types";
-import { RecipeFormState } from "recipe-website-common/controller/formState";
+import {
+  SAVE_AS_FIELD,
+  type RecipeFormState,
+} from "recipe-website-common/controller/formState";
+import { BASE_VERSION_FIELD } from "@discontent/cms/forms/formState";
+import { ChangedSinceOpened } from "recipe-website-common/components/Form/ChangedSinceOpened";
+import {
+  changedPictures,
+  RECIPE_MERGE_FIELDS,
+} from "recipe-website-common/components/Form/recipeMerge";
+import type { MergeSide } from "recipe-website-common/util/threeWayMerge";
+import { useStore } from "@tanstack/react-form";
 import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
 import { suggestChoices } from "recipe-website-common/util/suggestChoices";
 import { usesOffers } from "recipe-website-common/util/usesSuggestions";
@@ -41,10 +52,7 @@ import {
   fillGaps,
 } from "recipe-editor/controller/curation/fillGaps";
 import type { FillResult } from "recipe-editor/controller/curation/fillRecipe";
-import {
-  updateRecipe,
-  overwriteUpdateRecipe,
-} from "../../../../../../controller/actions";
+import { saveRecipe } from "../../../../../../controller/actions";
 import FillFromSource, { type FillOutcome } from "./FillFromSource";
 import AddGroups from "../../../new-recipe/AddGroups";
 import ReadyToCook from "../../../new-recipe/ReadyToCook";
@@ -146,6 +154,70 @@ function ValuesProbe({
   return null;
 }
 
+/**
+ * The picture and video inputs as they were at the last Save, for the form a
+ * refused save mounts afresh: they are not in the values the server hands
+ * back, and a file can't be typed again.
+ */
+function useSentPictures(stored: Recipe) {
+  const [sent, setSent] = useState<PictureInputs>();
+  useEffect(() => {
+    const onSubmit = (event: Event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || form.id !== "recipe-form") {
+        return;
+      }
+      const inputs = readPictureInputs(form);
+      setSent(pictureCarry(inputs, pictureTouched(inputs, stored)));
+    };
+    /* On the document: the form is another element after each remount. */
+    document.addEventListener("submit", onSubmit, true);
+    return () => document.removeEventListener("submit", onSubmit, true);
+  }, [stored]);
+  return sent;
+}
+
+/** What the form was opened on: the stored recipe, where it is, its version. */
+interface Opened {
+  recipe: Recipe;
+  slug: string;
+  version: string;
+}
+
+/** `ChangedSinceOpened` over the form's live values. */
+function RecipeChanged({
+  opened,
+  now,
+  onMerge,
+}: {
+  opened: Opened;
+  now: Opened;
+  onMerge(values: RecipeFormValues, kept: "both" | MergeSide): void;
+}) {
+  const form = useRecipeForm();
+  const mine = useStore(form.store, (state) => state.values);
+  const pictures = changedPictures(opened.recipe, now.recipe);
+  return (
+    <ChangedSinceOpened
+      noun="recipe"
+      fields={RECIPE_MERGE_FIELDS}
+      base={recipeToFormValues(opened.recipe, opened.slug)}
+      mine={mine}
+      theirs={recipeToFormValues(now.recipe, now.slug)}
+      notes={
+        pictures.length
+          ? [
+              `Its ${pictures.join(" and ")} changed too. The newer ${
+                pictures.length > 1 ? "ones stay" : "one stays"
+              } unless you set your own below.`,
+            ]
+          : []
+      }
+      onMerge={onMerge}
+    />
+  );
+}
+
 /** The form's values as a recipe, over the stored one (its picture, video…). */
 function valuesAsRecipe(
   stored: Partial<ImportedRecipe>,
@@ -181,9 +253,10 @@ function valuesAsRecipe(
  * until Save writes them or Undo puts the stored recipe back.
  */
 export default function EditRecipeForm({
-  recipe,
-  slug,
-  defaultImage,
+  recipe: openedRecipe,
+  slug: openedSlug,
+  version: openedVersion,
+  defaultImage: openedImage,
   tagPicker,
   fillSource,
   llmModel,
@@ -198,6 +271,8 @@ export default function EditRecipeForm({
 }: {
   slug: string;
   recipe: Recipe;
+  /** `contentVersion` of `recipe`: Save is refused over any other. */
+  version: string;
   defaultImage?: StaticImageProps | undefined;
   /** The tag picker's vocabulary and counts (43e2). */
   tagPicker?: TagPickerData;
@@ -232,6 +307,24 @@ export default function EditRecipeForm({
     unavailable?: string;
   };
 }) {
+  /*
+   * What the form's edits are over: the recipe the page loaded, until a merge
+   * with a newer version puts that one in its place — for what counts as a
+   * change, what Undo goes back to, and the version Save sends. State, not
+   * the props: a refresh hands this form newer props and never newer inputs,
+   * and a newer version beside old inputs is the overwrite Save must refuse.
+   */
+  const [opened, setOpened] = useState<Opened>({
+    recipe: openedRecipe,
+    slug: openedSlug,
+    version: openedVersion,
+  });
+  const { recipe, slug, version } = opened;
+  /* The page made this for the picture it loaded; another has none here. */
+  const defaultImage =
+    recipe.image === openedRecipe.image && slug === openedSlug
+      ? openedImage
+      : undefined;
   /* 46f: the Steps section's model action, bound to this recipe. */
   const modelChoices = useMemo<ModelChoices>(
     () => ({
@@ -276,10 +369,16 @@ export default function EditRecipeForm({
   );
   const { date } = recipe;
   const initialState = { message: "", errors: {} } as RecipeFormState;
-  const updateThisRecipe = updateRecipe.bind(null, date, slug);
-  const [state, dispatch] = useActionState(updateThisRecipe, initialState);
-  const overwriteThisRecipe = overwriteUpdateRecipe.bind(null, date, slug);
-  const [, overwriteDispatch] = useActionState(overwriteThisRecipe, null);
+  const [state, dispatch] = useActionState(
+    saveRecipe.bind(null, date, slug),
+    initialState,
+  );
+  /* One state for every save: a refused Overwrite is said like any other. */
+  const saveAs = (how: "overwrite" | "new") => (formData: FormData) => {
+    formData.set(SAVE_AS_FIELD, how);
+    dispatch(formData);
+  };
+  const sentPictures = useSentPictures(recipe);
   const [applied, setApplied] = useState<AppliedFill | null>(null);
   /* The fill or request the form holds now, for the callbacks below. */
   const appliedNow = useRef<AppliedFill | null>(null);
@@ -301,6 +400,24 @@ export default function EditRecipeForm({
   const failed = state.formData && !passed ? state : undefined;
   /* What the save said, unless a fill or Undo came after it. */
   const shown = passed ? initialState : state;
+  /* The recipe changed, or went, since the form was opened: nothing saved. */
+  const changed = shown.changed;
+  const now = useMemo<Opened | undefined>(
+    () =>
+      changed && {
+        recipe: changed.record as Recipe,
+        slug: changed.slug,
+        version: changed.version,
+      },
+    [changed],
+  );
+  const [mergedNote, setMergedNote] = useState<string>();
+  /* Each such refusal mounts the form afresh, a second one like the first:
+   * React resets a form its action answered, and a picked file with it. */
+  const [refusals, setRefusals] = useState({ state, count: 0 });
+  if (refusals.state !== state) {
+    setRefusals({ state, count: refusals.count + 1 });
+  }
   /* After a failed save the form holds what was sent: no fill marks then. */
   const fill = failed ? undefined : applied;
   /* 47i review: what the callbacks build on is what the form shows — no
@@ -560,6 +677,40 @@ export default function EditRecipeForm({
     setPassedState(stateNow.current);
   }, []);
 
+  /**
+   * A merge with the newer version, as the panel worked it out: the form
+   * starts again on that version with these values in, and Save writes over
+   * it. The picture and video inputs come along (the values don't hold them).
+   */
+  const onMerge = useCallback(
+    (values: RecipeFormValues, kept: "both" | MergeSide) => {
+      if (!now) return;
+      const inputs = readForm.current?.().pictures ?? {};
+      const pictures =
+        kept === "theirs"
+          ? undefined
+          : pictureCarry(inputs, pictureTouched(inputs, recipe));
+      remounts.current += 1;
+      setOpened(now);
+      setApplied({
+        key: `merge-${remounts.current}`,
+        recipe: valuesAsRecipe(now.recipe, values),
+        marks: { filled: [], estimated: [] },
+        extraChanges: pictures ? 1 : 0,
+        ...(pictures ? { pictures } : {}),
+      });
+      setPassedState(stateNow.current);
+      setMergedNote(
+        kept === "both"
+          ? "Both changes are in the form. Check them, then Save."
+          : kept === "mine"
+            ? "Save writes your version over the newer one."
+            : "The form has the newer version now.",
+      );
+    },
+    [now, recipe],
+  );
+
   /* 62n: "Add groups from the source" — a source page (not a video), and a
    * list still flat. */
   const groupsSource =
@@ -635,7 +786,13 @@ export default function EditRecipeForm({
               {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
               <NutritionProvider surface={nutritionSurface}>
                 <RecipeFormShell
-                  key={failed ? failed.message : (fill?.key ?? undoKey)}
+                  key={
+                    now
+                      ? `changed-${refusals.count}`
+                      : failed
+                        ? failed.message
+                        : (fill?.key ?? undoKey)
+                  }
                   action={dispatch}
                   recipe={effectiveRecipe}
                   slug={effectiveSlug}
@@ -643,6 +800,19 @@ export default function EditRecipeForm({
                   className="flex w-full flex-col gap-7"
                 >
                   <ValuesProbe readRef={readForm} />
+                  <input
+                    type="hidden"
+                    name={BASE_VERSION_FIELD}
+                    value={version}
+                  />
+                  {now ? (
+                    <RecipeChanged
+                      key={now.version}
+                      opened={opened}
+                      now={now}
+                      onMerge={onMerge}
+                    />
+                  ) : null}
                   <GroupsFormBridge />
                   <ReadyFormBridge />
                   <UpdateRecipeFields
@@ -652,14 +822,14 @@ export default function EditRecipeForm({
                     state={withSlugConflict(shown)}
                     defaultImage={defaultImage}
                     fill={fill?.marks}
-                    pictures={fill?.pictures}
+                    pictures={now ? sentPictures : fill?.pictures}
                   />
                   {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
                   <RecipeFormRail
                     mode="edit"
                     eyebrow="Editing"
                     picture={
-                      fill?.pictures
+                      (now ? sentPictures : fill?.pictures)
                         ? "new"
                         : fill?.recipe.imageImportUrl &&
                             fill.marks.filled.includes("image")
@@ -672,11 +842,30 @@ export default function EditRecipeForm({
                     saveLabel="Save"
                     cancelHref={`/recipe/${slug}`}
                     message={shown.message || undefined}
+                    notice={
+                      mergedNote && !shown.message ? (
+                        <p
+                          className="border-l-2 border-primary pl-2 text-sm"
+                          role="status"
+                          data-testid="recipe-form-merged"
+                        >
+                          {mergedNote}
+                        </p>
+                      ) : undefined
+                    }
                     overwrite={
-                      shown.slugConflict ? overwriteDispatch : undefined
+                      shown.slugConflict
+                        ? saveAs("overwrite")
+                        : shown.gone
+                          ? saveAs("new")
+                          : undefined
                     }
                     overwriteLabel={
-                      shown.formerSlugOf ? "Take the slug" : undefined
+                      shown.gone
+                        ? "Save as a new recipe"
+                        : shown.formerSlugOf
+                          ? "Take the slug"
+                          : undefined
                     }
                     baseline={baseline}
                     fill={fill?.marks}

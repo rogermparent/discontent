@@ -29,6 +29,7 @@ import {
 } from "./references";
 import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
+import { assertVersion } from "./expectVersion";
 
 /**
  * Default upload processor for updating content.
@@ -98,6 +99,13 @@ export async function updateContent<TData, TIndexValue, TKey extends Key>(
     `update ${options.config.contentType}/${options.currentSlug}`,
     async () => {
       await assertNoMergeInProgress(contentDirectory);
+      /* The version guard first of all: a refused write has touched nothing. */
+      await assertVersion(
+        options.config,
+        options.currentSlug,
+        options.expectVersion,
+        contentDirectory,
+      );
       return updateContentLocked({ ...options, contentDirectory });
     },
   );
@@ -125,27 +133,29 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   const touchedPaths: string[] = [];
 
   /*
-   * 0. Read what this item looked like before, while it is still readable —
-   *    before the rename moves it and before step 3 overwrites it.
-   *
-   *    Gated on `borrowedFieldsOf`, so a content type nothing borrows from —
-   *    which is all of them until one opts in — pays no extra read at all. A
-   *    failure here is not fatal: an absent previous state reads as "every
-   *    borrowed field changed", which over-invalidates rather than going
-   *    stale.
+   * 0. Read what this item looks like now, while it is still readable —
+   *    before the rename moves it and before step 3 overwrites it — for the
+   *    fields other types borrow (step 6), its former slugs (0a) and the key
+   *    it is indexed under (step 4). A missing item reads as `undefined`:
+   *    "every borrowed field changed" over-invalidates rather than going
+   *    stale. An unreadable one does too, and is said.
    */
-  let previousData: TData | undefined;
-  if (borrowedFieldsOf(config as ContentTypeConfig).length > 0) {
-    try {
-      previousData = await readContentFromFilesystem<TData>(
-        config as ContentTypeConfig<TData>,
-        currentSlug,
-        contentDirectory,
+  const stored = await readContentFromFilesystem<TData>(
+    config as ContentTypeConfig<TData>,
+    currentSlug,
+    contentDirectory,
+  ).catch((error: unknown) => {
+    if ((error as { code?: unknown })?.code !== "ENOENT") {
+      console.warn(
+        `${config.contentType}/${currentSlug}: could not read the stored item (${error instanceof Error ? error.message : String(error)}); ${config.formerSlugs ? "its former slugs are not kept by this write" : "this write replaces it"}`,
       );
-    } catch {
-      previousData = undefined;
     }
-  }
+    return undefined;
+  });
+  const previousData =
+    borrowedFieldsOf(config as ContentTypeConfig).length > 0
+      ? stored
+      : undefined;
 
   /*
    * 0a. Former slugs (`formerSlugs.ts`), for a type that keeps them: a rename
@@ -164,20 +174,6 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
         contentDirectory,
       });
     }
-    /* A missing file has no list to keep; an unreadable one is said, since
-     * this write then stores none and its old links stop redirecting. */
-    const stored = await readContentFromFilesystem<TData>(
-      config as ContentTypeConfig<TData>,
-      currentSlug,
-      contentDirectory,
-    ).catch((error: unknown) => {
-      if ((error as { code?: unknown })?.code !== "ENOENT") {
-        console.warn(
-          `${config.contentType}/${currentSlug}: could not read the stored item for its former slugs (${error instanceof Error ? error.message : String(error)}); they are not kept by this write`,
-        );
-      }
-      return undefined;
-    });
     formerSlugs = nextFormerSlugs(formerSlugsOf(stored), {
       ...(willRename ? { from: currentSlug } : {}),
       to: slug,
@@ -256,12 +252,18 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
     config as ContentTypeConfig,
     contentDirectory,
   );
-  // Check if key changed (we need to stringify to compare complex keys)
-  const keyChanged =
-    JSON.stringify(newIndexKey) !== JSON.stringify(currentIndexKey);
-
-  if (keyChanged) {
-    await removeFromIndex(db, currentIndexKey);
+  /*
+   * The entries this item leaves: the one the caller read it under, and the
+   * one the stored item is filed under, which is another when something moved
+   * its date in between. (Stringified to compare: keys are arrays.)
+   */
+  for (const oldKey of [
+    currentIndexKey,
+    ...(stored ? [config.buildIndexKey(currentSlug, stored)] : []),
+  ]) {
+    if (JSON.stringify(newIndexKey) !== JSON.stringify(oldKey)) {
+      await removeFromIndex(db, oldKey);
+    }
   }
 
   await writeToIndex(db, newIndexKey, indexValue);

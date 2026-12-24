@@ -60,6 +60,7 @@ import {
   mergeBoth,
   type Side,
 } from "../sync/conflictMerge";
+import { keepSide } from "../sync/keepSide";
 import { stageText } from "../sync/conflicts";
 import { readDirections } from "../sync/view";
 import {
@@ -466,19 +467,17 @@ export async function resolveConflict(
       contentDirectory,
       `resolve conflict: ${path}`,
       async () => {
-        if (choice !== "both") {
-          await git.raw(["checkout", `--${choice}`, "--", path]);
-          await git.add(path);
-          return null;
-        }
-        /*
-         * 48d (Dd4): both sides' changes, field by field. Only a file the
-         * merge left conflicted — never a path the form merely names — and
-         * only from git's own three stages of it.
-         */
+        /* Only a file the merge left conflicted, never a path the form
+         * merely names: keeping a deletion removes it. */
         if (!(await git.status()).conflicted.includes(path)) {
           return "That file isn't waiting for a choice.";
         }
+        if (choice !== "both") {
+          await keepSide(git, contentDirectory, path, choice);
+          return null;
+        }
+        /* 48d (Dd4): both sides' changes, field by field, from git's own
+         * three stages of the file. */
         const picks: Record<string, Side> = {};
         for (const [key, value] of formData.entries()) {
           if (!key.startsWith("pick:")) continue;

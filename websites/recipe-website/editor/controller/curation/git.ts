@@ -1120,14 +1120,16 @@ async function restoreLocked(
       await git.raw([
         "ls-tree",
         "-r",
+        /* NUL-separated: git quotes and escapes a name with an accent in the
+         * line form, and the quoted name is no path to check out. */
+        "-z",
         "--name-only",
         safeRev,
         "--",
         ...pathspecs,
       ]),
     )
-      .split("\n")
-      .map((line) => line.trim())
+      .split("\0")
       .filter(Boolean);
   } catch (error) {
     throw new BadRevisionError(
