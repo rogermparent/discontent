@@ -64,6 +64,7 @@ import { keepSide } from "../sync/keepSide";
 import { stageText } from "../sync/conflicts";
 import { readDirections } from "../sync/view";
 import {
+  commitPhoto,
   commitTitle,
   contentNames,
   namedLabelForPath,
@@ -125,15 +126,22 @@ export async function getSyncStatus(): Promise<SyncStatus> {
   return { ...status, log, merge: { ...status.merge, conflicted } };
 }
 
-/** Each commit with its `title`: its subject in names (47h). */
+/** Each commit with its `title`, its subject in names (47h), and its photo (71h). */
 async function titledCommits(
   commits: CommitSummary[],
   names: ReturnType<typeof contentNames>,
 ): Promise<CommitSummary[]> {
   return Promise.all(
     commits.map(async (commit) => {
-      const title = await commitTitle(commit.message, names);
-      return title === commit.message ? commit : { ...commit, title };
+      const [title, photo] = await Promise.all([
+        commitTitle(commit.message, names),
+        commitPhoto(commit.message, names),
+      ]);
+      return {
+        ...commit,
+        ...(title === commit.message ? {} : { title }),
+        ...(photo ? { photo } : {}),
+      };
     }),
   );
 }
