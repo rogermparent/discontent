@@ -776,15 +776,20 @@ one of their files.
 
 A PR is shipped by the ship runner on the workstation, not by hand: open it
 from a `claude/*` branch and add the `ship` label (or put `Ship: ready` in its
-body). Once this repo's checks pass on the PR's head, the runner runs the gate
-in `.ship-runner.json` on **main** (install, a production build, and the
-curator cases when the curator changed: no case may score worse than main),
-merges the PR through GitHub, then updates the workstation editor and deploys
-the Pi. It reports as the `ship-runner` status and one PR comment; a failure
-swaps the label for `ship-failed` (add `ship` again to retry the same commit).
+body). Once this repo's checks pass on the PR's head, the runner merges it
+with the other waiting PRs on a `ship-queue/<id>` branch, where the workflows
+named in `groupChecks` (`.ship-runner.json`) run once, in full, for all of
+them. When they are green it runs the gate in `.ship-runner.json` on that same
+commit (install, a production build, and the curator cases when the curator
+changed: no case may score worse than main), moves main to it, then updates
+the workstation editor and deploys the Pi. A PR need not be up to date with
+main. A group that fails is tested in halves until the PR that fails is found.
+It reports as the `ship-runner` status and one PR comment; a failure swaps the
+label for `ship-failed` (add `ship` again to retry the same commit).
 `Ship-Deploy: none` in the body merges without deploying. A change to the
 gate itself is a change to `.ship-runner.json`, which takes effect only once
-it is on main.
+it is on main. A workflow renamed in `.github/workflows` must be renamed in
+`groupChecks` too: a group waits for every workflow named there.
 
 ## Worktrees
 
