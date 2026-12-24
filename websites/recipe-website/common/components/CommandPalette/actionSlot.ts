@@ -9,9 +9,10 @@ import {
 
 /**
  * An action a mounted component adds to the palette's Actions (70b): the
- * editor's "Open in new window", there only while it runs as an installed
- * app. Registered rather than passed as a node, so the palette knows what it
- * is called and shows no empty group when it is absent.
+ * app shell's "Open in new window" and "Copy link to this page", there only
+ * while it runs as an installed app. Registered rather than passed as a node,
+ * so the palette knows what it is called and shows no empty group when it is
+ * absent.
  */
 export interface PaletteAction {
   /** cmdk's value, `action:…`. */
@@ -23,18 +24,23 @@ export interface PaletteAction {
   run(): void;
 }
 
-type Register = (action: PaletteAction | undefined) => void;
+type Register = (actions: readonly PaletteAction[]) => void;
 
 export const PaletteActionRegistry = createContext<Register>(() => undefined);
 
-/** Offer `action` while mounted; pass a stable object, or undefined for none. */
-export function useRegisterPaletteAction(
-  action: PaletteAction | undefined,
+const NONE: readonly PaletteAction[] = [];
+
+/**
+ * Offer `actions` while mounted; pass a stable array. One component's: the
+ * app shell.
+ */
+export function useRegisterPaletteActions(
+  actions: readonly PaletteAction[],
 ): void {
   const register = useContext(PaletteActionRegistry);
   useEffect(() => {
-    if (!action) return;
-    register(action);
-    return () => register(undefined);
-  }, [register, action]);
+    if (actions.length === 0) return;
+    register(actions);
+    return () => register(NONE);
+  }, [register, actions]);
 }

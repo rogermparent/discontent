@@ -1,4 +1,9 @@
-import { expect, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 export type Launcher = {
   /** The page takes launches: its shell has started. */
@@ -93,3 +98,31 @@ export const tabRows = (page: Page): Promise<string[]> =>
       return `${title} | ${button.hasAttribute("aria-current") ? "This page" : url}`;
     }),
   );
+
+/** The app's own menu on a link (70i). */
+export const linkMenu = (page: Page) => page.getByTestId("link-menu");
+export const menuRow = (page: Page, name: string) =>
+  linkMenu(page).getByRole("button", { name, exact: true });
+
+/** A finger held on `target` until `held` is so, then lifted. */
+export async function hold(
+  page: Page,
+  target: Locator,
+  held: () => Promise<void>,
+) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (!box) throw new Error("nothing to hold");
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [point],
+  });
+  await held();
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await cdp.detach();
+}

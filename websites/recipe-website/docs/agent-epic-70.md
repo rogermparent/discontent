@@ -10,9 +10,9 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 🟡 70e, tabs, and 70f, the export site, are **built** and in review
-(not merged, not deployed), ahead of 70d: a switch asks before it drops
-typing instead (De5).
+**Now:** 🟡 70e, tabs, 70f, the export site, and 70i, the menu on a link, are
+**built** and in review (not merged, not deployed), ahead of 70d: a switch
+asks before it drops typing instead (De5).
 70a (#87, `3deac662`), 70b (#103, `90f0da79`) and 70c (#105, `126f7466`) are
 merged. 70d, drafts, is next.
 
@@ -96,6 +96,7 @@ point."
 | 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
 | 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
 | 70h   |                                | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
+| 70i   | `claude/project-thread-w0qufh` | 🟡     | **The menu on a link:** held down on a phone or right-clicked in the app's window, with actions by what the link leads to. See "70i — The menu on a link".                                                                                                                      |
 
 ## 70a — The spike
 
@@ -835,8 +836,7 @@ Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
 
 - Dragging tabs into another order, and tabs kept mounted in the background
   (`<Activity>`, "Hidden views"): D1's remembered places are what is built.
-- "Open in a new tab" on a link held down on a phone: that menu is
-  Chrome's.
+- "Open in a new tab" on a link held down on a phone: 70i, below.
 
 ### Traps
 
@@ -1062,6 +1062,76 @@ What 70h needs from earlier phases: 70c's timers in the shell and N views in
 the record, 70e's views, 70g's presets and bus, 69c/69d offline, and a
 token scope that can tick the shopping list and the plan but can't delete
 (new server work, sized in 70h).
+
+## 70i — The menu on a link
+
+Roger, 2026-12-23: "is it possible to open pwa "tabs" on mobile given there's
+no middle click?", and then "An app specific context menu would be a great
+place for a lot of operations that take something clickable as input, like
+adding to a plan or group, without cluttering the visible ui".
+
+### What was built
+
+- **In the app's own window, an in-app link's menu is the app's**: a sheet
+  from the bottom on a phone (a held link), a small menu at the pointer on a
+  desktop (right-click, the Menu key, Shift+F10).
+  `common/components/AppShell/LinkMenu.tsx`, on both sites.
+- `classifyMenu` in `common/shell/capture.ts` says which links: those a middle
+  click opens as a tab, but for one within the page it is on. Other sites,
+  downloads, uploads, marked text and every link in a browser tab keep the
+  browser's menu. The shell only holds which link it is (`snapshot.menu`).
+- **Every link:** Open in new tab (behind, as D3's middle click, with the
+  notice's Go to it), Open in new window (desktop, D4a), Copy link, and
+  Share… where the browser has it.
+- **`itemActions.ts`: actions by kind.** `menuItem` reads what an address is
+  (a recipe, a plan, a tag, else a page). `useRegisterItemActions` offers more
+  while it is mounted, each for the kinds it names; an action runs at once
+  (`run`) or asks something in the menu's place (`panel`).
+- **The editor's first: "Add to a plan or group…"** on a recipe, for a
+  signed-in owner (`editor/src/pwa/OwnerItemActions.tsx`, mounted by the
+  layout): the recipe page's picker rows (`GroupChoiceList`) and its action.
+  The export registers nothing and can't import it.
+- ⌘K has "Copy link to this page" in the app's window, which has no address
+  bar. So nothing is in the menu alone: a tab is in Tabs, a group on the
+  recipe's page.
+
+### Decisions
+
+- **Di1: right-click too**, in the app's window only (D3). One menu to learn,
+  and the actions are as useful there. Shift with a right-click always gets
+  the browser's (Inspect, Save image).
+- **Di2: a card's picture is part of its link**, so holding it opens the
+  app's menu: it is most of the card. A picture that is no link, or links to
+  its file, keeps the browser's.
+- **Di3: one row for plans and groups.** They are one list in the app: new
+  groups are meal plans (31c).
+- **Di4: a search result held down still starts selecting** (65j), for an
+  owner: it cancels the event first. So a held result offers no new tab; the
+  same card anywhere else does.
+- **Lost next to Chrome's menu** (to confirm on the phone): Preview page, Open
+  in Chrome, Copy link text, Download link, and a linked picture's Save, Copy,
+  Share and Search.
+
+### Traps
+
+- **`contextmenu` is heard on the way up**, on `window`, after React's own
+  handlers; the clicks are taken on the way down.
+- **Android starts a drag on a held link beside the menu** (Chrome 100 on):
+  a touch's `dragstart` is cancelled, or the link's picture hangs under the
+  finger.
+- **A closing dialog hides `role="status"` from screen readers** but not
+  `aria-live`: the notice says both.
+- iOS has no `contextmenu` on a held link: Safari's own menu stays there.
+
+### To check by hand, once deployed
+
+1. Phone: hold a recipe card: the app's sheet, not Chrome's. Lift the finger:
+   it stays, and nothing opens. Open in new tab, then Tabs.
+2. Phone, signed in: hold a recipe, Add to a plan or group….
+3. Phone: Share… and Copy link. Scroll with a finger that starts on a card:
+   no menu. Hold a step's text: it is marked as before.
+4. Phone, with TalkBack: double-tap and hold a recipe.
+5. Desktop: right-click a recipe; Shift+right-click for Chrome's.
 
 ## Challenges for Roger
 
