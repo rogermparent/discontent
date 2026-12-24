@@ -13,14 +13,17 @@ import React, {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { RuleType, type MarkdownToJSX } from "markdown-to-jsx/react";
-import { Check, Pause, Play, TimerIcon, X } from "lucide-react";
+import { BellRing, Check, Pause, Play, TimerIcon, X } from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
+  anyRinging,
   anyRunning,
   finishDue,
   keptTimers,
   pauseTimer,
+  quietOverdue,
+  quietTimers,
   remainingMs,
   removeTimer,
   resumeTimer,
@@ -28,6 +31,7 @@ import {
   stepTimerId,
   timerKey,
   timerOnPage,
+  timerRun,
   type KitchenTimer,
   type KitchenTimerStart,
 } from "../../../util/kitchenTimers";
@@ -37,6 +41,13 @@ import {
   formatCountdown,
 } from "../../../util/timeText";
 import { useKeptState } from "../../../context/PageKeeper";
+import { useScreenWakeLock } from "../WakeLock";
+import { createTimerAlarm, type TimerAlarm } from "./alarm";
+import {
+  keepsRinging,
+  setKeepsRinging,
+  useKeepsRinging,
+} from "./ringPreference";
 
 /**
  * Kitchen timers in step text (42c2, canvas C's timer buttons).
@@ -51,11 +62,10 @@ import { useKeptState } from "../../../context/PageKeeper";
  * `util/kitchenTimers` (end times, not counted intervals); the provider adds
  * the clock, the alarm and the announcements.
  *
- * The alarm: a short chime through Web Audio and a vibration where the
- * browser has one. Audio needs a user gesture first, so the tap that starts a
- * timer also wakes the audio context; a browser that still refuses, or has no
- * vibration, gets the visible "done" state alone — the row and the button
- * stay marked until dismissed.
+ * The alarm (`alarm.ts`) rings and buzzes until the timer is stopped, ten
+ * minutes at most (`RING_MS`), its row large in the tray meanwhile and the
+ * screen kept on. "Ring once" on that row turns this device down to one
+ * short chime (`ringPreference.ts`).
  *
  * Announced politely at start and finish only, through one live region; the
  * countdowns themselves are `role="timer"`, which is not live. While the cook
@@ -84,13 +94,31 @@ export interface TimerEvents {
     recipe?: string;
     /** The recipe's page (70c); absent, the page on screen. */
     page?: string;
+    /** Which run of the timer this is (`timerRun`). */
+    run: string;
+    /** Alert again and again until it is stopped, not once. */
+    keepRinging: boolean;
   }): void;
-  stopped(id: string, page?: string): void;
+  stopped(id: string, page?: string, run?: string): void;
   /**
    * A provider's timers, readable while it is mounted: the service worker
-   * asks whether a timer still rings here. Answers the detach.
+   * asks whether a timer still rings here. `heard` tells the provider of one
+   * answered on its notification: quiet here too, and with `gone` ("Stop")
+   * taken out. Answers the detach.
    */
-  attach(timers: () => readonly KitchenTimer[]): () => void;
+  attach(
+    timers: () => readonly KitchenTimer[],
+    heard: (heard: HeardTimer) => void,
+  ): () => void;
+}
+
+/** A timer whose notification was answered. */
+export interface HeardTimer {
+  /** Its `timerKey`. */
+  id: string;
+  /** The run it was (`timerRun`): a later one is not this one. */
+  run: string;
+  gone: boolean;
 }
 
 export const TimerEventsContext = createContext<TimerEvents | undefined>(
@@ -105,12 +133,16 @@ interface TimersValue {
   pause: (id: string) => void;
   resume: (id: string) => void;
   remove: (id: string) => void;
+  /** Ring until stopped from now on, or once: which also stops it now. */
+  keepRinging: (keep: boolean) => void;
   /** The recipe's page a timer button here belongs to (70c). */
   page?: string;
   /** The latest start or finish, for whichever live region is speaking. */
   announcement: string;
   /** A `TimerAnnouncer` mounted inside a dialog takes over the speaking. */
   host: () => () => void;
+  /** One has: that dialog shows the timers itself. */
+  hosted: boolean;
 }
 
 const TimersContext = createContext<TimersValue | undefined>(undefined);
@@ -120,35 +152,6 @@ const KitchenContext = createContext<TimersValue | undefined>(undefined);
 /** The page's timers, or `undefined` outside a recipe view. */
 export function useTimers(): TimersValue | undefined {
   return useContext(TimersContext);
-}
-
-type AudioContextClass = typeof AudioContext;
-
-function audioContextClass(): AudioContextClass | undefined {
-  if (typeof window === "undefined") return undefined;
-  return (
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: AudioContextClass })
-      .webkitAudioContext
-  );
-}
-
-/** Three short beeps, twice. Quiet enough not to startle, long enough to hear over a fan. */
-function chime(context: AudioContext) {
-  const start = context.currentTime + 0.05;
-  for (let i = 0; i < 6; i++) {
-    const at = start + i * 0.32 + (i >= 3 ? 0.5 : 0);
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.value = 880;
-    gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(0.3, at + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(at);
-    oscillator.stop(at + 0.25);
-  }
 }
 
 export function TimersProvider({
@@ -210,44 +213,25 @@ function TimersHost({
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
   const [hosts, setHosts] = useState(0);
-  const audioRef = useRef<AudioContext | null>(null);
+  const alarmRef = useRef<TimerAlarm | null>(null);
+  const alarm = useCallback(
+    () => (alarmRef.current ??= createTimerAlarm()),
+    [],
+  );
 
-  /* Wake (or make) the audio context inside the tap that starts a timer. */
-  const primeAudio = useCallback(() => {
-    try {
-      if (!audioRef.current) {
-        const Context = audioContextClass();
-        if (Context) audioRef.current = new Context();
-      }
-      void audioRef.current?.resume().catch(() => {});
-    } catch {
-      /* No audio: the visible done state is the alarm. */
-    }
-  }, []);
+  /* A tap that starts a timer also wakes the sound. */
+  const primeAudio = useCallback(() => alarm().prime(), [alarm]);
 
-  const ring = useCallback((finished: KitchenTimer[]) => {
-    if (finished.length === 0) return;
-    setAnnouncement(
-      `Timer done: ${finished.map(({ label }) => label).join(", ")}`,
-    );
-    try {
-      const context = audioRef.current;
-      if (context && context.state !== "closed") {
-        /* iOS suspends an idle context: wake it, then ring. */
-        void context
-          .resume()
-          .then(() => chime(context))
-          .catch(() => {});
-      }
-    } catch {
-      /* The visible state stands in. */
-    }
-    try {
-      navigator.vibrate?.([400, 150, 400, 150, 400]);
-    } catch {
-      /* No vibration here. */
-    }
-  }, []);
+  const ring = useCallback(
+    (finished: KitchenTimer[], ringing: boolean) => {
+      setAnnouncement(
+        `Timer done: ${finished.map(({ label }) => label).join(", ")}`,
+      );
+      /* Ringing until stopped is the effect's below. */
+      if (!ringing) alarm().once();
+    },
+    [alarm],
+  );
 
   /*
    * One check: move the clock, mark what is due as done and ring for it. Read
@@ -261,16 +245,22 @@ function TimersHost({
   const check = useCallback(() => {
     const at = Date.now();
     setNow(at);
-    const { timers: next, finished } = finishDue(timersRef.current, at);
-    if (finished.length === 0) return;
+    const { timers: due, finished } = finishDue(
+      timersRef.current,
+      at,
+      keepsRinging(),
+    );
+    const next = quietOverdue(due, at);
+    if (next === timersRef.current) return;
     timersRef.current = next;
     setTimers(next);
-    ring(finished);
+    if (finished.length > 0) ring(finished, anyRinging(next));
   }, [ring]);
 
-  const running = anyRunning(timers);
+  const ringing = anyRinging(timers);
+  const going = anyRunning(timers) || ringing;
   useEffect(() => {
-    if (!running) return;
+    if (!going) return;
     /* Twice a second so the countdown never skips a visible second. */
     const interval = window.setInterval(check, 500);
     /* A tab coming back from the background catches up at once. */
@@ -282,15 +272,28 @@ function TimersHost({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [running, check]);
+  }, [going, check]);
 
-  useEffect(
-    () => () => {
-      void audioRef.current?.close().catch(() => {});
-    },
-    [],
-  );
+  useEffect(() => {
+    if (!ringing) return;
+    alarm().start();
+    return () => alarm().stop();
+  }, [ringing, alarm]);
+  useScreenWakeLock(ringing);
+  /* The app reopened with a timer going: any tap lets it sound. */
+  useEffect(() => {
+    if (!going) return;
+    document.addEventListener("pointerdown", primeAudio, true);
+    document.addEventListener("keydown", primeAudio, true);
+    return () => {
+      document.removeEventListener("pointerdown", primeAudio, true);
+      document.removeEventListener("keydown", primeAudio, true);
+    };
+  }, [going, primeAudio]);
+  useEffect(() => () => alarmRef.current?.close(), []);
 
+  /** Timers were brought back: the push side looks at them again. */
+  const [restores, setRestores] = useState(0);
   /* 70c: kept with the app's session. A page's own host keeps nothing. */
   const restore = useCallback(
     (kept: unknown) => {
@@ -302,6 +305,7 @@ function TimersHost({
       const back = [...here, ...more];
       timersRef.current = back;
       setTimers(back);
+      setRestores((count) => count + 1);
       /* One that ended meanwhile says so now. */
       check();
     },
@@ -312,8 +316,24 @@ function TimersHost({
     merges: true,
   });
 
-  /* 69n: the push side can ask what still rings here while mounted. */
-  useEffect(() => events?.attach(() => timersRef.current), [events]);
+  /* 69n: the push side can ask what still rings here while mounted, and
+     says which was answered on its notification. */
+  const heard = useCallback(({ id, run, gone }: HeardTimer) => {
+    const answered = (timer: KitchenTimer) =>
+      timer.id === id && timerRun(timer) === run;
+    const update = (current: readonly KitchenTimer[]) =>
+      gone
+        ? current.some(answered)
+          ? current.filter((timer) => !answered(timer))
+          : current
+        : quietTimers(current, answered);
+    timersRef.current = update(timersRef.current);
+    setTimers(update);
+  }, []);
+  useEffect(
+    () => events?.attach(() => timersRef.current, heard),
+    [events, heard, restores],
+  );
 
   const host = useCallback(() => {
     setHosts((count) => count + 1);
@@ -323,9 +343,30 @@ function TimersHost({
   const stopped = useCallback(
     (id: string) => {
       const timer = timersRef.current.find((one) => one.id === id);
-      events?.stopped(timer ? timerOnPage(timer) : id, timer?.page);
+      events?.stopped(
+        timer ? timerOnPage(timer) : id,
+        timer?.page,
+        timer && timerRun(timer),
+      );
     },
     [events],
+  );
+
+  /* A running timer's end, for the push side. */
+  const tell = useCallback(
+    (timer: KitchenTimer, endsAt: number) => {
+      const from = timer.recipe ?? recipe;
+      events?.started({
+        id: timerOnPage(timer),
+        label: timer.label,
+        endsAt,
+        run: String(endsAt),
+        keepRinging: keepsRinging(),
+        ...(from ? { recipe: from } : {}),
+        ...(timer.page ? { page: timer.page } : {}),
+      });
+    },
+    [events, recipe],
   );
 
   const value = useMemo<TimersValue>(
@@ -338,14 +379,7 @@ function TimersHost({
         setNow(at);
         setTimers((current) => startTimer(current, timer, at));
         setAnnouncement(`Timer started: ${timer.label}`);
-        const from = timer.recipe ?? recipe;
-        events?.started({
-          id: timerOnPage(timer),
-          label: timer.label,
-          endsAt: at + timer.seconds * 1000,
-          ...(from ? { recipe: from } : {}),
-          ...(timer.page ? { page: timer.page } : {}),
-        });
+        tell({ ...timer, status: "running" }, at + timer.seconds * 1000);
       },
       pause: (id) => {
         const at = Date.now();
@@ -362,25 +396,26 @@ function TimersHost({
         const paused = timersRef.current.find(
           (timer) => timer.id === id && timer.status === "paused",
         );
-        if (paused) {
-          const from = paused.recipe ?? recipe;
-          events?.started({
-            id: timerOnPage(paused),
-            label: paused.label,
-            endsAt: at + (paused.remainingMs ?? 0),
-            ...(from ? { recipe: from } : {}),
-            ...(paused.page ? { page: paused.page } : {}),
-          });
-        }
+        if (paused) tell(paused, at + (paused.remainingMs ?? 0));
       },
       remove: (id) => {
         stopped(id);
         setTimers((current) => removeTimer(current, id));
       },
+      keepRinging: (keep) => {
+        setKeepsRinging(keep);
+        for (const timer of timersRef.current) {
+          if (timer.status === "running" && timer.endsAt !== undefined) {
+            tell(timer, timer.endsAt);
+          } else if (timer.ringing && !keep) stopped(timer.id);
+        }
+        if (!keep) setTimers((current) => quietTimers(current));
+      },
       announcement,
       host,
+      hosted: hosts > 0,
     }),
-    [timers, now, primeAudio, announcement, host, events, stopped, recipe],
+    [timers, now, primeAudio, announcement, host, hosts, stopped, tell],
   );
 
   const Context = everywhere ? KitchenContext : TimersContext;
@@ -593,8 +628,8 @@ export function TimerAnnouncer() {
 
 /**
  * The running timers, in a small tray (canvas C): the step and words, the
- * countdown, pause or resume, and cancel; a finished timer says "Done" and
- * offers to clear. `floating` pins it to the viewport's bottom corner on the
+ * countdown, pause or resume, and cancel; a finished timer rings on a large
+ * row with Stop, and one gone quiet says "Done" and offers to clear. `floating` pins it to the viewport's bottom corner on the
  * page, above the phone's tab bar, so it stays in sight while the reader
  * scrolls; `inline` is the cook view's, at the top of its screen. In the
  * editor the floating one is `KitchenTimers`', over every page, and a
@@ -617,10 +652,13 @@ function Tray({
   className?: string;
 }) {
   const context = useTimers();
+  const keeps = useKeepsRinging();
   const pathname = usePathname();
   const trayRef = useRef<HTMLElement>(null);
   const shown = Boolean(context && context.timers.length > 0);
   const rows = context?.timers.length ?? 0;
+  /* The dialog with an announcer in it (the cook view) has its own tray. */
+  const ringing = anyRinging(context?.timers ?? []);
   /*
    * Room for the tray when the page scrolls something into view (WCAG 2.2
    * 2.4.11, focus not obscured): bottom padding on the page for the
@@ -647,9 +685,9 @@ function Tray({
       scroller.style[side] = before;
       if (variant === "floating") scroller.style.removeProperty("--timer-tray");
     };
-  }, [shown, rows, variant]);
+  }, [shown, rows, ringing, variant]);
   if (!context || !shown) return null;
-  const { timers, now, pause, resume, remove } = context;
+  const { timers, now, pause, resume, remove, keepRinging } = context;
   return (
     <section
       ref={trayRef}
@@ -659,6 +697,11 @@ function Tray({
         "flex flex-col gap-1.5 print:hidden",
         variant === "floating" &&
           "fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-80",
+        /* Over an open dialog too, unless that one shows the timers. */
+        variant === "floating" &&
+          ringing &&
+          !context.hosted &&
+          "pointer-events-auto z-[60]",
         className,
       )}
     >
@@ -667,6 +710,18 @@ function Tray({
         const running = timer.status === "running";
         const elsewhere =
           timer.page && timer.page !== pathname ? timer.recipe : undefined;
+        if (timer.ringing) {
+          return (
+            <RingingRow
+              key={timer.id}
+              timer={timer}
+              now={now}
+              elsewhere={elsewhere}
+              onStop={() => remove(timer.id)}
+              onOnce={() => keepRinging(false)}
+            />
+          );
+        }
         return (
           <div
             key={timer.id}
@@ -696,6 +751,15 @@ function Tray({
                 >
                   {elsewhere}
                 </Link>
+              )}
+              {done && !keeps && (
+                <button
+                  type="button"
+                  onClick={() => keepRinging(true)}
+                  className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  Keep ringing next time
+                </button>
               )}
             </p>
             <span
@@ -733,5 +797,80 @@ function Tray({
         );
       })}
     </section>
+  );
+}
+
+/**
+ * A timer whose alarm is going: large, with one big Stop, which takes the
+ * timer out as Clear does. "Ring once from now on" quiets every one and
+ * turns this device down.
+ */
+function RingingRow({
+  timer,
+  now,
+  elsewhere,
+  onStop,
+  onOnce,
+}: {
+  timer: KitchenTimer;
+  now: number;
+  /** The recipe's name, when it isn't the page on screen. */
+  elsewhere?: string;
+  onStop: () => void;
+  onOnce: () => void;
+}) {
+  const minutes = Math.floor((now - (timer.since ?? now)) / 60_000);
+  return (
+    <div
+      data-testid="timer-row"
+      data-timer-status={timer.status}
+      data-timer-ringing=""
+      className="relative flex flex-col gap-3 rounded-xl border border-primary bg-primary p-4 text-primary-foreground shadow-lg"
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-1 rounded-2xl border-4 border-primary motion-safe:animate-pulse"
+      />
+      <div className="flex items-start gap-3">
+        <BellRing
+          aria-hidden="true"
+          className="mt-1 size-7 shrink-0 motion-safe:animate-bounce"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-lg leading-tight font-semibold">{timer.label}</p>
+          {elsewhere && timer.page && (
+            <Link
+              href={`${timer.page}?cook=1`}
+              className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              {elsewhere}
+            </Link>
+          )}
+          {minutes > 0 && <p className="text-sm">{minutes} min ago</p>}
+        </div>
+        <span
+          role="timer"
+          aria-label={`${timer.label}: done`}
+          className="font-mono text-xl font-semibold"
+        >
+          Done
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onStop}
+        aria-label={`Stop ${timer.label}`}
+        className="min-h-14 rounded-lg bg-primary-foreground text-xl font-bold text-primary outline-none hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        Stop
+      </button>
+      <button
+        type="button"
+        onClick={onOnce}
+        className="min-h-6 self-center rounded-sm px-2 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        Ring once from now on
+      </button>
+    </div>
   );
 }
