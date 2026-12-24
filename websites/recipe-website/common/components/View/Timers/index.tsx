@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -13,15 +14,25 @@ import React, {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { RuleType, type MarkdownToJSX } from "markdown-to-jsx/react";
-import { BellRing, Check, Pause, Play, TimerIcon, X } from "lucide-react";
+import {
+  AlarmClockPlus,
+  BellRing,
+  Check,
+  Pause,
+  Play,
+  TimerIcon,
+  X,
+} from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   anyRinging,
   anyRunning,
+  extendTimer,
   finishDue,
   heardTimers,
   keptTimers,
+  ownTimer,
   pauseTimer,
   quietOverdue,
   quietTimers,
@@ -43,8 +54,11 @@ import {
 } from "../../../util/timeText";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { useKeptState } from "../../../context/PageKeeper";
+import { CookingStrip, useCookingDishes } from "../../CookingNow";
+import { dishPage, dishTimer, leadDish } from "../../CookingNow/cookingNow";
 import { useScreenWakeLock } from "../WakeLock";
 import { createTimerAlarm, type TimerAlarm } from "./alarm";
+import { NewTimer } from "./NewTimer";
 import {
   keepsRinging,
   setKeepsRinging,
@@ -60,7 +74,8 @@ import {
  * are not the page's at all (70c, 70f): `KitchenTimers`, above every page,
  * holds them, so they run on wherever the reader goes, its tray in sight,
  * and the installed app brings them back; `TimersProvider` then only says
- * which recipe a timer is started from. State is
+ * which recipe a timer is started from. There a timer can also be for
+ * anything, named by the cook (`NewTimer.tsx`). State is
  * `util/kitchenTimers` (end times, not counted intervals); the provider adds
  * the clock, the alarm and the announcements.
  *
@@ -135,6 +150,10 @@ interface TimersValue {
   pause: (id: string) => void;
   resume: (id: string) => void;
   remove: (id: string) => void;
+  /** Minutes more, on a timer going, paused or done. */
+  extend: (id: string, minutes: number) => void;
+  /** Asks for a timer of the cook's own; only above every page. */
+  newTimer?: () => void;
   /** Ring until stopped from now on, or once: which also stops it now. */
   keepRinging: (keep: boolean) => void;
   /** The recipe's page a timer button here belongs to (70c). */
@@ -396,6 +415,20 @@ function TimersHost({
         stopped(id);
         setTimers((current) => removeTimer(current, id));
       },
+      extend: (id, minutes) => {
+        primeAudio();
+        const at = Date.now();
+        const ms = minutes * 60_000;
+        const before = timersRef.current.find((timer) => timer.id === id);
+        if (!before) return;
+        setNow(at);
+        setTimers((current) => extendTimer(current, id, ms, at));
+        setAnnouncement(`${durationWords(minutes * 60)} more: ${before.label}`);
+        /* The alert for the end it had, and its notification, go first. */
+        if (before.status === "done") stopped(id);
+        const [after] = extendTimer([before], id, ms, at);
+        if (after.endsAt !== undefined) tell(after, after.endsAt);
+      },
       keepRinging: (keep) => {
         setKeepsRinging(keep);
         for (const timer of timersRef.current) {
@@ -412,13 +445,26 @@ function TimersHost({
     [timers, now, primeAudio, announcement, host, hosts, stopped, tell],
   );
 
+  const [asking, setAsking] = useState(false);
+  const above = useMemo<TimersValue>(
+    () => (everywhere ? { ...value, newTimer: () => setAsking(true) } : value),
+    [everywhere, value],
+  );
+
   const Context = everywhere ? KitchenContext : TimersContext;
   return (
-    <Context.Provider value={value}>
+    <Context.Provider value={above}>
       {children}
       {everywhere && (
-        <TimersContext.Provider value={value}>
-          <Tray variant="floating" />
+        <TimersContext.Provider value={above}>
+          <Tray variant="floating" strip />
+          <NewTimer
+            open={asking}
+            onOpenChange={setAsking}
+            onStart={(name, minutes) =>
+              value.start(ownTimer(name, minutes, Date.now()))
+            }
+          />
         </TimersContext.Provider>
       )}
       <p aria-live="polite" className="sr-only" data-testid="timer-announcer">
@@ -622,16 +668,21 @@ export function TimerAnnouncer() {
 
 /**
  * The running timers, in a small tray (canvas C): the step and words, the
- * countdown, pause or resume, and cancel; a finished timer rings on a large
+ * countdown, pause or resume, cancel, and more minutes behind the clock at
+ * its start; a finished timer rings on a large
  * row with Stop, and one gone quiet says "Done" and offers to clear. `floating` pins it to the viewport's bottom corner on the
  * page, above the phone's tab bar, so it stays in sight while the reader
  * scrolls; `inline` is the cook view's, at the top of its screen. In both
  * apps the floating one is `KitchenTimers`', over every page, and a
- * recipe's own is not drawn. A timer from another recipe names it.
+ * recipe's own is not drawn. A timer from another recipe names it. That one
+ * also ends with the strip of what is on the go in the cook view
+ * (`CookingNow`), which shows one running timer in place of its row.
  */
 export function TimerTray(props: {
   variant: "floating" | "inline";
   className?: string;
+  /** Running timers shown elsewhere in the view already. */
+  without?: ReadonlySet<string>;
 }) {
   const kitchen = useContext(KitchenContext);
   if (kitchen && props.variant === "floating") return null;
@@ -641,16 +692,33 @@ export function TimerTray(props: {
 function Tray({
   variant,
   className,
+  without,
+  strip = false,
 }: {
   variant: "floating" | "inline";
   className?: string;
+  without?: ReadonlySet<string>;
+  /** With what is on the go in the cook view, on every page but its own. */
+  strip?: boolean;
 }) {
   const context = useTimers();
+  const dishes = useCookingDishes();
   const keeps = useKeepsRinging();
   const pathname = usePathname();
-  const trayRef = useRef<HTMLElement>(null);
-  const shown = Boolean(context && context.timers.length > 0);
-  const rows = context?.timers.length ?? 0;
+  const trayRef = useRef<HTMLDivElement>(null);
+  const away = strip
+    ? dishes.filter((dish) => dishPage(dish) !== pathname)
+    : [];
+  const all = context?.timers ?? [];
+  const now = context?.now ?? 0;
+  const lead = leadDish(away, all, now);
+  const leadTimer = lead && dishTimer(lead, all, now);
+  const onStrip = leadTimer?.status === "running" ? leadTimer : undefined;
+  const timers = all.filter(
+    ({ id, status }) =>
+      status !== "running" || (id !== onStrip?.id && !without?.has(id)),
+  );
+  const shown = Boolean(context && (timers.length > 0 || lead));
   /* The dialog with an announcer in it (the cook view) has its own tray. */
   const ringing = anyRinging(context?.timers ?? []);
   /*
@@ -670,23 +738,32 @@ function Tray({
     const side =
       variant === "floating" ? "scrollPaddingBottom" : "scrollPaddingTop";
     const before = scroller.style[side];
-    scroller.style[side] = `${tray.offsetHeight + 16}px`;
-    /* 70c: what else sits at the foot of a phone's page goes above it. */
-    if (variant === "floating") {
-      scroller.style.setProperty("--timer-tray", `${tray.offsetHeight + 8}px`);
-    }
+    const room = () => {
+      scroller.style[side] = `${tray.offsetHeight + 16}px`;
+      /* 70c: what else sits at the foot of a phone's page goes above it. */
+      if (variant === "floating") {
+        scroller.style.setProperty(
+          "--timer-tray",
+          `${tray.offsetHeight + 8}px`,
+        );
+      }
+    };
+    room();
+    /* A row opened or gone, one ringing, the strip come or gone. */
+    const sizes =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(room);
+    sizes?.observe(tray);
     return () => {
+      sizes?.disconnect();
       scroller.style[side] = before;
       if (variant === "floating") scroller.style.removeProperty("--timer-tray");
     };
-  }, [shown, rows, ringing, variant]);
+  }, [shown, variant]);
   if (!context || !shown) return null;
-  const { timers, now, pause, resume, remove, keepRinging } = context;
+  const { pause, resume, remove, extend, keepRinging } = context;
   return (
-    <section
+    <div
       ref={trayRef}
-      aria-label="Timers"
-      data-testid="timer-tray"
       className={cn(
         "flex flex-col gap-1.5 print:hidden",
         variant === "floating" &&
@@ -699,121 +776,214 @@ function Tray({
         className,
       )}
     >
-      {timers.map((timer) => {
-        const done = timer.status === "done";
-        const running = timer.status === "running";
-        const elsewhere =
-          timer.page && timer.page !== pathname ? timer.recipe : undefined;
-        if (timer.ringing) {
-          return (
-            <RingingRow
-              key={timer.id}
-              timer={timer}
-              now={now}
-              elsewhere={elsewhere}
-              onStop={() => remove(timer.id)}
-              onOnce={() => keepRinging(false)}
-            />
-          );
-        }
-        return (
-          <div
-            key={timer.id}
-            data-testid="timer-row"
-            data-timer-status={timer.status}
-            className={cn(
-              "grid grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-lg border py-1 pl-3 pr-1 shadow-sm",
-              running || done
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-card-foreground",
-            )}
-          >
-            {done ? (
-              <Check aria-hidden="true" className="size-5" />
-            ) : (
-              <TimerIcon
-                aria-hidden="true"
-                className={cn("size-5", !running && "text-primary")}
+      {timers.length > 0 && (
+        <section
+          aria-label="Timers"
+          data-testid="timer-tray"
+          className="flex flex-col gap-1.5"
+        >
+          {timers.map((timer) => {
+            const row = {
+              timer,
+              now,
+              elsewhere:
+                timer.page && timer.page !== pathname
+                  ? timer.recipe
+                  : undefined,
+              onExtend: (minutes: number) => extend(timer.id, minutes),
+            };
+            return timer.ringing ? (
+              <RingingRow
+                key={timer.id}
+                {...row}
+                onStop={() => remove(timer.id)}
+                onOnce={() => keepRinging(false)}
               />
+            ) : (
+              <TimerRow
+                key={timer.id}
+                {...row}
+                onPause={() => pause(timer.id)}
+                onResume={() => resume(timer.id)}
+                onRemove={() => remove(timer.id)}
+                onKeepRinging={keeps ? undefined : () => keepRinging(true)}
+              />
+            );
+          })}
+        </section>
+      )}
+      {lead && (
+        <CookingStrip
+          dish={lead}
+          more={away.length - 1}
+          timer={onStrip}
+          now={now}
+        />
+      )}
+    </div>
+  );
+}
+
+interface RowProps {
+  timer: KitchenTimer;
+  now: number;
+  /** The recipe's name, when it isn't the page on screen. */
+  elsewhere?: string;
+  onExtend: (minutes: number) => void;
+}
+
+/** What a timer can be given more of, in minutes. */
+const MORE_MINUTES = [1, 5];
+
+function MoreMinutes({
+  timer,
+  onExtend,
+  className,
+}: Pick<RowProps, "timer" | "onExtend"> & { className: string }) {
+  return MORE_MINUTES.map((minutes) => (
+    <button
+      key={minutes}
+      type="button"
+      onClick={() => onExtend(minutes)}
+      aria-label={`+${minutes} min, ${timer.label}`}
+      className={cn(
+        "rounded-lg border border-current/60 font-semibold whitespace-nowrap outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        className,
+      )}
+    >
+      +{minutes} min
+    </button>
+  ));
+}
+
+function TimerRow({
+  timer,
+  now,
+  elsewhere,
+  onExtend,
+  onPause,
+  onResume,
+  onRemove,
+  onKeepRinging,
+}: RowProps & {
+  onPause: () => void;
+  onResume: () => void;
+  onRemove: () => void;
+  /** On a device that rings once: from now on, until stopped. */
+  onKeepRinging?: () => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const addId = useId();
+  const done = timer.status === "done";
+  const running = timer.status === "running";
+  const iconButton =
+    "inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  return (
+    <div
+      data-testid="timer-row"
+      data-timer-status={timer.status}
+      className={cn(
+        "grid grid-cols-[2.5rem_minmax(0,1fr)_auto_auto] items-center gap-x-1.5 rounded-lg border px-1 py-1 shadow-sm",
+        running || done
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-border bg-card text-card-foreground",
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => setAdding((open) => !open)}
+        aria-label={`Add time to ${timer.label}`}
+        aria-expanded={adding}
+        aria-controls={adding ? addId : undefined}
+        className={iconButton}
+      >
+        <AlarmClockPlus
+          aria-hidden="true"
+          className={cn("size-5", !running && !done && "text-primary")}
+        />
+      </button>
+      <p className="min-w-0 text-sm leading-tight">
+        <span className="block truncate">{timer.label}</span>
+        {elsewhere && timer.page && (
+          <Link
+            href={`${timer.page}?cook=1`}
+            className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            {elsewhere}
+          </Link>
+        )}
+        {done && onKeepRinging && (
+          <button
+            type="button"
+            onClick={onKeepRinging}
+            className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            Keep ringing next time
+          </button>
+        )}
+      </p>
+      <span
+        role="timer"
+        aria-label={`${timer.label}: ${done ? "done" : `${formatCountdown(remainingMs(timer, now))} left`}`}
+        className="font-mono text-xl font-semibold tabular-nums"
+      >
+        {done ? "Done" : formatCountdown(remainingMs(timer, now))}
+      </span>
+      <div className="flex flex-row">
+        {!done && (
+          <button
+            type="button"
+            onClick={running ? onPause : onResume}
+            aria-label={`${running ? "Pause" : "Resume"} ${timer.label}`}
+            className={iconButton}
+          >
+            {running ? (
+              <Pause aria-hidden="true" className="size-4" />
+            ) : (
+              <Play aria-hidden="true" className="size-4" />
             )}
-            <p className="min-w-0 text-sm leading-tight">
-              <span className="block truncate">{timer.label}</span>
-              {elsewhere && timer.page && (
-                <Link
-                  href={`${timer.page}?cook=1`}
-                  className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                  {elsewhere}
-                </Link>
-              )}
-              {done && !keeps && (
-                <button
-                  type="button"
-                  onClick={() => keepRinging(true)}
-                  className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                  Keep ringing next time
-                </button>
-              )}
-            </p>
-            <span
-              role="timer"
-              aria-label={`${timer.label}: ${done ? "done" : `${formatCountdown(remainingMs(timer, now))} left`}`}
-              className="font-mono text-xl font-semibold tabular-nums"
-            >
-              {done ? "Done" : formatCountdown(remainingMs(timer, now))}
-            </span>
-            <div className="flex flex-row">
-              {!done && (
-                <button
-                  type="button"
-                  onClick={() => (running ? pause(timer.id) : resume(timer.id))}
-                  aria-label={`${running ? "Pause" : "Resume"} ${timer.label}`}
-                  className="inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                  {running ? (
-                    <Pause aria-hidden="true" className="size-4" />
-                  ) : (
-                    <Play aria-hidden="true" className="size-4" />
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => remove(timer.id)}
-                aria-label={`${done ? "Clear" : "Cancel"} ${timer.label}`}
-                className="inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              >
-                <X aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-          </div>
-        );
-      })}
-    </section>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`${done ? "Clear" : "Cancel"} ${timer.label}`}
+          className={iconButton}
+        >
+          <X aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      {adding && (
+        <div id={addId} className="col-span-full flex gap-1.5 p-1">
+          <MoreMinutes
+            timer={timer}
+            onExtend={onExtend}
+            className="min-h-11 flex-1 text-base"
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
 /**
  * A timer whose alarm is going: large, with one big Stop, which takes the
- * timer out as Clear does. "Ring once from now on" quiets every one and
+ * timer out as Clear does, and a minute or five more when it isn't done yet.
+ * "Ring once from now on" quiets every one and
  * turns this device down.
  */
 function RingingRow({
   timer,
   now,
   elsewhere,
+  onExtend,
   onStop,
   onOnce,
-}: {
-  timer: KitchenTimer;
-  now: number;
-  /** The recipe's name, when it isn't the page on screen. */
-  elsewhere?: string;
+}: RowProps & {
   onStop: () => void;
   onOnce: () => void;
 }) {
-  const minutes = Math.floor((now - (timer.since ?? now)) / 60_000);
+  const ago = Math.max(0, now - (timer.since ?? now));
   return (
     <div
       data-testid="timer-row"
@@ -840,24 +1010,31 @@ function RingingRow({
               {elsewhere}
             </Link>
           )}
-          {minutes > 0 && <p className="text-sm">{minutes} min ago</p>}
+          <p
+            role="timer"
+            aria-label={`${timer.label}: done`}
+            className="font-mono text-sm tabular-nums"
+          >
+            {/* Whole seconds gone by: a countdown rounds up. */}
+            Done {formatCountdown(ago - (ago % 1000))} ago
+          </p>
         </div>
-        <span
-          role="timer"
-          aria-label={`${timer.label}: done`}
-          className="font-mono text-xl font-semibold"
-        >
-          Done
-        </span>
       </div>
-      <button
-        type="button"
-        onClick={onStop}
-        aria-label={`Stop ${timer.label}`}
-        className="min-h-14 rounded-lg bg-primary-foreground text-xl font-bold text-primary outline-none hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring"
-      >
-        Stop
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={onStop}
+          aria-label={`Stop ${timer.label}`}
+          className="min-h-14 min-w-0 flex-1 rounded-lg bg-primary-foreground text-xl font-bold text-primary outline-none hover:opacity-90 focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
+          Stop
+        </button>
+        <MoreMinutes
+          timer={timer}
+          onExtend={onExtend}
+          className="min-h-14 px-3 text-base"
+        />
+      </div>
       <button
         type="button"
         onClick={onOnce}

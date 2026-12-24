@@ -149,6 +149,46 @@ export const dinnerPlan = defineState<DinnerPlan>({
   },
 });
 
+/** A dish on the go in the cook view (`components/CookingNow`). */
+export interface CookingDish {
+  slug: string;
+  name: string;
+  /** What its ticks are kept under (`cookAbout`). */
+  about: string;
+  /** What its address carries: a plan's scale, pick and fill-ins, or "". */
+  query: string;
+  /** The cook view's step, from 0, and how many there are. */
+  step: number;
+  of: number;
+  /** Something in it is ticked, or a step was moved to. */
+  started: boolean;
+  /** When it was last opened or moved on (ms). */
+  at: number;
+}
+
+/** One list, in the order they were opened: the dish row and the strip on
+ * other pages. Each dish counts for 12 hours, as its ticks do. */
+export const cookingNow = defineState<CookingDish[]>({
+  name: "cooking-now",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read: (value) =>
+    Array.isArray(value)
+      ? (value as Partial<CookingDish>[]).filter(
+          (dish): dish is CookingDish =>
+            typeof dish?.slug === "string" &&
+            typeof dish.name === "string" &&
+            typeof dish.about === "string" &&
+            typeof dish.query === "string" &&
+            typeof dish.step === "number" &&
+            typeof dish.of === "number" &&
+            typeof dish.started === "boolean" &&
+            typeof dish.at === "number" &&
+            Date.now() - dish.at < HALF_DAY_MS,
+        )
+      : undefined,
+});
+
 /** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
  * so a renamed or deleted drink is found out when it is next shown. */
 export interface DrinkMenuDraft {

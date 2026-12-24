@@ -10,7 +10,7 @@ import {
 /**
  * An action a mounted component adds to the palette's Actions (70b): the
  * app shell's "Open in new window" and "Copy link to this page", there only
- * while it runs as an installed app. Registered rather than passed as a node,
+ * while it runs as an installed app, and the kitchen's "New timer". Registered rather than passed as a node,
  * so the palette knows what it is called and shows no empty group when it is
  * absent.
  */
@@ -24,23 +24,19 @@ export interface PaletteAction {
   run(): void;
 }
 
-type Register = (actions: readonly PaletteAction[]) => void;
+/** Offers them until the function it answers is called. */
+type Register = (actions: readonly PaletteAction[]) => () => void;
 
-export const PaletteActionRegistry = createContext<Register>(() => undefined);
+export const PaletteActionRegistry = createContext<Register>(
+  () => () => undefined,
+);
 
-const NONE: readonly PaletteAction[] = [];
-
-/**
- * Offer `actions` while mounted; pass a stable array. One component's: the
- * app shell.
- */
+/** Offer `actions` while mounted; pass a stable array. */
 export function useRegisterPaletteActions(
   actions: readonly PaletteAction[],
 ): void {
   const register = useContext(PaletteActionRegistry);
   useEffect(() => {
-    if (actions.length === 0) return;
-    register(actions);
-    return () => register(NONE);
+    if (actions.length > 0) return register(actions);
   }, [register, actions]);
 }
