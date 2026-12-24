@@ -1,6 +1,14 @@
 import { test, expect, type Page } from "@playwright/test";
 import { expectNoViolations } from "../support/a11y";
-import { asApp, shellReady, tab, tabRows, tabs } from "../support/appWindow";
+import {
+  asApp,
+  linkMenu,
+  menuRow,
+  shellReady,
+  tab,
+  tabRows,
+  tabs,
+} from "../support/appWindow";
 import { expectHydrated } from "../support/hydration";
 import { expectPageFits } from "../support/pageWidth";
 import { expectCached, serveBuild, waitForWorker } from "./support";
@@ -56,6 +64,31 @@ test.describe("The installed app's shell on the export (70f)", () => {
     await expect(tabs(page)).toHaveCount(2);
     /* The export is dark where the editor's own check is light. */
     await expectNoViolations(page);
+  });
+
+  test("the app's menu on a recipe has nothing that edits (70i)", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await page.goto("/recipes");
+    await shellReady(page);
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /Onion Soup/ })
+      .first()
+      .click({ button: "right" });
+    await expect(linkMenu(page).getByRole("button")).toHaveText([
+      "Open in new tab",
+      "Open in new window",
+      "Copy link",
+    ]);
+    await expectNoViolations(page);
+    await menuRow(page, "Open in new tab").click();
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(page).toHaveURL(/\/recipes$/);
+    await tab(page, /^Onion Soup/).click();
+    await expect(soup(page)).toBeVisible();
   });
 
   test("a page that sends the reader on is no step of the tab's", async ({

@@ -260,12 +260,16 @@ export function createLocalBackend({
     },
     /* Reads a page and nothing else: no identity, no write. */
     async inspect(url, options = {}, run) {
+      /* A read token over MCP never spends on the Claude API (61b Db10). */
+      const { claudeScopeRule } =
+        await import("../../controller/llm/taskModel");
       return runSeat(
         {
           kind: "inspect",
           url,
           ...(options.llm ? { llm: options.llm } : {}),
           ...(options.model ? { model: options.model } : {}),
+          ...claudeScopeRule(ctx.scope, options.model),
         },
         run,
         { withCtx: false },
@@ -668,7 +672,18 @@ export function createLocalBackend({
     async askShopping(input, _options, run) {
       const { storedShoppingAskSpec } =
         await import("../../controller/llm/shoppingAsk");
-      return runSeat(await storedShoppingAskSpec(ctx, input), run);
+      const { claudeScopeRule } =
+        await import("../../controller/llm/taskModel");
+      return runSeat(
+        {
+          ...(await storedShoppingAskSpec(ctx, input)),
+          ...claudeScopeRule(
+            ctx.scope,
+            input.model ?? (input.claude ? "claude" : undefined),
+          ),
+        },
+        run,
+      );
     },
     /* 50b: a tidy run is kept (one commit), so it preflights the identity. */
     async tidyModels() {

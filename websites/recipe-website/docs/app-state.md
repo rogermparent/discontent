@@ -43,7 +43,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | Kind             | About       | Counts for | Personal | Before                                                          |
 | ---------------- | ----------- | ---------- | -------- | --------------------------------------------------------------- |
 | `recipe-scale`   | recipe      | 12 hours   | yes      | the page's visit, in the shell's session                        |
-| `cook-view`      | recipe+path | 12 hours   | yes      | the window, in the shell's session (a browser tab: as it was)   |
+| `cook-progress`  | recipe+path | 12 hours   | yes      | the cook view's alone, as `cook-view`; the page's nowhere       |
 | `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again           |
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`) |
@@ -52,6 +52,13 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 A plan row's link (`?scale=2`) opens at the link's scale until the reader
 changes it there; from then on that is the recipe's scale, and the link opens
 at it too.
+
+A recipe's ticks are one set for its page and its cook view
+(`View/Ticks/cookProgress.ts`), with the cook view's step and layout. They
+follow the scale's rules: 12 hours from the last change, in a browser tab too.
+A tick is kept by the words it is on, so an edit to the recipe never moves it
+to another line. Each choice among alternatives keeps its own. The page's two
+Resets clear the lines and the steps.
 
 ## Drafts
 

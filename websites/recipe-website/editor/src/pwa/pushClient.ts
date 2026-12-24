@@ -375,6 +375,10 @@ export function scheduleTimerPush(
     url: string;
     label: string;
     recipe?: string;
+    /** Which run of the timer this is: a stop names it. */
+    run?: string;
+    /** Alert until it is stopped, not once. */
+    keepRinging?: boolean;
     remainingMs: number;
   },
 ): Promise<unknown> {
@@ -391,7 +395,7 @@ export function scheduleTimerPush(
 /** A timer paused, cancelled or cleared. */
 export function cancelTimerPush(
   endpoint: string,
-  timer: { timer: string; url: string },
+  timer: { timer: string; url: string; run?: string },
 ): Promise<unknown> {
   return call(
     "DELETE",

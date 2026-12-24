@@ -10,13 +10,11 @@ import { runCommand, type StreamActionResult } from "./runCommand";
  */
 
 /**
- * Run `pnpm run <command>` in the export package and stream its output (the
- * Export page's Deploy). The work is `runCommand`'s; this action takes no
- * callback, so a client can hand it none (39d review).
+ * The Export page's Deploy: `pnpm run deploy` in the export package, its
+ * output streamed. The work is `runCommand`'s. This action takes nothing from
+ * its caller — a server action is a public POST, and a command or an
+ * environment named in one would be run on this machine.
  */
-export async function commandAction(
-  command: string,
-  extraEnv?: Record<string, string>,
-): Promise<StreamActionResult> {
-  return runCommand(command, extraEnv);
+export async function deployAction(): Promise<StreamActionResult> {
+  return runCommand("deploy");
 }

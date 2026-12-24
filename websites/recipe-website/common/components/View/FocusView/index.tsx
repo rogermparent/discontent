@@ -7,11 +7,14 @@ import React, {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
+import { FocusScope } from "@radix-ui/react-focus-scope";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
+import { useCloseOnBack } from "@discontent/component-library/lib/useCloseOnBack";
 import { cn } from "@discontent/component-library/lib/utils";
 import type {
   DrinkSpec,
@@ -27,11 +30,9 @@ import { DrinkSpecBar } from "../DrinkSpec";
 import { MultiplierInput } from "../Multiplier";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
-import {
-  HALF_DAY_MS,
-  useKeptState,
-  usePageKeeper,
-} from "../../../context/PageKeeper";
+import { HALF_DAY_MS, useKeptState } from "../../../context/PageKeeper";
+import { cookProgress, type CookLayout } from "../../../state/kinds";
+import { useAppState } from "../../../state/useAppState";
 import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { useScreenWakeLock } from "../WakeLock";
@@ -39,19 +40,20 @@ import {
   cookPicks,
   hasChoices,
   pathIngredients,
-  pathKey,
   plainChoices,
   shownPath,
   type ShownPath,
 } from "../../../util/alternatives";
 import {
-  appCookStore,
-  readCookProgress,
-  sessionStore,
-  writeCookProgress,
-  type CookLayout,
-  type CookProgress,
-} from "./cookProgress";
+  changeProgress,
+  cookAbout,
+  firstOpenStep,
+  ingredientTicks,
+  NO_PROGRESS,
+  stepElsewhere,
+  stepTicks,
+  toggled,
+} from "../Ticks/cookProgress";
 
 /**
  * Bar view / Cook view (27c; one step at a time since 42c2, canvas B): the
@@ -67,15 +69,15 @@ import {
  * Back and Done (Done ticks the step and moves on) and the ingredient lines
  * that step names (42c1's matches, scaled); or every ingredient and step as
  * checklists, as before. The cook view opens on one step; the bar view on
- * all steps — a drink is a list to pour, two steps long (Dc2-4). Ticks, the
- * step on screen and the layout are kept per recipe in sessionStorage
- * (`cookProgress.ts`).
+ * all steps — a drink is a list to pour, two steps long (Dc2-4). The
+ * ticks are the page's own (`Ticks/cookProgress.ts`), kept with the step on
+ * screen and the layout.
  *
  * The screen stays on while it is open: a `screen` wake lock, feature-detected
  * (Firefox and older Safari have none, and the view works the same without
  * it), re-acquired on `visibilitychange` because the browser drops the lock
- * whenever the tab is hidden, and released on close. Esc and the close button
- * exit. Hidden in print — the page underneath is what prints.
+ * whenever the tab is hidden, and released on close. Esc, the close button
+ * and a phone's Back exit. Hidden in print — the page underneath is what prints.
  */
 interface FocusViewProps {
   name: string;
@@ -88,6 +90,8 @@ interface FocusViewProps {
   uses?: StepLines;
   /** The recipe's own notes (47j): a closed "Notes" block, not steps. */
   notes?: string[];
+  /** 71f: what to offer once the last step is done (the editor's "Made it"). */
+  afterCooking?: ReactNode;
 }
 
 /**
@@ -120,6 +124,8 @@ type FlatStep = Omit<Instruction, "uses"> & {
   group?: string;
   /** The lines it brings in (`stepUses`), not the names it stores. */
   uses?: number[];
+  /** Its name among the ticks (`stepTicks`). */
+  tick: string;
   /** What its timers are keyed by on the page (45e): the same timer here. */
   timerKey?: number | string;
 };
@@ -136,6 +142,7 @@ function flattenSteps(
 ): FlatStep[] {
   const onPath = (lines?: number[]) =>
     lines?.filter((line) => path.lines[line] !== false);
+  const ticks = stepTicks(instructions);
   return instructions.flatMap((entry, i) => {
     if (!path.entries[i]) return [];
     return "instructions" in entry
@@ -143,12 +150,14 @@ function flattenSteps(
           ...step,
           group: entry.name,
           uses: onPath(uses?.[i]?.[j]),
+          tick: ticks[i][j],
           timerKey: path.steps[i]?.[j]?.timerKey,
         }))
       : [
           {
             ...entry,
             uses: onPath(uses?.[i]?.[0]),
+            tick: ticks[i][0],
             timerKey: path.steps[i]?.[0]?.timerKey,
           },
         ];
@@ -261,6 +270,7 @@ function FocusOverlay({
   instructions,
   uses,
   notes,
+  afterCooking,
   label,
   defaultLayout,
   onClose,
@@ -269,7 +279,6 @@ function FocusOverlay({
   defaultLayout: CookLayout;
   onClose: () => void;
 }) {
-  const closeRef = useRef<HTMLButtonElement>(null);
   const stepRef = useRef<HTMLElement>(null);
   /* Set by Done: once the next step renders, focus moves to it. */
   const focusStep = useRef(false);
@@ -286,7 +295,6 @@ function FocusOverlay({
     () => cookPicks(choices, pagePicks),
     [choices, pagePicks],
   );
-  const variant = hasChoices(choices) ? pathKey(choices, picks) : undefined;
   /* 65k2: a plan row's fill-ins, in the lines and the steps. */
   const fills = context?.fills;
   const fillStep = useFillStep();
@@ -303,46 +311,18 @@ function FocusOverlay({
     () => flattenSteps(instructions, uses, path),
     [instructions, uses, path],
   );
-  /* Ticks are kept per path, so a switch never reads one option's ticks
-     as another's; without alternatives the key is the one it always was. */
-  const inApp = usePageKeeper() !== null;
-  const store = useMemo(() => (inApp ? appCookStore : sessionStore()), [inApp]);
-  const readSaved = (): CookProgress =>
-    readCookProgress(
-      store,
-      slug,
-      {
-        steps: steps.length,
-        ingredients: ingredients.length,
-        fallbackLayout: defaultLayout,
-      },
-      variant,
-    );
-  const [kept, setKept] = useState(() => ({
-    variant,
-    store,
-    progress: readSaved(),
-  }));
-  if (kept.variant !== variant || kept.store !== store) {
-    setKept({ variant, store, progress: readSaved() });
-  }
-  const progress = kept.progress;
-  const setProgress = useCallback(
-    (update: (previous: CookProgress) => CookProgress) =>
-      setKept((previous) => ({
-        ...previous,
-        progress: update(previous.progress),
-      })),
-    [],
-  );
-  useEffect(() => {
-    writeCookProgress(kept.store, slug, kept.progress, kept.variant);
-  }, [slug, kept]);
+  const about = cookAbout(slug, choices, picks);
+  const [kept] = useAppState(cookProgress, about);
+  const progress = kept ?? NO_PROGRESS;
+  const lineTicks = useMemo(() => ingredientTicks(ingredients), [ingredients]);
 
+  useCloseOnBack(true, onClose);
   useEffect(() => {
-    closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      /* Prevented: a pop-up over the view has taken it. */
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
     };
     document.addEventListener("keydown", onKey);
     /* The page underneath should not scroll behind the overlay. */
@@ -354,33 +334,44 @@ function FocusOverlay({
     };
   }, [onClose]);
 
-  useEffect(() => {
-    if (!focusStep.current) return;
-    focusStep.current = false;
-    stepRef.current?.focus();
-  }, [progress.step]);
-
-  const done = new Set(progress.done);
-  const gathered = new Set(progress.gathered);
+  const ticked = (list: string[], ticks: string[]) =>
+    new Set(ticks.flatMap((tick, i) => (list.includes(tick) ? [i] : [])));
+  const done = ticked(
+    progress.done,
+    steps.map(({ tick }) => tick),
+  );
+  const gathered = ticked(progress.gathered, lineTicks);
   /* No steps, no step to show: the checklist alone. */
-  const layout: CookLayout = steps.length === 0 ? "list" : progress.layout;
-  const current = Math.min(progress.step, Math.max(0, steps.length - 1));
+  const layout: CookLayout =
+    steps.length === 0 ? "list" : (progress.layout ?? defaultLayout);
+  const current = Math.min(
+    progress.step ?? firstOpenStep(done, steps.length),
+    Math.max(0, steps.length - 1),
+  );
   const step = steps[current];
   const last = current === steps.length - 1;
   const next = steps[current + 1];
 
-  /* One checklist each: ingredients gathered, steps done. */
-  const toggle = (key: "done" | "gathered", index: number) =>
-    setProgress((previous) => {
-      const set = new Set(previous[key]);
-      if (set.has(index)) set.delete(index);
-      else set.add(index);
-      return { ...previous, [key]: [...set].sort((a, b) => a - b) };
+  useEffect(() => {
+    if (!focusStep.current) return;
+    focusStep.current = false;
+    stepRef.current?.focus();
+  }, [current]);
+
+  /* Ticking the one step on screen keeps it there. */
+  const toggleStep = (index: number) =>
+    changeProgress(about, (kept) => {
+      const next = toggled(kept, "done", steps[index].tick);
+      return layout === "step"
+        ? { ...next, step: current }
+        : stepElsewhere(next);
     });
-  const toggleStep = (index: number) => toggle("done", index);
-  const toggleIngredient = (index: number) => toggle("gathered", index);
+  const toggleIngredient = (index: number) =>
+    changeProgress(about, (kept) =>
+      toggled(kept, "gathered", lineTicks[index]),
+    );
   const setLayout = (value: CookLayout) =>
-    setProgress((previous) => ({ ...previous, layout: value }));
+    changeProgress(about, (kept) => ({ ...kept, layout: value }));
   /*
    * Back on the first step and Done on a finished last step do nothing, but
    * stay focusable (`aria-disabled`, not `disabled`): disabling the button in
@@ -391,24 +382,16 @@ function FocusOverlay({
   const canFinish = !(last && done.has(current));
   const back = () => {
     if (!canGoBack) return;
-    setProgress((previous) => ({
-      ...previous,
-      step: Math.max(0, Math.min(previous.step, steps.length - 1) - 1),
-    }));
+    changeProgress(about, (kept) => ({ ...kept, step: current - 1 }));
   };
   /* Done: tick the step on screen and move to the next, focus with it. */
   const finish = () => {
     if (!canFinish) return;
     if (!last) focusStep.current = true;
-    setProgress((previous) => {
-      const at = Math.min(previous.step, steps.length - 1);
-      const ticked = new Set(previous.done).add(at);
-      return {
-        ...previous,
-        done: [...ticked].sort((a, b) => a - b),
-        step: Math.min(at + 1, steps.length - 1),
-      };
-    });
+    changeProgress(about, (kept) => ({
+      ...(done.has(current) ? kept : toggled(kept, "done", step.tick)),
+      step: last ? current : current + 1,
+    }));
   };
 
   const stepLines = (step?.uses ?? []).filter(
@@ -436,7 +419,6 @@ function FocusOverlay({
             <h2 className="text-3xl font-bold sm:text-4xl">{name}</h2>
           </div>
           <Button
-            ref={closeRef}
             type="button"
             variant="secondary"
             onClick={onClose}
@@ -621,6 +603,7 @@ function FocusOverlay({
               </details>
             )}
             <CookNotes notes={notes} />
+            {last && done.has(current) && afterCooking}
           </section>
         ) : (
           <>
@@ -688,6 +671,8 @@ function FocusOverlay({
               </section>
             )}
             <CookNotes notes={notes} />
+            {/* A list may be cooked from without a tick, so it is always there. */}
+            {afterCooking && <div className="pb-6">{afterCooking}</div>}
           </>
         )}
 
@@ -805,12 +790,17 @@ export function FocusViewButton({
         {label}
       </Button>
       {open && (
-        <FocusOverlay
-          {...props}
-          label={label}
-          defaultLayout={bar ? "list" : "step"}
-          onClose={close}
-        />
+        /* Focus starts on Close, stays in the view and goes back to where it
+           was. Out of the row's flow, and `absolute`: `fixed` would hold the
+           view's own z-index in, under the page's bars. */
+        <FocusScope loop trapped className="absolute outline-none">
+          <FocusOverlay
+            {...props}
+            label={label}
+            defaultLayout={bar ? "list" : "step"}
+            onClose={close}
+          />
+        </FocusScope>
       )}
     </>
   );

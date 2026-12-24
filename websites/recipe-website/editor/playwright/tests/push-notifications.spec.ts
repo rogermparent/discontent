@@ -34,6 +34,7 @@ interface TestPushState {
     url: string;
     label: string;
     endsAt: number;
+    keepRinging?: boolean;
   }[];
 }
 
@@ -261,6 +262,7 @@ test.describe("Push notifications (69n)", () => {
       url: `/recipe/${SLUG}?cook=1`,
       label: "Step 1 · 30 minutes",
       recipe: NAME,
+      keepRinging: true,
     });
     expect(scheduled.endsAt).toBeGreaterThanOrEqual(
       before + 30 * 60_000 - 1000,

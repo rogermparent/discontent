@@ -32,7 +32,7 @@ Roger's answers on the epic 66 confirm page (41 of 47 rows were OK). The ones th
 
 > t04: keep two unit jobs (no change)
 
-> t03: OK, but not this phase. The ship gate's skip needs a gate-step condition in the ship runner, whose code is not in this repo. **Not done**; it stays open until that change is made where the runner lives.
+> t03: OK, but not this phase. The ship gate's skip needs a gate-step condition in the ship runner itself. **Not done**; it stays open until the runner has it.
 
 And a bug report, mid-epic:
 
@@ -304,7 +304,7 @@ On a confirm page, not here. One line each; the answers will be the next epic's.
 - **A qwen w03 run in a GPU window** (carried from epic 65; never beside the transcription lane). No phase here changed code that reads an ask (`askComposer.ts` was deliberately left alone).
 - **The Pi deploy, when Roger asks.** The Pi runs `f8ffb02d`; 67a, 67r and 67b change the editor or the export. The workstation already runs `c6c7404c`.
 - **The dropped end-to-end check of a queued Import expiring `/recipes`** (Ee6, above): vitest pins the order and the route's wiring, but no spec runs the Next runtime's fresh request context.
-- **t03**, the ship gate's skip: needs a gate-step condition in the ship runner, whose code is outside this repo.
+- **t03**, the ship gate's skip: needs a gate-step condition in the ship runner itself.
 - A look in a real browser at the export's Suggestions page and the dark first paint, desktop and phone.
 - The confirm page for the lists above.
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { commandAction } from "@/app/(recipes)/scriptAction";
+import { deployAction } from "@/app/(recipes)/scriptAction";
 import type { StreamActionResult } from "@/app/(recipes)/runCommand";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import { ReactNode, useCallback, useState } from "react";
@@ -89,10 +89,7 @@ export function Exporters() {
   return (
     <div className="p-2 w-full">
       <StreamActionLog streamAction={buildExport} buttonText="Build" />
-      <StreamActionLog
-        streamAction={commandAction.bind(undefined, "deploy")}
-        buttonText="Deploy"
-      />
+      <StreamActionLog streamAction={deployAction} buttonText="Deploy" />
     </div>
   );
 }

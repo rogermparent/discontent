@@ -703,7 +703,7 @@ Gotchas:
   handlers need explicit `export const dynamic = "force-static"`.
 - **Never import a server action into an export-shared component.**
 - The LMDB index must exist at build time, so `exportAction` should run
-  `rebuildIndex` **before** `commandAction("build")` — a stale index means a stale
+  `rebuildIndex` **before** `runCommand("build")` — a stale index means a stale
   _homepage_, since the homepage **is** the index.
 - Create `export/public/.gitignore` with `/image` and `/uploads`.
 - `PureStaticImage` hardcodes `/uploads/recipe/${slug}/...`; add an

@@ -14,7 +14,8 @@
  * Nothing is written: a result's `decision` is what `POST
  * /api/shopping/merges` takes, sent only when the person accepts it.
  * Authenticated with read scope although it writes nothing, as `/edit` is:
- * it runs a model.
+ * it runs a model — the local one for a read token: naming Claude is 403, and
+ * its default never reaches the Claude API (`claudeScopeRule`, 61b Db10).
  */
 import { z } from "zod";
 import { requireShoppingContext } from "recipe-editor/controller/apiContext";
@@ -27,6 +28,7 @@ import { parseInput } from "recipe-editor/controller/curation/schema";
 import { runSpec, startSpec } from "recipe-editor/controller/jobs/kinds";
 import { keepUnstored } from "recipe-editor/controller/jobs/unstored";
 import { getJobView } from "recipe-editor/controller/jobs/views";
+import { claudeScopeRule } from "recipe-editor/controller/llm/taskModel";
 import { storedShoppingAskSpec } from "recipe-editor/controller/llm/shoppingAsk";
 import { SHOPPING_ASK_NOTE_MAX } from "recipe-website-common/util/shoppingAsk";
 import { MERGE_LIMITS } from "recipe-website-common/util/shoppingMerges";
@@ -59,7 +61,12 @@ export async function POST(request: Request) {
     if ((input.id === undefined) === (input.keys === undefined)) {
       throw new ValidationError("Name exactly one of `id` or `keys`.");
     }
-    const spec = await storedShoppingAskSpec(ctx, input);
+    /* Spending on the Claude API needs a write token (61b Db10). */
+    const scoped = claudeScopeRule(
+      ctx.scope,
+      input.model ?? (input.claude ? "claude" : undefined),
+    );
+    const spec = { ...(await storedShoppingAskSpec(ctx, input)), ...scoped };
     if (wait) return Response.json(await runSpec(spec, { ctx }));
     const { job, stored, done } = await startSpec(spec, { ctx });
     keepUnstored(job, done);

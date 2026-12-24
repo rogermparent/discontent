@@ -2,13 +2,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
  * 69n: the editor's service worker's `push` and `notificationclick`
  * handlers (`public/sw-push.js`), in a sandbox: what each message shows,
- * a timer whose page is in front and still rings it (nothing shown), and
- * where a tap goes.
+ * a timer whose page is in front and still rings it (nothing shown), one
+ * that alerts until it is stopped, and where a tap goes.
  */
 const PUSH_JS = readFileSync(
   path.resolve(
@@ -29,11 +29,14 @@ interface FakeClient {
   navigate?: ReturnType<typeof vi.fn>;
   postMessage: (message: unknown, ports: MessagePort[]) => void;
   asked: unknown[];
+  told: unknown[];
 }
 
 function client(
   url: string,
-  over: Partial<Omit<FakeClient, "focus" | "postMessage" | "asked">> = {},
+  over: Partial<
+    Omit<FakeClient, "focus" | "postMessage" | "asked" | "told">
+  > = {},
 ): FakeClient {
   const fake: FakeClient = {
     url: ORIGIN + url,
@@ -41,8 +44,13 @@ function client(
     focused: false,
     ...over,
     asked: [],
+    told: [],
     focus: vi.fn(async () => fake),
     postMessage(message, ports) {
+      if (!ports) {
+        fake.told.push(message);
+        return;
+      }
       fake.asked.push(message);
       if (fake.ringing !== undefined) {
         ports[0].postMessage({ ringing: fake.ringing });
@@ -56,7 +64,24 @@ function loadWorker(windows: FakeClient[] = []) {
   const listeners = new Map<string, (event: unknown) => void>();
   const shown: { title: string; options: Record<string, unknown> }[] = [];
   const opened: string[] = [];
+  /* What is on the phone now, by tag; `close` as the browser's. */
+  const showing = new Map<string, { close: () => void }>();
+  const heard = new Map<string, Response>();
+  const cache = {
+    keys: async () => [...heard.keys()],
+    match: async (key: string) => heard.get(key)?.clone(),
+    put: async (key: string, value: Response) => void heard.set(key, value),
+    delete: async (key: string) => heard.delete(key),
+  };
+  const fetched: { url: string; method?: string; body: unknown }[] = [];
   const self = {
+    caches: { open: async () => cache },
+    fetch: vi.fn(
+      async (url: string, init: { method?: string; body: string }) => {
+        fetched.push({ url, method: init.method, body: JSON.parse(init.body) });
+        return Response.json({});
+      },
+    ),
     location: { origin: ORIGIN, href: `${ORIGIN}/sw.js?build=b1` },
     addEventListener: (type: string, fn: (event: unknown) => void) =>
       listeners.set(type, fn),
@@ -64,8 +89,15 @@ function loadWorker(windows: FakeClient[] = []) {
       showNotification: vi.fn(
         async (title: string, options: Record<string, unknown>) => {
           shown.push({ title, options });
+          const tag = options.tag as string | undefined;
+          if (tag) showing.set(tag, { close: () => showing.delete(tag) });
         },
       ),
+      getNotifications: async ({ tag }: { tag: string }) =>
+        showing.has(tag) ? [showing.get(tag)!] : [],
+      pushManager: {
+        getSubscription: async () => ({ endpoint: "https://push.example/me" }),
+      },
     },
     clients: {
       matchAll: vi.fn(async () => windows),
@@ -82,6 +114,9 @@ function loadWorker(windows: FakeClient[] = []) {
     setTimeout,
     clearTimeout,
     Promise,
+    Response,
+    Date,
+    JSON,
     console,
   });
   vm.runInContext(PUSH_JS, context);
@@ -103,10 +138,11 @@ function loadWorker(windows: FakeClient[] = []) {
     await Promise.all(pending);
   }
 
-  async function click(data: unknown) {
+  async function click(data: unknown, action = "") {
     const pending: Promise<unknown>[] = [];
     const close = vi.fn();
     listeners.get("notificationclick")!({
+      action,
       notification: { data, close },
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
@@ -114,7 +150,16 @@ function loadWorker(windows: FakeClient[] = []) {
     return close;
   }
 
-  return { push, click, shown, opened, self };
+  async function swipe(data: unknown) {
+    const pending: Promise<unknown>[] = [];
+    listeners.get("notificationclose")!({
+      notification: { data },
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    });
+    await Promise.all(pending);
+  }
+
+  return { push, click, swipe, shown, showing, fetched, opened, self };
 }
 
 const timerPush = {
@@ -238,6 +283,104 @@ describe("push", () => {
       options: { data: { url: "/" } },
     });
     expect(worker.shown[1].options.data).toEqual({ url: "/", kind: "unknown" });
+  });
+});
+
+describe("a timer that rings until it is stopped", () => {
+  const ringing = { ...timerPush, run: "1766577600000", keepRinging: true };
+  const data = {
+    url: "/recipe/onion-soup?cook=1",
+    kind: "timers",
+    timer: "step-5-0",
+    run: "1766577600000",
+  };
+  const heard = {
+    type: "timer-heard",
+    timer: "step-5-0",
+    url: "/recipe/onion-soup?cook=1",
+    run: "1766577600000",
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("alerts three times a push, with a Stop button, inside Chrome's 90 seconds", async () => {
+    const worker = loadWorker();
+    const pushed = worker.push(ringing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown).toHaveLength(1);
+    expect(worker.shown[0].options).toMatchObject({
+      renotify: true,
+      actions: [{ action: "stop", title: "Stop" }],
+      data,
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await pushed;
+    expect(worker.shown).toHaveLength(3);
+  });
+
+  it("Stop ends it: the page, the editor, and a push already on its way", async () => {
+    const page = client("/shopping");
+    const worker = loadWorker([page]);
+    const pushed = worker.push(ringing);
+    await vi.advanceTimersByTimeAsync(0);
+    worker.showing.clear();
+    const close = await worker.click(data, "stop");
+    expect(close).toHaveBeenCalled();
+    expect(worker.opened).toEqual([]);
+    expect(page.focus).not.toHaveBeenCalled();
+    expect(page.told).toEqual([{ ...heard, gone: true }]);
+    expect(worker.fetched).toEqual([
+      {
+        url: "/api/push/timer",
+        method: "DELETE",
+        body: {
+          endpoint: "https://push.example/me",
+          timer: "step-5-0",
+          url: "/recipe/onion-soup?cook=1",
+          run: "1766577600000",
+        },
+      },
+    ]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await pushed;
+    await worker.push(ringing);
+    expect(worker.shown).toHaveLength(1);
+    /* The editor hadn't heard: told again. */
+    expect(worker.fetched).toHaveLength(2);
+    /* The same timer started again is another run. */
+    void worker.push({ ...ringing, run: "1766577700000" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown).toHaveLength(2);
+  });
+
+  it("a swipe ends it too, and a tap opens the recipe with it quiet", async () => {
+    const page = client("/recipe/onion-soup");
+    const worker = loadWorker([page]);
+    await worker.swipe(data);
+    await worker.click(data);
+    expect(page.told).toEqual([
+      { ...heard, gone: false },
+      { ...heard, gone: false },
+    ]);
+    expect(page.focus).toHaveBeenCalledTimes(1);
+    /* Another alert, swiped away, is nobody's timer. */
+    await worker.swipe({ url: "/curator", kind: "curator" });
+    expect(page.told).toHaveLength(2);
+  });
+
+  it("stops alerting once the page in front closed the notification", async () => {
+    const worker = loadWorker();
+    const pushed = worker.push(ringing);
+    await vi.advanceTimersByTimeAsync(0);
+    worker.showing.clear();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await pushed;
+    expect(worker.shown).toHaveLength(1);
   });
 });
 

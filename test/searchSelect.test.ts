@@ -3,10 +3,12 @@ import {
   addSlugs,
   formatSelectHash,
   groupNameFromQuery,
-  keepShown,
+  hiddenCount,
+  keepExisting,
   orderPicks,
   parseSelectHash,
   recipeCount,
+  selectHref,
   toggleSlug,
 } from "recipe-website-common/components/SearchForm/selection";
 import {
@@ -64,11 +66,22 @@ describe("65j selection rules", () => {
     expect(addSlugs(["b"], ["a", "b", "c"])).toEqual(["b", "a", "c"]);
   });
 
-  it("keeps the picks a narrower search still shows", () => {
+  it("71d: keeps every pick that is still a recipe, and counts those a search doesn't show", () => {
     const picks = ["a", "b", "c"];
-    expect(keepShown(picks, new Set(["a", "b", "c", "d"]))).toBe(picks);
-    expect(keepShown(picks, new Set(["c", "a"]))).toEqual(["a", "c"]);
-    expect(keepShown(picks, new Set())).toEqual([]);
+    expect(keepExisting(picks, new Set(["a", "b", "c", "d"]))).toBe(picks);
+    expect(keepExisting(picks, new Set(["c", "a"]))).toEqual(["a", "c"]);
+    expect(hiddenCount(picks, ["c", "x", "a"])).toBe(1);
+    expect(hiddenCount(picks, picks)).toBe(0);
+    expect(hiddenCount(picks, [])).toBe(3);
+  });
+
+  it("71d: a term page's Select is its search with Select on", () => {
+    const href = selectHref("/search?q=tag%3Acookies");
+    expect(href).toBe("/search?q=tag%3Acookies#select");
+    expect(parseSelectHash(new URL(href, "http://x").hash)).toEqual({
+      active: true,
+      slugs: [],
+    });
   });
 
   it("orders a new group as shown: the page, then the results, then the rest", () => {
