@@ -147,9 +147,14 @@ function normalize(value: unknown): unknown {
   return value;
 }
 
+/** A value as a key: two that say the same (blank and 0 are none) share it. */
+export function editValueKey(value: unknown): string {
+  return JSON.stringify(normalize(value)) ?? "";
+}
+
 /** Whether two values of a field say the same (blank and 0 are none). */
 export function sameEditValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b));
+  return editValueKey(a) === editValueKey(b);
 }
 
 /** "1h 15m", "20 min": a time as the before → after view says it. */

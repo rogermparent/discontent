@@ -10,9 +10,10 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 🟡 70c, resume, is **built** and in review (not merged, not
-deployed). 70a (#87, `3deac662`) and 70b (#103, `90f0da79`) are merged and on
-both machines. 70d, drafts, is next.
+**Now:** 🟡 70d, drafts, 70e, tabs, and 70f, the export site, are **built** and
+in review (not merged, not deployed).
+70a (#87, `3deac662`), 70b (#103, `90f0da79`) and 70c (#105, `126f7466`) are
+merged. 70g, views and layouts, is next.
 
 ## The ask
 
@@ -84,16 +85,16 @@ point."
 
 ## Roadmap
 
-| Phase | Branch                  | Status | What                                                                                                                                                                                                                                                                            |
-| ----- | ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 70a   | `claude/70-shell`       | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
-| 70b   | `claude/70b-one-window` | ✅     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
-| 70c   | `claude/70c-resume`     | 🟡     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
-| 70d   |                         | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
-| 70e   |                         | 📝     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
-| 70f   |                         | 📝     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
-| 70g   |                         | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
-| 70h   |                         | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
+| Phase | Branch                         | Status | What                                                                                                                                                                                                                                                                            |
+| ----- | ------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 70a   | `claude/70-shell`              | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
+| 70b   | `claude/70b-one-window`        | ✅     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
+| 70c   | `claude/70c-resume`            | ✅     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
+| 70d   | `claude/project-thread-gzkrqh` | 🟡     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
+| 70e   | `claude/70e-tabs-09ez0g`       | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
+| 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
+| 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
+| 70h   |                                | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 
 ## 70a — The spike
 
@@ -714,7 +715,7 @@ wide}`. Saved as things change (at most every 300 ms), on hidden and on
 For the pages, in `common/`, which knows nothing of the shell:
 
 - `context/PageKeeper.tsx`: `useKeptState(name, value, restore, {forMs})`.
-  Without a shell (a browser tab, the export) it does nothing.
+  Without a shell (a browser tab) it does nothing.
 - The cook view (open, step, ticks) and the recipe's scale, 12 hours (D5);
   the curator's ask, Build it panel and picks; the shopping walkthrough's
   card and answers, 12 hours; the search box, per page.
@@ -774,6 +775,215 @@ Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
   it shows, now that the timer isn't the page's.
 - **The worker's offline page is one copy for everyone**: it can't say who is
   signed in, so the shell takes the session it had.
+
+## 70d — Drafts
+
+### What was built
+
+What is typed in a form is written to the app's stored state (`app-state.md`,
+"Drafts") as it is typed, and is there when the form is opened again: after
+leaving the page, a tab switch, a reload, or the app closed.
+
+- **The forms:** a recipe's edit, copy and new; a plan's and group's edit and
+  new; terms, featured recipes, pages and menus. A recipe's marks (what a
+  model wrote and nobody has approved, what a page's groups added, Get ready
+  to cook, grams) are in its draft, so Save still asks about them.
+- **The bar** (`DraftBar.tsx`): "Restored unsaved changes from 10:42" with
+  Discard, and Undo after it. A new item's has **Start a new one**, and lists
+  the others that wait, each with Open.
+- **A recipe or plan that changed since:** the panel of `ChangedSinceOpened`
+  says what each side changed, and Keep both joins them. The form shows
+  what was typed, and Save is refused until one is chosen. Terms, pages,
+  featured recipes and menus show the newer version, with Use mine and
+  Discard.
+- **The tab switch asks nothing** where a draft is kept (De5): `shell/work.ts`
+  reads `data-draft-kept`. A picked file, or a device with no room, still
+  asks (`data-holds-work`).
+- `packages/cms/forms/readFormFields.ts` reads a plain form's fields; the
+  recipe form's are TanStack Form's values (`recipeDraft.ts`).
+
+### Decisions
+
+- **Dd1: nothing is written until the person does something**, and typing
+  taken back takes the draft away. Opening a form to look leaves none.
+- **Dd2: every open form has a draft of its own.** Opening the form again
+  takes over the newest; the window that had it notices at its next change
+  and goes on under a new id. Neither writes over the other, and the older
+  one is listed.
+- **Dd3: Cancel on an edit form keeps the draft.** It is a link away from the
+  page like any other; Discard is what throws away.
+- **Dd4: files aren't kept**, only their names, so the bar says which to pick
+  again. `localStorage` has room for words.
+- **Dd5: only a save that went through ends a draft.** One that is refused,
+  or that never reached the server, leaves it.
+- **Dd6: an import fills a new recipe over what was typed**, and what was
+  typed waits as another draft. A form an import opened (`?import=`, a job,
+  a batch) only offers the older ones.
+- **Dd7: one person's.** Drafts are read and written only while the person
+  signed in is known. Sign-out clears them (D8); a sign-in that ran out
+  leaves them for the same person (Dc6).
+
+### Left out
+
+- "Edit with AI" and roundup fields that aren't the form's own, and Settings.
+- Photos in IndexedDB.
+- A list of every draft in one place.
+
+### Traps
+
+- **The markdown editor reads its value once.** Filling a form again mounts
+  its fields anew.
+- **A server action's redirect reaches the page as a thrown error**
+  (`NEXT_REDIRECT;` in its `digest`): that is a save that went through
+  (`savesDraft`).
+- **A pending write must not land after sign-out**: the keeper asks who is
+  signed in at each write, not once.
+- **A rename moves the item**: an edit form also looks under the recipe's
+  former slugs.
+- **A form is left after the address has changed**, so what it writes last
+  goes by the address it opened at (`useDraftMemory`).
+- Seen on the way, and left to 70e: a tab whose page was loaded whole is
+  called by its address ("/new-recipe") until the page's head changes. The
+  shell reads the title when the router moves, and that was before it began.
+
+### To check by hand, once deployed
+
+1. Phone: type in a recipe's edit form, swipe the app away, open it from the
+   icon: the form, the words, and the bar.
+2. Phone: start a new recipe, go and look at another, come back.
+3. Edit one recipe on the phone, leave it unsaved, change it on the desktop,
+   open the edit form on the phone: both changes are shown.
+4. Sign out and in: no draft.
+
+## 70e — Tabs
+
+### What was built
+
+70b's pages are the tabs; they have a strip now, a sheet and a history each.
+
+- `TabStrip.tsx`: under the masthead, from `sm` up, in the app's own window
+  only. The live tab's back and forward, the tabs (a middle click closes
+  one), **New tab**, and **All tabs**: the list with Open in new window, the
+  tab closed last, and the app's other windows' tabs (D4a).
+- `PhoneTabs.tsx`: below `sm`, a fifth button in `PhoneTabBar` with the
+  count, and a sheet with the same list (D7). It is `AppLayout`'s
+  `phoneTabs`, which the export doesn't pass.
+- Alt+1 to Alt+8 a tab, Alt+9 the last, Alt+W closes the live one (free on
+  Roger's desktop, 70a's checklist). Not on a Mac, where Option types.
+- In `shell/`, framework-free:
+  - `pages.ts`: a tab has `back` and `forward`, each a list of steps with an
+    address, a title, a place (70c's) and the browser's entries that show
+    it. This replaces the `owners` and `places` maps.
+  - `work.ts`: whether the page holds typing that leaving would drop.
+  - `windows.ts`: what the app's other windows have open, over a
+    BroadcastChannel. `keys.ts`: the keys.
+- `pageTitle.ts`: the forms, the search and Settings have only the site's
+  title, so tabs get a name from the address ("Edit onion soup").
+
+### Decisions
+
+- **De1: the strip is always there in the app's window**, with one tab too.
+  Its room is kept from the first paint (`data-app-window`, `globals.css`),
+  so the page never moves as the shell starts. `--header-height` is the
+  masthead and the strip together, so all that pins under one pins under
+  both; the masthead's own is `--masthead-height`. A window under 600 px
+  high pins neither, as before.
+- **De2: a tab's Back is not the browser's.** It goes to the tab's own page
+  before, by `navigation.traverseTo` while the entry exists, else by a push
+  of its address. The browser's Back (and Android's) still goes back past
+  switches. A tab remembers 20 steps, and they come back with the session.
+- **De3: closing the live tab shows the one after it, else before.** The
+  closed tab's history entry becomes that one's, so Back isn't to it. The
+  last tab can't be closed. The ten closed last can be reopened, with their
+  place and history, until sign-out (D8).
+- **De4: another window's tab opens here too.** A page can't bring a window
+  forward, and moving the tab would take it from under whoever uses it.
+- **De5: a switch asks before it drops typing** that no draft keeps: on
+  the forms any typing or press in the form; elsewhere a text field that
+  says something else than it did; or a page that says so
+  (`data-holds-work`, a plan's reordered rows). What 70c keeps is marked
+  `data-shell-kept`, and a search field never counts. It can't tell what
+  a form has saved in place (Settings), so it may ask once too often. A page
+  whose typing is a draft (70d) doesn't count. Db2 stands: what opens from
+  outside still waits behind such a page.
+- The per-window record is `v: 2`. An older one is dropped, and the saved
+  session (`session:v1`, which only gained fields) brings the tabs back.
+
+### Left out
+
+- Dragging tabs into another order, and tabs kept mounted in the background
+  (`<Activity>`, "Hidden views"): D1's remembered places are what is built.
+- "Open in a new tab" on a link held down on a phone: that menu is
+  Chrome's.
+
+### Traps
+
+- **An unlayered `display` beats Tailwind's `hidden`**, `print:hidden`
+  included: the strip's rule is for `screen` only.
+- **`scrollIntoView` on a tab scrolls the page too**, to a strip that isn't
+  pinned; the strip scrolls its own row instead.
+- **A step can have several history entries**: leaving a tab and coming back
+  pushes a new one. The newest that still exists is the one to go to.
+
+### To check by hand, once deployed
+
+1. Desktop: the strip under the masthead; Alt+2, Alt+W.
+2. Desktop: close the app with two tabs and open it from the icon: the same
+   tabs, and each tab's own Back.
+3. Phone: Tabs in the bottom bar; New tab; share a link while a recipe is
+   open, then find the recipe in Tabs.
+4. Phone: Android's Back after switching tabs goes to the tab you were on.
+
+## 70f — The read-only site
+
+### What was built
+
+- **One shell, in `common/`.** The framework-free modules moved from
+  `editor/src/pwa/shell/` to `common/shell/`, and the strip, the sheet, the
+  list and the provider from `editor/src/pwa/` to
+  `common/components/AppShell/`, with their CSS (`shell.css`, which both
+  apps' `globals.css` import). Earlier sections name the old paths.
+- `common/shell/appShell.ts`: the document's one shell. An app says what its
+  shell is with `defineShell` in its `src/pwa/shellInstance.ts`, and its
+  layout takes the components from `src/pwa/shell.ts`, which imports that
+  first.
+- **The export's layout** has the strip, the phone's Tabs button, the
+  provider and the shell, as the editor's does, and its manifest has
+  `launch_handler`. So the installed site has one window, tabs, its own back
+  and forward per tab, Alt+1 to 9 and Alt+W, and opens where it was left:
+  the cook view's step, the scale and the search too (70c).
+- **Kitchen timers are above the pages there too**, in a browser tab as well
+  (Dc4).
+
+### Decisions
+
+- **Df1: nobody's session.** Nobody signs in there, so the record's owner is
+  always null and nothing clears it but the browser's site data.
+- **Df2: no form pages.** `holdsWork` is always false there: a launch opens
+  in front. A line typed on `/shopping`, or a new list's name, is still seen
+  (`work.ts`), and leaving asks.
+- **Df3: a page that sends the reader on is no step.** The export's page at a
+  former slug does a `location.replace`; the new document has the old one's
+  history key, so it takes the old address's place in the tab, whose Back
+  would otherwise lead to it and straight on again.
+- **Df4: the worker's offline page doesn't rename a tab** (the editor's
+  neither): the tab keeps the name it had, not "Offline".
+- No shortcuts on the icon: 66d left them out, and nothing here needs them.
+
+### Traps
+
+- **Import the components through the app's own `src/pwa/shell.ts`.** Straight
+  from `common/` nothing has said what the shell is, and it stays null.
+- **Offline, a switch is a full page load**: Next can't fetch the page's data
+  and loads the page, which the worker answers. The record says where it was
+  going, so the tab is right.
+
+### To check by hand, once published
+
+1. Phone: install the site, open two recipes with Tabs, close it in Recents,
+   open it from its icon: the same tabs, the same place.
+2. Phone, in aeroplane mode: the icon opens the last recipe.
+3. Desktop: the strip, a middle click, Alt+2.
 
 ## 70g — Views and layouts
 

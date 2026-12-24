@@ -9,6 +9,7 @@ import {
   PageSection,
 } from "recipe-website-common/components/PageLayout";
 import { auth, redirectToLogin } from "@/auth";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,7 @@ export default async function EditGroupPage({
         <EditGroupForm
           group={group}
           slug={slug}
+          version={contentVersion(group)}
           defaultImage={defaultImage}
           tagPicker={tagPicker}
           holidays={holidays}

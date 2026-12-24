@@ -9,6 +9,7 @@ import { Recipe } from "../../../controller/types";
 import { useDrinkBase, useMultiplier } from "./Provider";
 import { Multiplyable } from "./Multiplyable";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { UnitToggle, useUnits } from "../Units";
 import {
   DRINK_PRESETS,
@@ -224,7 +225,7 @@ export function ScaledYield({ recipe }: { recipe: Recipe }) {
   }
   return (
     <StyledMarkdown forceInline className="" components={{ Multiplyable }}>
-      {recipeYield}
+      {joinSplitNumbers(recipeYield)}
     </StyledMarkdown>
   );
 }

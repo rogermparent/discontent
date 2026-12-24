@@ -16,7 +16,36 @@ import {
 import {
   recipeToFormValues,
   useRecipeForm,
+  type RecipeFormValues,
 } from "recipe-website-common/components/Form/formContext";
+import {
+  keptPictures,
+  sameRecipeForm,
+  valuesAsRecipe,
+  type RecipeDraft,
+} from "recipe-website-common/components/Form/recipeDraft";
+import {
+  pictureCarry,
+  pictureTouched,
+  readImportedImage,
+  readPictureInputs,
+  type PictureInputs,
+} from "recipe-website-common/components/Form/pictureCarry";
+import {
+  DraftBar,
+  draftAttributes,
+  DraftKept,
+} from "recipe-website-common/components/Form/DraftBar";
+import {
+  DraftPartsProvider,
+  useDraftParts,
+} from "recipe-website-common/components/Form/draftParts";
+import {
+  savesDraft,
+  type DraftOf,
+  type DraftReading,
+} from "recipe-website-common/state/draftKeeper";
+import { useDraft, useDraftKeeper } from "recipe-website-common/state/useDraft";
 import {
   useActionState,
   useCallback,
@@ -26,6 +55,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -229,6 +259,47 @@ function LinkedBatchLines({
   return null;
 }
 
+/** What the form holds now, for its draft (70d). */
+interface FormReading {
+  values: RecipeFormValues;
+  pictures: PictureInputs;
+  /** The page's picture it would import, as picked. */
+  image?: string;
+}
+
+/** Inside the shell: hands the page a way to read the form (70d). */
+function FormProbe({
+  readRef,
+}: {
+  readRef: RefObject<(() => FormReading) | undefined>;
+}) {
+  const form = useRecipeForm();
+  useEffect(() => {
+    const element = document.getElementById("recipe-form");
+    readRef.current = () => ({
+      values: form.state.values,
+      pictures: element ? readPictureInputs(element) : {},
+      image: element ? readImportedImage(element) : undefined,
+    });
+  }, [form, readRef]);
+  return null;
+}
+
+/** The form as a draft left it (70d), while no import has filled it since. */
+interface Restored {
+  key: string;
+  over: RecipeActionState | null;
+  recipe: Partial<ImportedRecipe>;
+  slug: string;
+  pictures?: PictureInputs;
+}
+
+/** What a new recipe's drafts are kept under, on the page as it opens. */
+const BLANK_FORM = "new-recipe";
+
+/** Start from's ways in that a draft can bring back. */
+const TYPED_WAYS: readonly string[] = ["url", "text"];
+
 const NO_MARKS: readonly LinkedLineMark[] = [];
 const NO_NOTES: readonly string[] = [];
 
@@ -370,6 +441,8 @@ export default function NewOrImportRecipeForm({
    */
   localVision?: boolean;
 }) {
+  const keeper = useDraftKeeper<RecipeDraft>();
+  const parts = useDraftParts(keeper.touch);
   /* Pasting the text (36c; a fallback since 36d): controlled, so a failed
    * import keeps it. */
   /* 65h: a share with no link opens on Text, filled in, when a model can
@@ -534,6 +607,7 @@ export default function NewOrImportRecipeForm({
       if (stopped) return;
       setUnfollowed({ job, status });
       setSettledJob(job);
+      if (state?.recipe) keeper.setAside(BLANK_FORM);
       if (state) setImportState(state);
     };
     const pause = (ms: number) =>
@@ -586,14 +660,19 @@ export default function NewOrImportRecipeForm({
     return () => {
       stopped = true;
     };
-  }, [unfollowedJob]);
-  const onSettled = useCallback((meta: JobRecord) => {
-    setSettledJob(meta.id);
-    const result = meta.result as RecipeActionState | undefined;
-    if (result && typeof result === "object") {
-      setImportState({ ...result, job: meta.id });
-    }
-  }, []);
+  }, [unfollowedJob, keeper]);
+  const onSettled = useCallback(
+    (meta: JobRecord) => {
+      setSettledJob(meta.id);
+      const result = meta.result as RecipeActionState | undefined;
+      if (result && typeof result === "object") {
+        /* 70d: what was typed before it waits as a draft of its own. */
+        if (result.recipe) keeper.setAside(BLANK_FORM);
+        setImportState({ ...result, job: meta.id });
+      }
+    },
+    [keeper],
+  );
   const [forceLlm, setForceLlm] = useState(false);
   /* 50e: follow the recipes the page links to (on by default). */
   const [followLinked, setFollowLinked] = useState(true);
@@ -753,20 +832,35 @@ export default function NewOrImportRecipeForm({
   }, [copyName]);
 
   const initialSubmissionState = { message: "", errors: {} } as RecipeFormState;
-  const [submissionState, submissionDispatch] = useActionState(
-    createRecipe,
+  const [answeredState, submissionDispatch] = useActionState(
+    savesDraft(createRecipe, keeper.finish),
     initialSubmissionState,
   );
+  /* 70d: the refusal a draft's return came after: the draft wins. */
+  const [passedState, setPassedState] = useState<RecipeFormState>();
+  const submissionState =
+    answeredState === passedState ? initialSubmissionState : answeredState;
+  const [draftHeld, setDraftHeld] = useState<Restored>();
+  const restored =
+    draftHeld && draftHeld.over === importState && !submissionState.formData
+      ? draftHeld
+      : undefined;
+  /* What the form is filled with: what was sent, a draft, or the import. */
+  const shownRecipe = submissionState.formData || restored?.recipe || recipe;
   /* After a failed Create the form reloads with what was sent; "N changes"
    * still counts against what the form started from, not that. */
+  const refilled = !!submissionState.formData || !!restored;
   const baseline = useMemo(
     () =>
-      submissionState.formData
+      refilled
         ? recipeToFormValues(recipe ?? undefined, copySlug ?? slug)
         : undefined,
-    [submissionState.formData, recipe, copySlug, slug],
+    [refilled, recipe, copySlug, slug],
   );
-  const [, overwriteDispatch] = useActionState(overwriteRecipe, null);
+  const [, overwriteDispatch] = useActionState(
+    savesDraft(overwriteRecipe, keeper.finish),
+    null,
+  );
 
   /* The import is done and filled the form (or the picker): a receipt. */
   const settled = !!activeJob && settledJob === activeJob;
@@ -855,6 +949,99 @@ export default function NewOrImportRecipeForm({
     pastedSource.trim() !== "" ||
     photos.length > 0;
 
+  /*
+   * 70d: the draft. What the form says beyond its import (a job's page fills
+   * itself again), and, until one is started, what is typed in Start from.
+   */
+  const readForm = useRef<(() => FormReading) | undefined>(undefined);
+  const draftCount = useRef(0);
+  const importing = !!activeJob;
+  const pastedAtFirst = sharedInText ? (sharedText ?? "") : "";
+  const startWords =
+    !importing &&
+    TYPED_WAYS.includes(mode) &&
+    (importUrl.trim() !== (initialImportUrl ?? "").trim() ||
+      pastedText.trim() !== pastedAtFirst.trim() ||
+      pastedSource.trim() !== "")
+      ? { mode, importUrl, pastedText, pastedSource }
+      : undefined;
+  const readDraft = (): DraftReading<RecipeDraft> | undefined => {
+    const reading = readForm.current?.();
+    if (!reading) return undefined;
+    const { values, image } = reading;
+    const inputs = pictureCarry(
+      reading.pictures,
+      pictureTouched(reading.pictures, {}),
+    );
+    const { pictures, files } = keptPictures(inputs);
+    const kept = parts.read();
+    /* Against the page's own reading: the lines its linked recipes changed
+     * are this visit's, and a job's page doesn't have them. */
+    const own = recipeToFormValues(read ?? undefined, copySlug ?? slug);
+    const ownImage = read?.imageImportUrl ?? read?.images?.[0]?.url;
+    return {
+      held: {
+        recipe: {
+          ...valuesAsRecipe(shownRecipe ?? {}, values),
+          ...(image && !inputs?.imageUrl ? { imageImportUrl: image } : {}),
+        },
+        slug: values.slug,
+        ...(pictures ? { pictures } : {}),
+        ...(Object.keys(kept).length > 0 ? { parts: kept } : {}),
+        ...(startWords ? { start: startWords } : {}),
+      },
+      title: values.name,
+      over: null,
+      files: [...files, ...photos.map((photo) => photo.name)],
+      pristine:
+        !startWords &&
+        photos.length === 0 &&
+        (!image || !!inputs?.imageUrl || image === ownImage) &&
+        sameRecipeForm(own, values, inputs),
+    };
+  };
+  const restoreDraft = (found: DraftOf<RecipeDraft> | null) => {
+    draftCount.current += 1;
+    const { held } = found ?? {};
+    setPassedState(answeredState);
+    setDraftHeld({
+      key: `draft-${draftCount.current}`,
+      over: importState,
+      recipe: held?.recipe ?? recipe ?? {},
+      slug: held?.slug ?? copySlug ?? slug ?? "",
+      ...(held?.pictures ? { pictures: held.pictures } : {}),
+    });
+    const start = held?.start;
+    if (start || !importing) {
+      setImportUrl(start?.importUrl ?? initialImportUrl ?? "");
+      setPastedText(start?.pastedText ?? pastedAtFirst);
+      setPastedSource(start?.pastedSource ?? "");
+    }
+    if (start && TYPED_WAYS.includes(start.mode)) {
+      setMode(start.mode === "text" && anyReader ? "text" : "url");
+    }
+    parts.restore(held?.parts ?? {});
+  };
+  const drafts = useDraft(
+    keeper,
+    {
+      /* An import's page and a held link's keep their own: each fills itself
+       * from something else than a blank form. */
+      item: activeJob
+        ? `new-recipe/job/${activeJob}`
+        : fromBatch
+          ? `new-recipe/batch/${fromBatch.id}/${fromBatch.n}`
+          : BLANK_FORM,
+      ...(activeJob || fromBatch ? {} : { also: ["new-recipe/job/"] }),
+      /* A link or shared words came here to be a recipe of their own. */
+      auto: !initialImportUrl && !sharedText,
+      read: readDraft,
+      restore: restoreDraft,
+    },
+    /* What can change the form with no press: an import's answers. */
+    recipe,
+  );
+
   const wide = useWideRail();
   const copyNotice =
     copyChosen && sameSource ? (
@@ -884,674 +1071,711 @@ export default function NewOrImportRecipeForm({
 
   return (
     /* 62n: the groups mark outlives the shell's remounts; a new import clears it. */
-    <FormMarksProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
-      <section
-        id={sectionAnchor("start")}
-        aria-labelledby={headingId}
-        className={cn(
-          "flex scroll-mt-[calc(var(--sticky-chrome-offset,0px)+1rem)] flex-col gap-4",
-          /* Folded to the receipt, the import panel is the card. */
-          !collapsed && "rounded-lg border border-border bg-card p-4 sm:px-5",
-        )}
-        data-testid="start-from"
-        data-collapsed={collapsed ? "true" : undefined}
-      >
-        <h2
-          id={headingId}
-          className={cn(
-            "font-display text-xl leading-7 font-semibold tracking-[-0.025em]",
-            collapsed && "sr-only",
-          )}
-        >
-          Start from
-        </h2>
-        {!collapsed && sharedText ? (
-          <SharedNote text={sharedText} inText={sharedInText} />
-        ) : null}
-        {collapsed ? null : (
-          <div
-            role="radiogroup"
-            aria-labelledby={headingId}
-            className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-          >
-            <Way
-              mode={mode}
-              onSelect={switchMode}
-              value="url"
-              label="A link"
-              note="a recipe page or a video"
-              icon={<Link2 aria-hidden className="size-4" />}
-            />
-            <Way
-              mode={mode}
-              onSelect={switchMode}
-              value="text"
-              label="Text"
-              note={
-                textModel
-                  ? `an email, a note — ${textModel} reads it`
-                  : "No local model configured"
-              }
-              icon={<ClipboardList aria-hidden className="size-4" />}
-              disabled={!textModel}
-            />
-            <Way
-              mode={mode}
-              onSelect={switchMode}
-              value="photo"
-              label="Photo"
-              note={
-                photoModel
-                  ? `a recipe card — ${photoModel}`
-                  : "No vision model configured"
-              }
-              icon={<Camera aria-hidden className="size-4" />}
-              disabled={!photoModel}
-            />
-            <Way
-              mode={mode}
-              onSelect={switchMode}
-              value="roundup"
-              label="Roundup"
-              note="a list page, many recipes"
-              icon={<List aria-hidden className="size-4" />}
-            />
-            <Way
-              mode={mode}
-              onSelect={switchMode}
-              value="links"
-              label="Several links"
-              note="your own links, imported in turn"
-              icon={<ListOrdered aria-hidden className="size-4" />}
-            />
-            <Way
-              mode={mode}
-              onSelect={switchMode}
-              value="blank"
-              label="Blank"
-              note="type it in yourself"
-              icon={<PenLine aria-hidden className="size-4" />}
-            />
-          </div>
-        )}
-
-        {/* 35r: the roundup picker, kept mounted while a run goes on. */}
-        <RoundupImport
-          terms={terms}
-          onRunningChange={setBusy}
-          onTouchedChange={setRoundupTouched}
-          hidden={collapsed || mode !== "roundup"}
+    <DraftPartsProvider parts={parts}>
+      <FormMarksProvider resetKey={String(edited?.key ?? key ?? url ?? "")}>
+        <DraftBar
+          keeper={keeper}
+          view={drafts}
+          noun="recipe"
+          several={!activeJob && !fromBatch}
         />
-
-        {/* 62m: several links, imported in turn on their own page. */}
-        {!collapsed && mode === "links" ? (
-          <LinkBatchStart
-            aiModels={aiModels}
-            modelDefault={modelDefault}
-            compact
-          />
-        ) : null}
-
-        {!collapsed && mode === "blank" ? (
-          <p className="text-sm text-muted-foreground">
-            Fill in the form below, starting with{" "}
-            <a href={`#${sectionAnchor("recipe")}`} className="underline">
-              the name
-            </a>
-            .
-          </p>
-        ) : null}
-
-        {!collapsed && (mode === "url" || textMode || photoMode) ? (
-          <form
-            id="import-form"
-            action={importDispatch}
-            className="flex flex-col gap-1"
+        <section
+          id={sectionAnchor("start")}
+          aria-labelledby={headingId}
+          className={cn(
+            "flex scroll-mt-[calc(var(--sticky-chrome-offset,0px)+1rem)] flex-col gap-4",
+            /* Folded to the receipt, the import panel is the card. */
+            !collapsed && "rounded-lg border border-border bg-card p-4 sm:px-5",
+          )}
+          data-testid="start-from"
+          data-collapsed={collapsed ? "true" : undefined}
+        >
+          <h2
+            id={headingId}
+            className={cn(
+              "font-display text-xl leading-7 font-semibold tracking-[-0.025em]",
+              collapsed && "sr-only",
+            )}
           >
-            {photoMode ? (
-              <>
-                {/* 38e: a recipe card, a cookbook page — the pages in order. */}
-                <input type="hidden" name="importMode" value="photo" />
-                <label
-                  htmlFor="import-photos"
-                  className="block text-sm font-semibold"
-                >
-                  Add photos of the recipe
-                </label>
-                <input
-                  id="import-photos"
-                  type="file"
-                  accept={PHOTO_ACCEPT}
-                  multiple
-                  aria-describedby="import-photos-help"
-                  disabled={photos.length >= MAX_PHOTOS}
-                  className="my-1 block text-sm"
-                  onChange={(event) => {
-                    addPhotos(event.target.files);
-                    /* The list below holds them: the input only adds. */
-                    event.target.value = "";
-                  }}
-                />
-                <p
-                  id="import-photos-help"
-                  className="mb-1 text-sm text-muted-foreground"
-                >
-                  Up to {MAX_PHOTOS}, in page order — a card&apos;s front and
-                  back, a cookbook spread. {visionModel} transcribes them, then{" "}
-                  {llmModel} reads the recipe.
-                </p>
-                {photoNote ? (
-                  <p role="status" className="mb-1 text-sm">
-                    {photoNote}
-                  </p>
-                ) : null}
-                {photos.length > 0 ? (
-                  <ol
-                    className="my-1 flex flex-wrap gap-2"
-                    data-testid="import-photo-list"
-                    aria-label="Photos to read, in page order"
+            Start from
+          </h2>
+          {!collapsed && sharedText ? (
+            <SharedNote text={sharedText} inText={sharedInText} />
+          ) : null}
+          {collapsed ? null : (
+            <div
+              role="radiogroup"
+              aria-labelledby={headingId}
+              className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+            >
+              <Way
+                mode={mode}
+                onSelect={switchMode}
+                value="url"
+                label="A link"
+                note="a recipe page or a video"
+                icon={<Link2 aria-hidden className="size-4" />}
+              />
+              <Way
+                mode={mode}
+                onSelect={switchMode}
+                value="text"
+                label="Text"
+                note={
+                  textModel
+                    ? `an email, a note — ${textModel} reads it`
+                    : "No local model configured"
+                }
+                icon={<ClipboardList aria-hidden className="size-4" />}
+                disabled={!textModel}
+              />
+              <Way
+                mode={mode}
+                onSelect={switchMode}
+                value="photo"
+                label="Photo"
+                note={
+                  photoModel
+                    ? `a recipe card — ${photoModel}`
+                    : "No vision model configured"
+                }
+                icon={<Camera aria-hidden className="size-4" />}
+                disabled={!photoModel}
+              />
+              <Way
+                mode={mode}
+                onSelect={switchMode}
+                value="roundup"
+                label="Roundup"
+                note="a list page, many recipes"
+                icon={<List aria-hidden className="size-4" />}
+              />
+              <Way
+                mode={mode}
+                onSelect={switchMode}
+                value="links"
+                label="Several links"
+                note="your own links, imported in turn"
+                icon={<ListOrdered aria-hidden className="size-4" />}
+              />
+              <Way
+                mode={mode}
+                onSelect={switchMode}
+                value="blank"
+                label="Blank"
+                note="type it in yourself"
+                icon={<PenLine aria-hidden className="size-4" />}
+              />
+            </div>
+          )}
+
+          {/* 35r: the roundup picker, kept mounted while a run goes on. */}
+          <RoundupImport
+            terms={terms}
+            onRunningChange={setBusy}
+            onTouchedChange={setRoundupTouched}
+            hidden={collapsed || mode !== "roundup"}
+          />
+
+          {/* 62m: several links, imported in turn on their own page. */}
+          {!collapsed && mode === "links" ? (
+            <LinkBatchStart
+              aiModels={aiModels}
+              modelDefault={modelDefault}
+              compact
+            />
+          ) : null}
+
+          {!collapsed && mode === "blank" ? (
+            <p className="text-sm text-muted-foreground">
+              Fill in the form below, starting with{" "}
+              <a href={`#${sectionAnchor("recipe")}`} className="underline">
+                the name
+              </a>
+              .
+            </p>
+          ) : null}
+
+          {!collapsed && (mode === "url" || textMode || photoMode) ? (
+            <form
+              id="import-form"
+              {...draftAttributes(drafts)}
+              action={importDispatch}
+              className="flex flex-col gap-1"
+            >
+              {photoMode ? (
+                <>
+                  {/* 38e: a recipe card, a cookbook page — the pages in order. */}
+                  <input type="hidden" name="importMode" value="photo" />
+                  <label
+                    htmlFor="import-photos"
+                    className="block text-sm font-semibold"
                   >
-                    {photos.map((photo, index) => (
-                      <li
-                        key={`${index}-${photo.name}-${photo.size}`}
-                        className="flex w-32 flex-col gap-1 text-xs"
-                      >
-                        <Image
-                          src={previews[index]}
-                          alt={`Page ${index + 1}: ${photo.name}`}
-                          width={128}
-                          height={96}
-                          unoptimized={true}
-                          className="aspect-[4/3] w-full rounded border object-cover"
-                        >
-                          {null}
-                        </Image>
-                        <span className="truncate">
-                          {index + 1}. {photo.name}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          aria-label={`Remove page ${index + 1}, ${photo.name}`}
-                          onClick={() => {
-                            setPhotoNote(undefined);
-                            setPhotos(photos.filter((_, at) => at !== index));
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </li>
-                    ))}
-                  </ol>
-                ) : null}
-              </>
-            ) : textMode ? (
-              <>
-                {/* 36c (D8): a recipe with no link to give. */}
-                <input type="hidden" name="importMode" value="text" />
-                <TextAreaInput
-                  name="importText"
-                  id="import-text"
-                  label="Recipe text"
-                  value={pastedText}
-                  onChange={(event) => setPastedText(event.target.value)}
-                />
-                <TextInput
-                  name="importSource"
-                  id="import-source"
-                  label="Pasted from (URL, optional)"
-                  value={pastedSource}
-                  onChange={(event) => setPastedSource(event.target.value)}
-                />
-                <p className="mb-1 text-sm text-muted-foreground">
-                  {llmModel} reads the recipe out of the text — an email, a
-                  note, a cookbook page typed up.
-                </p>
-              </>
-            ) : (
-              <>
-                {/* 36d: give it the URL, and the server handles everything. */}
-                <label htmlFor="import" className="sr-only">
-                  Import from URL
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    type="text"
-                    name="import"
-                    id="import"
-                    className="h-11 min-w-0 flex-1 text-base"
-                    placeholder="https://"
-                    value={importUrl}
-                    onChange={(event) => setImportUrl(event.target.value)}
-                    aria-describedby={
-                      videoHost
-                        ? "import-help import-video-hint"
-                        : "import-help"
-                    }
+                    Add photos of the recipe
+                  </label>
+                  <input
+                    id="import-photos"
+                    type="file"
+                    accept={PHOTO_ACCEPT}
+                    multiple
+                    aria-describedby="import-photos-help"
+                    disabled={photos.length >= MAX_PHOTOS}
+                    className="my-1 block text-sm"
+                    onChange={(event) => {
+                      addPhotos(event.target.files);
+                      /* The list below holds them: the input only adds. */
+                      event.target.value = "";
+                    }}
                   />
+                  <p
+                    id="import-photos-help"
+                    className="mb-1 text-sm text-muted-foreground"
+                  >
+                    Up to {MAX_PHOTOS}, in page order — a card&apos;s front and
+                    back, a cookbook spread. {visionModel} transcribes them,
+                    then {llmModel} reads the recipe.
+                  </p>
+                  {photoNote ? (
+                    <p role="status" className="mb-1 text-sm">
+                      {photoNote}
+                    </p>
+                  ) : null}
+                  {photos.length > 0 ? (
+                    <ol
+                      className="my-1 flex flex-wrap gap-2"
+                      data-testid="import-photo-list"
+                      aria-label="Photos to read, in page order"
+                    >
+                      {photos.map((photo, index) => (
+                        <li
+                          key={`${index}-${photo.name}-${photo.size}`}
+                          className="flex w-32 flex-col gap-1 text-xs"
+                        >
+                          <Image
+                            src={previews[index]}
+                            alt={`Page ${index + 1}: ${photo.name}`}
+                            width={128}
+                            height={96}
+                            unoptimized={true}
+                            className="aspect-[4/3] w-full rounded border object-cover"
+                          >
+                            {null}
+                          </Image>
+                          <span className="truncate">
+                            {index + 1}. {photo.name}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            aria-label={`Remove page ${index + 1}, ${photo.name}`}
+                            onClick={() => {
+                              setPhotoNote(undefined);
+                              setPhotos(photos.filter((_, at) => at !== index));
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                </>
+              ) : textMode ? (
+                <>
+                  {/* 36c (D8): a recipe with no link to give. */}
+                  <input type="hidden" name="importMode" value="text" />
+                  <TextAreaInput
+                    name="importText"
+                    id="import-text"
+                    label="Recipe text"
+                    value={pastedText}
+                    onChange={(event) => setPastedText(event.target.value)}
+                  />
+                  <TextInput
+                    name="importSource"
+                    id="import-source"
+                    label="Pasted from (URL, optional)"
+                    value={pastedSource}
+                    onChange={(event) => setPastedSource(event.target.value)}
+                  />
+                  <p className="mb-1 text-sm text-muted-foreground">
+                    {llmModel} reads the recipe out of the text — an email, a
+                    note, a cookbook page typed up.
+                  </p>
+                </>
+              ) : (
+                <>
+                  {/* 36d: give it the URL, and the server handles everything. */}
+                  <label htmlFor="import" className="sr-only">
+                    Import from URL
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      type="text"
+                      name="import"
+                      id="import"
+                      className="h-11 min-w-0 flex-1 text-base"
+                      placeholder="https://"
+                      value={importUrl}
+                      onChange={(event) => setImportUrl(event.target.value)}
+                      aria-describedby={
+                        videoHost
+                          ? "import-help import-video-hint"
+                          : "import-help"
+                      }
+                    />
+                    <SubmitButton
+                      className="h-11 px-4.5"
+                      disabled={busy || importPending}
+                      /* Prefilled from `?import=` (D3): one key or click away. */
+                      autoFocus={!!initialImportUrl}
+                    >
+                      Import
+                    </SubmitButton>
+                  </div>
+                  <p id="import-help" className="text-sm text-muted-foreground">
+                    {llmModel
+                      ? `A recipe page or a video link. The server fetches it — yt-dlp for videos — and ${llmModel} reads the recipe out of it when there's no recipe data.`
+                      : "A recipe page or a video link. Pages import from their recipe data; videos come in with their title, description and thumbnail."}
+                  </p>
+                  {/* Always rendered — a live region that is `display: none`
+                  until it has text is often not announced (36d review);
+                  empty, it takes no height. */}
+                  <p
+                    id="import-video-hint"
+                    data-testid="import-video-hint"
+                    aria-live="polite"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {videoHost
+                      ? videoHint(videoHost, importUrl, llmModel)
+                      : null}
+                  </p>
+                  {videoHost ? null : (
+                    /* A video is always read by the model (when there is one):
+                     * nothing to force (36d). */
+                    <label
+                      className="my-1 flex items-center gap-2 text-sm"
+                      title={llmModel ? undefined : "No local model configured"}
+                    >
+                      <FormCheckbox
+                        name="llm"
+                        value="force"
+                        disabled={!llmModel}
+                        checked={forceLlm && !!llmModel}
+                        onCheckedChange={setForceLlm}
+                      />
+                      Re-read with AI even if the page has recipe data
+                      <span className="text-muted-foreground">
+                        {llmModel
+                          ? `— ${llmModel}`
+                          : "— No local model configured"}
+                      </span>
+                    </label>
+                  )}
+                </>
+              )}
+              {showModelChoice && aiModels ? (
+                <AiModelChoice
+                  models={aiModels}
+                  value={modelChoice}
+                  onChange={setModelChoice}
+                  name="model"
+                  legend="Read with"
+                  testId="import-model"
+                  vision={vision}
+                  hint={
+                    mode === "url"
+                      ? "This says which model reads; “Re-read with AI” says whether one reads a page that has recipe data (a page without it, a video, is always read)."
+                      : "Which model reads the text — and, for photos, the pictures too."
+                  }
+                />
+              ) : null}
+              {mode === "url" ? (
+                <div className="my-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                  <label className="flex items-center gap-2">
+                    <FormCheckbox
+                      checked={followLinked}
+                      onCheckedChange={setFollowLinked}
+                      aria-describedby="import-linked-help"
+                    />
+                    List linked recipes
+                  </label>
+                  <span
+                    id="import-linked-help"
+                    className="text-muted-foreground"
+                  >
+                    — after the page is read, list the recipes it links to (a
+                    crust, a sauce) to tick and import, and link the lines that
+                    use them
+                  </span>
+                  <input
+                    type="hidden"
+                    name="linked"
+                    value={followLinked ? "pick" : "off"}
+                  />
+                </div>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {mode === "url" ? null : (
                   <SubmitButton
                     className="h-11 px-4.5"
-                    disabled={busy || importPending}
-                    /* Prefilled from `?import=` (D3): one key or click away. */
-                    autoFocus={!!initialImportUrl}
+                    disabled={
+                      busy ||
+                      importPending ||
+                      (photoMode && photos.length === 0)
+                    }
                   >
                     Import
                   </SubmitButton>
-                </div>
-                <p id="import-help" className="text-sm text-muted-foreground">
-                  {llmModel
-                    ? `A recipe page or a video link. The server fetches it — yt-dlp for videos — and ${llmModel} reads the recipe out of it when there's no recipe data.`
-                    : "A recipe page or a video link. Pages import from their recipe data; videos come in with their title, description and thumbnail."}
-                </p>
-                {/* Always rendered — a live region that is `display: none`
-                  until it has text is often not announced (36d review);
-                  empty, it takes no height. */}
-                <p
-                  id="import-video-hint"
-                  data-testid="import-video-hint"
-                  aria-live="polite"
-                  className="text-sm text-muted-foreground"
-                >
-                  {videoHost ? videoHint(videoHost, importUrl, llmModel) : null}
-                </p>
-                {videoHost ? null : (
-                  /* A video is always read by the model (when there is one):
-                   * nothing to force (36d). */
-                  <label
-                    className="my-1 flex items-center gap-2 text-sm"
-                    title={llmModel ? undefined : "No local model configured"}
-                  >
-                    <FormCheckbox
-                      name="llm"
-                      value="force"
-                      disabled={!llmModel}
-                      checked={forceLlm && !!llmModel}
-                      onCheckedChange={setForceLlm}
-                    />
-                    Re-read with AI even if the page has recipe data
-                    <span className="text-muted-foreground">
-                      {llmModel
-                        ? `— ${llmModel}`
-                        : "— No local model configured"}
-                    </span>
-                  </label>
                 )}
-              </>
-            )}
-            {showModelChoice && aiModels ? (
-              <AiModelChoice
-                models={aiModels}
-                value={modelChoice}
-                onChange={setModelChoice}
-                name="model"
-                legend="Read with"
-                testId="import-model"
-                vision={vision}
-                hint={
-                  mode === "url"
-                    ? "This says which model reads; “Re-read with AI” says whether one reads a page that has recipe data (a page without it, a video, is always read)."
-                    : "Which model reads the text — and, for photos, the pictures too."
-                }
-              />
-            ) : null}
-            {mode === "url" ? (
-              <div className="my-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                <label className="flex items-center gap-2">
-                  <FormCheckbox
-                    checked={followLinked}
-                    onCheckedChange={setFollowLinked}
-                    aria-describedby="import-linked-help"
-                  />
-                  List linked recipes
-                </label>
-                <span id="import-linked-help" className="text-muted-foreground">
-                  — after the page is read, list the recipes it links to (a
-                  crust, a sauce) to tick and import, and link the lines that
-                  use them
-                </span>
-                <input
-                  type="hidden"
-                  name="linked"
-                  value={followLinked ? "pick" : "off"}
-                />
+                {busy ? (
+                  <span className="text-sm text-muted-foreground">
+                    Waiting for the roundup import to finish…
+                  </span>
+                ) : importPending && (llmModel || videoHost) ? (
+                  <span role="status" className="text-sm text-muted-foreground">
+                    {pendingNote({
+                      textMode,
+                      photoMode,
+                      forceLlm,
+                      videoHost: !!videoHost,
+                      llmModel,
+                      visionModel,
+                    })}
+                  </span>
+                ) : !activeJob &&
+                  mode === "url" &&
+                  initialImportUrl &&
+                  importUrl === initialImportUrl ? (
+                  <span
+                    className="text-sm text-muted-foreground"
+                    data-testid="import-prefilled"
+                  >
+                    Press Import to fetch this link.
+                  </span>
+                ) : null}
               </div>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {mode === "url" ? null : (
-                <SubmitButton
-                  className="h-11 px-4.5"
-                  disabled={
-                    busy || importPending || (photoMode && photos.length === 0)
-                  }
-                >
-                  Import
-                </SubmitButton>
-              )}
-              {busy ? (
-                <span className="text-sm text-muted-foreground">
-                  Waiting for the roundup import to finish…
-                </span>
-              ) : importPending && (llmModel || videoHost) ? (
-                <span role="status" className="text-sm text-muted-foreground">
-                  {pendingNote({
-                    textMode,
-                    photoMode,
-                    forceLlm,
-                    videoHost: !!videoHost,
-                    llmModel,
-                    visionModel,
-                  })}
-                </span>
-              ) : !activeJob &&
-                mode === "url" &&
-                initialImportUrl &&
-                importUrl === initialImportUrl ? (
-                <span
-                  className="text-sm text-muted-foreground"
-                  data-testid="import-prefilled"
-                >
-                  Press Import to fetch this link.
-                </span>
-              ) : null}
-            </div>
-          </form>
-        ) : null}
+            </form>
+          ) : null}
 
-        {activeJob ? (
-          <ImportProgress
-            key={activeJob}
-            job={activeJob}
-            onSettled={settledJob === activeJob ? undefined : onSettled}
-            unfollowed={
-              unfollowed?.job === activeJob
-                ? {
-                    ...(unfollowed.status ? { status: unfollowed.status } : {}),
-                  }
-                : undefined
-            }
-            doneNote={receiptNote}
-            doneDetail={
-              settledJob === activeJob ? (
-                <>
-                  <LinkedSummary
-                    report={importState?.linked ?? batchLinks?.report}
-                    renames={renames}
-                    onRenamed={(saved, now) => {
-                      if (!importState) return;
-                      setLinkedRenames((current) => ({
-                        from: importState,
-                        map: {
-                          ...(current?.from === importState ? current.map : {}),
-                          [saved]: now,
-                        },
-                      }));
-                    }}
-                  />
-                  {/* 62a: the recipes the page links to, to tick. */}
-                  {importState?.linkedPick?.items.length && !batch ? (
-                    <LinkedPicker
-                      key={importState.job ?? importState.linkedPick.page}
-                      pick={importState.linkedPick}
-                      parentLines={importedRecipe?.ingredients?.map(
-                        ({ ingredient, type }) => ({
-                          ingredient,
-                          ...(type === "heading" ? { type } : {}),
-                        }),
-                      )}
-                      llm={forceLlm && llmModel ? "force" : undefined}
-                      model={showModelChoice ? choice : undefined}
-                      onAnswer={onLinkedAnswer}
-                      onRunningChange={setLinkedRunning}
+          {activeJob ? (
+            <ImportProgress
+              key={activeJob}
+              job={activeJob}
+              onSettled={settledJob === activeJob ? undefined : onSettled}
+              unfollowed={
+                unfollowed?.job === activeJob
+                  ? {
+                      ...(unfollowed.status
+                        ? { status: unfollowed.status }
+                        : {}),
+                    }
+                  : undefined
+              }
+              doneNote={receiptNote}
+              doneDetail={
+                settledJob === activeJob ? (
+                  <>
+                    <LinkedSummary
+                      report={importState?.linked ?? batchLinks?.report}
+                      renames={renames}
+                      onRenamed={(saved, now) => {
+                        if (!importState) return;
+                        setLinkedRenames((current) => ({
+                          from: importState,
+                          map: {
+                            ...(current?.from === importState
+                              ? current.map
+                              : {}),
+                            [saved]: now,
+                          },
+                        }));
+                      }}
                     />
-                  ) : null}
-                  {/* 62n: the page's groups, for lines that came in flat. */}
-                  {groupsOffered && groupsSource ? (
-                    <AddGroups
-                      key={importState?.job ?? activeJob}
-                      sourceUrl={groupsSource}
-                      atHand={cardGroupsAtHand}
-                      model="the model set for other AI tasks"
-                      saveLabel="Create recipe"
-                    />
-                  ) : null}
-                  {/* 65i: groups, step uses and times for the cook view. */}
-                  {readyOffered ? (
-                    <ReadyToCook
-                      key={`ready-${importState?.job ?? activeJob}`}
-                      atHand={importedRecipe?.sourceGroups}
-                      saveLabel="Create recipe"
-                    />
-                  ) : null}
-                </>
-              ) : undefined
-            }
-            doneActions={
-              collapsed ? (
+                    {/* 62a: the recipes the page links to, to tick. */}
+                    {importState?.linkedPick?.items.length && !batch ? (
+                      <LinkedPicker
+                        key={importState.job ?? importState.linkedPick.page}
+                        pick={importState.linkedPick}
+                        parentLines={importedRecipe?.ingredients?.map(
+                          ({ ingredient, type }) => ({
+                            ingredient,
+                            ...(type === "heading" ? { type } : {}),
+                          }),
+                        )}
+                        llm={forceLlm && llmModel ? "force" : undefined}
+                        model={showModelChoice ? choice : undefined}
+                        onAnswer={onLinkedAnswer}
+                        onRunningChange={setLinkedRunning}
+                      />
+                    ) : null}
+                    {/* 62n: the page's groups, for lines that came in flat. */}
+                    {groupsOffered && groupsSource ? (
+                      <AddGroups
+                        key={importState?.job ?? activeJob}
+                        sourceUrl={groupsSource}
+                        atHand={cardGroupsAtHand}
+                        model="the model set for other AI tasks"
+                        saveLabel="Create recipe"
+                      />
+                    ) : null}
+                    {/* 65i: groups, step uses and times for the cook view. */}
+                    {readyOffered ? (
+                      <ReadyToCook
+                        key={`ready-${importState?.job ?? activeJob}`}
+                        atHand={importedRecipe?.sourceGroups}
+                        saveLabel="Create recipe"
+                      />
+                    ) : null}
+                  </>
+                ) : undefined
+              }
+              doneActions={
+                collapsed ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto min-h-6 px-0 text-muted-foreground"
+                    onClick={() => setReopened(true)}
+                  >
+                    Start over
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : null}
+
+          {(photoMode && !collapsed) || importState?.fromPhotos ? (
+            /* 38e: before the import and after it — the image field follows
+             * the box both ways (38e review). */
+            <label className="flex items-center gap-2 text-sm">
+              <FormCheckbox
+                checked={photoAsImage}
+                onCheckedChange={setPhotoAsImage}
+              />
+              Use the first photo as the recipe&apos;s image
+            </label>
+          ) : null}
+          {sameSource && !copyChosen ? (
+            /* 43e1: the link is in the collection already — said at once. */
+            <div
+              role="status"
+              className="flex flex-col gap-2 rounded-r-md border-l-2 border-warning bg-muted px-3 py-2.5"
+              data-testid="duplicate-flag"
+            >
+              <p className="text-sm">
+                <b className="font-semibold">Already in your recipes.</b>{" "}
+                {sameSource.name} was imported from this link
+                {sameSource.date ? (
+                  <>
+                    {" "}
+                    on <time className="font-mono">{sameSource.date}</time>
+                  </>
+                ) : null}
+                .
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href={`/recipe/${sameSource.slug}`}
+                  className="inline-flex h-8 items-center rounded-md border border-input bg-background px-2.5 text-sm font-medium shadow-xs hover:bg-accent"
+                >
+                  Open it
+                </Link>
+                <Link
+                  href={`/recipe/${sameSource.slug}/edit`}
+                  className="inline-flex h-8 items-center rounded-md border border-input bg-background px-2.5 text-sm font-medium shadow-xs hover:bg-accent"
+                >
+                  Edit that one instead
+                </Link>
                 <Button
                   type="button"
-                  variant="link"
+                  variant="ghost"
                   size="sm"
-                  className="h-auto min-h-6 px-0 text-muted-foreground"
-                  onClick={() => setReopened(true)}
+                  onClick={() => setCopyChosen(true)}
                 >
-                  Start over
+                  Keep importing — save as a copy
                 </Button>
-              ) : undefined
-            }
-          />
-        ) : null}
-
-        {(photoMode && !collapsed) || importState?.fromPhotos ? (
-          /* 38e: before the import and after it — the image field follows
-           * the box both ways (38e review). */
-          <label className="flex items-center gap-2 text-sm">
-            <FormCheckbox
-              checked={photoAsImage}
-              onCheckedChange={setPhotoAsImage}
-            />
-            Use the first photo as the recipe&apos;s image
-          </label>
-        ) : null}
-        {sameSource && !copyChosen ? (
-          /* 43e1: the link is in the collection already — said at once. */
-          <div
-            role="status"
-            className="flex flex-col gap-2 rounded-r-md border-l-2 border-warning bg-muted px-3 py-2.5"
-            data-testid="duplicate-flag"
-          >
-            <p className="text-sm">
-              <b className="font-semibold">Already in your recipes.</b>{" "}
-              {sameSource.name} was imported from this link
-              {sameSource.date ? (
-                <>
-                  {" "}
-                  on <time className="font-mono">{sameSource.date}</time>
-                </>
-              ) : null}
-              .
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Link
-                href={`/recipe/${sameSource.slug}`}
-                className="inline-flex h-8 items-center rounded-md border border-input bg-background px-2.5 text-sm font-medium shadow-xs hover:bg-accent"
-              >
-                Open it
-              </Link>
-              <Link
-                href={`/recipe/${sameSource.slug}/edit`}
-                className="inline-flex h-8 items-center rounded-md border border-input bg-background px-2.5 text-sm font-medium shadow-xs hover:bg-accent"
-              >
-                Edit that one instead
-              </Link>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setCopyChosen(true)}
-              >
-                Keep importing — save as a copy
-              </Button>
+              </div>
             </div>
-          </div>
-        ) : null}
-        {!wide ? copyNotice : null}
+          ) : null}
+          {!wide ? copyNotice : null}
 
-        {fromBatch ? <FromBatchNote from={fromBatch} /> : null}
+          {fromBatch ? <FromBatchNote from={fromBatch} /> : null}
 
-        {message ? (
-          <div className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground">
-            {message}
-          </div>
-        ) : null}
-        {recipe?.partial && !llmLines ? (
-          /* The SEO fallback (26a/D3): name, description, image and source
-           * only — the ingredients and steps are the user's to fill in. */
-          <div
-            role="status"
-            className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground"
-          >
-            No recipe data on this page — filled from its title, description and
-            image.
-          </div>
-        ) : null}
-        {warnings?.length ? (
-          /* The local model (36b): what it read and how much of it was on
-           * the page — or why its reading was dropped. */
-          <div
-            role="status"
-            data-testid="llm-notice"
-            className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground"
-          >
-            {warnings.map((warning) => (
-              <p key={warning}>{warning}</p>
-            ))}
-          </div>
-        ) : null}
-        {batch && importState ? (
-          <BatchPicker
-            /* A new import, a new picker: its ticks and results start over. */
-            key={key ?? url}
-            readings={batch}
-            total={batch.length + (importState.leftOut?.length ?? 0)}
-            url={url}
-            pastedText={importState.pastedText === true}
-            fromPhotos={!!importState.fromPhotos}
-            /* 38e review: "use the first photo" covers a batch too — each
-             * recipe the picker creates gets the stored photo. */
-            photo={
-              photoAsImage && importState.fromPhotos
-                ? importState.photo
-                : undefined
-            }
-            fromPage={importState.fromPage === true}
-            busy={busy}
-            editing={edited?.n}
-            onEdit={(n) => {
-              const reading = batch.find((entry) => entry.n === n);
-              if (!reading) return;
-              setEditing({
-                from: importState,
-                n,
-                key: `edit-${n}-${(editCount.current += 1)}`,
-                /* Its "see recipe below" line links as the batch would:
-                 * to the slug the sibling is created at (36e review). */
-                recipe: linkReading(reading.recipe, reading.components, (to) =>
-                  plannedSlug(
-                    batch.find((entry) => entry.n === to)?.recipe.name,
+          {message ? (
+            <div className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground">
+              {message}
+            </div>
+          ) : null}
+          {recipe?.partial && !llmLines ? (
+            /* The SEO fallback (26a/D3): name, description, image and source
+             * only — the ingredients and steps are the user's to fill in. */
+            <div
+              role="status"
+              className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground"
+            >
+              No recipe data on this page — filled from its title, description
+              and image.
+            </div>
+          ) : null}
+          {warnings?.length ? (
+            /* The local model (36b): what it read and how much of it was on
+             * the page — or why its reading was dropped. */
+            <div
+              role="status"
+              data-testid="llm-notice"
+              className="rounded bg-muted px-2 py-1 text-sm text-muted-foreground"
+            >
+              {warnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            </div>
+          ) : null}
+          {batch && importState ? (
+            <BatchPicker
+              /* A new import, a new picker: its ticks and results start over. */
+              key={key ?? url}
+              readings={batch}
+              total={batch.length + (importState.leftOut?.length ?? 0)}
+              url={url}
+              pastedText={importState.pastedText === true}
+              fromPhotos={!!importState.fromPhotos}
+              /* 38e review: "use the first photo" covers a batch too — each
+               * recipe the picker creates gets the stored photo. */
+              photo={
+                photoAsImage && importState.fromPhotos
+                  ? importState.photo
+                  : undefined
+              }
+              fromPage={importState.fromPage === true}
+              busy={busy}
+              editing={edited?.n}
+              onEdit={(n) => {
+                const reading = batch.find((entry) => entry.n === n);
+                if (!reading) return;
+                keeper.setAside(BLANK_FORM);
+                setDraftHeld(undefined);
+                setEditing({
+                  from: importState,
+                  n,
+                  key: `edit-${n}-${(editCount.current += 1)}`,
+                  /* Its "see recipe below" line links as the batch would:
+                   * to the slug the sibling is created at (36e review). */
+                  recipe: linkReading(
+                    reading.recipe,
+                    reading.components,
+                    (to) =>
+                      plannedSlug(
+                        batch.find((entry) => entry.n === to)?.recipe.name,
+                      ),
                   ),
-                ),
-              });
-            }}
-            onMerge={() =>
-              setEditing({
-                from: importState,
-                key: `merged-${(editCount.current += 1)}`,
-                recipe: mergeReadings(batch, importState.batchTitle),
-              })
+                });
+              }}
+              onMerge={() => {
+                keeper.setAside(BLANK_FORM);
+                setDraftHeld(undefined);
+                setEditing({
+                  from: importState,
+                  key: `merged-${(editCount.current += 1)}`,
+                  recipe: mergeReadings(batch, importState.batchTitle),
+                });
+              }}
+            />
+          ) : null}
+          {importState?.transcription ? (
+            /* 38e: what the vision model read — the source the recipe's lines
+             * were checked against. */
+            <details className="text-sm" data-testid="import-transcription">
+              <summary className="cursor-pointer text-muted-foreground">
+                What {visionModel ?? "the vision model"} read in the photo
+              </summary>
+              <pre className="mt-1 whitespace-pre-wrap rounded bg-muted px-2 py-1 font-sans">
+                {importState.transcription}
+              </pre>
+            </details>
+          ) : null}
+        </section>
+        {importPending ? (
+          <p className="-mt-4 text-sm text-muted-foreground">
+            Leaving the page loses nothing: the import is a job, and coming back
+            to <span className="font-mono text-xs">/new-recipe?job=…</span>{" "}
+            picks it up.
+          </p>
+        ) : null}
+        <DraftKept view={drafts}>
+          <RecipeFormShell
+            key={
+              submissionState.formData
+                ? submissionState.message
+                : (restored?.key ?? edited?.key ?? key ?? url)
             }
-          />
-        ) : null}
-        {importState?.transcription ? (
-          /* 38e: what the vision model read — the source the recipe's lines
-           * were checked against. */
-          <details className="text-sm" data-testid="import-transcription">
-            <summary className="cursor-pointer text-muted-foreground">
-              What {visionModel ?? "the vision model"} read in the photo
-            </summary>
-            <pre className="mt-1 whitespace-pre-wrap rounded bg-muted px-2 py-1 font-sans">
-              {importState.transcription}
-            </pre>
-          </details>
-        ) : null}
-      </section>
-      {importPending ? (
-        <p className="-mt-4 text-sm text-muted-foreground">
-          Leaving the page loses nothing: the import is a job, and coming back
-          to <span className="font-mono text-xs">/new-recipe?job=…</span> picks
-          it up.
-        </p>
-      ) : null}
-      <RecipeFormShell
-        key={
-          submissionState.formData
-            ? submissionState.message
-            : (edited?.key ?? key ?? url)
-        }
-        action={submissionDispatch}
-        tagPicker={tagPicker}
-        slug={copySlug ?? slug}
-        recipe={submissionState.formData || recipe || undefined}
-        className="flex w-full flex-col gap-7"
-      >
-        <CopySlug slug={copySlug} />
-        {/* 62m review 5: Create settles the batch's row by batch and link. */}
-        <FromBatchFields from={fromBatch} />
-        <GroupsFormBridge />
-        <ReadyFormBridge />
-        <LinkedRenames renames={renames} />
-        <LinkedBatchLines
-          marks={batchLinks?.marks ?? NO_MARKS}
-          notes={batchLinks?.notes ?? NO_NOTES}
-        />
-        <CreateRecipeFields
-          state={withSlugConflict(submissionState)}
-          slug={slug}
-          recipe={submissionState.formData || recipe || undefined}
-          imageFile={submissionState.formData ? undefined : imageFile}
-          fromLabel={submissionState.formData ? undefined : fromLabel}
-        />
-        {/* Last: on a phone its save bar ends the form, above the tab bar. */}
-        <RecipeFormRail
-          mode="create"
-          eyebrow={filled ? "New recipe · review" : "New recipe"}
-          start={startStatus}
-          fromLabel={submissionState.formData ? undefined : fromLabel}
-          picture={
-            imageFile
-              ? "new"
-              : recipe?.imageImportUrl && !submissionState.formData
-                ? "page"
-                : "none"
-          }
-          errors={withSlugConflict(submissionState).errors}
-          saveLabel="Create recipe"
-          baseline={baseline}
-          cancelHref="/"
-          askBeforeCancel={filled || !!submissionState.formData || startTyped}
-          /* 62a: Create waits while linked recipes import (their lines
-           * would come after it). */
-          busy={busy || linkedRunning}
-          message={submissionState.message || undefined}
-          overwrite={
-            submissionState.slugConflict ? overwriteDispatch : undefined
-          }
-          overwriteLabel={
-            submissionState.formerSlugOf ? "Take the slug" : undefined
-          }
-          notice={wide ? copyNotice : undefined}
-        />
-      </RecipeFormShell>
-    </FormMarksProvider>
+            action={submissionDispatch}
+            tagPicker={tagPicker}
+            slug={restored ? restored.slug : (copySlug ?? slug)}
+            recipe={shownRecipe || undefined}
+            className="flex w-full flex-col gap-7"
+          >
+            <FormProbe readRef={readForm} />
+            <CopySlug slug={copySlug} />
+            {/* 62m review 5: Create settles the batch's row by batch and link. */}
+            <FromBatchFields from={fromBatch} />
+            <GroupsFormBridge />
+            <ReadyFormBridge />
+            <LinkedRenames renames={renames} />
+            <LinkedBatchLines
+              marks={batchLinks?.marks ?? NO_MARKS}
+              notes={batchLinks?.notes ?? NO_NOTES}
+            />
+            <CreateRecipeFields
+              state={withSlugConflict(submissionState)}
+              slug={slug}
+              recipe={shownRecipe || undefined}
+              pictures={restored?.pictures}
+              imageFile={submissionState.formData ? undefined : imageFile}
+              fromLabel={submissionState.formData ? undefined : fromLabel}
+            />
+            {/* Last: on a phone its save bar ends the form, above the tab bar. */}
+            <RecipeFormRail
+              mode="create"
+              eyebrow={filled ? "New recipe · review" : "New recipe"}
+              start={startStatus}
+              fromLabel={submissionState.formData ? undefined : fromLabel}
+              picture={
+                imageFile
+                  ? "new"
+                  : restored?.pictures
+                    ? "new"
+                    : !submissionState.formData &&
+                        (restored?.recipe ?? recipe)?.imageImportUrl
+                      ? "page"
+                      : "none"
+              }
+              errors={withSlugConflict(submissionState).errors}
+              saveLabel="Create recipe"
+              baseline={baseline}
+              cancelHref="/"
+              onDiscard={keeper.finish}
+              askBeforeCancel={
+                filled || !!submissionState.formData || startTyped
+              }
+              /* 62a: Create waits while linked recipes import (their lines
+               * would come after it). */
+              busy={busy || linkedRunning}
+              message={submissionState.message || undefined}
+              overwrite={
+                submissionState.slugConflict ? overwriteDispatch : undefined
+              }
+              overwriteLabel={
+                submissionState.formerSlugOf ? "Take the slug" : undefined
+              }
+              notice={wide ? copyNotice : undefined}
+            />
+          </RecipeFormShell>
+        </DraftKept>
+      </FormMarksProvider>
+    </DraftPartsProvider>
   );
 }

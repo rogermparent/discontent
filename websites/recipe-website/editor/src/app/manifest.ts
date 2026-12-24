@@ -41,7 +41,7 @@ import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
  *
  * - `launch_handler` (70b, Da1): the icon, a shortcut or a shared link
  *   comes to the window that is already open (desktop Chromium), which keeps
- *   its page and opens the link itself (`src/pwa/shell/launch.ts`). Never
+ *   its page and opens the link itself (`common/shell/launch.ts`). Never
  *   `navigate-existing`: it loads over the live page. `auto` is for a
  *   browser that has the member but not the mode.
  *

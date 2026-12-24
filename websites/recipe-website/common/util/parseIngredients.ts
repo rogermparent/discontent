@@ -1,9 +1,16 @@
 import type { Ingredient } from "../controller/types";
 import { detectHeading } from "./detectHeading";
+import {
+  HYPHEN_MIXED_SOURCE,
+  storedNumber,
+  THOUSANDS_SOURCE,
+} from "./writtenNumbers";
 
-/** A number as the scaling markup takes it: `2`, `1/2`, `1 1/2`, `2 and 1/2`, `0.5`. */
-export const AMOUNT_NUMBER_SOURCE =
-  "[0-9]+(?:\\/[0-9]+|(?: and)? [0-9]+\\/[0-9]+|\\.[0-9]+)?(?![0-9]*(?:\\.[0-9]+)? *%)";
+/**
+ * A number as recipes write it: `2`, `1/2`, `1 1/2`, `2 and 1/2`, `1-1/2`,
+ * `0.5`, `1,000`, and never a percentage. The scaling tag holds it as `storedNumber` writes it.
+ */
+export const AMOUNT_NUMBER_SOURCE = `(?:${THOUSANDS_SOURCE}|${HYPHEN_MIXED_SOURCE}|[0-9]+(?:\\/[0-9]+|(?: and)? [0-9]+\\/[0-9]+|\\.[0-9]+)?)(?![0-9]*(?:\\.[0-9]+|\\/[0-9]+|(?:-| ) ?[0-9]+\\/[0-9]+)? *%)`;
 
 /**
  * What follows a number that is a size, a temperature or a time, not an
@@ -24,7 +31,7 @@ const NOT_AN_AMOUNT_BEFORE = new RegExp(
 
 /** A range's connector and the number after it: "2 to 3 weeks", "3-4 inch". */
 const RANGE_TO_NEXT = new RegExp(
-  `^(\\s*(?:-|–|—|\\bto\\b|\\bor\\b)\\s*)(${"[0-9]+(?:\\/[0-9]+|(?: and)? [0-9]+\\/[0-9]+|\\.[0-9]+)?"})`,
+  `^(\\s*(?:-|–|—|\\bto\\b|\\bor\\b)\\s*)(${`(?:${HYPHEN_MIXED_SOURCE}|[0-9]+(?:\\/[0-9]+|(?: and)? [0-9]+\\/[0-9]+|\\.[0-9]+)?)`})`,
   "i",
 );
 
@@ -99,15 +106,19 @@ export function readsAsAmount(
  * `Multiplyable` tag. `seen` says whether a number came earlier in the line
  * (another segment), for the hyphen rule.
  */
-function addMultipliersToNumbers(input: string, seen: { any: boolean }) {
+function addMultipliersToNumbers(
+  input: string,
+  seen: { any: boolean },
+  perItem: (offset: number) => boolean = () => false,
+) {
   return input.replace(
     new RegExp(AMOUNT_NUMBER_SOURCE, "g"),
     (match, offset: number) => {
       const first = !seen.any;
       seen.any = true;
+      if (perItem(offset)) return match;
       if (!readsAsAmount(input, offset, match, first)) return match;
-      const normalizedMatch = match.replace(" and", "");
-      return `<Multiplyable baseNumber="${normalizedMatch}" />`;
+      return `<Multiplyable baseNumber="${storedNumber(match)}" />`;
     },
   );
 }
@@ -122,17 +133,51 @@ const COUNT_BEFORE_BRACKET = new RegExp(
 const CONTAINER_AFTER_BRACKET =
   /^\)\s*(?:[a-z]+\s+)?(?:cans?|jars?|packages?|pkgs?\.?|bags?|box(?:es)?|bottles?|cartons?|containers?|tins?|envelopes?|packets?|blocks?|sticks?|bars?|loa(?:f|ves)|tubs?|heads?|bunch(?:es)?|pouch(?:es)?|sleeves?)\b/i;
 
-const perServingRegex = /[ 0-9\(](per|each|ea\.)([ \)]|$)/;
+/** "100 g pasta per person": the whole line is one serving's, never scaled. */
+const PER_SERVING_RE = /[ 0-9(]per(?:[ )]|$)/;
+/** "6 oz each", "each cut in half", "(8 oz ea.)": said of every one of them. */
+const EACH_RE = /(?<![A-Za-z])(?:each(?![A-Za-z])|ea\.)/i;
 
 /**
  * "1/4 tsp each salt and pepper", "1 each red and green pepper": a line that
- * opens with an amount shared out by "each" — the amount scales, where a
- * later "each" ("4 thighs, 6 oz each") is per item and leaves the line alone.
+ * opens with an amount shared out by "each" — every amount in it scales, where
+ * a later "each" ("4 thighs, 6 oz each") gives the size of one.
  */
 const SHARED_EACH = new RegExp(
   `^\\s*${AMOUNT_NUMBER_SOURCE}(?:\\s*[A-Za-z.]+)?\\s+(each)\\b`,
   "i",
 );
+
+/** The end of a line's first amount: its first number, or that range's end. */
+function firstAmountEnd(text: string): number {
+  const first = new RegExp(AMOUNT_NUMBER_SOURCE).exec(text);
+  if (!first) return 0;
+  const end = first.index + first[0].length;
+  const range = RANGE_TO_NEXT.exec(text.slice(end));
+  return range ? end + range[0].length : end;
+}
+
+/**
+ * Which numbers of `text` (its brackets blanked out) are the size of one
+ * rather than how many: the ones in a clause that says "each", but never the
+ * line's first amount. "4 chicken thighs, 6 oz each" doubles to 8 thighs, still
+ * 6 oz each; "8 thighs, each cut in half" to 16; "salt and pepper, 1/4 tsp
+ * each" to 1/2 tsp.
+ */
+function perItemNumbers(text: string): (offset: number) => boolean {
+  if (!EACH_RE.test(text)) return () => false;
+  const counted = firstAmountEnd(text);
+  const clauses: [number, number][] = [];
+  let from = 0;
+  for (const cut of [...text.matchAll(/,(?!\d{3})|;/g), undefined]) {
+    const to = cut?.index ?? text.length;
+    if (EACH_RE.test(text.slice(from, to))) clauses.push([from, to]);
+    from = to + 1;
+  }
+  return (offset) =>
+    offset >= counted &&
+    clauses.some(([start, end]) => offset >= start && offset < end);
+}
 
 // This function separates ingredients from the contents of the first level of parentheses
 function addMultipliersToIngredient(
@@ -140,18 +185,16 @@ function addMultipliersToIngredient(
   seen: { any: boolean } = { any: false },
   top = true,
 ): string {
-  /* What the per-serving test reads: a shared-out "each" masked (SHARED_EACH). */
-  const shared = top ? SHARED_EACH.exec(input) : null;
-  const probe = shared
-    ? input.slice(0, shared[0].length - 4) +
-      "    " +
-      input.slice(shared[0].length)
-    : input;
+  /* In brackets, "each" makes the whole of it one item's: "(6 oz each)". */
+  if (!top && EACH_RE.test(input)) return input;
   let start = 0;
   let parenStart = 0;
   let parenEnd = 0;
   let level = 0;
   const segments: string[] = [];
+  /* Where each segment starts, and the text with its brackets blanked out. */
+  const starts: number[] = [];
+  let outside = input;
 
   // Iterate over each character to find parentheses
   for (let i = 0; i < input.length; i++) {
@@ -169,10 +212,15 @@ function addMultipliersToIngredient(
         const parenSegment = input.slice(parenStart, parenEnd);
 
         // If any segment outside of the parentheses implies it is a per-serving number, we can return the whole input early
-        if (probe.slice(start, parenStart).match(perServingRegex)) {
+        if (PER_SERVING_RE.test(initialSegment)) {
           return input;
         }
 
+        starts.push(start, parenStart);
+        outside =
+          outside.slice(0, parenStart) +
+          " ".repeat(parenSegment.length) +
+          outside.slice(parenEnd);
         start = parenEnd;
         parenStart = parenEnd;
         segments.push(initialSegment);
@@ -187,19 +235,34 @@ function addMultipliersToIngredient(
   const finalSegment = input.slice(start);
 
   // The final segment is outside of parentheses, so return unmodified input if it contains a per-serving indicator
-  if (probe.slice(start).match(perServingRegex)) {
+  if (PER_SERVING_RE.test(finalSegment)) {
     return input;
   }
 
   // From here on, we know we're adding multipliers on this level
   segments.push(finalSegment);
+  starts.push(start);
+
+  /* A shared-out "each" sizes nothing: blanked before the clauses are read. */
+  const shared = top ? SHARED_EACH.exec(input) : null;
+  if (shared) {
+    outside =
+      outside.slice(0, shared[0].length - 4) +
+      "    " +
+      outside.slice(shared[0].length);
+  }
+  const perItem = perItemNumbers(outside);
 
   // Transform segments before combining and returning
   // Even indexes are outside of parentheses and should simply have multipliers added to numbers
   // Odd indexes are parentheses contents, which are handled recursively
   return segments
     .map((segment, i) => {
-      if (i % 2 === 0) return addMultipliersToNumbers(segment, seen);
+      if (i % 2 === 0) {
+        return addMultipliersToNumbers(segment, seen, (offset) =>
+          perItem(starts[i] + offset),
+        );
+      }
       if (
         COUNT_BEFORE_BRACKET.test(segments[i - 1]) &&
         CONTAINER_AFTER_BRACKET.test(segments[i + 1] ?? "")

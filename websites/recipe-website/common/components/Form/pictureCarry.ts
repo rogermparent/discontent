@@ -67,6 +67,11 @@ export function readPictureInputs(form: HTMLElement): PictureInputs {
   return out;
 }
 
+/** The page's picture the form would import: the first, or the one picked. */
+export function readImportedImage(form: HTMLElement): string | undefined {
+  return named(form, "imageImportUrl")[0]?.value || undefined;
+}
+
 /**
  * Which of the picture and the video the person set, against what the form
  * mounts with for `stored` (its saved video URL, if any): a picked file, a
