@@ -722,6 +722,11 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/app-state.md` — the app's stored state
+  (`common/state/`): what a person has set or half done, by what it is about
+  (a recipe's scale, the cook view's ticks), how long it counts, what sign-out
+  clears, and what is still to move there (drafts, picks, settings). Add a
+  kind there rather than another `localStorage` key.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
