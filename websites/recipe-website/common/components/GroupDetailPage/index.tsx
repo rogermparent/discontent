@@ -48,6 +48,11 @@ export interface GroupDetailPageProps {
    * on the export (static: it renders Plan and switches as it hydrates).
    */
   mode?: string;
+  /**
+   * The server's day, `YYYY-MM-DD`, so "Start this today" is in the first
+   * paint. Absent on the export, which is built on some other day.
+   */
+  serverDay?: string;
   /** 66d2: the export's Shopping list panel (`PlanSlots.shoppingPanel`). */
   shoppingPanel?: ReactNode;
 }
@@ -70,6 +75,7 @@ export default async function GroupDetailPage({
   editor,
   second,
   mode,
+  serverDay,
   shoppingPanel,
 }: GroupDetailPageProps) {
   const data = await readPlanPage(group, slug, items);
@@ -112,6 +118,7 @@ export default async function GroupDetailPage({
           editor={editor}
           second={second}
           shoppingPanel={shoppingPanel}
+          serverDay={serverDay}
           serverMode={
             mode === "cook" || mode === "plan" || mode === "sheet"
               ? mode

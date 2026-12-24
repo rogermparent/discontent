@@ -12,7 +12,10 @@ import {
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { aliasedRows, vocabularyOfRows } from "../../controller/tagVocabulary";
 import { groupItems } from "../../controller/data/readGroupItem";
-import { resolveGroupItems } from "../../controller/data/resolveGroupItems";
+import {
+  resolveGroupItems,
+  type ResolvedGroupItem,
+} from "../../controller/data/resolveGroupItems";
 import { scaleOf } from "../GroupDetailPage/GroupItems";
 import {
   HOLIDAYS_ROOT,
@@ -42,7 +45,17 @@ import { homepageIntents, termTotals } from "../../controller/homepageIntents";
 import type { GroupListEntry } from "../../controller/groupPaginationConfig";
 import type { Group } from "../../controller/types";
 import { groupCountLabel } from "../../util/groupCountLabel";
-import { dayKey, localDay, nextOccurrence } from "../../util/holidays";
+import {
+  addDays,
+  dayKey,
+  localDay,
+  nextOccurrence,
+  type CalendarDay,
+} from "../../util/holidays";
+import { planPrep, rowDays } from "../../util/planCalendar";
+import { readPrepSteps } from "../../util/prepSteps";
+import { recipeOnPath } from "../../util/readChoices";
+import { readPlanHoliday } from "../../controller/data/readPlanPage";
 import Homepage from ".";
 import { BROWSE_CHILD_LIMIT } from "./BrowseTerms";
 import type { FeaturedStripEntry } from "./FeaturedPanel";
@@ -50,6 +63,7 @@ import type { FeastView, PlanView } from "./Feasts";
 import type { NewRecipe } from "./NewInCollection";
 import type { PlanLine } from "./PlanPanel";
 import { RecipeThumb } from "./RecipeThumb";
+import type { PlanTask } from "../PlanPrep";
 
 /** How many rows "New in the collection" and "Featured" each show. */
 const STRIP_SIZE = 6;
@@ -75,7 +89,9 @@ async function readPlanLines(
 /** A plan's record and its lines (`readPlanLines`); `undefined` unread. */
 async function readPlan(
   plan: Pick<GroupListEntry, "slug"> | undefined,
-): Promise<{ group: Group; lines: PlanLine[] } | undefined> {
+): Promise<
+  { group: Group; lines: PlanLine[]; resolved: ResolvedGroupItem[] } | undefined
+> {
   if (!plan) return undefined;
   const group = await groupItems.read(plan.slug).catch(() => undefined);
   if (!group) return undefined;
@@ -103,7 +119,7 @@ async function readPlan(
       return [{ href: `/group/${item.group}`, name: child.name }];
     },
   );
-  return { group, lines };
+  return { group, lines, resolved };
 }
 
 /**
@@ -145,6 +161,68 @@ function wholeDay(read: { group: Group } | undefined): boolean {
   return (
     read?.group.items.some((item) => typeof item.day === "number") ?? false
   );
+}
+
+/** How many days on from the server's the homepage's make-ahead work covers. */
+const PREP_DAYS = 7;
+
+/**
+ * What the plans read need started from yesterday to a week from the server's
+ * day: the browser shows its own day's, and a page left open overnight still
+ * has the next. Each plan's days are worked out first, so only one eaten in
+ * reach (a thaw or a cure can take a week) has its recipes' steps read.
+ */
+async function readHomePrep(
+  plans: ReadonlyArray<{
+    row: GroupListEntry;
+    read: { group: Group; resolved: ResolvedGroupItem[] };
+  }>,
+  serverDay: CalendarDay,
+): Promise<PlanTask[]> {
+  const from = dayKey(addDays(serverDay, -1));
+  const to = dayKey(addDays(serverDay, PREP_DAYS));
+  const now = Date.now();
+  const found = await Promise.all(
+    plans.map(async ({ row, read: { group, resolved } }) => {
+      const holiday = await readPlanHoliday(group.tags);
+      const when = {
+        date: row.date,
+        ...(holiday?.rule ? { rule: holiday.rule } : {}),
+      };
+      const days = rowDays(
+        when,
+        resolved.map(({ item }) => item),
+        now,
+      );
+      if (!days.some((day) => day && day >= from)) return [];
+      return planPrep(
+        when,
+        resolved.map(({ item, recipe }) => ({
+          item,
+          ...(recipe && item.recipe !== undefined
+            ? {
+                recipe: {
+                  slug: item.recipe,
+                  name: recipe.name,
+                  prep: readPrepSteps(
+                    recipeOnPath(recipe, item.variation?.picks),
+                  ),
+                },
+              }
+            : {}),
+        })),
+        now,
+      )
+        .filter(({ start }) => start >= from && start <= to)
+        .map((task) => ({ ...task, plan: { slug: row.slug, name: row.name } }));
+    }),
+  );
+  /* A dish on two plans for one day is started once. */
+  const tasks = new Map<string, PlanTask>();
+  for (const task of found.flat()) {
+    if (!tasks.has(task.key)) tasks.set(task.key, task);
+  }
+  return [...tasks.values()];
 }
 
 /** What the editor's page adds to the reader's (48e: "editor only"). */
@@ -424,6 +502,9 @@ export async function homepageRoute({
     return read ? [{ row, read }] : [];
   });
   const datedReads = datedFound.map(({ read }) => read);
+  const prep = editor.signedIn
+    ? await readHomePrep(datedFound, serverToday)
+    : [];
 
   /* Every plan the page may show, by slug: name, count, days and lines. */
   const planViews: Record<string, PlanView> = {};
@@ -586,6 +667,7 @@ export async function homepageRoute({
       plan={groupHead.items[0]}
       planLines={planLines}
       showShopping={showShopping}
+      prep={prep}
       recipes={recipes}
       batches={freshBatches(freshRows, termTree)}
       cuisines={freshCuisines(freshRows, termTree)}

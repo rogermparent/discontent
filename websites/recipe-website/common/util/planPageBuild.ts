@@ -9,6 +9,8 @@ import {
 import { walkGroupRecipes } from "./groupShoppingWalk";
 import { isDrinkRecipe } from "./drinkCount";
 import { readPlanTimes } from "./planTimes";
+import { readPrepSteps } from "./prepSteps";
+import { clockTimerKeys, readClockSteps } from "./dinnerSteps";
 import { readVariations, recipeOnPath, timesOnPath } from "./readChoices";
 import { itemVariationView } from "./itemVariation";
 import { gramsTableOf, type GramsBankEntry } from "./gramsBank";
@@ -72,11 +74,14 @@ export function planRecipeView(
   stored: Recipe,
   /** 65k: a row's picks — its option's times, yield and lines. */
   picks?: Picks,
+  /** With its steps for "Eat at": more to send, so only where it is shown. */
+  clock = false,
 ): PlanRecipeView {
   const recipe = recipeOnPath(stored, picks);
   /* The total the recipe page shows (46f, Df1): prep + cook when the
      recipe states no total, the row's option's times field by field. */
   const { totalTime } = timesOnPath(stored, picks);
+  const prep = readPrepSteps(recipe);
   return {
     slug,
     name: recipe.name,
@@ -89,6 +94,10 @@ export function planRecipeView(
     ingredientCount: ingredientCount(recipe),
     drink: isDrinkRecipe(recipe),
     times: readPlanTimes(recipe),
+    ...(prep.length > 0 ? { prep } : {}),
+    ...(clock
+      ? { clock: readClockSteps(recipe, clockTimerKeys(stored, picks)) }
+      : {}),
   };
 }
 
@@ -221,7 +230,12 @@ export async function buildPlanPage(
             : undefined;
           return {
             item,
-            recipe: planRecipeView(item.recipe, recipe, item.variation?.picks),
+            recipe: planRecipeView(
+              item.recipe,
+              recipe,
+              item.variation?.picks,
+              group.kind === "meal-plan",
+            ),
             ...(variation ? { variation } : {}),
           };
         },

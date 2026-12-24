@@ -375,6 +375,7 @@ export function RecipeViewBody({
                 lives in the Ingredients header (PR 11), where recipe sites put
                 it. */}
                     <Ingredients
+                      slug={slug}
                       ingredients={ingredients}
                       drink={recipe.drink}
                       actions={ingredientActions}
@@ -388,6 +389,7 @@ export function RecipeViewBody({
                     {notes.length > 0 ? (
                       <div className="recipe-area-steps min-w-0">
                         <Instructions
+                          slug={slug}
                           instructions={instructions}
                           ingredients={ingredients}
                           uses={stepLines}
@@ -397,6 +399,7 @@ export function RecipeViewBody({
                       </div>
                     ) : (
                       <Instructions
+                        slug={slug}
                         instructions={instructions}
                         ingredients={ingredients}
                         uses={stepLines}

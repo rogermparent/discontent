@@ -231,15 +231,20 @@ test.describe("Meal plan: plan at home", () => {
 
     /* The rail: what to make ahead, from the steps. */
     const ahead = rail(page).getByRole("region", { name: "Make ahead" });
-    await expect(ahead).toContainText(
-      "3 of 4 doughs chill. Mix them the day before; they keep 3 days.",
+    /* On the days they start, back from Christmas (`plan-start-today.spec`). */
+    await expect(ahead.getByTestId("plan-prep-days")).toHaveText(
+      "Thu 24 Dec" +
+        "Chill at least 3 h (keeps 3 days)Gingerbread Cookies · step 2" +
+        "Chill at least 1 h (keeps 3 days)Peanut Butter Blossoms · step 2" +
+        "Add the icing: it sets in 24 hIced Sugar Cookies · step 3",
     );
+    await expect(ahead).toContainText("Also chills:");
     await expect(ahead.getByTestId("plan-make-ahead")).toHaveText(
-      "Gingerbread Cookies≥ 3 hPeanut Butter Blossoms≥ 1 hIced Sugar Cookies1–2 h",
+      "Iced Sugar Cookies1–2 h",
     );
     await expect(ahead).toContainText("All four bake at 350°F.");
     await expect(ahead).toContainText(
-      "Iced Sugar Cookies: icing sets in 24 h.",
+      "Peanut Butter Blossoms: then 10 min in the freezer.",
     );
 
     /* A guest reads: no Save, no scale select, no More, no shopping list. */

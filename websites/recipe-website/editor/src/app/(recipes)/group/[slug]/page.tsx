@@ -32,6 +32,7 @@ import {
   readShoppingLists,
 } from "recipe-editor/controller/curation/shopping";
 import { toErrorObject } from "recipe-editor/controller/curation/errors";
+import { dayKey, localDay } from "recipe-website-common/util/holidays";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
 import { auth } from "@/auth";
 
@@ -219,6 +220,7 @@ export default async function GroupPage({
       editor={editor}
       second={second}
       mode={typeof mode === "string" ? mode : undefined}
+      serverDay={dayKey(localDay(new Date()))}
     />
   );
 }

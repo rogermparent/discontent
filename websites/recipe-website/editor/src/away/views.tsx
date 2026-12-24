@@ -208,6 +208,7 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
         <PlanPage
           key={at}
           data={plan.data}
+          serverDay={today()}
           images={images}
           description={
             group.description ? (
