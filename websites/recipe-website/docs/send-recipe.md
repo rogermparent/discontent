@@ -49,8 +49,9 @@ version that was published.
 
 - `common/util/recipeAsText.ts`: the text. `common/util/scaledAmount.ts` is how
   one amount reads, shared with the page's own (`Multiplyable`).
-- `common/util/publicRecipe.ts`: the address, and asking for it.
-- `common/components/View/SendRecipe/`: the button and the sheet.
+- `common/util/publicRecipe.ts`: the address on the public site.
+- `common/components/View/SendRecipe/`: the button and the sheet;
+  `useLinkState.ts` asks the public site, only ever from the browser.
 - `export/public/_headers`: `/recipe/*` may be read from another address, which
   the asking needs. Cloudflare Pages allows it by default.
 

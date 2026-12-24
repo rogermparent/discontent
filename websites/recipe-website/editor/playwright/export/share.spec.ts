@@ -50,7 +50,7 @@ test.describe("A shared link's preview", () => {
   test("a recipe's own page can be told from any other", async ({
     request,
   }) => {
-    /* What the editor looks for before it offers a link (`publicRecipe.ts`). */
+    /* What the editor looks for before it offers a link (`useLinkState.ts`). */
     const mark = /"@type":\s*"Recipe"/;
     expect(await (await request.get("/recipe/salt-brine")).text()).toMatch(
       mark,

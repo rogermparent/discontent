@@ -3,7 +3,6 @@
 
 import Link from "next/link";
 import {
-  useEffect,
   useId,
   useMemo,
   useState,
@@ -20,10 +19,7 @@ import {
   SheetTrigger,
 } from "@discontent/component-library/components/ui/sheet";
 import { cn } from "@discontent/component-library/lib/utils";
-import { readSiteAddress } from "../../../config/siteAddress";
 import type { InstructionEntry } from "../../../controller/types";
-import { publicAddress } from "../../../state/kinds";
-import { useAppState } from "../../../state/useAppState";
 import {
   formatPickParam,
   pathIngredients,
@@ -32,26 +28,15 @@ import {
 } from "../../../util/alternatives";
 import { drinkCount, drinkCountLabel } from "../../../util/drinkCount";
 import { FILL_PARAM, formatFillParams } from "../../../util/fills";
-import {
-  askPublicRecipe,
-  publicRecipeUrl,
-  type PublicRecipeState,
-} from "../../../util/publicRecipe";
+import { publicRecipeUrl } from "../../../util/publicRecipe";
 import { recipeAsText, type TextRecipe } from "../../../util/recipeAsText";
 import { formatScale } from "../../../util/scale";
 import { useChoices, useFillStep } from "../Choices";
 import { useDrinkBase, useMultiplier } from "../Multiplier/Provider";
 import { useUnits } from "../Units";
+import { useLinkState, type LinkState, type PublicSite } from "./useLinkState";
 
-/** Where the public site is, for a link anyone can open. */
-export interface PublicSite {
-  /** Its address, where one is set. */
-  address?: string;
-  /** This page is on it, so the recipe is there. */
-  here?: boolean;
-  /** The reader runs it: they can set the address, and publish. */
-  owner?: boolean;
-}
+export type { PublicSite };
 
 interface SendRecipeProps {
   slug: string;
@@ -162,47 +147,6 @@ function useOnScreen({
     recipe,
     slug,
   ]);
-}
-
-type LinkState = PublicRecipeState | "asking" | "unset";
-
-/** Whether there is a page to link to: asked each time the sheet opens. */
-function useLinkState(
-  slug: string,
-  site: PublicSite | undefined,
-): { address?: string; state: LinkState } {
-  const [own] = useAppState(publicAddress);
-  /* A site built without its address is still where this page is. */
-  const origin =
-    site?.here && typeof window !== "undefined"
-      ? readSiteAddress(window.location.origin)
-      : undefined;
-  const here = origin && "address" in origin ? origin.address : undefined;
-  /* A device told of another address (`/drinks/menu`) is a mirror's owner's. */
-  const address = (site?.owner ? own : undefined) ?? site?.address ?? here;
-  const known: LinkState | undefined = !address
-    ? "unset"
-    : site?.here
-      ? "live"
-      : undefined;
-  const [answer, setAnswer] = useState<{
-    of: string;
-    state: PublicRecipeState;
-  }>();
-  useEffect(() => {
-    if (!address || known) return;
-    let left = false;
-    void askPublicRecipe(address, slug).then((state) => {
-      if (!left) setAnswer({ of: address, state });
-    });
-    return () => {
-      left = true;
-    };
-  }, [address, known, slug]);
-  return {
-    address,
-    state: known ?? (answer?.of === address ? answer!.state : "asking"),
-  };
 }
 
 function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
