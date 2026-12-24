@@ -125,6 +125,9 @@ const FALLBACK_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
 function isDataPath(pathname) {
   return (
     SHELL_DATA.includes(pathname) ||
+    /* 71a: the steps and notes, kept once a search has read them — too
+     * large to fetch for everyone at install. */
+    pathname === "/search/text" ||
     pathname === "/recipes/head" ||
     /^\/recipes\/page\/[^/]+$/.test(pathname)
   );
