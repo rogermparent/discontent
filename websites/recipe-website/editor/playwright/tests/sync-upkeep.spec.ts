@@ -171,6 +171,50 @@ test.describe("Sync & upkeep", () => {
   });
 });
 
+test("71h: What moved shows the recipe's photo, and a glyph where there is none", async ({
+  page,
+  request,
+  resetData,
+  initializeContentGit,
+  createApiToken,
+}) => {
+  await resetData("linked-recipes");
+  const token = await createApiToken();
+  await initializeContentGit();
+  const updated = await request.put("/api/recipe/kefir", {
+    headers: { authorization: `Bearer ${token}` },
+    data: { description: "Fizzy." },
+  });
+  expect(updated.status()).toBe(200);
+
+  await page.goto("/");
+  await signIn(page);
+  await page.goto("/git");
+  const change = page
+    .getByTestId("what-moved")
+    .getByRole("listitem")
+    .filter({ hasText: "Update recipe: “Kefir”" });
+  const photo = change.locator("img");
+  await expect(photo).toHaveAttribute(
+    "src",
+    /\/image\/uploads\/recipe\/kefir\/uploads\/2f-kefir\.png\//,
+  );
+  /* Decorative (the title names it), and really there. */
+  await expect(photo).toHaveAttribute("alt", "");
+  await expect
+    .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0);
+  const first = page
+    .getByTestId("what-moved")
+    .getByRole("listitem")
+    .filter({ hasText: "Initial commit" });
+  await expect(first.locator("svg")).toHaveCount(1);
+  await expect(first.locator("img")).toHaveCount(0);
+  await expectNoViolations(page);
+});
+
 test.describe("Account & devices", () => {
   test("lists this editor's sign-ins, says they are per editor, and signs another device out", async ({
     page,
