@@ -768,6 +768,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
+- `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
+  main dish: which recipes it can offer, where each reason comes from (plans,
+  cuisine, a shared ingredient, a free oven), and why it asks no model.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
