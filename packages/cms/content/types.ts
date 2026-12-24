@@ -420,8 +420,21 @@ export interface UpdateContentOptions<
   /** The current slug (before update) */
   currentSlug: string;
 
-  /** The current index key (before update) - used to remove old entry if key changes */
+  /**
+   * The index key the caller read the item under. The entry the *stored* item
+   * is filed under goes as well, whatever is passed here: a caller that read
+   * the item before another write moved its date would otherwise leave it in
+   * the index twice.
+   */
   currentIndexKey: TKey;
+
+  /**
+   * The `contentVersion` of the item this write was made over. Checked inside
+   * the write lock: `ContentChangedError` when the stored item is another
+   * version by then, `ContentGoneError` when it is not there, and nothing is
+   * written. Absent: no check, the write replaces whatever is stored.
+   */
+  expectVersion?: string;
 
   /** The full content data to store in the filesystem */
   data: TData;

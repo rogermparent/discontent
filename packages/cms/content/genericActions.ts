@@ -5,7 +5,13 @@ import { updateContent } from "./updateContent";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { MergeInProgressError } from "../git/commit";
 import { RepositoryBusyError, withWriteLock } from "../git/writeLock";
-import { FormerSlugConflictError, UploadImportError } from "./errors";
+import {
+  ContentChangedError,
+  ContentGoneError,
+  FormerSlugConflictError,
+  UploadImportError,
+} from "./errors";
+import { assertVersion, locateContent } from "./expectVersion";
 
 /**
  * A write the repository refused rather than one that broke: busy (another
@@ -36,6 +42,41 @@ function formerSlugMessage(label: string, error: FormerSlugConflictError) {
   return `"${error.slug}" used to be the address of the ${label} now at "${error.owner}", and its old links still redirect there. Pick another slug, or overwrite to take it: those links will open this ${label} instead.`;
 }
 /**
+ * The form's answer when the item is not the one it was opened on (nothing
+ * is saved over a change the person has not seen), or
+ * `undefined` for any other error. The item as it is now rides along, so the
+ * form can show both and merge them.
+ */
+function staleState(
+  label: string,
+  error: unknown,
+): Pick<ContentFormState, "message" | "changed" | "gone"> | undefined {
+  if (error instanceof ContentChangedError) {
+    return {
+      message: `This ${label} changed since you opened it, so nothing was saved yet.`,
+      changed: {
+        slug: error.slug,
+        version: error.version,
+        record: error.current,
+      },
+    };
+  }
+  if (error instanceof ContentGoneError) {
+    return {
+      message: `This ${label} was deleted since you opened it, so nothing was saved.`,
+      gone: true,
+    };
+  }
+  return undefined;
+}
+
+/** The version the form was opened on; `undefined` when it sent none. */
+function baseVersionOf(formData: FormData): string | undefined {
+  const version = formData.get(BASE_VERSION_FIELD);
+  return typeof version === "string" && version ? version : undefined;
+}
+
+/**
  * A form's own confirm for a former slug: a `reuseFormerSlug` field of `1`
  * (a form with no Overwrite, such as the group form, offers it as a box).
  */
@@ -44,7 +85,10 @@ function confirmsFormerSlug(formData: FormData): boolean {
 }
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { ContentFormState } from "../forms/formState";
+import {
+  BASE_VERSION_FIELD,
+  type ContentFormState,
+} from "../forms/formState";
 import { revalidateAggregateResults } from "../aggregates/next/revalidate";
 import { revalidatePaginationResults } from "../pagination/next/revalidate";
 import { revalidateItemWrite } from "./next/revalidate";
@@ -353,9 +397,46 @@ export function createGenericActions<
     return { message: `${label} creation successful!` } as TFormState;
   }
 
+  /**
+   * The item an edit form was opened on, before anything is built or
+   * downloaded: where it is now (a form left open over a rename still saves,
+   * at the new slug), or the state to answer when it is not the one the form
+   * loaded any more. The version is checked again under the write lock.
+   */
+  async function openedItem(
+    openedSlug: string,
+    expectVersion: string | undefined,
+    parsed: TParsed,
+  ): Promise<{ currentSlug: string } | { stale: TFormState }> {
+    const contentDirectory = getContentDirectory();
+    try {
+      const currentSlug = await locateContent(
+        contentConfig,
+        openedSlug,
+        contentDirectory,
+      );
+      await assertVersion(
+        contentConfig,
+        currentSlug,
+        expectVersion,
+        contentDirectory,
+      );
+      return { currentSlug };
+    } catch (e) {
+      const stale = staleState(label, e);
+      if (!stale) throw e;
+      return {
+        stale: {
+          ...stale,
+          formData: editorConfig.extractFormData?.(parsed),
+        } as TFormState,
+      };
+    }
+  }
+
   async function update(
     currentDate: number,
-    currentSlug: string,
+    openedSlug: string,
     _prevState: TFormState | null,
     formData: FormData,
   ): Promise<TFormState> {
@@ -372,6 +453,10 @@ export function createGenericActions<
     }
 
     const { parsed } = parseResult;
+    const expectVersion = baseVersionOf(formData);
+    const opened = await openedItem(openedSlug, expectVersion, parsed);
+    if ("stale" in opened) return opened.stale;
+    const { currentSlug } = opened;
     const { slug, data } = await editorConfig.buildUpdateData(
       parsed,
       currentSlug,
@@ -413,6 +498,7 @@ export function createGenericActions<
         slug,
         currentSlug,
         currentIndexKey,
+        expectVersion,
         data,
         contentDirectory,
         author: { name: email, email },
@@ -433,7 +519,11 @@ export function createGenericActions<
         } as TFormState;
       }
       return {
-        message: refusalMessage(e) ?? `Failed to update ${label}`,
+        ...staleState(label, e),
+        message:
+          staleState(label, e)?.message ??
+          refusalMessage(e) ??
+          `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
       } as TFormState;
     }
@@ -451,7 +541,7 @@ export function createGenericActions<
 
   async function overwriteUpdate(
     currentDate: number,
-    currentSlug: string,
+    openedSlug: string,
     _prevState: TFormState | null,
     formData: FormData,
   ): Promise<TFormState> {
@@ -468,6 +558,10 @@ export function createGenericActions<
     }
 
     const { parsed } = parseResult;
+    const expectVersion = baseVersionOf(formData);
+    const opened = await openedItem(openedSlug, expectVersion, parsed);
+    if ("stale" in opened) return opened.stale;
+    const { currentSlug } = opened;
     const { slug, data } = await editorConfig.buildUpdateData(
       parsed,
       currentSlug,
@@ -494,6 +588,13 @@ export function createGenericActions<
         contentDirectory,
         `overwrite ${contentConfig.contentType}/${currentSlug}`,
         async () => {
+          /* Before the delete: a refused save must not have deleted. */
+          await assertVersion(
+            contentConfig,
+            currentSlug,
+            expectVersion,
+            contentDirectory,
+          );
           // Delete conflicting content at target slug
           if (slug !== currentSlug && editorConfig.deleteConflictingContent) {
             await editorConfig.deleteConflictingContent(
@@ -525,7 +626,11 @@ export function createGenericActions<
       );
     } catch (e) {
       return {
-        message: refusalMessage(e) ?? `Failed to update ${label}`,
+        ...staleState(label, e),
+        message:
+          staleState(label, e)?.message ??
+          refusalMessage(e) ??
+          `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
       } as TFormState;
     }
