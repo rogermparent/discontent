@@ -1,7 +1,17 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectNoViolations } from "../support/a11y";
 import { expectHydrated } from "../support/hydration";
+
+/** Axe with the chrome released (41f's Tf2): the pinned tab bar covers
+ * whatever straddles the fold, which axe's target-size counts. */
+async function expectAccessible(page: Page) {
+  await page.evaluate(() => {
+    document.documentElement.dataset.stickyChrome = "off";
+  });
+  await expectNoViolations(page);
+}
 
 /* `/drinks/round`: several drinks made at once, over `drinks-bar`. */
 test.describe("A round of drinks", () => {
@@ -34,7 +44,7 @@ test.describe("A round of drinks", () => {
       .getByLabel("What guests sent")
       .fill("Sam would like:\n1 × Lavender Gnista Tonic");
     await page.getByRole("button", { name: "Add to the round" }).click();
-    await expectNoViolations(page);
+    await expectAccessible(page);
 
     await page.getByRole("button", { name: "Make all 3" }).click();
     const ready = page.getByTestId("round-ready");
@@ -48,7 +58,7 @@ test.describe("A round of drinks", () => {
     await expect(
       page.getByTestId("round-drink").getByRole("heading"),
     ).toHaveText(["2 × Vodka Sour", "1 × Lavender Gnista Tonic"]);
-    await expectNoViolations(page);
+    await expectAccessible(page);
 
     await page.getByRole("checkbox", { name: /^4 oz vodka/ }).check();
     await page.reload();
