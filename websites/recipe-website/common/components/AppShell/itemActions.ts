@@ -38,6 +38,10 @@ export type ItemPanel = Offer & {
 };
 export type ItemAction = ItemRun | ItemPanel;
 
+/** A row of the menu, and of what an action asks in its place. */
+export const MENU_ROW =
+  "flex min-h-11 w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60";
+
 const KINDS: Record<string, ItemKind> = {
   recipe: "recipe",
   group: "plan",

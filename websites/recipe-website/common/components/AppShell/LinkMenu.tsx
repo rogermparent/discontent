@@ -21,6 +21,7 @@ import {
 import type { ShellSnapshot } from "../../shell/shell";
 import { appShell } from "../../shell/appShell";
 import {
+  MENU_ROW,
   menuItem,
   useItemActions,
   type ItemAction,
@@ -67,8 +68,8 @@ const share: ItemRun = {
     void navigator.share({ title: name, url }).catch(() => undefined),
 };
 
-const ROW =
-  "flex min-h-11 w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring";
+/** One function: a panel may do its work in an effect. */
+const done = () => appShell()?.closeMenu();
 
 /** Up and Down walk the rows, as in the app's other lists. */
 function walk(event: KeyboardEvent<HTMLUListElement>) {
@@ -115,7 +116,6 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
     copy,
     ...(typeof navigator.share === "function" ? [share] : []),
   ];
-  const done = () => appShell()?.closeMenu();
   const { pathname, search } = new URL(item.url);
   const address = pathname + search;
 
@@ -128,7 +128,7 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
         <li key={action.id}>
           <button
             type="button"
-            className={ROW}
+            className={MENU_ROW}
             data-testid={`link-menu-${action.id}`}
             onClick={() => {
               if ("panel" in action) {

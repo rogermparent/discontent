@@ -1091,6 +1091,10 @@ adding to a plan or group, without cluttering the visible ui".
   signed-in owner (`editor/src/pwa/OwnerItemActions.tsx`, mounted by the
   layout): the recipe page's picker rows (`GroupChoiceList`) and its action.
   The export registers nothing and can't import it.
+- **Then "Add to shopping list"** (Roger's pick, 2026-12-24): the recipe page's
+  add (`addAndSay`, now `common/util/shoppingAdd.ts`), as the recipe is
+  written. With one list it is added at once; with several the menu asks
+  which, the one used last first.
 - ⌘K has "Copy link to this page" in the app's window, which has no address
   bar. So nothing is in the menu alone: a tab is in Tabs, a group on the
   recipe's page.
@@ -1119,6 +1123,8 @@ adding to a plan or group, without cluttering the visible ui".
 - **Android starts a drag on a held link beside the menu** (Chrome 100 on):
   a touch's `dragstart` is cancelled, or the link's picture hangs under the
   finger.
+- **An action's panel may render many times** as the shell says things. What
+  it does unasked (the add to the only list) is guarded to happen once.
 - **A closing dialog hides `role="status"` from screen readers** but not
   `aria-live`: the notice says both.
 - iOS has no `contextmenu` on a held link: Safari's own menu stays there.
@@ -1127,7 +1133,8 @@ adding to a plan or group, without cluttering the visible ui".
 
 1. Phone: hold a recipe card: the app's sheet, not Chrome's. Lift the finger:
    it stays, and nothing opens. Open in new tab, then Tabs.
-2. Phone, signed in: hold a recipe, Add to a plan or group….
+2. Phone, signed in: hold a recipe, Add to a plan or group…; hold another,
+   Add to shopping list.
 3. Phone: Share… and Copy link. Scroll with a finger that starts on a card:
    no menu. Hold a step's text: it is marked as before.
 4. Phone, with TalkBack: double-tap and hold a recipe.

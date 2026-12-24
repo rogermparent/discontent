@@ -150,6 +150,55 @@ test.describe("70i: the menu on a link", () => {
     await expect(menuRow(page, "Add to a plan or group…")).toHaveCount(0);
   });
 
+  test("an owner adds a recipe to the shopping list, asked only with several", async ({
+    page,
+    context,
+    resetData,
+    initializeContentGit,
+    getContentGitLog,
+  }) => {
+    await resetData("shopping");
+    await initializeContentGit();
+    await openRecipes(context, page, true);
+    const itemsOn = async (list: string) => {
+      const response = await page.request.get(`/api/shopping?list=${list}`);
+      return ((await response.json()) as { items: unknown[] }).items.length;
+    };
+    const ask = async () => {
+      await recipe(page, "Onion Soup").click({ button: "right" });
+      await menuRow(page, "Add to shopping list").click();
+    };
+
+    await ask();
+    await expect(notice(page)).toContainText(
+      /\d+ items? added to the shopping list\./,
+    );
+    await expect(linkMenu(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/recipes$/);
+    /* Once, however often the menu rendered meanwhile. */
+    expect(await getContentGitLog()).toHaveLength(2);
+    const once = await itemsOn("main");
+    expect(once).toBeGreaterThan(0);
+
+    const made = await page.request.post("/api/shopping/lists", {
+      data: { name: "Party" },
+    });
+    const { id } = ((await made.json()) as { list: { id: string } }).list;
+    await ask();
+    const lists = page.getByTestId("link-menu-shopping-row");
+    /* The one used last comes first. */
+    await expect(lists).toHaveText([/^Main list/, /^Party/]);
+    await expectNoViolations(page);
+    await lists.nth(1).click();
+    await expect(notice(page)).toContainText('added to "Party".');
+    expect(await itemsOn("main")).toBe(once);
+    expect(await itemsOn(id)).toBe(once);
+    await notice(page).getByRole("link", { name: "Open" }).click();
+    await expect(page).toHaveURL(new RegExp(`/shopping\\?list=${id}$`), {
+      timeout: 30_000,
+    });
+  });
+
   test("a browser tab keeps the browser's menu", async ({ page }) => {
     await page.goto("/recipes");
     await expectHydrated(

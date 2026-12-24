@@ -1,23 +1,87 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ListPlusIcon } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
+import { ListPlusIcon, ShoppingCartIcon } from "lucide-react";
 import {
   addRecipeToGroup,
   groupChoicesFor,
 } from "recipe-editor/controller/actions/groups";
 import {
+  addToShoppingList,
+  loadShoppingLists,
+} from "recipe-editor/controller/actions/shopping";
+import {
+  MENU_ROW,
   useRegisterItemActions,
   type ItemAction,
   type MenuItem,
 } from "recipe-website-common/components/AppShell/itemActions";
 import { GroupChoiceList } from "recipe-website-common/components/GroupPicker";
 import type { GroupChoice } from "recipe-website-common/util/groupChoices";
+import { isActionError } from "recipe-website-common/util/shoppingActionResult";
+import { addAndSay } from "recipe-website-common/util/shoppingAdd";
+import {
+  listSummaryText,
+  MAIN_SHOPPING_LIST,
+  readCurrentShoppingList,
+  shoppingListHref,
+  type ShoppingListSummary,
+} from "recipe-website-common/util/shoppingLists";
 import { useOffline } from "./offlineState";
 import { appShell } from "./shellInstance";
 
 const UNREACHED =
   "Couldn't reach the editor. Check the connection and try again.";
+
+/**
+ * What a row opens in the menu's place. It takes the focus: the row pressed
+ * is gone. Not a field in it, as a phone's keyboard would cover the rest.
+ */
+function Panel({
+  ref,
+  waiting,
+  error,
+  children,
+  onLink,
+}: {
+  ref: Ref<HTMLDivElement>;
+  /** Said until there is something to show. */
+  waiting?: string;
+  error?: string;
+  children?: ReactNode;
+  /** A link in it was followed. */
+  onLink?: () => void;
+}) {
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="flex min-h-0 flex-col gap-1 outline-none"
+      onClick={(event) => {
+        if ((event.target as Element).closest("a")) onLink?.();
+      }}
+    >
+      {children}
+      {waiting ? (
+        <p role="status" className="px-2 py-2 text-sm text-muted-foreground">
+          {waiting}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="px-2 py-1 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 /** The recipe page's Group picker, for a recipe that isn't open. */
 function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
@@ -29,11 +93,7 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   const { slug } = item;
 
-  useEffect(() => {
-    /* The row pressed is gone. Not the filter: a phone's keyboard would
-     * cover the groups. */
-    box.current?.focus();
-  }, []);
+  useEffect(() => box.current?.focus(), []);
   useEffect(() => {
     if (offline) return;
     let gone = false;
@@ -71,20 +131,19 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
   };
 
   return (
-    <div
+    <Panel
       ref={box}
-      tabIndex={-1}
-      className="flex min-h-0 flex-col gap-1 outline-none"
-      onClick={(event) => {
-        /* A group it is already in, or "New group…". */
-        if ((event.target as Element).closest("a")) done();
-      }}
+      onLink={done}
+      waiting={
+        offline
+          ? "Offline: adding to a plan or group needs the editor."
+          : groups || error
+            ? undefined
+            : "Loading your plans and groups…"
+      }
+      error={offline ? undefined : error}
     >
-      {offline ? (
-        <p className="px-2 py-2 text-sm">
-          Offline: adding to a plan or group needs the editor.
-        </p>
-      ) : groups ? (
+      {groups && !offline ? (
         <GroupChoiceList
           ref={list}
           groups={groups}
@@ -95,17 +154,112 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
           heading="Add to a plan or group"
           testId="link-menu-group"
         />
-      ) : error ? null : (
-        <p role="status" className="px-2 py-2 text-sm text-muted-foreground">
-          Loading your plans and groups…
-        </p>
-      )}
-      {error && !offline ? (
-        <p role="alert" className="px-2 py-1 text-sm text-destructive">
-          {error}
-        </p>
       ) : null}
-    </div>
+    </Panel>
+  );
+}
+
+/**
+ * The recipe page's "Add to list", as the recipe is written: at once with
+ * one list, else on the list picked, the one used last first.
+ */
+function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
+  const offline = useOffline();
+  const [lists, setLists] = useState<readonly ShoppingListSummary[]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  /* The one list was added to unasked: never twice, however this renders. */
+  const added = useRef(false);
+  const { slug } = item;
+
+  const add = useCallback(
+    async ({ id, name }: ShoppingListSummary) => {
+      setBusy(true);
+      setError("");
+      const answer = await addAndSay(
+        addToShoppingList,
+        { recipe: slug },
+        { list: id, name },
+      );
+      setBusy(false);
+      if (!answer.ok) {
+        setError(answer.message);
+        return;
+      }
+      done();
+      appShell()?.say(answer.message, {
+        url: id === MAIN_SHOPPING_LIST ? "/shopping" : shoppingListHref(id),
+        label: "Open",
+      });
+    },
+    [slug, done],
+  );
+
+  useEffect(() => box.current?.focus(), []);
+  useEffect(() => {
+    if (offline) return;
+    let gone = false;
+    loadShoppingLists()
+      .catch(() => ({ error: UNREACHED, code: "unreached" }))
+      .then((answer) => {
+        if (gone) return;
+        if (isActionError(answer)) {
+          setError(answer.error);
+          return;
+        }
+        const last = readCurrentShoppingList();
+        const known = [
+          ...answer.lists.filter((one) => one.id === last),
+          ...answer.lists.filter((one) => one.id !== last),
+        ];
+        setLists(known);
+        if (known.length === 1 && !added.current) {
+          added.current = true;
+          void add(known[0]);
+        }
+      });
+    return () => {
+      gone = true;
+    };
+  }, [offline, add]);
+
+  const several = lists && lists.length > 1;
+  return (
+    <Panel
+      ref={box}
+      waiting={
+        offline
+          ? "Offline: adding to the shopping list needs the editor."
+          : error || (several && !busy)
+            ? undefined
+            : "Adding to the shopping list…"
+      }
+      error={offline ? undefined : error}
+    >
+      {several && !offline ? (
+        <>
+          <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">
+            Add to which list?
+          </p>
+          <ul className="flex min-h-0 flex-col overflow-y-auto">
+            {lists.map((one) => (
+              <li key={one.id}>
+                <button
+                  type="button"
+                  className={MENU_ROW}
+                  data-testid="link-menu-shopping-row"
+                  disabled={busy}
+                  onClick={() => void add(one)}
+                >
+                  {listSummaryText(one)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </Panel>
   );
 }
 
@@ -116,6 +270,13 @@ const ACTIONS: readonly ItemAction[] = [
     icon: ListPlusIcon,
     kinds: ["recipe"],
     panel: AddToGroup,
+  },
+  {
+    id: "add-to-shopping",
+    label: "Add to shopping list",
+    icon: ShoppingCartIcon,
+    kinds: ["recipe"],
+    panel: AddToShopping,
   },
 ];
 
