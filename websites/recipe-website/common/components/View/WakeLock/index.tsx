@@ -14,7 +14,8 @@ import { cn } from "@discontent/component-library/lib/utils";
  * is refused (battery saver), nothing happens and the page works as ever.
  *
  * 42c2's cook view holds one for as long as it is open; since 65h the
- * recipe page's "Keep screen on" holds one while it is on.
+ * recipe page's "Keep screen on" holds one while it is on; `/shopping`'s
+ * Shop holds one while there is a list to walk (`ShoppingPage/ScreenPill`).
  */
 export function useScreenWakeLock(enabled = true): boolean {
   const [held, setHeld] = useState(false);
@@ -110,6 +111,11 @@ const noSubscription = () => () => {};
 const hasWakeLock = () =>
   typeof navigator !== "undefined" && "wakeLock" in navigator;
 
+/** Can this browser hold its screen awake? False until the page knows. */
+export function useWakeLockSupported(): boolean {
+  return useSyncExternalStore(noSubscription, hasWakeLock, () => false);
+}
+
 /**
  * "Keep screen on" (65h), beside the recipe page's Cook view: a toggle that
  * holds the screen awake while the page is open, remembered on this device
@@ -118,11 +124,7 @@ const hasWakeLock = () =>
  * (nor on the server: it shows once the page knows).
  */
 export function KeepScreenOnToggle({ className }: { className?: string }) {
-  const supported = useSyncExternalStore(
-    noSubscription,
-    hasWakeLock,
-    () => false,
-  );
+  const supported = useWakeLockSupported();
   const on = useSyncExternalStore(subscribe, readOn, () => false);
   const held = useScreenWakeLock(supported && on);
   if (!supported) return null;

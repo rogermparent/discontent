@@ -86,6 +86,12 @@ export const showGrams = defineState<boolean>({
   },
 });
 
+/** Shop holds the screen awake; false on a device where it was turned off. */
+export const shopScreenOn = defineState<boolean>({
+  name: "shop-screen-on",
+  read: (value) => (typeof value === "boolean" ? value : undefined),
+});
+
 /**
  * What of a plan's make-ahead work has been started, by plan slug
  * (`PrepTask.key`, which carries the day it is eaten): the plan page's and the

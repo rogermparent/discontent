@@ -20,6 +20,7 @@ import {
   type AisleRows,
   type ShopAisle,
 } from "../../util/shoppingPage";
+import { shelfOffer } from "../../util/shoppingShelf";
 import type { ShoppingRow, ShoppingView } from "../../util/shoppingView";
 import {
   AddBox,
@@ -34,9 +35,19 @@ import {
 } from "./parts";
 import { ExportList } from "./ExportList";
 import { ProposalsLine } from "./MergeProposals";
+import {
+  PutAwaySheet,
+  SHELVED_FOCUS,
+  ShelvedNotice,
+  usePutAway,
+} from "./PutAway";
+import { ScreenPill } from "./ScreenPill";
 import type { RowHandlers } from "./ShoppingRowView";
 import { useDoneAisles, type ShoppingMode } from "./shopState";
 import type { ShoppingList } from "./useShoppingList";
+
+/** The bar's Undo of what Done shopping cleared. */
+const UNDO_CLEAR = '[data-focus="undo-clear"]';
 
 /** An aisle section's element id: the rail's jump target. */
 function aisleAnchor(aisle: ShopAisle): string {
@@ -355,7 +366,9 @@ function DoneAisle({
  * their own list before the aisles, so an aisle holds only what is left to
  * find, what is
  * probably on hand as one quiet line per aisle, and a bottom bar in thumb
- * reach with Add and Done shopping.
+ * reach with Add and Done shopping. The screen stays on meanwhile
+ * (`ScreenPill`), and Done shopping offers what was bought for the shelf
+ * (`PutAway`).
  */
 export function ShopView({
   list,
@@ -593,17 +606,23 @@ export function ShopView({
   /**
    * Done shopping (42-Dg4): held ticks are saved first (38d, one change);
    * then the ticked lines here leave the list, after an Undo window, and
-   * this trip's done aisles are forgotten.
+   * this trip's done aisles are forgotten. What was bought is offered for
+   * the shelf over that (`PutAway`): the Undo window opens once it is
+   * answered, so nobody loses it to the question.
    */
   const saving = list.status === "saving";
+  const putAway = usePutAway(list);
   const finish = async () => {
     setNote(undefined);
     setLastTick(undefined);
+    putAway.forget();
     let saved: number | undefined;
     if (list.holding && list.pendingCount > 0) {
       const count = held;
-      if (!(await list.done())) return;
-      saved = count;
+      const went = await list.done();
+      if (!went) return;
+      /* "waiting": offline, they are kept and go when the editor is back. */
+      if (went === "saved") saved = count;
     }
     if (checkedIds.length === 0) {
       if (saved !== undefined) setNote(`Saved ${lineCount(saved)}.`);
@@ -612,15 +631,21 @@ export function ShopView({
     const rows = rowsHolding(view, new Set(checkedIds));
     const cleared = `${saved !== undefined ? `Saved and cleared` : "Cleared"} ${lineCount(rows)}.`;
     setNote(cleared);
+    const bought = shelfOffer(view.checked, list.inventory);
+    const asks = bought.items.length > 0;
     /* Done shopping disables itself: focus goes to Undo beside it. */
-    focusNext.current = '[data-focus="undo-clear"]';
-    list.startClear(checkedIds, () =>
-      setDone((current) => {
-        const next = { ...current };
-        delete next[scope];
-        return next;
-      }),
+    if (!asks) focusNext.current = UNDO_CLEAR;
+    list.startClear(
+      checkedIds,
+      () =>
+        setDone((current) => {
+          const next = { ...current };
+          delete next[scope];
+          return next;
+        }),
+      { wait: asks },
     );
+    if (asks) putAway.ask(bought);
   };
   const clearing = list.clearing !== undefined;
   /* "Cleared 2 lines." stays while Undo can, then a few seconds more. */
@@ -675,8 +700,9 @@ export function ShopView({
             view={fullView}
             store={store}
             title={exportTitle}
-            compact={storesOn}
+            compact
           />
+          {!storesOn && total > 0 && <ScreenPill className="ml-auto" />}
           {storesOn && (
             <>
               <label htmlFor={storeId} className="sr-only">
@@ -706,6 +732,10 @@ export function ShopView({
           >
             List: <span className="font-semibold">{listName}</span>
           </p>
+        )}
+        {/* The store menu takes the row's room: the screen's pill goes under. */}
+        {storesOn && total > 0 && (
+          <ScreenPill className="-my-1 self-start border-0 px-2.5" />
         )}
         <SyncChip list={list} className="self-start" />
         <div className="flex flex-col gap-1.5" data-testid="shopping-progress">
@@ -838,6 +868,7 @@ export function ShopView({
         className="sticky-chrome bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 mt-4 border-t border-border bg-card px-4 pt-2.5 pb-3 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)] sm:bottom-0 print:hidden"
         data-testid="shopping-done"
       >
+        <ShelvedNotice putAway={putAway} offline={list.offline} />
         <div id={addId} ref={addRef} hidden={!adding} className="mb-2.5">
           <AddBox list={list} />
         </div>
@@ -919,6 +950,20 @@ export function ShopView({
           </Button>
         </div>
       </div>
+      <PutAwaySheet
+        putAway={putAway}
+        closed={list.openClearWindow}
+        focusAfter={() => {
+          const target = [
+            SHELVED_FOCUS,
+            UNDO_CLEAR,
+            '[data-focus="done-shopping"]',
+          ]
+            .map((selector) => document.querySelector<HTMLElement>(selector))
+            .find((element) => element !== null);
+          target?.focus();
+        }}
+      />
     </>
   );
 }

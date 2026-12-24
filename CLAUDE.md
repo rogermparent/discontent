@@ -756,6 +756,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
+  and Done shopping asks whether what was bought goes on the shelf (what's on
+  hand): what is offered, both lists it goes on, and how it waits offline in the
+  shopping outbox.
 - `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and

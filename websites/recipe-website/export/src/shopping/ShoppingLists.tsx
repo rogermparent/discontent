@@ -19,6 +19,7 @@ import {
   ShoppingRowView,
   type RowHandlers,
 } from "recipe-website-common/components/ShoppingPage/ShoppingRowView";
+import { KeepScreenOnToggle } from "recipe-website-common/components/View/WakeLock";
 import { isAisle } from "recipe-website-common/util/aisles";
 import {
   addItems,
@@ -367,6 +368,7 @@ function ListBody({
             onDeleted={onDeleted}
             onError={onError}
           />
+          <KeepScreenOnToggle className="ml-auto self-center" />
         </div>
         <p
           className="text-sm text-muted-foreground"

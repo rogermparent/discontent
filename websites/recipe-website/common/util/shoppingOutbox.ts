@@ -28,8 +28,17 @@
  * has (removed on another device) is dropped and becomes a note ("couldn't
  * apply"), as does an add whose item was removed since it first landed.
  * Ticking by name (`names`) is never queued: it reads the list as it is.
+ *
+ * **What was bought, put on the shelf** (`docs/shopping-shelf.md`): things
+ * the person said to add to what's on hand wait here too, one entry a thing
+ * under the made-up list `SHELF_LIST`, and go as one `PATCH /api/inventory`
+ * after the lists' own changes (`shelfRequests`).
  */
 import type { ShoppingItem } from "./shoppingTypes";
+import { inventoryKey } from "./inventoryText";
+
+/** The shelf's place in the outbox: no list's id has an `@`. */
+export const SHELF_LIST = "@shelf";
 
 export interface OutboxEntry {
   /** `list` and `id`, as one key (`outboxKey`). */
@@ -54,6 +63,8 @@ export interface OutboxEntry {
   needAt?: number;
   /** Removed: wins over every other change of the item. */
   remove?: true;
+  /** On the shelf (true) or taken off it again (false): `SHELF_LIST` only. */
+  stock?: boolean;
   /** The add has gone out at least once, so the server may have it. */
   sent?: true;
   /** When the entry last changed (this device's clock). */
@@ -75,7 +86,9 @@ export type OutboxChange =
       times?: Readonly<Record<string, number>>;
     }
   | { kind: "need" | "unneed" | "remove"; ids: readonly string[] }
-  | { kind: "add"; id: string; text: string };
+  | { kind: "add"; id: string; text: string }
+  /** On the shelf, or off it again: things by name, whatever the list. */
+  | { kind: "stock" | "unstock"; items: readonly string[] };
 
 /** A change the server could not take (D3's "couldn't apply"). */
 export interface OutboxNote {
@@ -84,7 +97,15 @@ export interface OutboxNote {
   list: string;
   label: string;
   /** What the change was. */
-  change: "tick" | "untick" | "need" | "unneed" | "add" | "change";
+  change:
+    | "tick"
+    | "untick"
+    | "need"
+    | "unneed"
+    | "add"
+    | "stock"
+    | "unstock"
+    | "change";
   /** Why: removed on another device, or the server refused it. */
   reason: "removed" | "refused";
   /** The server's words, when it refused. */
@@ -141,6 +162,7 @@ function empty(entry: OutboxEntry): boolean {
     entry.add === undefined &&
     entry.checked === undefined &&
     entry.need === undefined &&
+    entry.stock === undefined &&
     !entry.remove
   );
 }
@@ -157,12 +179,24 @@ export function applyChange(
   now: number,
 ): Map<string, OutboxEntry> {
   const next = new Map(entries);
-  const touch = (id: string, edit: (entry: OutboxEntry) => void) => {
-    const key = outboxKey(list, id);
+  const touch = (
+    id: string,
+    edit: (entry: OutboxEntry) => void,
+    on = list,
+    called = label,
+  ) => {
+    const key = outboxKey(on, id);
     const before = next.get(key);
     const entry: OutboxEntry = before
       ? { ...before }
-      : { key, list, id: id.toLowerCase(), label: label(id), at: now, rev: 0 };
+      : {
+          key,
+          list: on,
+          id: id.toLowerCase(),
+          label: called(id),
+          at: now,
+          rev: 0,
+        };
     edit(entry);
     entry.at = now;
     entry.rev = (before?.rev ?? 0) + 1;
@@ -220,6 +254,26 @@ export function applyChange(
           delete entry.need;
           delete entry.needAt;
         });
+      }
+      break;
+    case "stock":
+    case "unstock":
+      for (const item of change.items) {
+        const id = inventoryKey(item);
+        if (!id) continue;
+        touch(
+          id,
+          (entry) => {
+            /* Put on and taken off again before it ever went: nothing. */
+            if (change.kind === "unstock" && entry.stock && !entry.sent) {
+              delete entry.stock;
+            } else {
+              entry.stock = change.kind === "stock";
+            }
+          },
+          SHELF_LIST,
+          () => item,
+        );
       }
       break;
   }
@@ -310,6 +364,7 @@ export function hasSendable(
 ): boolean {
   for (const entry of entries.values()) {
     if (list !== undefined && entry.list !== list) continue;
+    if (entry.stock !== undefined) return true;
     if (sendableParts(entry, withHeld)) return true;
   }
   return false;
@@ -380,6 +435,83 @@ export function requestsFor(
     }
   }
   return out;
+}
+
+/** What the shelf's send is: one PATCH of what's on hand. */
+export interface ShelfRequest {
+  add: string[];
+  remove: string[];
+  /** Key → the rev sent. */
+  sent: Map<string, number>;
+}
+
+/** The shelf's changes, as few PATCHes as they fit in (one, but for a haul). */
+export function shelfRequests(entries: OutboxEntries): ShelfRequest[] {
+  const out: ShelfRequest[] = [];
+  for (const entry of entries.values()) {
+    if (entry.stock === undefined) continue;
+    let request = out.at(-1);
+    if (!request || request.sent.size >= MAX_PER_REQUEST) {
+      request = { add: [], remove: [], sent: new Map() };
+      out.push(request);
+    }
+    (entry.stock ? request.add : request.remove).push(entry.label);
+    request.sent.set(entry.key, entry.rev);
+  }
+  return out;
+}
+
+/** `PATCH /api/inventory`'s body: without its empty half. */
+export function shelfBody(request: ShelfRequest): {
+  add?: string[];
+  remove?: string[];
+} {
+  return {
+    ...(request.add.length > 0 ? { add: request.add } : {}),
+    ...(request.remove.length > 0 ? { remove: request.remove } : {}),
+  };
+}
+
+/**
+ * After the shelf's PATCH was answered: what it sent leaves the outbox. One
+ * taken off again meanwhile stays to be sent, unless the editor had it
+ * before this device did (it isn't in `added`): that one is left alone.
+ */
+export function settleShelf(
+  entries: OutboxEntries,
+  request: ShelfRequest,
+  added: readonly string[],
+): Map<string, OutboxEntry> {
+  const next = new Map(entries);
+  const fresh = new Set(added.map(inventoryKey));
+  for (const [key, rev] of request.sent) {
+    const entry = next.get(key);
+    if (!entry) continue;
+    if (entry.rev === rev || (entry.stock === false && !fresh.has(entry.id))) {
+      next.delete(key);
+    }
+  }
+  return next;
+}
+
+/** What's on hand with this device's shelf changes over it. */
+export function overlayShelf(
+  inventory: readonly string[],
+  entries: OutboxEntries,
+): string[] {
+  const mine = new Map(
+    entriesFor(entries, SHELF_LIST).map((entry) => [entry.id, entry]),
+  );
+  if (mine.size === 0) return [...inventory];
+  const known = new Set(inventory.map(inventoryKey));
+  return [
+    ...inventory.filter(
+      (item) => mine.get(inventoryKey(item))?.stock !== false,
+    ),
+    ...[...mine.values()]
+      .filter((entry) => entry.stock && !known.has(entry.id))
+      .map((entry) => entry.label),
+  ];
 }
 
 /**
@@ -513,15 +645,19 @@ export function splitAdds(request: OutboxRequest): {
   return { adds, rest };
 }
 
-/** The entries' adds marked as gone out (before a send). */
+/** The entries' adds (or shelf things) marked as gone out (before a send). */
 export function markSent(
   entries: OutboxEntries,
-  request: OutboxRequest,
+  request: Pick<OutboxRequest, "sent"> | Pick<ShelfRequest, "sent">,
 ): Map<string, OutboxEntry> {
   const next = new Map(entries);
   for (const key of request.sent.keys()) {
     const entry = next.get(key);
-    if (entry && entry.add !== undefined && !entry.sent) {
+    if (
+      entry &&
+      (entry.add !== undefined || entry.stock !== undefined) &&
+      !entry.sent
+    ) {
       next.set(key, { ...entry, sent: true });
     }
   }
@@ -532,6 +668,7 @@ function changeOf(entry: OutboxEntry): OutboxNote["change"] {
   if (entry.add !== undefined) return "add";
   if (entry.checked !== undefined) return entry.checked ? "tick" : "untick";
   if (entry.need !== undefined) return entry.need ? "need" : "unneed";
+  if (entry.stock !== undefined) return entry.stock ? "stock" : "unstock";
   return "change";
 }
 
@@ -605,7 +742,7 @@ export function settle(
  */
 export function refuse(
   entries: OutboxEntries,
-  request: OutboxRequest,
+  request: Pick<OutboxRequest, "sent"> | Pick<ShelfRequest, "sent">,
   message: string,
   now: number,
 ): { entries: Map<string, OutboxEntry>; notes: OutboxNote[] } {
@@ -708,6 +845,8 @@ export function noteText(note: OutboxNote): string {
     need: "need",
     unneed: "not need",
     add: "add",
+    stock: "put on your shelf",
+    unstock: "take off your shelf",
     change: "change",
   }[note.change];
   const why =
