@@ -34,7 +34,8 @@ import { drinkYieldBase, isDrinkRecipe } from "../../util/drinkCount";
 import { cleanNotes } from "../../util/recipeNotes";
 import { TimersProvider, TimerTray } from "./Timers";
 import { RecipeNotes } from "./Notes";
-import { ViewGramsProvider } from "./Grams";
+import { LineExtrasProvider } from "./Swaps";
+import { swapsForLines } from "../../util/swaps";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
 import {
@@ -201,6 +202,9 @@ export function RecipeViewBody({
   });
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);
+  /* "Out of it?": what each line can be swapped for. Not on a drink, whose
+     lines the table wasn't written for. */
+  const swaps = isDrink ? [] : swapsForLines(ingredients);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
 
   return (
@@ -211,7 +215,12 @@ export function RecipeViewBody({
         lines={(ingredients ?? []).map(({ ingredient }) => ingredient)}
         drink={isDrink}
       >
-        <ViewGramsProvider grams={gramsShown}>
+        <LineExtrasProvider
+          slug={slug}
+          ingredients={ingredients}
+          grams={gramsShown}
+          swaps={swaps}
+        >
           <VideoPlayerProvider>
             {/* 42c2: timers in step text, shared by the page and the cook
               view, so a running one survives the view opening and closing. */}
@@ -418,7 +427,7 @@ export function RecipeViewBody({
               </ChoicesProvider>
             </TimersProvider>
           </VideoPlayerProvider>
-        </ViewGramsProvider>
+        </LineExtrasProvider>
       </UnitProvider>
     </MultiplierProvider>
   );

@@ -764,6 +764,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
+  recipe page: what to use instead of an ingredient, how much, and what it does
+  to a bake or brings in. Written from `common/util/swapTable.ts` by
+  `test/swaps.test.ts` (`-u`): change the table, never the page.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does

@@ -36,6 +36,7 @@ import { StepText } from "../Timers";
 import { stepPlainText } from "../../../util/stepPlainText";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { linkNoteRefs } from "../../../util/recipeNotes";
+import { useSwapLines } from "../Swaps";
 import { TickBox, useCookAbout } from "../Ticks";
 import {
   changeProgress,
@@ -279,6 +280,7 @@ export function Instructions({
 }) {
   const about = useCookAbout(slug);
   const context = useChoices();
+  const swapLines = useSwapLines();
 
   if (!instructions) return null;
   /* 45e (G4): the numbers, anchors and timer keys of the reader's path —
@@ -288,7 +290,7 @@ export function Instructions({
   const path = context?.path ?? shownPath(choices);
   const shownLines = path.lines;
   /* 65k: a picked side of an "X or Y" line reads alone in "Uses" too. */
-  const pathLines = pathIngredients(ingredients, path);
+  const pathLines = swapLines(pathIngredients(ingredients, path));
   const ticks = stepTicks(instructions);
 
   const items: ReactNode[] = [];

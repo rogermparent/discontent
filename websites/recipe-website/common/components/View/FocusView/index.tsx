@@ -35,6 +35,7 @@ import { cookProgress, type CookLayout } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
 import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
+import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
 import {
   cookPicks,
@@ -303,9 +304,11 @@ function FocusOverlay({
     [choices, picks, fills],
   );
   /* 65k: a picked side of an "X or Y" line reads alone here too. */
+  /* And what is used instead today ("Out of it?" on the page). */
+  const swapLines = useSwapLines();
   const pathLines = useMemo(
-    () => pathIngredients(ingredients, path),
-    [ingredients, path],
+    () => swapLines(pathIngredients(ingredients, path)),
+    [swapLines, ingredients, path],
   );
   const steps = useMemo(
     () => flattenSteps(instructions, uses, path),
