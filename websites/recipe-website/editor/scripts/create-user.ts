@@ -4,6 +4,7 @@ import process from "node:process";
 import { parseArgs, ParseArgsOptionsConfig } from "node:util";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { readUser, writeUser, type UserRecord } from "../src/users";
+import { passwordProblems } from "../src/users/passwordRules";
 
 interface UserInput {
   email: string;
@@ -28,31 +29,6 @@ const options: ParseArgsOptionsConfig = {
 function validateEmail(email: string): boolean {
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return emailRegex.test(email);
-}
-
-function validatePassword(password: string): {
-  isValid: boolean;
-  errors: string[];
-} {
-  const errors: string[] = [];
-
-  if (password.length < 8) {
-    errors.push("Password must be at least 8 characters long");
-  }
-  if (!/[A-Z]/.test(password)) {
-    errors.push("Password must contain at least one uppercase letter");
-  }
-  if (!/[a-z]/.test(password)) {
-    errors.push("Password must contain at least one lowercase letter");
-  }
-  if (!/\d/.test(password)) {
-    errors.push("Password must contain at least one number");
-  }
-
-  return {
-    isValid: errors.length === 0,
-    errors,
-  };
 }
 
 /*
@@ -128,11 +104,9 @@ Examples:
     throw new Error("Password is required");
   }
 
-  const passwordValidation = validatePassword(password);
-  if (!passwordValidation.isValid) {
-    throw new Error(
-      `Password validation failed:\n${passwordValidation.errors.join("\n")}`,
-    );
+  const problems = passwordProblems(password);
+  if (problems.length > 0) {
+    throw new Error(`Password validation failed:\n${problems.join("\n")}`);
   }
 
   return { email, password };

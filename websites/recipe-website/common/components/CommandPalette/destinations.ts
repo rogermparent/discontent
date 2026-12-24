@@ -203,7 +203,14 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     icon: UserRound,
     group: "System",
     ownerOnly: true,
-    keywords: ["sign out", "sessions", "api tokens", "token", "devices"],
+    keywords: [
+      "sign out",
+      "sessions",
+      "change password",
+      "api tokens",
+      "token",
+      "devices",
+    ],
   },
 ];
 
