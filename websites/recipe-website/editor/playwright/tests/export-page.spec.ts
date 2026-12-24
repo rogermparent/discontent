@@ -77,4 +77,34 @@ test.describe("Export page (39-D6)", () => {
     await page.reload();
     await expect(box).not.toBeChecked();
   });
+
+  /* What a shared link's picture hangs on: refused with the reason while the
+   * typed address stays, kept once it is one visitors can open. */
+  test("saves the site address, and refuses one on this machine", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData();
+    await page.goto("/export");
+    await fillSignInForm(page);
+    const card = page.getByTestId("site-address");
+    const address = card.getByRole("textbox", { name: "Address" });
+    const save = card.getByRole("button", { name: "Save", exact: true });
+    await expect(address).toHaveValue("");
+
+    await expectHydrated(address);
+    await address.fill("http://localhost:3000");
+    await save.click();
+    await expect(card.getByRole("status")).toContainText(
+      "only works on this network",
+    );
+    await expect(address).toHaveValue("http://localhost:3000");
+    await expect(address).toHaveAttribute("aria-invalid", "true");
+
+    await address.fill("recipes.example.com");
+    await save.click();
+    await expect(card.getByRole("status")).toHaveText("Settings saved.");
+    await page.reload();
+    await expect(address).toHaveValue("https://recipes.example.com");
+  });
 });

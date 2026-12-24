@@ -37,6 +37,30 @@ over and sends nothing.
   The Netlify script had no `--prod`, so its Deploy button only ever made
   drafts and never changed the live site.
 
+## The site's address
+
+**Settings › Export › Site address** is where visitors open the site,
+`https://` and the name alone. Build bakes it into every page (`ROOT_URL`);
+`common/config/siteAddress.ts` is the one place that reads it. It is what puts
+these in the pages:
+
+- the picture, address and canonical link of a shared page
+  (`common/controller/data/readShareMetadata.ts`): the item's photo as a
+  1200×630 JPEG made at Build (`next-static-image`'s `shareImage.ts`, one more
+  file a photo), else the site's icon;
+- whole photo and video addresses in a recipe's data for search engines;
+- `/sitemap.xml`, and its line in `/robots.txt`.
+
+Without it, Build works and leaves these out. An address only this machine or
+network can open is refused three times: by the setting, by the build, and by
+Deploy, which looks for `localhost` in the pages and prints the address it
+found. **When the site moves** (a `pages.dev` address first, then the domain),
+change the setting, then Build and Deploy again: the pictures are asked for at
+the address in the pages, so it must be one that answers.
+
+Chat apps keep a link's preview for days. One shared before the change shows
+the old one until the app forgets it.
+
 ## Setting it up once
 
 From `websites/recipe-website/export`, sign in, then make the project:
@@ -58,7 +82,8 @@ with one permission, **Account › Cloudflare Pages › Edit**. Write `pages.env
 by hand, mode 600, with `CLOUDFLARE_ACCOUNT_ID` (on the domain's **Overview**
 page, near the bottom), `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_API_TOKEN`.
 
-Build and Deploy, and look at the project's `pages.dev` address. Then attach
+Set the site address to the project's `pages.dev` address, Build and Deploy,
+and look at it there. Then attach
 the domain, **in this order** (a CNAME alone answers 522):
 
 1. In the Cloudflare dashboard: Workers & Pages, the project, **Custom
@@ -67,15 +92,17 @@ the domain, **in this order** (a CNAME alone answers 522):
    not, set `recipes` at the DNS provider to a CNAME to the project's
    `pages.dev` address.
 
+Once the domain answers, make it the site address, and Build and Deploy again.
+
 **To go back,** set the `recipes` record to what it was. To undo one bad
 deploy, use the project's **Deployments** › an older one › **Rollback**.
 
 ## What Pages does differently
 
 - **20,000 files a site** on the free plan, and 25 MiB a file. Deploy counts
-  first and refuses, naming what is too large. A recipe comes to about 11
+  first and refuses, naming what is too large. A recipe comes to about 12
   files: five for the page (Next's `.html`, `.txt` and three prefetch files),
-  five photo widths and the original.
+  five photo widths, the shared link's picture and the original.
 - **So photos have five widths here,** not Next's eleven
   (`export/imageSizes.mjs`), and Build's last step (`scripts/trim-images.mjs`)
   leaves the editor's other widths and deleted recipes' photos out of `out/`.

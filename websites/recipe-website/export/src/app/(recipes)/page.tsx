@@ -1,4 +1,18 @@
 import { homepageRoute } from "recipe-website-common/components/Homepage/route";
+import { getSiteConfig } from "recipe-website-common/config/site";
+import {
+  pageShareMetadata,
+  publicSiteDescription,
+} from "recipe-website-common/controller/data/readShareMetadata";
+
+export function generateMetadata() {
+  const { title } = getSiteConfig();
+  return pageShareMetadata({
+    title,
+    description: publicSiteDescription(),
+    path: "/",
+  });
+}
 
 /**
  * Both strips are served from the paginated keyspace's head, so the homepage
