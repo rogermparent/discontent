@@ -1,6 +1,4 @@
-import { groupItems } from "../../controller/data/readGroupItem";
-import { recipeItems } from "../../controller/data/readRecipeItem";
-import { collectThumbnailCandidates } from "../../controller/groupThumbnailCandidates";
+import { readGroupPicture } from "../../controller/data/readGroupPicture";
 import type { GroupItem } from "../../controller/types";
 import { GroupImage } from "../GroupImage";
 import { RecipeImage } from "../RecipeImage";
@@ -55,84 +53,31 @@ export async function GroupThumbnail({
   className?: string;
 }) {
   const box = className ?? "h-full w-full";
+  const picture = await readGroupPicture({ slug, image, items });
+  if (!picture) return <GroupThumbnailPlaceholder className={box} />;
 
-  const ownImage = (file: string) => (
-    <div data-testid="group-thumbnail" data-group-image="own" className={box}>
-      <GroupImage
-        slug={slug}
-        image={file}
+  const Picture = picture.kind === "group" ? GroupImage : RecipeImage;
+  /*
+   * "member" for a sub-group's picture as for a recipe's. The distinction the
+   * attribute exists to make is *whose* picture this is — the group's own, or
+   * one it borrowed.
+   */
+  const own = picture.kind === "group" && picture.slug === slug;
+  return (
+    <div
+      data-testid="group-thumbnail"
+      data-group-image={own ? "own" : "member"}
+      className={box}
+    >
+      <Picture
+        slug={picture.slug}
+        image={picture.image}
         alt=""
         className={recipeCardImageClassName}
         {...standardRecipeImageProps}
       />
     </div>
   );
-
-  if (image) return ownImage(image);
-
-  const group = await groupItems.read(slug);
-  if (group?.image) return ownImage(group.image);
-
-  const groupItemList = items ?? group?.items ?? [];
-
-  /* The walk the search corpus shares (30c), over the cached group reads. */
-  const candidates = await collectThumbnailCandidates(
-    slug,
-    groupItemList,
-    (child) => groupItems.read(child),
-  );
-
-  /*
-   * Concurrent, then chosen positionally — `Promise.all` resolves in order, so
-   * "the first member with a photo" stays the group's own first, not whichever
-   * read settled first. A sub-group candidate already carries its picture: the
-   * walk only kept it *because* it had one.
-   */
-  const images = await Promise.all(
-    candidates.map(async (candidate) =>
-      candidate.kind === "group"
-        ? candidate.image
-        : (await recipeItems.read(candidate.slug))?.image,
-    ),
-  );
-  const index = images.findIndex(Boolean);
-
-  if (index !== -1) {
-    const candidate = candidates[index];
-    const memberImage = images[index] as string;
-    return (
-      <div
-        data-testid="group-thumbnail"
-        /*
-         * "member" for both kinds. The distinction the attribute exists to make
-         * is *whose* picture this is — the group's own, or one it borrowed —
-         * and a picture borrowed from a sub-group is still borrowed.
-         */
-        data-group-image="member"
-        className={box}
-      >
-        {candidate.kind === "group" ? (
-          <GroupImage
-            slug={candidate.slug}
-            image={memberImage}
-            alt=""
-            className={recipeCardImageClassName}
-            {...standardRecipeImageProps}
-          />
-        ) : (
-          <RecipeImage
-            slug={candidate.slug}
-            image={memberImage}
-            alt=""
-            className={recipeCardImageClassName}
-            {...standardRecipeImageProps}
-          />
-        )}
-      </div>
-    );
-  }
-
-  return <GroupThumbnailPlaceholder className={box} />;
 }
 
 export default GroupThumbnail;

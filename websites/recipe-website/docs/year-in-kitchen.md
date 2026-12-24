@@ -6,16 +6,18 @@ spirits, the holidays and other weeks planned, the longest and quickest dish,
 and up to six photos a month. `/year` opens the current year, or through
 January the one just over.
 
-- **It can't say what was cooked.** Nothing in the book recorded that in 2026,
-  and the page says so. If a cooked log ships, the sentence in
-  `components/YearReview/index.tsx` is the one to change.
+- **It doesn't count what was cooked**, and says so. The cooked log
+  (`made-it.md`) began on 24 December 2026, too late to say anything about that
+  year. A later year could count it for whoever is signed in; the log is never
+  public, so the public page can't.
 - **Signed in only, in the editor.** The way in is a line at the foot of
   `/holidays`, the card on the Export page, and ⌘K by name ("year", "looking
   back"). Nothing on the homepage.
 - **The public site has no year pages by default.** Export › "Put the year
   pages on the public site" (`shareYearOnExport`, per instance) sets
   `SITE_YEAR_PAGES` for the next Build; then each year has a page and
-  `/holidays` links the newest. Turning it off takes effect at the next Build
+  `/holidays` links the newest, and the
+  sitemap lists them. Turning it off takes effect at the next Build
   and Deploy too.
 
 ## Rules

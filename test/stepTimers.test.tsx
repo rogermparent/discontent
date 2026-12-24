@@ -104,10 +104,14 @@ describe("timer buttons in step text", () => {
     expect(screen.getByTestId("timer-announcer").textContent).toBe(
       "Timer done: Step 5 · 25 minutes",
     );
-    expect(vibrate).toHaveBeenCalledTimes(1);
+    /* It rings until it is stopped (`kitchenTimersAlarm.test.tsx`). */
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(vibrate.mock.calls.length).toBeGreaterThan(1);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Clear Step 5 · 25 minutes" }),
+      screen.getByRole("button", { name: "Stop Step 5 · 25 minutes" }),
     );
     expect(screen.queryByRole("timer")).toBeNull();
   });

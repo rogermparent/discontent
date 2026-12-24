@@ -20,6 +20,7 @@
  *   a failure is its status code and the push service's host, in the
  *   editor's log only (a page is told in general words).
  */
+import { createHash } from "node:crypto";
 import { sendNotification, type RequestOptions } from "web-push";
 import { pushConfig, pushTestOverride, type PushConfig } from "./config";
 import type { PushKind } from "./kinds";
@@ -38,6 +39,10 @@ export interface PushMessage {
   tag?: string;
   /** A timer's own id on the page (`step-5-0`): the worker asks the page in front. */
   timer?: string;
+  /** Which run of the timer: one stopped on the phone names it. */
+  run?: string;
+  /** The worker alerts again between pushes, until it is stopped. */
+  keepRinging?: boolean;
 }
 
 export interface SendResult {
@@ -164,6 +169,15 @@ async function deliver(
       privateKey: config.privateKey,
     },
     TTL: TTL_SECONDS[message.kind],
+    /* A phone that was off gets a ringing timer's last push, not every one. */
+    ...(message.keepRinging && message.tag
+      ? {
+          topic: createHash("sha256")
+            .update(message.tag)
+            .digest("hex")
+            .slice(0, 32),
+        }
+      : {}),
     urgency: message.kind === "timers" ? "high" : "normal",
     timeout: 15_000,
     agent: pushAgent(),

@@ -24,6 +24,7 @@ import { runSpec } from "../websites/recipe-website/editor/controller/jobs/kinds
 import { jobsDirectory } from "../websites/recipe-website/editor/controller/jobs/location";
 import {
   readJobLog,
+  listJobIds,
   readJobMeta,
 } from "../websites/recipe-website/editor/controller/jobs/store";
 import { claudeSpend } from "../websites/recipe-website/editor/controller/jobs/views";
@@ -242,6 +243,30 @@ describe("an import's model, end to end with stand-ins", () => {
       reason:
         "GPU busy: the transcription lane is running (parakeet-cli) — reading with Claude",
     });
+  });
+
+  it("a read token's page is never read with Claude: not Auto's, not Settings', not a Claude-only editor's (Db10)", async () => {
+    await running("parakeet-cli");
+    const before = await listJobIds(jobsDirectory());
+    const inspect = () =>
+      runSpec({
+        kind: "inspect",
+        url: "http://127.0.0.1:9/nothing-here",
+        noClaude: true,
+      }).catch(() => undefined);
+    await inspect();
+    await writeImportModelSetting("claude", aiModels());
+    await inspect();
+    vi.stubEnv("RECIPE_LLM_URL", "");
+    await inspect();
+    expect(calls).not.toContain("claude");
+    const ran = (await listJobIds(jobsDirectory())).filter(
+      (id) => !before.includes(id),
+    );
+    const used = await Promise.all(
+      ran.map(async (id) => (await stepData(id, "model.choose"))?.data?.use),
+    );
+    expect(used.sort()).toEqual(["local", "local", "none"]);
   });
 
   it("Settings' Local is what an import with no `model` reads with, busy or not", async () => {

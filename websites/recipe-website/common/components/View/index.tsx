@@ -70,12 +70,20 @@ function safeNutritionPanel(
 
 export async function RecipeView({
   recipe,
+  tagActions,
   slug,
   ingredientActions,
+  cookedLog,
+  afterCooking,
   gramsBank,
   nutritionBank,
 }: {
   recipe?: Recipe;
+  /**
+   * 71d: the editor's "Re-read tags", at the end of the tags. A recipe with
+   * no tags shows none: from nothing, a re-read could only add `quick`.
+   */
+  tagActions?: ReactNode;
   slug: string;
   /**
    * 51f: the gram bank's entries (`readGramsBankEntries`), for "Show grams"
@@ -95,6 +103,13 @@ export async function RecipeView({
    * rendered inside `MultiplierProvider`. Only the editor passes them.
    */
   ingredientActions?: ReactNode;
+  /**
+   * 71f: "Made it" under the recipe's facts, and the same question at the
+   * end of the cook view. Only the signed-in editor passes them: the log is
+   * the cook's own and never on the public site.
+   */
+  cookedLog?: ReactNode;
+  afterCooking?: ReactNode;
 }) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
@@ -280,6 +295,7 @@ export async function RecipeView({
                             instructions={instructions}
                             uses={stepLines}
                             notes={notes}
+                            afterCooking={afterCooking}
                           />
                           <BookmarkButton
                             recipe={{ slug, date, name, image }}
@@ -298,6 +314,7 @@ export async function RecipeView({
                               </Link>
                             </Badge>
                           ))}
+                          {tagActions}
                         </div>
                       )}
                       {description && (
@@ -305,7 +322,10 @@ export async function RecipeView({
                           <Markdown>{description}</Markdown>
                         </div>
                       )}
-                      <SourceLine source={recipe.source} />
+                      <SourceLine
+                        source={recipe.source}
+                        pageVideo={!!recipe.pageVideo && !video}
+                      />
                       {/* Canonical meta strip — Prep · Cook · Total · Yield. Yield scales
                   in place with the Ingredients-header scaler (both share the
                   MultiplierProvider). Fills the hero's formerly-dead right half. */}
@@ -329,6 +349,7 @@ export async function RecipeView({
                         ]}
                       />
                       <DrinkSpecBar drink={recipe.drink} />
+                      {cookedLog}
                       {/* 45e: its count follows the reader's path, as the
                         steps do; the server renders the default's. */}
                       <PathJumpLinks

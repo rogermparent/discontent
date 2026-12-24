@@ -2,13 +2,6 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogRoot,
-  DialogTitle,
-} from "@discontent/component-library/components/ui/dialog";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import { cn } from "@discontent/component-library/lib/utils";
 import { CloudOff, LogIn, RefreshCw } from "lucide-react";
@@ -75,57 +68,6 @@ export function ModeSwitch({
         </button>
       ))}
     </div>
-  );
-}
-
-/** Copy to the clipboard; where that is refused, a box to copy from by hand. */
-export function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const [fallback, setFallback] = useState(false);
-  const id = useId();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setFallback(true);
-    }
-  };
-  return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-10"
-        onClick={copy}
-      >
-        {copied ? "Copied" : "Copy"}
-      </Button>
-      <DialogRoot open={fallback} onOpenChange={setFallback}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Copy the list</DialogTitle>
-            <DialogDescription>
-              This browser would not copy for us: select the text and copy it.
-            </DialogDescription>
-          </DialogHeader>
-          <label htmlFor={id} className="sr-only">
-            The list as text
-          </label>
-          <Textarea
-            id={id}
-            data-testid="shopping-copy-text"
-            readOnly
-            value={text}
-            rows={12}
-            className="font-mono text-xs"
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        </DialogContent>
-      </DialogRoot>
-    </>
   );
 }
 

@@ -13,7 +13,7 @@ import { clickAndAwaitAction } from "../support/hydration";
  *
  * 42g split the page into Plan (at home) and Shop (in the store): a wide
  * screen opens in Plan, so the desktop tests here run there — the list by
- * store and aisle, the Checked fold, Settings, Copy — unchanged; a phone
+ * store and aisle, the Checked fold, Settings, Export; a phone
  * opens in Shop. `shopping-modes.spec.ts` covers what is new in each.
  */
 
@@ -149,15 +149,62 @@ test.describe("Shopping list", () => {
     );
   });
 
-  test("copies the list as text", async ({ page, context }) => {
+  test("exports the list as text: for another app, or to share", async ({
+    page,
+    context,
+  }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openList(page);
     await addPlan(page);
-    await page.getByRole("button", { name: "Copy", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
-    const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain("Produce:\n6 onions\n1 lb potatoes");
-    expect(text).toContain("Dairy & eggs:\n10 eggs");
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Export the list" });
+    const text = dialog.getByLabel("The list as text");
+
+    /* One item per line first: no headings, ready for another list app. */
+    await expect(text).toHaveValue(/^6 onions\n1 lb potatoes\n10 eggs\n/);
+    await expect(text).not.toHaveValue(/:|- |\n\n/);
+    await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Copied 10 lines.");
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    expect(await copied()).toBe(await text.inputValue());
+    expect((await copied()).split("\n")).toHaveLength(10);
+
+    await dialog.getByLabel("To share").check();
+    await expect(text).toHaveValue(
+      /^Shopping list\n\nProduce:\n- 6 onions\n- 1 lb potatoes\n\nDairy & eggs:\n- 10 eggs\n/,
+    );
+    await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Copied 10 lines.");
+    expect(await copied()).toBe(await text.inputValue());
+
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Export", exact: true }),
+    ).toBeFocused();
+  });
+
+  test("a browser that won't copy leaves the text selected", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
+    });
+    await openList(page);
+    await addPlan(page);
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Export the list" });
+    await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect(dialog.getByRole("status")).toContainText(
+      "This browser would not copy.",
+    );
+    const text = dialog.getByLabel("The list as text");
+    await expect(text).toBeFocused();
+    expect(
+      await text.evaluate(
+        (box: HTMLTextAreaElement) => box.selectionEnd - box.selectionStart,
+      ),
+    ).toBe((await text.inputValue()).length);
   });
 
   test("with every switch off, the list is the lines as written", async ({
@@ -232,6 +279,22 @@ test.describe("Shopping list", () => {
     await stores.getByRole("button", { name: /Hannaford/ }).click();
     await expect(list(page)).toContainText("10 eggs");
     await expect(list(page)).not.toContainText("6 onions");
+  });
+
+  test("a party's gin is in fluid ounces, with the bottles to buy", async ({
+    page,
+  }) => {
+    await openList(page);
+    await page.getByTestId("shopping-add").fill("48 oz gin\n8 oz cream cheese");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    const gin = rows(page).filter({ hasText: "gin" });
+    await expect(gin.locator("label")).toHaveText("48 fl oz gin");
+    await expect(gin.getByTestId("shopping-row-note")).toHaveText(
+      "2 bottles, 750 ml each",
+    );
+    await expect(
+      rows(page).filter({ hasText: "cream cheese" }).locator("label"),
+    ).toHaveText("8 oz cream cheese");
   });
 
   test("a recipe page adds at the scale the reader set", async ({

@@ -1516,9 +1516,9 @@ update <slug> --file patch.json` applies the patch. `POST
   and `isEditResult` live in `editResult.ts`, with type-only imports.
 - **Ti6 — The 8 GB card.** mistral-nemo:12b loaded 6.8 of 7.9 GB on the GPU
   and the rest on the CPU (`ollama ps`), 5–139 s a request; qwen3:14b
-  (9.3 GB) was not run for the same reason. The transcription job was not
-  running (VRAM 0.5 GB used, no `parakeet-cli`); the orchestrator was not
-  asked to pause it, and the runs were kept to ten requests a model.
+  (9.3 GB) was not run for the same reason. No speech-to-text run was
+  going (VRAM 0.5 GB used, no `parakeet-cli`), so nothing had to be
+  paused, and the runs were kept to ten requests a model.
 
 #### Measurement (2026-11-17)
 

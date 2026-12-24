@@ -7,6 +7,7 @@ import {
 import { readCurrentReviewYear } from "../../controller/data/readYearReview";
 import { exportTimeZone, yearPagesPublic } from "../../config/yearPages";
 import { yearHref } from "../YearReview/shared";
+import { termShareMetadata } from "../../controller/data/readShareMetadata";
 import { dayKey, localDay } from "../../util/holidays";
 import { TagAliasRedirect } from "../TagPage/AliasRedirect";
 import { HolidaysPage } from ".";
@@ -111,6 +112,19 @@ export async function generateHolidayMetadata({
     title: found.menu.label,
     ...(found.menu.description ? { description: found.menu.description } : {}),
   };
+}
+
+/** The export's: the same title, with what a shared link shows. */
+export async function generateExportHolidayMetadata(props: {
+  params: Promise<{ slug: string }>;
+}) {
+  const found = await readHolidayMenu((await props.params).slug);
+  if (!found || "alias" in found) return generateHolidayMetadata(props);
+  const { menu } = found;
+  return termShareMetadata(
+    { ...menu, recipeCount: menu.recipes.length },
+    "/holidays",
+  );
 }
 
 /** The editor prerenders each holiday; an alias is answered on demand. */

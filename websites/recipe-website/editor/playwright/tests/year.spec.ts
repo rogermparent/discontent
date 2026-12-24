@@ -92,7 +92,7 @@ test.describe("The year in the kitchen", () => {
         "New Year’s Day.",
     );
     await expect(
-      page.getByText("It doesn't know what was cooked."),
+      page.getByText("collected and planned, not what was cooked"),
     ).toBeVisible();
 
     const months = page.getByTestId("year-months").getByRole("listitem");

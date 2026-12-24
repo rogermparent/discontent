@@ -938,7 +938,10 @@ export function PlanList({
                           aria-hidden
                           title="Drag to reorder"
                           className="hidden cursor-grab text-muted-foreground sm:inline-flex"
-                          onPointerDown={() => setArmed(position)}
+                          onPointerDown={(event) => {
+                            /* 70j: the middle button scrolls from here too. */
+                            if (event.button === 0) setArmed(position);
+                          }}
                           onPointerUp={() => setArmed(null)}
                         >
                           <GripVertical className="size-4" />

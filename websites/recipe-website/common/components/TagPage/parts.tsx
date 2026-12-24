@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
+import { ListChecks } from "lucide-react";
+import { buttonVariants } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import { buildTagExpansion } from "../../controller/tagExpansion";
 import { matchesFilter, parseQuery } from "../SearchForm/queryLanguage";
 import { useSearch } from "../SearchForm/SearchContext";
+import { selectHref } from "../SearchForm/selection";
 
 /**
  * Small pieces the `/tags` board and the term pages share (43t, canvas B).
@@ -113,4 +116,23 @@ export function useQueryCount(query: string): number | undefined {
       matchesFilter(recipe, filter, resolver),
     ).length;
   }, [query, status, allRecipes, allTerms, resolver]);
+}
+
+/**
+ * A tag page's **Select** (71d): its list on `/search` with Select on, to
+ * make a group of, add to one or re-read the tags of. The same button as
+ * `/search`'s own toggle, and a link, since the picking happens there: the
+ * picks then last over the next search too.
+ */
+export function SelectLink({ searchHref }: { searchHref: string }) {
+  return (
+    <Link
+      href={selectHref(searchHref)}
+      className={cn(buttonVariants({ variant: "outline" }), "min-h-11")}
+      data-testid="term-select"
+    >
+      <ListChecks aria-hidden />
+      Select
+    </Link>
+  );
 }

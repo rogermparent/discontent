@@ -117,6 +117,17 @@ export function imageFilename(url: string, contentType?: string): string {
 }
 
 /**
+ * An SVG is a document that can carry a script, not a photo: one a site names
+ * is never kept. By its type or by the name it would be stored (and so served)
+ * under, whatever the site calls it.
+ */
+function isSvg(type: string, url: string): boolean {
+  return type.includes("svg") || /\.svg$/i.test(imageFilename(url, type));
+}
+
+const SVG_REFUSED = "an SVG, which is not imported (a drawing can carry code)";
+
+/**
  * Whether a response is an image.
  *
  * `image/*` is the rule. A server that labels nothing — or labels everything
@@ -272,6 +283,9 @@ async function downloadImageFile(
       `${url} is not an image (content-type ${type || "missing"})`,
     );
   }
+  if (isSvg(type, url)) {
+    throw new ImportError(`Image ${url} is ${SVG_REFUSED}`);
+  }
   const declared = Number(response.headers?.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
     throw new ImportError(
@@ -393,6 +407,9 @@ async function headImageFile(
       ...probe,
       error: `Not an image (content-type ${type || "missing"})`,
     };
+  }
+  if (isSvg(type, url)) {
+    return { ...probe, error: `Is ${SVG_REFUSED}` };
   }
   if (Number.isFinite(declared) && declared > MAX_IMAGE_BYTES) {
     return { ...probe, error: `Over the ${MAX_IMAGE_BYTES}-byte cap` };

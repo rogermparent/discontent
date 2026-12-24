@@ -10,7 +10,7 @@ import { serveBuild } from "./support";
 test.describe("The year pages on the public site", () => {
   test.afterEach(() => serveBuild("a"));
 
-  test("aren't there by default", async ({ page }) => {
+  test("aren't there by default", async ({ page, request }) => {
     serveBuild("a");
     const response = await page.goto("/year/2026");
     expect(response?.status()).toBe(404);
@@ -20,10 +20,16 @@ test.describe("The year pages on the public site", () => {
       page.getByRole("heading", { level: 1, name: "Holidays" }),
     ).toBeVisible();
     await expect(page.getByTestId("year-look-back")).toHaveCount(0);
+    expect(await (await request.get("/sitemap.xml")).text()).not.toContain(
+      "/year/",
+    );
   });
 
-  test("are there once turned on", async ({ page }) => {
+  test("are there once turned on", async ({ page, request }) => {
     serveBuild("b");
+    expect(await (await request.get("/sitemap.xml")).text()).toContain(
+      "/year/2026<",
+    );
     await page.goto("/holidays");
     await page.getByTestId("year-look-back").click();
     await expect(page).toHaveURL(/\/year\/2026$/);

@@ -126,6 +126,13 @@ export interface Settings extends ThemedSettings {
    */
   shareYearOnExport?: boolean;
   /**
+   * The published site's own address (Settings › Export › Site address),
+   * baked into the next Build: a shared link's picture, the canonical links
+   * and the sitemap need it. Absent: they are left out. Per instance, like
+   * the switch above.
+   */
+  siteAddress?: string;
+  /**
    * 38a: `/make`'s "Assume I always have" list as the signed-in owner last
    * saved it (`make-settings-v1.staples` in the browser), so a new browser
    * starts from it. Absent: nothing saved, each browser has the default.

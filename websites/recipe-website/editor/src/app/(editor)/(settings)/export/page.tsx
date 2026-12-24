@@ -3,6 +3,7 @@ import { readSettings } from "@/settings";
 import { Exporters } from "./exporter";
 import { ShareInventoryForm } from "./ShareInventoryForm";
 import { ShareYearForm } from "./ShareYearForm";
+import { SiteAddressForm } from "./SiteAddressForm";
 import { exportUnavailableReason } from "./availability";
 import { ExportStaleness } from "./ExportStaleness";
 import {
@@ -27,6 +28,7 @@ export default async function SettingsPage() {
         {!unavailable ? (
           <>
             <ExportStaleness />
+            <SiteAddressForm address={settings.siteAddress} />
             <ShareInventoryForm
               enabled={settings.shareInventoryOnExport === true}
             />

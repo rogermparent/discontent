@@ -7,6 +7,9 @@
  * default runs. This handler sits in the capture phase on the window, ahead
  * of React's root listener, and turns those clicks into an "open" intent the
  * shell handles itself. In a normal browser tab it does nothing.
+ *
+ * A link held down or right-clicked is an ask for a menu (70i): the app has
+ * its own, since Chrome's can't open one of the app's tabs.
  */
 
 export type OpenIntent = {
@@ -90,6 +93,49 @@ export function classifyClick(
   return null;
 }
 
+/** An in-app link the menu was asked for on (70i). */
+export type MenuLink = {
+  /** Absolute URL, as `OpenIntent`'s. */
+  url: string;
+  /** What the link is called. */
+  name: string;
+  /** Where it was asked for, in the window. */
+  x: number;
+  y: number;
+  /** The link itself: focus goes back to it. */
+  anchor: HTMLElement;
+};
+
+/**
+ * Whether the app's menu opens on `anchor`: the page it leads to, or null to
+ * leave it to the browser's own menu. That is every link a middle click
+ * would open as a tab, but for one that leads within the page it is on.
+ * Shift with the right button always gets the browser's (its "Inspect", its
+ * "Save image"). Pure, for the unit test.
+ */
+export function classifyMenu(
+  event: Pick<MouseEvent, "shiftKey" | "button" | "defaultPrevented">,
+  anchor: AnchorLike | null,
+  options: CaptureOptions,
+  here: string,
+): string | null {
+  if (event.defaultPrevented || (event.shiftKey && event.button === 2)) {
+    return null;
+  }
+  const middle = {
+    type: "auxclick",
+    button: 1,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    defaultPrevented: false,
+  };
+  const url = classifyClick(middle, anchor, options)?.url;
+  if (!url || url.split("#")[0] === here.split("#")[0]) return null;
+  return url;
+}
+
 /** The nearest `<a href>` on the event's path (shadow roots included). */
 function anchorOf(event: Event): HTMLAnchorElement | null {
   for (const node of event.composedPath()) {
@@ -106,6 +152,12 @@ function linkText(anchor: HTMLAnchorElement): string {
   return said.replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
+/** What the menu calls it: a card's heading rather than all its words. */
+function linkName(anchor: HTMLAnchorElement): string {
+  const heading = anchor.querySelector("h1, h2, h3, h4")?.textContent;
+  return heading?.replace(/\s+/g, " ").trim() || linkText(anchor);
+}
+
 /**
  * Listens on `target` in the capture phase, so the cancel lands before the
  * browser's default action and before React's root listener (which would
@@ -118,6 +170,8 @@ export function installLinkCapture(
     /** Checked per click: the app window only, never a browser tab. */
     enabled: () => boolean;
     onOpen: (intent: OpenIntent) => void;
+    /** The app's own menu, on a link held down or right-clicked. */
+    onMenu?: (link: MenuLink) => void;
   },
 ): () => void {
   const handle = (event: MouseEvent) => {
@@ -145,10 +199,56 @@ export function installLinkCapture(
       event.preventDefault();
     }
   };
+  const menuUrl = (event: MouseEvent, anchor: HTMLAnchorElement | null) =>
+    options.onMenu && options.enabled() && !anchor?.closest("[data-link-menu]")
+      ? classifyMenu(event, anchor, options, target.location.href)
+      : null;
+  /*
+   * On the way up, unlike the clicks: what has a use of its own for a long
+   * press (a search result's, which starts selecting) has cancelled it by now.
+   */
+  const menu = (event: MouseEvent) => {
+    const anchor = anchorOf(event);
+    const url = menuUrl(event, anchor);
+    if (!anchor || !url) return;
+    /* Marked text in it: the browser's menu has Copy. */
+    const marked = target.getSelection();
+    if (
+      marked?.type === "Range" &&
+      marked.getRangeAt(0).intersectsNode(anchor)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    options.onMenu?.({
+      url,
+      name: linkName(anchor),
+      x: event.clientX,
+      y: event.clientY,
+      anchor,
+    });
+  };
+  /*
+   * Android starts dragging a held link as it asks for the menu (Chrome
+   * 100 on): the link's picture would hang under the finger, over the menu.
+   */
+  let touched = false;
+  const pressed = (event: PointerEvent) => {
+    touched = event.pointerType !== "mouse";
+  };
+  const drag = (event: DragEvent) => {
+    if (touched && menuUrl(event, anchorOf(event))) event.preventDefault();
+  };
+  target.addEventListener("contextmenu", menu);
+  target.addEventListener("pointerdown", pressed, true);
+  target.addEventListener("dragstart", drag, true);
   target.addEventListener("click", handle, true);
   target.addEventListener("auxclick", handle, true);
   target.addEventListener("mousedown", middleDown, true);
   return () => {
+    target.removeEventListener("contextmenu", menu);
+    target.removeEventListener("pointerdown", pressed, true);
+    target.removeEventListener("dragstart", drag, true);
     target.removeEventListener("click", handle, true);
     target.removeEventListener("auxclick", handle, true);
     target.removeEventListener("mousedown", middleDown, true);

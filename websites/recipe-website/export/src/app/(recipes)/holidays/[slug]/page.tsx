@@ -1,6 +1,6 @@
 import {
+  generateExportHolidayMetadata,
   generateExportHolidayStaticParams,
-  generateHolidayMetadata,
   holidayRoute,
 } from "recipe-website-common/components/HolidaysPage/routes";
 
@@ -10,5 +10,5 @@ import {
  */
 export default holidayRoute;
 
-export const generateMetadata = generateHolidayMetadata;
+export const generateMetadata = generateExportHolidayMetadata;
 export const generateStaticParams = generateExportHolidayStaticParams;

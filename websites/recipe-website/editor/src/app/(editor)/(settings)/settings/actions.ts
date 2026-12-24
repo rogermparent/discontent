@@ -6,6 +6,7 @@ import { parseTheme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
 import { parseTimeZone } from "recipe-website-common/util/timeZone";
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
+import { readSiteAddress } from "recipe-website-common/config/siteAddress";
 import { auth } from "@/auth";
 import {
   updateSettings as updateSettingsLocked,
@@ -104,6 +105,19 @@ export async function updateSettings(
       }
     }
     next.contact = Object.keys(contact).length > 0 ? contact : undefined;
+  }
+
+  if (formData.has("siteAddress")) {
+    const typed = formData.get("siteAddress");
+    if (typeof typed === "string" && typed.trim()) {
+      const reading = readSiteAddress(typed);
+      if (reading.problem !== undefined) {
+        return { message: reading.problem, success: false };
+      }
+      next.siteAddress = reading.address;
+    } else {
+      next.siteAddress = undefined;
+    }
   }
 
   /*

@@ -1,11 +1,10 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import AxeBuilder from "@axe-core/playwright";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -140,13 +139,10 @@ async function askAboutFlour(page: Page, note: string) {
   return result;
 }
 
-async function axeClean(page: Page) {
-  const results = await new AxeBuilder({ page })
-    .include('[data-testid="shopping-walkthrough"]')
-    .withTags(WCAG_TAGS)
-    .analyze();
-  expect(results.violations).toEqual([]);
-}
+const axeClean = (page: Page) =>
+  expectNoViolations(page, {
+    include: ['[data-testid="shopping-walkthrough"]'],
+  });
 
 test.describe("Shopping list: ask the model (49b)", () => {
   test.beforeEach(

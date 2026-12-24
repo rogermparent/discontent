@@ -16,13 +16,21 @@
  * The pages are the window's tabs (70e): each has its own back and forward,
  * can be closed and opened again, and the app's other windows' are listed.
  *
+ * A link held down or right-clicked opens the app's own menu (70i), which
+ * `LinkMenu.tsx` shows; here is only which link it is about.
+ *
  * It resumes (70c, D2): the main window's pages, each with its scroll and
  * what it kept, are saved as they change and come back from the icon. What
  * a page or the shell keeps never goes into `history.state` or the
  * Navigation API's state, which Next's own writes wipe.
  */
 
-import { APP_WINDOW, installLinkCapture, isAppWindow } from "./capture";
+import {
+  APP_WINDOW,
+  installLinkCapture,
+  isAppWindow,
+  type MenuLink,
+} from "./capture";
 import { claimInstance, newId } from "./instance";
 import { tabKey } from "./keys";
 import { isOwnLaunch, onLaunches } from "./launch";
@@ -63,11 +71,18 @@ import {
 import { shareTabs, type OtherWindow, type Windows } from "./windows";
 import { watchWork, type Work } from "./work";
 
-export type ShellNotice = {
-  /** `behind`: opened behind, as asked. `held`: kept behind for this page. */
-  kind: "behind" | "held";
-  page: OpenPage;
-};
+export type ShellNotice =
+  | {
+      /** `behind`: opened behind, as asked. `held`: kept behind for this page. */
+      kind: "behind" | "held";
+      page: OpenPage;
+    }
+  | {
+      /** What an action of the menu did (70i). */
+      kind: "said";
+      text: string;
+      to?: { url: string; label: string };
+    };
 
 export type ShellSnapshot = {
   pages: readonly OpenPage[];
@@ -82,6 +97,8 @@ export type ShellSnapshot = {
   others: readonly OtherWindow[];
   /** Leaving would drop typing: the reader is being asked. */
   asking: boolean;
+  /** The link the app's own menu is open on (70i). */
+  menu: MenuLink | null;
 };
 
 type Navigate = (url: string, how?: { replace: boolean }) => void;
@@ -160,6 +177,11 @@ export type Shell = {
   newTab(): void;
   /** Another window's page, here too. */
   openHere(url: string, title: string): void;
+  /** A link's page in a tab behind this one, as a middle click does. */
+  openBehind(url: string, title: string): void;
+  /** Says what was done, in the notice's place. */
+  say(text: string, to?: { url: string; label: string }): void;
+  closeMenu(): void;
   /** Moves a tab to a window of its own; the live one is copied. */
   toWindow(id: string): void;
   /** The tab list is being looked at. */
@@ -190,6 +212,7 @@ export function createShell(
   let snapshot: ShellSnapshot | null = null;
   let state: Pages | null = null;
   let notice: ShellNotice | null = null;
+  let menu: MenuLink | null = null;
   let session: string | null = null;
   let lastLaunch: string | null = null;
   let going: Going | null = null;
@@ -257,6 +280,7 @@ export function createShell(
       closed: shut ? shut.title || shut.url : null,
       others: windows?.list(session) ?? [],
       asking: question !== null,
+      menu,
     };
     save();
     windows?.say();
@@ -370,7 +394,7 @@ export function createShell(
   const tell = (next: ShellNotice | null) => {
     clearTimeout(noticeTimer);
     notice = next;
-    if (next?.kind === "behind") {
+    if (next && next.kind !== "held") {
       noticeTimer = setTimeout(() => {
         notice = null;
         if (state) commit(state);
@@ -492,6 +516,7 @@ export function createShell(
     if (switched || !samePath(before, url)) {
       work?.clear();
       question = null;
+      menu = null;
     }
     /* The router keeps one page mounted across its addresses: another open
      * page there must not find this one's state in it. */
@@ -642,6 +667,7 @@ export function createShell(
     if (!state || !page) return;
     tell(null);
     question = null;
+    menu = null;
     const { back: _back, forward: _forward, ...only } = page;
     commit({
       ...state,
@@ -693,7 +719,7 @@ export function createShell(
 
   const close = (id: string) => {
     if (!state) return;
-    if (notice?.page.id === id) tell(null);
+    if (notice && notice.kind !== "said" && notice.page.id === id) tell(null);
     if (id !== state.active) {
       commit(shutPage(state, id));
       return;
@@ -893,6 +919,10 @@ export function createShell(
         enabled: () => state !== null,
         onOpen: (intent) =>
           open(intent.url, intent.text ?? "", intent.background),
+        onMenu: (link) => {
+          menu = link;
+          if (state) commit(state);
+        },
       }),
     );
     /*
@@ -998,6 +1028,7 @@ export function createShell(
       state = null;
       snapshot = null;
       notice = null;
+      menu = null;
       going = null;
       stop = null;
       for (const listener of listeners) listener();
@@ -1131,6 +1162,16 @@ export function createShell(
         state = added.state;
         shift({ id: added.page.id });
       });
+    },
+    openBehind: (url, title) => open(url, title, true),
+    say(text, to) {
+      tell({ kind: "said", text, ...(to ? { to } : {}) });
+      if (state) commit(state);
+    },
+    closeMenu() {
+      if (!menu) return;
+      menu = null;
+      if (state) commit(state);
     },
     toWindow(id) {
       const page = state?.pages.find((one) => one.id === id);

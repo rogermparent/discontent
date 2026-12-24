@@ -25,7 +25,7 @@ import {
  * 64b (69b): the editor's service worker. Its routing table
  * (`public/sw-routes.js`) on its own, then `public/sw.js` itself in a
  * sandbox with an in-memory Cache Storage and a stubbed `fetch`: online,
- * every page is the network's; offline, the four kept pages are the kept
+ * every page is the network's; offline, the five kept pages are the kept
  * copies and every other page is the offline page.
  */
 const PUBLIC = path.resolve(
@@ -40,7 +40,7 @@ const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
-type Kind = "none" | "static" | "page" | "navigate";
+type Kind = "none" | "static" | "page" | "navigate" | "search";
 type Routes = {
   route: (
     request: { method: string; url: string; mode: string; range?: boolean },
@@ -61,7 +61,7 @@ describe("the routing table (sw-routes.js)", () => {
   const get = (path: string, mode = "cors") =>
     route({ method: "GET", url: ORIGIN + path, mode }, ORIGIN);
 
-  it("keeps the four pages, and only those", () => {
+  it("keeps the five pages, and only those", () => {
     for (const path of [
       "/",
       "/bookmarks",
@@ -70,6 +70,8 @@ describe("the routing table (sw-routes.js)", () => {
       "/recipe/onion-soup",
       "/recipe/onion-soup/",
       "/recipe/onion-soup?scale=2",
+      "/search",
+      "/search?q=soup",
     ]) {
       expect(nav(path), path).toBe("page");
     }
@@ -81,8 +83,6 @@ describe("the routing table (sw-routes.js)", () => {
       "/curator",
       "/settings",
       "/offline",
-      "/search",
-      "/search?q=soup",
       "/login",
       "/login?redirectTo=%2Fshopping",
       "/bookmarks/x",
@@ -91,15 +91,22 @@ describe("the routing table (sw-routes.js)", () => {
     }
   });
 
-  it("r01: never handles /search/*, as data or as a navigation", () => {
+  it("71a: answers the search documents, never as a navigation", () => {
     for (const path of [
       "/search/all",
-      "/search/version",
       "/search/ingredients",
       "/search/groups",
       "/search/terms",
       "/search/term-descriptions",
+      "/search/text",
     ]) {
+      expect(get(path), path).toBe("search");
+      expect(nav(path), path).toBe("none");
+    }
+  });
+
+  it("r01: never handles /search/version, nor anything else under /search/", () => {
+    for (const path of ["/search/version", "/search/other"]) {
       expect(get(path), path).toBe("none");
       expect(nav(path), path).toBe("none");
     }
@@ -538,12 +545,11 @@ describe("sw.js", () => {
     expect(worker.stores.get("pages-v1")?.size ?? 0).toBe(0);
   });
 
-  it("leaves /search/* and /api/* to the network", async () => {
+  it("leaves /search/version and /api/* to the network", async () => {
     const worker = loadWorker();
     serve(worker, { "/offline": "offline" });
     await worker.install();
     worker.fetchStub.mockClear();
-    expect(await worker.request("/search/all", "cors")).toBeNull();
     expect(await worker.request("/search/version", "cors")).toBeNull();
     expect(await worker.request("/api/version", "cors")).toBeNull();
     expect(worker.fetchStub).not.toHaveBeenCalled();
@@ -899,6 +905,7 @@ describe("the registrar's rules", () => {
       "shell-b1",
       "pages-v2",
       "saved-v1",
+      "search-v1",
     ]) {
       expect(OWN_CACHE.test(name), name).toBe(true);
     }
@@ -930,6 +937,187 @@ describe("the registrar's rules", () => {
   it("sw.js's own list of its caches is the registrar's", () => {
     const own = /const OWN = (\/.+\/);/.exec(SW_JS)?.[1];
     expect(own).toBe(String(OWN_CACHE));
+  });
+});
+
+// --- 71a: search offline ------------------------------------------------------
+
+/**
+ * The editor with its search documents, each stamped as the editor stamps
+ * them; `state` moves the stamps, `down` takes the network away.
+ */
+function searchServer(worker: ReturnType<typeof loadWorker>) {
+  const state = { recipes: "r1", terms: "t1", body: "v1", down: false };
+  const asked: string[] = [];
+  worker.fetchStub.mockImplementation(async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
+    if (state.down) throw new TypeError("Failed to fetch");
+    asked.push(url.pathname);
+    if (url.pathname.startsWith("/search/")) {
+      return basic(
+        new Response(JSON.stringify([url.pathname, state.body]), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-content-version": `recipes:${state.recipes},groups:g1,tag-terms:${state.terms}`,
+          },
+        }),
+      );
+    }
+    return basic(html(url.pathname));
+  });
+  return { state, asked };
+}
+
+const DOCUMENTS = [
+  "/search/all",
+  "/search/groups",
+  "/search/terms",
+  "/search/ingredients",
+  "/search/term-descriptions",
+];
+
+describe("search offline (71a)", () => {
+  const paths = (worker: ReturnType<typeof loadWorker>) =>
+    [...(worker.stores.get("search-v1")?.keys() ?? [])]
+      .map((href) => new URL(href).pathname)
+      .sort();
+
+  it("keeps a document as it is read; online the network's, offline the copy", async () => {
+    const worker = loadWorker();
+    const { state } = searchServer(worker);
+    await worker.install();
+    await worker.request("/search/all", "cors");
+    state.body = "v2";
+    state.recipes = "r2";
+    /* r01: never an old answer while the editor answers. */
+    const online = await worker.request("/search/all", "cors");
+    expect(await online!.json()).toEqual(["/search/all", "v2"]);
+    state.down = true;
+    const offline = await worker.request("/search/all", "cors");
+    expect(await offline!.json()).toEqual(["/search/all", "v2"]);
+    /* The page still learns what the copy was read at. */
+    expect(offline!.headers.get("x-content-version")).toContain("recipes:r2");
+    /* One never kept fails as it would with no worker. */
+    await expect(worker.request("/search/groups", "cors")).rejects.toThrow();
+  });
+
+  it("an error while the editor answers is the error, not the copy", async () => {
+    const worker = loadWorker();
+    searchServer(worker);
+    await worker.install();
+    await worker.request("/search/all", "cors");
+    worker.fetchStub.mockResolvedValueOnce(
+      basic(new Response("down", { status: 500 })),
+    );
+    expect((await worker.request("/search/all", "cors"))!.status).toBe(500);
+  });
+
+  it("keep-search fetches what no page read, and /search; not the steps", async () => {
+    const worker = loadWorker();
+    const { state } = searchServer(worker);
+    await worker.install();
+    expect(await worker.message({ type: "keep-search" })).toEqual({
+      type: "search-kept",
+    });
+    expect(paths(worker)).toEqual([...DOCUMENTS].sort());
+    state.down = true;
+    /* One copy of the page answers every search. */
+    for (const path of ["/search", "/search?q=soup"]) {
+      expect(await (await worker.request(path))!.text(), path).toContain(
+        "/search",
+      );
+    }
+  });
+
+  it("files /search under one key, whatever was searched", async () => {
+    const worker = loadWorker();
+    searchServer(worker);
+    await worker.install();
+    await worker.request("/search?q=soup");
+    await worker.request("/search?q=stew");
+    expect(worker.kept("/search")).toBeDefined();
+    expect(worker.stores.get("pages-v1")!.size).toBe(1);
+  });
+
+  it("asks again only for what moved", async () => {
+    const worker = loadWorker();
+    const { state, asked } = searchServer(worker);
+    await worker.install();
+    await worker.message({ type: "keep-search" });
+    asked.length = 0;
+    await worker.message({ type: "keep-search" });
+    expect(asked).toEqual([]);
+
+    /* A page load reads the new recipes: their ingredients follow. */
+    state.recipes = "r2";
+    await worker.request("/search/all", "cors");
+    asked.length = 0;
+    await worker.message({ type: "keep-search" });
+    expect(asked).toEqual(["/search/ingredients"]);
+
+    state.terms = "t2";
+    await worker.request("/search/terms", "cors");
+    asked.length = 0;
+    await worker.message({ type: "keep-search" });
+    expect(asked).toEqual(["/search/term-descriptions"]);
+
+    /* A day on, the page itself. */
+    worker.advance(DAY - 60_000);
+    asked.length = 0;
+    await worker.message({ type: "keep-search" });
+    expect(asked).toEqual([]);
+  });
+
+  it("keeps the steps and notes once a search read them, then up to date", async () => {
+    const worker = loadWorker();
+    const { state, asked } = searchServer(worker);
+    await worker.install();
+    await worker.message({ type: "keep-search" });
+    await worker.request("/search/text", "cors");
+    state.recipes = "r2";
+    await worker.request("/search/all", "cors");
+    asked.length = 0;
+    await worker.message({ type: "keep-search" });
+    expect(asked.sort()).toEqual(["/search/ingredients", "/search/text"]);
+  });
+
+  it("keeps nothing for a guest, serves nothing past the session, and a purge clears it", async () => {
+    const guest = loadWorker();
+    searchServer(guest);
+    await guest.install({ session: null });
+    await guest.request("/search/all", "cors");
+    await guest.message({ type: "keep-search" });
+    expect(paths(guest)).toEqual([]);
+
+    const worker = loadWorker();
+    const { state } = searchServer(worker);
+    await worker.install();
+    await worker.request("/search/all", "cors");
+    state.down = true;
+    worker.advance(DAY + 1000);
+    await expect(worker.request("/search/all", "cors")).rejects.toThrow();
+
+    const signedOut = loadWorker();
+    searchServer(signedOut);
+    await signedOut.install();
+    await signedOut.request("/search/all", "cors");
+    await signedOut.message({ type: "purge", until: null });
+    expect(paths(signedOut)).toEqual([]);
+  });
+
+  it("a purge between the check and the put takes the document back", async () => {
+    const worker = loadWorker();
+    searchServer(worker);
+    await worker.install();
+    let armed = true;
+    worker.hooks.beforeOpen = async (name) => {
+      if (!armed || name !== "search-v1") return;
+      armed = false;
+      await worker.post({ type: "purge", until: null }).reply;
+    };
+    await worker.request("/search/all", "cors");
+    expect(paths(worker)).toEqual([]);
   });
 });
 

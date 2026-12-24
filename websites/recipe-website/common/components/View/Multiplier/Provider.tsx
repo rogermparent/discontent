@@ -10,7 +10,7 @@ import React, {
 import { useSearchParams } from "next/navigation";
 import Fraction from "fraction.js";
 import { parseScale } from "../../../util/scale";
-import { recipeScale } from "../../../state/kinds";
+import { openingScale, recipeScale } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
 
 interface MultiplierState {
@@ -76,10 +76,7 @@ export function MultiplierProvider({
 }) {
   const [link, setLink] = useState<string | null>(null);
   const [kept, keep] = useAppState(recipeScale, slug);
-  const input =
-    kept && (link === null || kept.over === link)
-      ? kept.input
-      : (link ?? undefined);
+  const input = openingScale(kept, link);
 
   const value = useMemo<[MultiplierState, React.Dispatch<string>]>(
     () => [

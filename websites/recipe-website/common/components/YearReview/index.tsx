@@ -39,8 +39,8 @@ const NUMBER = "font-mono text-sm text-muted-foreground tabular-nums";
  * nothing in it is left out, so a year of three recipes is a short page
  * rather than a page of zeroes.
  *
- * It says what it can't know: the book has recipes and plans, and nothing
- * here is a record of cooking.
+ * It says what it leaves out: the cooked log ("Made it") began at the end of
+ * 2026 and is never public, so nothing here is a record of cooking.
  */
 export function YearReview({
   review,
@@ -75,8 +75,8 @@ export function YearReview({
             <Lead review={review} />
           </p>
           <p className="m-0 max-w-[42rem] text-muted-foreground">
-            This page counts what was collected and planned. It doesn&apos;t
-            know what was cooked.
+            This page counts what was collected and planned, not what was
+            cooked.
           </p>
         </header>
 

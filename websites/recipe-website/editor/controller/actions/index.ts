@@ -53,7 +53,7 @@ import {
   UrlRefusedError,
 } from "../curation/errors";
 import { labelForWrite, othersCiting } from "../curation/pageLabel";
-import { repointShoppingRecipe } from "../curation/shopping";
+import { followRecipeRename } from "../curation/recipeRenamed";
 import { fetchImageFilePaced } from "../imageImport";
 import { formTermsAlongside, storedFormTags } from "../formTags";
 import { currentIndexVersion } from "../indexVersion";
@@ -266,6 +266,13 @@ async function buildRecipeData(
           : currentRecipeData?.image;
   const videoFileName = video && video.size > 0 ? video.name : videoValue;
 
+  /* 71b: a create takes the import's; an update keeps the stored one while
+   * the source page is the same. */
+  const pageVideo = currentRecipeData
+    ? currentRecipeData.pageVideo &&
+      currentRecipeData.source?.url === source?.url
+    : parsed.pageVideo;
+
   const data: Recipe = {
     name,
     description,
@@ -273,6 +280,7 @@ async function buildRecipeData(
     instructions,
     image: imageFileName,
     video: videoFileName,
+    pageVideo: pageVideo && !videoFileName ? true : undefined,
     date,
     prepTime,
     cookTime,
@@ -372,9 +380,9 @@ const recipeEditorConfig: EditorContentConfig<
 
   extractFormData: formDataFromParsed,
 
-  /* 52b: a rename repoints the shopping lists' items in its own commit. */
-  onRename: ({ contentDirectory, previousSlug, slug, warn }) =>
-    repointShoppingRecipe(contentDirectory, previousSlug, slug, warn),
+  /* 52b, 71f: a rename repoints the shopping lists' items and the cooked
+   * log in its own commit. */
+  onRename: followRecipeRename,
 
   /* Slug refs: a tag no term has yet gets its record in the same commit. */
   alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),

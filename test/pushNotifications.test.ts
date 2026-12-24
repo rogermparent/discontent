@@ -43,6 +43,7 @@ import {
 import { sendPush } from "../websites/recipe-website/editor/controller/push/send";
 import {
   LATE_MS,
+  RING_EVERY_MS,
   TimerClock,
   parseTimerRequest,
   timerMessage,
@@ -640,6 +641,68 @@ describe("the kitchen timers' clock", () => {
     expect(await timers.list()).toEqual([]);
   });
 
+  it("rings again until it is stopped, ten minutes at most", async () => {
+    const phone = await device(1);
+    const timers = clock();
+    await timers.schedule(
+      phone,
+      request({ keepRinging: true, run: "r1", endsAt: now + 60_000 }),
+    );
+    now += 60_000;
+    await timers.start();
+    expect(sent).toHaveLength(1);
+    expect(armed?.ms).toBe(RING_EVERY_MS);
+    for (let i = 0; i < 2; i++) {
+      now += RING_EVERY_MS;
+      await timers.start();
+    }
+    expect(sent.map(({ body }) => body)).toEqual([
+      "Onion Soup",
+      "Onion Soup",
+      "Onion Soup · 1 min ago",
+    ]);
+    /* A stop meant for an earlier run leaves it; this run's takes it out. */
+    const url = "/recipe/onion-soup";
+    expect(await timers.cancel(phone.id, "step-5-0", url, "r0")).toBe(false);
+    expect(await timers.cancel(phone.id, "step-5-0", url, "r1")).toBe(true);
+    expect(armed).toBeUndefined();
+
+    /* Never stopped: twenty pushes, then nothing. */
+    sent = [];
+    await timers.schedule(phone, request({ keepRinging: true, endsAt: now }));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    for (let i = 0; i < 40; i++) {
+      now += RING_EVERY_MS;
+      await timers.start();
+    }
+    expect(sent).toHaveLength(20);
+    expect(await timers.list()).toEqual([]);
+  });
+
+  it("goes on ringing over a restart, and not on a device with Timers turned off", async () => {
+    const phone = await device(1);
+    const before = clock();
+    await before.schedule(
+      phone,
+      request({ keepRinging: true, endsAt: now + 1000 }),
+    );
+    now += 1000;
+    await before.start();
+    before.stop();
+    now += 2 * 60_000;
+    await clock().start();
+    expect(sent.map(({ body }) => body)).toEqual([
+      "Onion Soup",
+      "Onion Soup · 2 min ago",
+    ]);
+    await updateDeviceKinds("cook@example.com", phone.id, { timers: false });
+    now += RING_EVERY_MS;
+    const after = clock();
+    await after.start();
+    expect(sent).toHaveLength(2);
+    expect(await after.list()).toEqual([]);
+  });
+
   it("checks what a page sends, and sets the end by the server's clock", () => {
     const at = Date.now();
     const ok = {
@@ -669,6 +732,11 @@ describe("the kitchen timers' clock", () => {
     ).toBeUndefined();
     expect(parseTimerRequest({ ...ok, remainingMs: -1 }, at)).toBeUndefined();
     expect(parseTimerRequest({ ...ok, timer: "a b" }, at)).toBeUndefined();
+    expect(
+      parseTimerRequest({ ...ok, run: "1766577600000", keepRinging: true }, at),
+    ).toMatchObject({ run: "1766577600000", keepRinging: true });
+    expect(parseTimerRequest({ ...ok, run: "a b" }, at)).toBeUndefined();
+    expect(parseTimerRequest({ ...ok, keepRinging: 1 }, at)).toBeUndefined();
   });
 
   it("words the notification, tagged per page and timer", () => {
