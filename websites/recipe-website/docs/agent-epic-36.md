@@ -836,7 +836,7 @@ max-parents,max-replies,max-replies-per-thread`: `10,10,0,0` is ten
   reason), and names are the recommended pick — the refusal, `--help`,
   MCP and the skill say so.
 - **T58 — Ollama loads to CPU if VRAM is busy at load time** (the real
-  check, review verification). Roger's own speech-to-text tool
+  check, review verification). A speech-to-text run
   (`parakeet-cli`) takes up to ~8 GB of the one shared GPU at times;
   `ollama`'s fit pass sees too little free VRAM at that instant and
   offloads 0/37 layers, not some — a four-recipe text that reads in

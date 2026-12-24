@@ -98,10 +98,10 @@ others' VRAM ≥ 2 GiB, the model on the CPU, or a queue wait over 30 s), and
 then reads with Claude. It never pauses the transcription lane. A read
 token never spends on Claude. Since 62b a local load first checks free VRAM (others' programs only; Ollama's own models are room): Auto then reads the rest of the job with Claude, Local refuses with the numbers. Since 63e a local call is refused whenever the transcription lane is running (a watcher unloads any model of ours while it is), and a load that lands partly on the CPU is unloaded and refused, with the same Auto → Claude fallback; never load a local model to test it beside the lane. Since 65d the other AI tasks' Auto follows the last model you picked explicitly (a per-run pick or `--model`, not Settings' Auto): that model, the other when it can't run; with no pick, Claude where a key is set, else local; the lane guard always wins, imports' Auto is unchanged. Settings and `/jobs` show a running monthly Claude total that survives job pruning.
 
-**The GitHub repo was recreated on 2026-12-04** with its history rewritten,
-so PR numbers restarted at #1. SHAs and PR numbers quoted in docs before
-then are the old repo's. Never name the GPU-sharing transcription project,
-its session or its repo path in anything committed.
+**The GitHub repo was recreated on 2026-12-04**, so PR numbers restarted at
+#1. SHAs and PR numbers quoted in docs before then are the old repo's.
+
+Docs, commits and PRs describe this repo only.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the

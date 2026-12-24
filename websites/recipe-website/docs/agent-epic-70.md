@@ -108,7 +108,7 @@ N routes shown at once in one app (D11–D14), with what it costs per page.
 ### What was built
 
 - **`editor/src/pwa/shellSpike/`**, framework-free modules a later phase
-  can lift (see "Shared with the other app"):
+  can lift (see "A module of its own"):
   - `capture.ts`: `classifyClick` (pure) and `installLinkCapture`, capture
     phase on `click`, `auxclick` and middle `mousedown`; in-app links only
     (same origin, in scope, not `/api/` or `/uploads/`, not `download`,
@@ -593,7 +593,7 @@ What it means for the build:
 
 ### Gates
 
-All in CI on PR #87 (the heavy slot was busy with other projects):
+All in CI on PR #87 (the heavy slot was busy):
 
 - Vitest: `test/shellSpike.test.ts` (11 since item e: only the gated
   routes import the spike, the views layout is gated, the server functions
@@ -1339,11 +1339,10 @@ Checked and **not** in the way:
   navigates the single app task; the shell reads the URL on load and opens
   it as a tab. Checklist steps 7–8.
 
-## Shared with the other app
+## A module of its own
 
-The Watch app has the same browser questions. Most of 70a doesn't depend on
-Next.js and can be shared as one small framework-free module with its own
-tests:
+Most of 70a doesn't depend on Next.js and can be one small framework-free
+module with its own tests:
 
 - the capture-phase link handler (middle, ctrl, shift; app window only);
 - the single-instance lock, the hand-off message and the self-closing
@@ -1353,5 +1352,4 @@ tests:
 - `launch_handler: focus-existing` with a `launchQueue` consumer.
 
 `editor/src/pwa/shellSpike/` holds the first versions. The 70a results
-above (the table, the traps) are worth passing on as they are: they answer
-the same questions for both apps.
+above (the table, the traps) hold for it as they are.

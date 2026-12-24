@@ -525,24 +525,17 @@ write and every one dry-run first; `tag:drink` 203 → 208.
 
 ## Shared-machine rules
 
-Other sessions run overnight on the same machine.
+The machine runs other jobs overnight.
 
 - **Every heavy step takes the machine-wide heavy slot**, one wrap per step
   (each `next build`, each Playwright run, each export build, the full
-  `vitest run`):
-
-  ```
-  HEAVY_LOCK_FILE=<heavy-slot repo>/.git/heavy-queue.lock \
-    node <heavy-slot repo>/scripts/queue-lock.mjs --heavy -- <cmd…>
-  ```
-
-  It waits for the slot, then for MemAvailable ≥ 6000 MB; "waiting for the
-  heavy slot" is normal. Never set `HEAVY=0`.
+  `vitest run`). It waits for the slot, then for MemAvailable ≥ 6000 MB, so
+  a wait is normal. Never bypass it.
 
 - **Local e2e is build+start only**: `PLAYWRIGHT_BUILD=1`, port 3019, under
   `setsid nohup`, through the job's `tmp/pw.sh` (which removes `.next` and the
   stale `test-*` dirs).
-- **Never touch :3001** — another project's live editor.
+- **Use no port but 3019**; the others may be taken.
 - **Sandbox:** git from script files, the Edit tool for exact edits, no
   heredocs or loops that name git twice.
 
@@ -580,8 +573,8 @@ group. On the real repo: one commit per write, `git status` clean, and the
   session's own actions but the commits were on the Pi by morning. A content
   task that must stay local needs the service stopped first, or a scratch
   clone. It also took `index.lock` once, mid-write (weeknight-pizza).
-- **T6 — The shared heavy slot is the overnight bottleneck.** Other projects'
-  e2e runs held it for 10+ minutes at a time. Two local Playwright gates (31c,
+- **T6 — The shared heavy slot is the overnight bottleneck.** Other jobs
+  held it for 10+ minutes at a time. Two local Playwright gates (31c,
   31e's first) were cancelled after queueing that long; CI's four Recipe
   shards run every spec on a production build and were the gate instead.
   31e's local run later passed too (51/51).

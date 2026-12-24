@@ -135,8 +135,8 @@ The minimum set, each with its timing and data:
   `RECIPE_GPU_IDLE_MS` (default 60 s), run `RECIPE_GPU_RELEASE_CMD`.
 - Both are shell commands in `editor/.env`, off by default, with a 30 s
   timeout. Their output goes to a `gpu.hook` step.
-- Roger points them at his transcription tool's pause and resume. The repo
-  documents only the generic hook.
+- They can pause and resume whatever else uses the GPU. The repo documents
+  only the generic hook.
 - **Placement check, always on with Ollama:** after each call, `GET /api/ps`
   reads the model's `size_vram / size`.
   - Below 100%, it logs a warning: `llm.placement 2% GPU — another program
@@ -1599,8 +1599,7 @@ recipe-workstation` if it doesn't come back.
 2. `pnpm workstation update`. No reindex is needed.
 3. Optional: set `RECIPE_GPU_ACQUIRE_CMD` / `RECIPE_GPU_RELEASE_CMD` in
    `editor/.env` to pause and resume the other GPU program around model
-   use — the commands that pause/resume your transcription tool — and
-   optionally `RECIPE_GPU_IDLE_MS` (default 60000). Hooks run with a 30 s
+   use, and optionally `RECIPE_GPU_IDLE_MS` (default 60000). Hooks run with a 30 s
    timeout, and their output is logged redacted.
 4. Optional: Pi deploy (`pnpm deploy:pi`). The queue works there with no
    model, and jobs live inside the container, lost on redeploy (see
