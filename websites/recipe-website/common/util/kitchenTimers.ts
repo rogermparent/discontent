@@ -28,6 +28,8 @@ export interface KitchenTimer {
   remainingMs?: number;
   /** While paused or done: since when (70c). */
   since?: number;
+  /** Done, and its alarm goes on until it is stopped (`RING_MS` at most). */
+  ringing?: boolean;
   /** 70c: the recipe it was started from, where every page shares a list. */
   recipe?: string;
   /** …and that recipe's page. */
@@ -117,14 +119,24 @@ export function removeTimer(
 }
 
 /**
+ * How long after its end a timer's alarm goes on when nobody stops it. The
+ * row still says Done after that; an empty kitchen just goes quiet.
+ */
+export const RING_MS = 10 * 60_000;
+
+/**
  * Mark every running timer whose end has passed as done. Answers the new list
  * and the timers that finished on this call, so the caller rings once per
  * timer however late the check comes. The same list (by identity) when
  * nothing finished, so a React state update can skip the render.
+ *
+ * With `keepRinging`, one that ended less than `RING_MS` ago is also marked
+ * `ringing`: its alarm goes on until `quietTimers` or it is taken out.
  */
 export function finishDue(
   timers: readonly KitchenTimer[],
   now: number,
+  keepRinging = false,
 ): { timers: readonly KitchenTimer[]; finished: KitchenTimer[] } {
   const finished = timers.filter(
     (timer) => timer.status === "running" && (timer.endsAt ?? 0) <= now,
@@ -140,11 +152,83 @@ export function finishDue(
             endsAt: undefined,
             remainingMs: 0,
             since: timer.endsAt,
+            ...(keepRinging && now - (timer.endsAt ?? 0) < RING_MS
+              ? { ringing: true }
+              : {}),
           }
         : timer,
     ),
     finished: finished.map((timer) => ({ ...timer, status: "done" })),
   };
+}
+
+/** Whether any timer's alarm is going. */
+export function anyRinging(timers: readonly KitchenTimer[]): boolean {
+  return timers.some((timer) => timer.ringing === true);
+}
+
+/**
+ * Stop the alarms `which` picks (all by default); the timers stay, Done. The
+ * same list when none was ringing.
+ */
+export function quietTimers(
+  timers: readonly KitchenTimer[],
+  which: (timer: KitchenTimer) => boolean = () => true,
+): readonly KitchenTimer[] {
+  if (!timers.some((timer) => timer.ringing && which(timer))) return timers;
+  return timers.map((timer) =>
+    timer.ringing && which(timer) ? { ...timer, ringing: undefined } : timer,
+  );
+}
+
+/** Stop the alarms that have gone on for `RING_MS`. */
+export function quietOverdue(
+  timers: readonly KitchenTimer[],
+  now: number,
+): readonly KitchenTimer[] {
+  return quietTimers(timers, ({ since }) => now - (since ?? 0) >= RING_MS);
+}
+
+/**
+ * One run of a timer, by when it ends: the same id started again, or
+ * resumed, is another run, so a stop meant for the last one never silences
+ * it. Undefined while paused.
+ */
+export function timerRun(timer: KitchenTimer): string | undefined {
+  const end =
+    timer.status === "running"
+      ? timer.endsAt
+      : timer.status === "done"
+        ? timer.since
+        : undefined;
+  return end === undefined ? undefined : String(end);
+}
+
+/**
+ * A run of a timer that was answered on its notification: Done and quiet, or
+ * taken out (`gone`). The page may not have marked it done yet, having slept
+ * through its end. The same list when it isn't here.
+ */
+export function heardTimers(
+  timers: readonly KitchenTimer[],
+  { id, run, gone }: { id: string; run: string; gone: boolean },
+): readonly KitchenTimer[] {
+  const answered = (timer: KitchenTimer) =>
+    timer.id === id && timerRun(timer) === run;
+  if (!timers.some(answered)) return timers;
+  if (gone) return timers.filter((timer) => !answered(timer));
+  return timers.map((timer) =>
+    answered(timer)
+      ? {
+          ...timer,
+          status: "done",
+          endsAt: undefined,
+          remainingMs: 0,
+          since: Number(run),
+          ringing: undefined,
+        }
+      : timer,
+  );
 }
 
 /** Whether any timer still needs the clock to tick. */

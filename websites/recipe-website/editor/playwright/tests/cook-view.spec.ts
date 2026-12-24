@@ -290,10 +290,45 @@ test.describe("Timer buttons in step text (42c2)", () => {
     const pausedAt = await timer("Step 4 · 50 minutes").textContent();
     await page.clock.fastForward("05:00");
     await expect(timer("Step 4 · 50 minutes")).toHaveText(pausedAt!);
+    /* Done five minutes ago, and ringing since. */
     await tray
-      .getByRole("button", { name: "Clear Step 4 · 25 minutes" })
+      .getByRole("button", { name: "Stop Step 4 · 25 minutes" })
       .click();
     await expect(tray.getByTestId("timer-row")).toHaveCount(1);
+  });
+
+  test("a finished timer rings until Stop, on the page and in the cook view", async ({
+    page,
+  }) => {
+    await page.goto(`/recipe/${SLUG}`);
+    const cover = page.getByRole("button", { name: "Start timer: 25 minutes" });
+    await expectHydrated(cover);
+    await cover.click();
+    await page.getByRole("button", { name: "Start timer: 30 minutes" }).click();
+    await page.clock.fastForward("25:01");
+    const tray = page.getByRole("region", { name: "Timers" });
+    const stop = tray.getByRole("button", { name: "Stop Step 4 · 25 minutes" });
+    await expect(stop).toBeInViewport();
+    /* Over a dialog opened on top, the search palette, which hides what is
+       outside it from roles: found by its test id, pressed all the same. */
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.locator("[data-timer-ringing]").getByText("Stop").click();
+    await expect(page.getByTestId("timer-row")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    const view = await openCookView(page);
+    await page.clock.fastForward("05:00");
+    const viewStop = view.getByRole("button", {
+      name: "Stop Step 1 · 30 minutes",
+    });
+    await expect(viewStop).toBeInViewport();
+    await view.getByRole("button", { name: "Ring once from now on" }).click();
+    await expect(viewStop).toBeHidden();
+    await expect(
+      view.getByRole("button", { name: "Clear Step 1 · 30 minutes" }),
+    ).toBeVisible();
   });
 });
 
@@ -324,6 +359,32 @@ test.describe("Cook view accessibility (42c2)", () => {
         .getByRole("group", { name: "Layout" })
         .getByRole("button", { name: "All steps" })
         .click();
+      await expectNoViolations(page);
+    });
+
+    test(`a ringing timer stays WCAG 2.2 AA in ${mode} mode`, async ({
+      page,
+    }, testInfo) => {
+      await page.clock.install({ time: new Date("2026-10-19T17:00:00Z") });
+      await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
+      await page.goto(`/recipe/${SLUG}`);
+      await expectMode(page, mode);
+      const cover = page.getByRole("button", {
+        name: "Start timer: 25 minutes",
+      });
+      await expectHydrated(cover);
+      await cover.click();
+      await page.clock.fastForward("27:00");
+      await expect(
+        page.getByRole("button", { name: "Stop Step 4 · 25 minutes" }),
+      ).toBeVisible();
+      await expectNoViolations(page);
+      await testInfo.attach(`ringing-${mode}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+      const view = await openCookView(page);
+      await expect(view.locator("[data-timer-ringing]")).toHaveCount(1);
       await expectNoViolations(page);
     });
   }
