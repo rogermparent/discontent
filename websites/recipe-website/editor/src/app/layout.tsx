@@ -22,6 +22,7 @@ import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "@/pwa/shell";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
 import { resumePrePaintScript } from "recipe-website-common/shell/session";
+import { OwnerItemActions } from "@/pwa/OwnerItemActions";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
@@ -155,6 +156,8 @@ export default async function RootLayout({
       <Suspense fallback={null}>
         <AppShell session={session ? sessionKeyOf(session.user.id) : null} />
       </Suspense>
+      {/* 70i: what an owner can do from the app's menu on a held link. */}
+      {isOwner ? <OwnerItemActions /> : null}
       {/* 64c: saved recipes kept for offline reading — an owner's only. */}
       {isOwner ? <SavedOffline /> : null}
     </AppLayout>
