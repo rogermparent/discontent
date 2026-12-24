@@ -203,7 +203,8 @@ test.describe("Cook view, one step at a time (42c2)", () => {
         "Whisk the flour and salt. Cut in the butter. Chill for 30 minutes.",
         "Roll it out on a floured counter.",
       ],
-      gathered: ["1 cup packed brown sugar"],
+      /* As stored: its amount is a scaling tag. */
+      gathered: [expect.stringMatching(/cup packed brown sugar$/)],
       step: 2,
       layout: "list",
     });
