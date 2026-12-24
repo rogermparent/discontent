@@ -8,7 +8,7 @@ epics 47–69 that were never built; Roger picked 71a and 71b to start.
 | 71a   | Search reaches further: offline in the editor, and steps and notes      | built, in a PR  |
 | 71b   | Recipe check-up: missing servings, times and tags, as one list to apply | built, to apply |
 | 71c   | A save never overwrites newer changes (after 70d, same form)            | proposed        |
-| 71d   | Tags and picking: Re-read tags, picks kept across searches              | proposed        |
+| 71d   | Tags and picking: Re-read tags, picks kept across searches              | built, in a PR  |
 | 71e   | A week, start to finish: plan → its shopping list, replace a list       | proposed        |
 | 71f   | Made it: a cooked log the planner reads                                 | proposed        |
 | 71g   | Curator track record: kept, changed, skipped                            | proposed        |
@@ -92,3 +92,58 @@ list is content and stays out of this repo.
   a video of the recipe's own or another source page. Not indexed, so no
   reindex. Code from before this drops the mark on a save from the edit form.
 - `field: "video"` takes such a stored link off and sets the mark.
+
+## 71d — tags and picking
+
+Roger's 63 a05 ("Make it so it's okay to make a mistake and re parse later",
+CLI only since 65b) and four 65 rows he marked OK: b03, b06, j01, j02.
+
+### Re-read tags
+
+- **A button beside a recipe's tags**, and one in `/search`'s Select bar for
+  the picks. Both open one dialog (`common/components/RereadTags`): each tag
+  the recipe should have or shouldn't, why, and a tick. Tags to add start
+  ticked; tags to take off never do (65b's Db7: a tag keeps no record of who
+  added it).
+- The reading is `retagRecipe`, the terminal's own (`agent/retag.ts`,
+  unchanged): `vegetarian`, `quick` and the ingredient tags. Course, cuisine
+  and every other tag are left alone, because a stored recipe doesn't keep the
+  words they came from.
+- `controller/rereadTags.ts` reads (`previewReread`) and saves (`saveReread`).
+  A save reads each recipe again under the write lock and makes only a change
+  that still holds, so an edit made meanwhile is kept and a page can't write
+  a tag the reading didn't offer. One save is one commit
+  (`Re-read tags (5 recipes)`), so one revert undoes it. It sits outside
+  `curation/`, which imports nothing of the curator's.
+- A recipe with no tags shows no button: from nothing the reading could only
+  add `quick`. Select reaches it.
+
+### Picks
+
+- **A new search keeps every pick**, so a group can be gathered over several.
+  The bar says how many aren't in the search on screen ("5 selected · 2 not in
+  this search"). Only a pick that is no recipe any more is dropped, once the
+  corpus is in. The hash is written again with each query.
+- **A tag page's Select** (`term-select`, signed in) opens its list on
+  `/search` with Select on (`#select`), narrowed as the page's chips narrow it;
+  a root page has it beside What can I make.
+- **An address's `?q=` now wins over this tab's last search**
+  (`useSearchURLSync`). A client navigation to `/search?q=tag:cookies` used to
+  show whatever the tab searched last, on a tag's link, the home search and
+  this Select; a full load never did.
+
+### "Fast" asks for quick
+
+- An online ask's "fast", and a time of 30 minutes or less ("15-minute", "under
+  30 minutes"), write `quick` as "quick" does, still only on a page whose own
+  time is 30 minutes or less (`askTags.ts` `QUICK_ASK`). Not a longer time, a
+  floor ("more than 20 minutes"), fast food or breaking a fast.
+- It is the one change under `controller/agent/`, so the ship gate runs the
+  curator's cases.
+
+### Not done (71d)
+
+- No button on the edit form: 71c owns that form, and a re-read there would
+  have to fit its unsaved tags.
+- A course read wrong at import still has to be fixed by hand (or by the
+  curator's `organize`).

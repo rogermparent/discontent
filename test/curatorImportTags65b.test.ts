@@ -184,6 +184,42 @@ describe("quick from the ask, on the page's time (65b, a04)", () => {
     expect(statedTags("quick breads")).toEqual([]);
     expect(statedTags("tacos with quick pickled onions")).toEqual([]);
   });
+
+  it('71d: "fast" and a time of 30 minutes or less ask for quick too', () => {
+    for (const ask of [
+      "3 fast shrimp dinners",
+      "shrimp dinners, fast",
+      "15-minute shrimp dinners",
+      "15 min shrimp dinners",
+      "shrimp dinners in under 30 minutes",
+      "shrimp dinners in no more than 30 minutes",
+      "20-30 minute shrimp dinners",
+    ]) {
+      expect(statedTags(ask), ask).toEqual(["main", "seafood", "quick"]);
+    }
+    /* Still only on a page whose own time earns it. */
+    const fast = "3 fast shrimp dinners";
+    expect(importTags(fast, { ...page, time: minutes(20) })).toContain("quick");
+    expect(importTags(fast, { ...page, time: minutes(45) })).not.toContain(
+      "quick",
+    );
+    expect(importTags(fast, page)).not.toContain("quick");
+  });
+
+  it("71d: a longer time, a floor, and other fasts are not quick", () => {
+    for (const ask of [
+      "45-minute shrimp dinners",
+      "130 minute shrimp dinners",
+      "1 hour 15 minute shrimp dinners",
+      "1 hour and 15 minute shrimp dinners",
+      "shrimp dinners that take more than 20 minutes",
+      "shrimp dinners to break the fast",
+      "fast food shrimp dinners",
+      "shrimp dinners, nothing fast",
+    ]) {
+      expect(statedTags(ask), ask).toEqual(["main", "seafood"]);
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ */

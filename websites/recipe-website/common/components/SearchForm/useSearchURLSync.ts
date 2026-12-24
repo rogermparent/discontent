@@ -53,15 +53,20 @@ export function useSearchURLSync(enabled: boolean) {
     if (enabled && typeof kept === "string") submitSearch(kept);
   });
 
-  // Initialize from URL exactly once per mount — only if sessionStorage didn't
-  // already seed a value. Using a ref prevents this from re-firing when the
-  // user clears the input (which also makes inputValue undefined).
+  // Initialize from URL exactly once per mount. A `?q=` in the address wins
+  // over what sessionStorage remembers (71d): a tag's link, a tag page's
+  // Select and the home search all ask for *their* words, and this tab's
+  // last search used to answer instead. Without one, the remembered search
+  // stands. Using a ref prevents this from re-firing when the user clears
+  // the input (which also makes inputValue undefined).
   const initializedRef = useRef(false);
   useEffect(() => {
     if (!enabled || initializedRef.current) return;
     initializedRef.current = true;
-    if (inputValue !== undefined) return;
     const urlQuery = searchParams.get("q") ?? "";
+    if (inputValue !== undefined && (!urlQuery || urlQuery === inputValue)) {
+      return;
+    }
     const legacy = legacyTagsToQuery(
       searchParams.get("tags"),
       searchParams.get("mode"),

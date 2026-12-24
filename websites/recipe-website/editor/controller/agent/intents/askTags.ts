@@ -52,6 +52,8 @@
  * - **`quick`** when the ask says "quick" and the page's own time is 30
  *   minutes or less (its total, else its prep and cook added up) — the
  *   term's definition. A page that states no time is not tagged quick.
+ *   71d: "fast" and a time of 30 minutes or less ("15-minute dinners",
+ *   "under 30 minutes") say it too.
  * - **The page's own category** (`recipeCategory`: "Main Course", "Side
  *   Dish", "Dessert"…) fills the course when the ask's words leave none
  *   (`categoryCourses`), marked as the page's (`TagReading.fromPage`).
@@ -147,6 +149,18 @@ const QUICK = "quick";
 export const QUICK_MINUTES = 30;
 
 /**
+ * 71d (65b's b03): the words that ask for something quick — "quick", "fast",
+ * and a time within `QUICK_MINUTES`, as `words` spells it ("15 minute", "30
+ * min"). Not the minutes of a longer time ("1 hour 15 minutes") or of a
+ * floor ("more than 20 minutes").
+ */
+const QUICK_ASK = [
+  "quick",
+  "fast",
+  String.raw`(?<![\d.])(?<!\b(?:hours?|hrs?|h)(?: and)? )(?<!\b(?:more than|longer than|at least|over) )(?:[5-9]|[12]\d|30) min(?:ute)?s?`,
+].join("|");
+
+/**
  * Every tag an import can carry from 65b on, in the order they are written:
  * course, main ingredient or diet, cuisine, effort.
  */
@@ -206,6 +220,9 @@ const NOT_THE_TAG = new RegExp(
     "eggnog",
     /* 65b: a "quick bread" is a kind of bread, a quick pickle a method. */
     "quick (?:breads?|pickle[sd]?|pickling|oats|cooking oats|rise|rising)",
+    /* 71d: fast food, a fast to break, and fast yeast are not fast dishes. */
+    "fast (?:foods?|acting|rise|rising)",
+    "(?:break|breaking|intermittent|yom kippur|ramadan) (?:the |my |our |a )?fast",
   ].join("|"),
   "g",
 );
@@ -330,7 +347,7 @@ const RULES: readonly Rule[] = [
   { tag: "vegetables", ask: "vegetables?|veggies?" },
   /* 65b (a04): the cuisines, and "quick" (kept on the page's time). */
   ...CUISINE_RULES,
-  { tag: QUICK, ask: "quick" },
+  { tag: QUICK, ask: QUICK_ASK },
   /* The meals: `main`, or the occasion (see `read`). */
   {
     tag: "dinner",

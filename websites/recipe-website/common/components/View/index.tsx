@@ -72,6 +72,7 @@ export async function RecipeView({
   recipe,
   slug,
   ingredientActions,
+  tagActions,
   gramsBank,
   nutritionBank,
 }: {
@@ -95,6 +96,11 @@ export async function RecipeView({
    * rendered inside `MultiplierProvider`. Only the editor passes them.
    */
   ingredientActions?: ReactNode;
+  /**
+   * 71d: the editor's "Re-read tags", at the end of the tags. A recipe with
+   * no tags shows none: from nothing, a re-read could only add `quick`.
+   */
+  tagActions?: ReactNode;
 }) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
@@ -297,6 +303,7 @@ export async function RecipeView({
                               </Link>
                             </Badge>
                           ))}
+                          {tagActions}
                         </div>
                       )}
                       {description && (

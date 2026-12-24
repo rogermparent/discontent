@@ -31,7 +31,12 @@ import {
 } from "recipe-website-common/controller/data/readNutritionBank";
 
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
+import {
+  previewTagReread,
+  saveTagReread,
+} from "recipe-editor/controller/actions/rereadTags";
 import { RenameNotice } from "./RenameNotice";
+import { RereadTagsButton } from "./RereadTagsButton";
 import { OfflineGate } from "@/pwa/OfflineGate";
 
 export const dynamic = "force-dynamic";
@@ -103,6 +108,14 @@ export default async function RecipePage({
           slug={slug}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
+          tagActions={
+            signedIn ? (
+              <RereadTagsButton
+                slug={slug}
+                reread={{ preview: previewTagReread, save: saveTagReread }}
+              />
+            ) : undefined
+          }
           ingredientActions={
             signedIn ? (
               /* 64c: a kept copy offline can't add to a list. */
