@@ -10,6 +10,7 @@ import {
 } from "react";
 import { dayKey, localDay } from "../../util/holidays";
 import type { LoggedTick } from "../../util/planCooked";
+import { isLeftoverRow } from "../../util/planDayItems";
 import {
   madeStorageKey,
   parseTicks,
@@ -249,10 +250,11 @@ export function usePlanTicks(
 } {
   const local = useMadeTicks(slug);
   const recipes = useMemo(() => {
-    const keys = tickKeys(rows.map((row) => row.item));
+    const items = rows.map((row) => row.item);
+    const keys = tickKeys(items);
     return new Map(
       rows.flatMap((row, index) =>
-        row.recipe && !row.item.from
+        row.recipe && !isLeftoverRow(row.item, items)
           ? [[keys[index], row.recipe.slug] as const]
           : [],
       ),

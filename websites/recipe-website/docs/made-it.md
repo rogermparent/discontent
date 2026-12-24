@@ -1,8 +1,7 @@
 # Made it — the cooked log (71f)
 
-Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. The
-planner does not read it yet: that is a later phase, because it touches the
-curator.
+Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. Since
+72a a plan's ticks are in it, and the planner reads it.
 
 ## What it does
 
@@ -15,6 +14,42 @@ curator.
   at the end of "All steps".
 - **Offline:** a kept copy of a page shows the log as it was; the button is
   off with a reason, as every other write there is. Nothing is queued.
+
+## On a meal plan (72a)
+
+- **A tick is an entry.** Signed in, ticking a recipe made on a plan (Cook
+  mode, or the run sheet) logs it for today, with the plan and the row
+  (`plan`, `row` in the file). So the ticks are the same on every device. A
+  dish logged the same day from its own page and ticked off is one entry.
+- **Unticking** takes the entry out again, unless it has a note: then it stays
+  in the log and only leaves the plan. "Start over" clears the plan's ticks
+  and keeps the whole log.
+- **Still in the browser only:** a sub-plan's own row, leftovers (eaten, not
+  cooked), a guest's ticks, the export's, and "dough mixed". A tick the editor
+  can't take (offline, busy) stays in the browser and the page says so. Ticks
+  made before 72a stay where they are and aren't logged.
+- **"Next time: …"** shows under each dish with a note, in Plan and Cook.
+
+## The planner (72a)
+
+A dish cooked in the three weeks before a plan, or on a saved meal plan in
+that time or on the days being planned, is left out while others fit
+(`curation/recentDishes.ts`). It is a cost (`RECENT_COST`, `planDays.ts`), not
+a ban: a day's must target, "fish twice", a dish you name and a meal a
+follow-up keeps all win, and the answer says what was left out and what is
+back. It fades with age, and planned counts for less than cooked. Another
+recipe of the same dish counts too. Breakfasts, snacks and a holiday's menu
+repeat freely.
+
+The same ask asked again is another week: the seed takes the run's id. The
+"no model" picker and a plan of a few dinners read the same list. The log goes
+into the run's answer only, never into the saved plan.
+
+Measured on a copy of 1,093 recipes, five weeks running, twice: "5 dinners
+for 2" repeated 4 of 30 mains within three weeks without it and none with it;
+seven dinners with "fish twice" 12 of 48, then none; lunches and dinners at
+2,000 kcal and 120 g protein 25 of 63, then 11 of 64, where the protein must
+keeps bringing the same dishes back. No plan came back short.
 
 ## Where it is kept
 
@@ -38,16 +73,18 @@ curator.
 ## Code
 
 - `editor/controller/curation/cooked.ts`: reads and writes. `readCookedLog` is
-  the whole log, newest first: what the planner would read.
+  the whole log, newest first. `tickCooked` and `untickCooked` are a plan's.
 - `editor/controller/actions/cooked.ts`: the page's server actions.
 - `editor/src/cooked/MadeIt.tsx`: the button, form and list, handed to
   `RecipeView` as `cookedLog` and `afterCooking`. The export passes neither.
 - `common/util/cookedEntry.ts`: the entry's type and words.
+- `usePlanTicks` (`GroupDetailPage/planState.ts`): the plan page's ticks. The
+  plan page is the export's too, so it knows only the shapes in
+  `common/util/planCooked.ts`, and the export hands it none.
 
 ## Not done
 
-- The planner skipping what was just eaten.
-- A page of everything cooked, and marking a dish made from a meal plan.
+- A page of everything cooked.
 - The CLI, the HTTP API and the MCP tools: no seat reads or writes the log.
 - Logging while offline.
 
@@ -58,3 +95,6 @@ curator.
 - m02 the newest note stays up until a newer one replaces it, however many
   times the dish was made since.
 - m03 the button is in the cook view only after the last step.
+- m04 a tick off a plan is logged for the day it is ticked, not the plan's day.
+- m05 three weeks away, planned or cooked.
+- m06 "Start over" keeps the log.

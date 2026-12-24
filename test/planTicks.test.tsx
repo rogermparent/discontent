@@ -18,6 +18,8 @@ const ROWS: PlanRowView[] = [
   recipeRow("pie"),
   recipeRow("soup", { cook: "c1" }),
   recipeRow("soup", { from: "c1" }),
+  /* Cooked with some of c1 in it: a cook of its own. */
+  recipeRow("mac", { cook: "c2", from: "c1" }),
   { item: { group: "sides" }, group: { slug: "sides" } } as PlanRowView,
 ];
 
@@ -98,6 +100,8 @@ describe("usePlanTicks", () => {
     expect(cooked.tick).not.toHaveBeenCalled();
     expect(inBrowser()).toContain("group:sides");
     expect(inBrowser()).toContain(leftovers);
+    act(() => result.current.toggle("cook:c2"));
+    expect(cooked.tick).toHaveBeenCalledTimes(1);
 
     window.localStorage.clear();
     const guest = hook();

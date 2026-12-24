@@ -192,7 +192,10 @@ export function NextTime({
   row: PlanRowView;
   before?: Record<string, CookedBefore>;
 }) {
-  const note = row.recipe && !row.item.from && before?.[row.recipe.slug]?.note;
+  const note =
+    row.recipe &&
+    !(row.item.from && !row.item.cook) &&
+    before?.[row.recipe.slug]?.note;
   if (!note) return null;
   return (
     <p

@@ -47,6 +47,7 @@ import {
   dayDate,
   kindWishCovers,
   planDays,
+  slotRoles,
   type DaysInput,
   type DaysPlan,
   type PlanCell,
@@ -74,6 +75,11 @@ import {
 } from "recipe-website-common/util/planKinds";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
 import { getGroup } from "../../curation/groups";
+import {
+  markRecent,
+  readRecentDishes,
+  recentNotes,
+} from "../../curation/recentDishes";
 import {
   makeWish,
   nutrientWithNumber,
@@ -1231,7 +1237,7 @@ export const PLAN_DAYS_JUDGE_MAX = 24;
  */
 export const NICE_DIETS_JUDGED_MAX = 3;
 
-/** A seed from the ask's words: the same ask, the same plan. */
+/** A seed from words: the same words, the same draw. */
 export function askSeed(ask: string): number {
   let hash = 2166136261;
   for (const char of fold(ask)) {
@@ -1453,8 +1459,10 @@ export async function dietPool(
       .filter((dish) => dish.roles.includes(role) && dish.counted)
       .sort(
         (a, b) =>
+          recentLast(a, b) ||
           (askSeed(`${seed}${a.slug}`) % 1000) -
-            (askSeed(`${seed}${b.slug}`) % 1000) || (a.slug < b.slug ? -1 : 1),
+            (askSeed(`${seed}${b.slug}`) % 1000) ||
+          (a.slug < b.slug ? -1 : 1),
       )
       .slice(0, PLAN_DAYS_JUDGE_MAX)
       .map((dish) => dish.slug);
@@ -1934,6 +1942,32 @@ export function pageNotes(plan: DaysPlan, pool: readonly PoolDish[]): string[] {
   return out;
 }
 
+/** 72a: a dish had lately is judged, and tried, after the others. */
+export const recentLast = (a: PoolDish, b: PoolDish) =>
+  Number(a.recent !== undefined) - Number(b.recent !== undefined);
+
+/**
+ * 72a: the lunches and dinners left out as had lately, and any planned all
+ * the same — never one the ask named, or a follow-up kept (`asked`).
+ */
+export function daysRecentNotes(
+  plan: DaysPlan,
+  pool: readonly PoolDish[],
+  slots: readonly string[],
+  asked: readonly string[],
+): string[] {
+  const roles = new Set(
+    slots
+      .filter((slot) => ["lunch", "dinner"].includes(slotRoles(slot)[0]))
+      .flatMap(slotRoles),
+  );
+  return recentNotes(
+    pool.filter((dish) => dish.roles.some((role) => roles.has(role))),
+    plan.cooks.map((cook) => cook.slug),
+    new Set(asked),
+  );
+}
+
 /** What the plan took as said (De5, De13, De9; 58e2: My days). */
 export function daysAssumed(
   read: DaysRead,
@@ -2233,20 +2267,30 @@ export async function runPlanDays(
   const found = await componentUsers(run, components);
 
   /* 3. Candidates. */
-  const read3 = await daysPool(run, {
-    components: components.map((each) => ({
-      slug: each.slug,
-      names: each.names,
-    })),
-    found,
-    keep: fixed.map((dish) => dish.slug),
-    rows,
-    desserts: read.desserts,
-  });
-  const seed = askSeed(ask);
+  const [read3, lately] = await Promise.all([
+    daysPool(run, {
+      components: components.map((each) => ({
+        slug: each.slug,
+        names: each.names,
+      })),
+      found,
+      keep: fixed.map((dish) => dish.slug),
+      rows,
+      desserts: read.desserts,
+    }),
+    readRecentDishes(run.ctx, { start: read.start, days: read.days }),
+  ]);
+  /* 72a: what was had lately, marked, so the week is a new one; and a seed
+   * of the run's own, so the same ask asked again is another week. */
+  const candidates = markRecent(
+    read3.pool,
+    lately.recent,
+    new Map(rows.map((row) => [row.slug, row.name])),
+  );
+  const seed = askSeed(run.job.jobId ? `${ask}\n${run.job.jobId}` : ask);
   const pool = await dietPool(
     run,
-    read3.pool,
+    candidates,
     dietWishes(read.wishes, read),
     seed,
     new Set([...components.map((c) => c.slug), ...fixed.map((f) => f.slug)]),
@@ -2287,7 +2331,13 @@ export async function runPlanDays(
     wishes: planChips(read, given !== undefined),
     targets,
     unresolved,
-    assumed: daysAssumed(read, plan, pool, read3.warnings),
+    assumed: [
+      ...daysAssumed(read, plan, pool, [...read3.warnings, ...lately.warnings]),
+      ...daysRecentNotes(plan, candidates, read.slots, [
+        ...fixed.map((dish) => dish.slug),
+        ...components.map((each) => each.slug),
+      ]),
+    ],
     basis: daysBasis(ask, read, components),
     name: daysPlanName(read),
   });
