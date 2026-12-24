@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
@@ -34,15 +33,7 @@ test.describe("Recipe page — Re-read tags", () => {
     await expect(off).toBeVisible({ timeout: 30_000 });
     await expect(off).not.toBeChecked();
 
-    await page.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .map((animation) => animation.finished.then(() => undefined)),
-      ).then(() => undefined),
-    );
-    const axe = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-    expect(axe.violations).toEqual([]);
+    await expectNoViolations(page);
 
     /* The words tick it as the box does. */
     await dialog.getByText("Take off quick").click();
