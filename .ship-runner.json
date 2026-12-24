@@ -1,5 +1,6 @@
 {
   "requiredChecks": ["lint"],
+  "groupChecks": ["Checks", "Playwright Tests"],
   "copyFiles": [
     "websites/recipe-website/editor/.env.local",
     "websites/recipe-website/export/next-env.d.ts"
