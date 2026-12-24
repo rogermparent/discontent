@@ -15,7 +15,7 @@ export type KitchenTimerStatus = "running" | "paused" | "done";
 export interface KitchenTimer {
   /** One per timer button: the step number and the time's place in it. */
   id: string;
-  /** What the tray calls it: "Step 5 · 25 minutes". */
+  /** What the tray calls it: "Step 5 · 25 minutes", or the cook's own words. */
   label: string;
   /** The words the step used: "45 to 50 minutes". */
   text: string;
@@ -108,6 +108,35 @@ export function resumeTimer(
         }
       : timer,
   );
+}
+
+/** The longest a timer runs: a day (the editor takes a push two days out). */
+export const TIMER_LONGEST_MS = 24 * 60 * 60_000;
+
+/**
+ * Give a timer `ms` more: a running or paused one from what it has left, a
+ * finished one from now, its alarm stopped.
+ */
+export function extendTimer(
+  timers: readonly KitchenTimer[],
+  id: string,
+  ms: number,
+  now: number,
+): KitchenTimer[] {
+  return timers.map((timer): KitchenTimer => {
+    if (timer.id !== id) return timer;
+    const left = Math.min(remainingMs(timer, now) + ms, TIMER_LONGEST_MS);
+    return timer.status === "paused"
+      ? { ...timer, remainingMs: left }
+      : {
+          ...timer,
+          status: "running",
+          endsAt: now + left,
+          remainingMs: undefined,
+          since: undefined,
+          ringing: undefined,
+        };
+  });
 }
 
 /** Take a timer out of the list — cancelled, or a finished one dismissed. */
@@ -256,6 +285,36 @@ export function timerOnPage(timer: { id: string; page?: string }): string {
   return timer.page && timer.id.startsWith(`${timer.page}#`)
     ? timer.id.slice(timer.page.length + 1)
     : timer.id;
+}
+
+/**
+ * The page of a timer that no recipe's step started ("Gravy"): the home
+ * page, which is where its notification goes. Never the page it was started
+ * on, which would make it that recipe's.
+ */
+export const OWN_TIMER_PAGE = "/";
+/** What a timer with no name is called, and the longest a name is. */
+export const OWN_TIMER_NAME = "Timer";
+export const OWN_TIMER_NAME_MAX = 60;
+
+/** A timer for anything, named by the cook, any number at once. */
+export function ownTimer(
+  name: string,
+  minutes: number,
+  now: number,
+): KitchenTimerStart {
+  return {
+    id: timerKey(
+      OWN_TIMER_PAGE,
+      `own-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    ),
+    label:
+      name.trim().replace(/\s+/g, " ").slice(0, OWN_TIMER_NAME_MAX) ||
+      OWN_TIMER_NAME,
+    text: `${minutes} ${minutes === 1 ? "minute" : "minutes"}`,
+    seconds: minutes * 60,
+    page: OWN_TIMER_PAGE,
+  };
 }
 
 /** How long after it ended, or was paused, a timer is still wanted (D5). */

@@ -324,10 +324,15 @@ export function CommandPalette({
     (handler: PaletteAskHandler | undefined) => setAskHandler(handler),
     [],
   );
-  /* 70b: what the installed app's shell offers, while it is there. */
-  const [shellActions, setShellActions] = useState<readonly PaletteAction[]>(
+  /* 70b: what mounted components offer, while they are there. */
+  const [offered, setOffered] = useState<readonly (readonly PaletteAction[])[]>(
     [],
   );
+  const registerActions = useCallback((actions: readonly PaletteAction[]) => {
+    setOffered((others) => [...others, actions]);
+    return () =>
+      setOffered((all) => all.filter((others) => others !== actions));
+  }, []);
   const [askForced, setAskForced] = useState(false);
   const [askState, setAskState] = useState<AskState>();
   const [snappedAsk, setSnappedAsk] = useState<string | undefined>();
@@ -554,9 +559,9 @@ export function CommandPalette({
   const showAuthAction =
     !!authAction && (!q || "sign in sign out log in log out".includes(q));
 
-  const matchedShellActions = shellActions.filter((action) =>
-    matchesQuery(action.name, action.keywords),
-  );
+  const matchedShellActions = offered
+    .flat()
+    .filter((action) => matchesQuery(action.name, action.keywords));
 
   // The recipe group is usable app-wide now that export has /search/all
   // parity; the guard just avoids a flash before the index
@@ -878,7 +883,7 @@ export function CommandPalette({
   return (
     <CommandPaletteContext.Provider value={contextValue}>
       <PaletteAskRegistry.Provider value={registerAsk}>
-        <PaletteActionRegistry.Provider value={setShellActions}>
+        <PaletteActionRegistry.Provider value={registerActions}>
           {children}
         </PaletteActionRegistry.Provider>
         {askSlot}

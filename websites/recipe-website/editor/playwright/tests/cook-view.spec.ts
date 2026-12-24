@@ -360,7 +360,7 @@ test.describe("Timer buttons in step text (42c2)", () => {
     const cover = viewTray.getByRole("timer", {
       name: /^Step 4 · 25 minutes:/,
     });
-    await expect(cover).toHaveText("Done");
+    await expect(cover).toHaveText(/^Done 0:0\d ago$/);
     /* `has` is relative to the row: a locator from the page, not the tray. */
     await expect(
       viewTray.getByTestId("timer-row").filter({
@@ -378,7 +378,7 @@ test.describe("Timer buttons in step text (42c2)", () => {
     /* Closed, the page's tray still has both. */
     await page.keyboard.press("Escape");
     await expect(view).toHaveCount(0);
-    await expect(timer("Step 4 · 25 minutes")).toHaveText("Done");
+    await expect(timer("Step 4 · 25 minutes")).toHaveText(/^Done 0:\d\d ago$/);
     await expect(timer("Step 4 · 50 minutes")).toHaveText(countdown("15:00"));
 
     /* Paused, the clock moves and the timer does not. */

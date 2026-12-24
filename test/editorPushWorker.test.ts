@@ -409,6 +409,16 @@ describe("notificationclick", () => {
     expect(worker.opened).toEqual(["/recipe/onion-soup?cook=1"]);
   });
 
+  it("brings any window forward for a timer no recipe started", async () => {
+    const shopping = client("/shopping");
+    shopping.navigate = vi.fn();
+    const worker = loadWorker([shopping]);
+    await worker.click({ url: "/", kind: "timers" });
+    expect(shopping.focus).toHaveBeenCalled();
+    expect(shopping.navigate).not.toHaveBeenCalled();
+    expect(worker.opened).toEqual([]);
+  });
+
   it("focuses an alert's page only when a window is on exactly that link", async () => {
     const recipe = client("/recipe/onion-soup");
     const worker = loadWorker([client("/shopping"), recipe]);

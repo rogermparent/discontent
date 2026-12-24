@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ReactNode, useState } from "react";
-import { MenuIcon } from "lucide-react";
+import { AlarmClockPlus, MenuIcon } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
@@ -19,6 +19,7 @@ import {
   AppearanceMenu,
 } from "./Appearance";
 import { PaletteTrigger } from "../CommandPalette/PaletteTrigger";
+import { askNewTimer } from "../View/Timers/askNewTimer";
 import { StickyChromeToggle } from "./useStickyChrome";
 import { WideRecipeToggle } from "./useWideRecipe";
 import {
@@ -246,6 +247,17 @@ export function HeaderNav({
                 />
               ))}
               {extraNavItems}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-md p-2 hover:text-primary"
+                onClick={() => {
+                  close();
+                  askNewTimer();
+                }}
+              >
+                <AlarmClockPlus className="size-4 shrink-0" />
+                New timer
+              </button>
               <div className="mt-3 border-t border-border pt-3">
                 <AppearanceControls extraControls={stickyChromeField} />
               </div>

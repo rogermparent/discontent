@@ -756,6 +756,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
+  cook view, the strip on every other page (it shares the timers' tray and its
+  `--timer-tray` room), and a timer for anything.
 - `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
