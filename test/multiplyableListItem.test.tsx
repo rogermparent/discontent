@@ -48,7 +48,7 @@ describe("a Multiplyable that starts a list item", () => {
   it("keeps the rest of its line on the recipe page, scaled", () => {
     search.value = "scale=2";
     const { container } = render(
-      <MultiplierProvider>
+      <MultiplierProvider slug="a-list">
         <StyledMarkdown components={{ Multiplyable }}>{list}</StyledMarkdown>
       </MultiplierProvider>,
     );

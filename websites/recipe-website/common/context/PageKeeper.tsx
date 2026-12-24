@@ -11,10 +11,10 @@ import {
 
 /**
  * 70c: where a page keeps what the reader was in the middle of, so the
- * installed editor can bring it back: the step in the cook view, a typed
- * ask, a half-done walkthrough. The app's shell provides it
- * (`editor/src/pwa/ShellProvider.tsx`). In a browser tab, in the export site
- * and on the server there is none, and pages behave as they always have.
+ * installed app can bring it back: the step in the cook view, a typed ask, a
+ * half-done walkthrough. The app's shell provides it
+ * (`components/AppShell/ShellProvider.tsx`). In a browser tab and on the
+ * server there is none, and pages behave as they always have.
  */
 export interface Keeper {
   /** The value kept under `name`, or undefined (none, or out of date). */

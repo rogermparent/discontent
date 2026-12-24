@@ -15,6 +15,7 @@
  */
 import {
   createContext,
+  useCallback,
   useContext,
   useMemo,
   useState,
@@ -24,6 +25,7 @@ import {
 } from "react";
 import type { GramsBankEntry } from "../../../util/gramsBank";
 import type { PlacedGramMark } from "../../../util/lineMarks";
+import { useDraftPart } from "../draftParts";
 
 export interface GramMarksState {
   marks: readonly PlacedGramMark[];
@@ -62,6 +64,24 @@ const GramMarksContext = createContext<GramMarksState | undefined>(undefined);
 
 export function GramMarksProvider({ children }: { children: ReactNode }) {
   const state = useGramMarksState();
+  /* 70d: a draft keeps the marks, and with them Save's hold: grams nobody
+   * has looked at are not saved because the page was left. */
+  const { marks, setMarks } = state;
+  useDraftPart(
+    "grams",
+    marks.length > 0 ? marks : undefined,
+    useCallback(
+      (kept: unknown) =>
+        setMarks(
+          /* Ids of its own: this page may have given those out already. */
+          ((kept as PlacedGramMark[] | undefined) ?? []).map((mark) => ({
+            ...mark,
+            id: nextGramMarkId(),
+          })),
+        ),
+      [setMarks],
+    ),
+  );
   return (
     <GramMarksContext.Provider value={state}>
       {children}

@@ -531,7 +531,10 @@ Choices:
    family after `or` is the other measure (`100g or 1/2c` → 100 g).
 2. **US and metric never convert**; `oz` is a weight unless `fl oz`.
 3. **Sizes after a count**: before a container they describe it
-   (`2 14.5oz cans`, `1 (15-ounce) can` → cans); a dimension leaves a count
+   (`2 14.5oz cans`, `1 (15-ounce) can` → cans, and since 2026-12-24 cans of
+   that size: `AmountPart.size`, and for a can `form`, crushed, diced or
+   whole. Only packages alike add up, a label within a tenth counting as the
+   same one; the row, its name key and its tick stay one); a dimension leaves a count
    (`2 9-inch pie crusts` → 2, `10 inch tortillas` → 1); anything else
    multiplies, bracketed or not (`4 6-oz` and `4 (6 oz) fillets` → 24 oz)
    unless the bracket says about/total (`8 (about 2 lb) thighs` → 2 lb).

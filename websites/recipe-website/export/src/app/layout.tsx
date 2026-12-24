@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { AppLayout } from "recipe-website-common/components/AppLayout";
 import {
@@ -12,6 +13,10 @@ import { exportDefaultMode, exportTheme } from "../pwa/exportTheme";
 import { appNames } from "../pwa/identity";
 import { ServiceWorker } from "../pwa/ServiceWorker";
 import { SavedOffline } from "../pwa/SavedOffline";
+import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "../pwa/shell";
+import { SHELL_NAME, START_URL } from "../pwa/shellInstance";
+import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
+import { resumePrePaintScript } from "recipe-website-common/shell/session";
 
 const { title, description } = getSiteConfig();
 
@@ -47,13 +52,36 @@ export default async function RootLayout({
   const mode = exportDefaultMode(theme);
   const colors = appColors(exportTheme(theme));
   return (
-    <AppLayout theme={theme} defaultMode={mode} footer={getSiteFooter()}>
+    <AppLayout
+      theme={theme}
+      defaultMode={mode}
+      footer={getSiteFooter()}
+      phoneTabs={<PhoneTabs />}
+    >
+      {/* 70f: the installed app's tabs, as the editor's (70e): under the
+          masthead, with their room there from the first paint. Nothing in
+          a browser tab. */}
+      <script dangerouslySetInnerHTML={{ __html: appWindowPrePaintScript() }} />
+      <TabStrip />
+      {/* Opened from the icon with a page to go back to, the start page
+          isn't shown on the way (`shell.css`, `data-resuming`). */}
+      <script
+        dangerouslySetInnerHTML={{
+          __html: resumePrePaintScript(SHELL_NAME, START_URL),
+        }}
+      />
       {/* 66d: installable and offline — the worker, its "Update ready",
           and saved recipes kept on this device. */}
       <ServiceWorker mode={mode} />
       <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
       <SavedOffline />
-      {children}
+      {/* What a page keeps, and the kitchen timers above every page. */}
+      <ShellProvider>{children}</ShellProvider>
+      {/* The one window, its tabs and resuming (70b, 70c). Nobody signs in
+          here, so the session is nobody's and never cleared. */}
+      <Suspense fallback={null}>
+        <AppShell session={null} />
+      </Suspense>
     </AppLayout>
   );
 }

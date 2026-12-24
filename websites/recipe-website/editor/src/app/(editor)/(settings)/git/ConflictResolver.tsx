@@ -28,7 +28,9 @@ function SideCard({
           </span>
         )}
       </h4>
-      {side.changes.length === 0 ? (
+      {side.deleted ? (
+        <p className="text-sm">Deleted.</p>
+      ) : side.changes.length === 0 ? (
         <p className="text-sm text-muted-foreground">The whole file changed.</p>
       ) : (
         <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -48,7 +50,8 @@ function SideCard({
  * One conflicted record as a choice (48d, B): what each side changed, and
  * keep both (when the record merges by field, Dd4), only this editor's, or
  * only the other side's. A field both changed differently asks which to
- * keep before "Keep both" can go.
+ * keep before "Keep both" can go. Where one side deleted the record, the two
+ * choices say so: delete it, or keep it.
  */
 function ConflictChoiceCard({
   choice,
@@ -140,7 +143,11 @@ function ConflictChoiceCard({
             formNoValidate
             pendingChildren="Keeping…"
           >
-            Keep only this editor&apos;s
+            {choice.ours.deleted
+              ? "Delete it, as this editor did"
+              : choice.theirs.deleted
+                ? "Keep it, as on this editor"
+                : "Keep only this editor's"}
           </SubmitButton>
           <SubmitButton
             variant="outline"
@@ -149,7 +156,11 @@ function ConflictChoiceCard({
             formNoValidate
             pendingChildren="Keeping…"
           >
-            Keep only {peer}&apos;s
+            {choice.theirs.deleted
+              ? `Delete it, as ${peer} did`
+              : choice.ours.deleted
+                ? `Keep it, as on ${peer}`
+                : `Keep only ${peer}'s`}
           </SubmitButton>
         </div>
       </form>

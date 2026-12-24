@@ -14,8 +14,9 @@ import { listStoredUsers, type StoredUser } from "./userFiles";
  *   the file's bcrypt hash and whose `accountId` is the user id (what
  *   `signInEmail` looks for).
  *
- * Read-only by design. Sign-up is off, there is no password change in the
- * editor, and every other model (sessions, verification rows, rate-limit
+ * Read-only by design. Sign-up is off, the recipe editor's password change
+ * writes the user file itself (71h, `controller/account/password.ts`), and
+ * every other model (sessions, verification rows, rate-limit
  * counters) goes to `secondaryStorage` (`storage.ts`), outside the content
  * repo. A write that still reaches this adapter is a configuration mistake,
  * so it throws rather than silently inventing a row that would vanish on the
