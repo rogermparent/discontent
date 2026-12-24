@@ -75,7 +75,17 @@ test.describe("My days", () => {
       "Saved: lunch, dinner, pre-workout; for 2; 2 daily targets.",
     );
     await expect(save).toBeDisabled();
-    await expectNoViolations(page);
+    /* Scrolled down here, so the pinned masthead half covers whichever
+     * Settings row is under its edge: target size is judged with the chrome
+     * released, as `accessibility.spec.ts` does. */
+    await expectNoViolations(page, { disable: ["target-size"] });
+    await page.evaluate(() => {
+      document.documentElement.dataset.stickyChrome = "off";
+    });
+    await expectNoViolations(page, { only: ["target-size"] });
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.stickyChrome;
+    });
 
     /* Kept across a reload. */
     await page.reload();
