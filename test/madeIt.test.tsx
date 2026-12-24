@@ -17,6 +17,10 @@ const actions = vi.hoisted(() => ({
   forgetCooked: vi.fn(),
 }));
 vi.mock("recipe-editor/controller/actions/cooked", () => actions);
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/recipe/pie",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 import {
   CookedLog,
