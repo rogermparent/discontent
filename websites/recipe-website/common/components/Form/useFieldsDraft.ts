@@ -54,6 +54,8 @@ function fingerprint(text: string): string {
  */
 export function useFieldsDraft(
   keeper: DraftKeeper<FormFields>,
+  /** The form's own: one handed back beside the rest reads as a ref whole. */
+  formRef: RefObject<HTMLFormElement | null>,
   {
     item,
     also,
@@ -73,13 +75,11 @@ export function useFieldsDraft(
     answer: unknown;
   },
 ): {
-  formRef: RefObject<HTMLFormElement | null>;
   onSubmit: () => void;
   fields: FormFields | undefined;
   fieldsKey: number;
   view: DraftView;
 } {
-  const formRef = useRef<HTMLFormElement>(null);
   /** The fields as the page's own item fills them. */
   const base = useRef<string>(undefined);
   const [filled, setFilled] = useState<{ count: number; fields?: FormFields }>({
@@ -99,7 +99,7 @@ export function useFieldsDraft(
     if (base.current === undefined && formRef.current) {
       base.current = JSON.stringify(readFormFields(formRef.current).fields);
     }
-  }, []);
+  }, [formRef]);
   const view = useDraft(keeper, {
     item,
     also,
@@ -127,7 +127,6 @@ export function useFieldsDraft(
   });
 
   return {
-    formRef,
     onSubmit: () => setSent(read()?.fields),
     fields: filled.fields,
     fieldsKey: filled.count,

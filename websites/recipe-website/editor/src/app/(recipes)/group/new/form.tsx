@@ -10,7 +10,7 @@ import { useFieldsDraft } from "recipe-website-common/components/Form/useFieldsD
 import { savesDraft } from "recipe-website-common/state/draftKeeper";
 import { useDraftKeeper } from "recipe-website-common/state/useDraft";
 import type { FormFields } from "@discontent/cms/forms/readFormFields";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { FormerSlugConfirm } from "recipe-website-common/components/Form/Group/FormerSlugConfirm";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import type { GroupFormState } from "recipe-website-common/controller/groupFormState";
@@ -34,7 +34,8 @@ export default function NewGroupForm({
     savesDraft(createGroup, keeper.finish),
     initialState,
   );
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: "new-group",
     /* A link that fills the form is about its own recipe or holiday. */
     auto: !prefill,
@@ -46,7 +47,7 @@ export default function NewGroupForm({
   return (
     <form
       id="group-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="m-2 w-full"
       action={dispatch}
       onSubmit={drafts.onSubmit}

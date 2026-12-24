@@ -13,7 +13,7 @@ import {
 import { savesDraft } from "recipe-website-common/state/draftKeeper";
 import { useDraftKeeper } from "recipe-website-common/state/useDraft";
 import type { FormFields } from "@discontent/cms/forms/readFormFields";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { Button } from "@discontent/component-library/components/Button";
 import { PageFormState } from "@discontent/pages-collection/controller/formState";
 import { createPage } from "../../../../../../controller/actions/pages";
@@ -26,7 +26,8 @@ export default function NewPageForm() {
     savesDraft(createPage, keeper.finish),
     initialState,
   );
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: "new-page",
     title: "name",
     answer: state,
@@ -34,7 +35,7 @@ export default function NewPageForm() {
   return (
     <form
       id="page-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="w-full h-full flex flex-col grow"
       action={dispatch}
       onSubmit={drafts.onSubmit}

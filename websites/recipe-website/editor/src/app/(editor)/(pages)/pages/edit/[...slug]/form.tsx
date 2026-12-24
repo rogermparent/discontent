@@ -17,7 +17,7 @@ import { SubmitButton } from "@discontent/component-library/components/SubmitBut
 import { Page } from "@discontent/pages-collection/controller/types";
 import { PageFormState } from "@discontent/pages-collection/controller/formState";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { updatePage } from "../../../../../../../controller/actions/pages";
 
 export default function EditPageForm({
@@ -41,7 +41,8 @@ export default function EditPageForm({
   // the newly-required auth check — and when a draft comes back (70d), the
   // fields render what was typed rather than the stored record. They are
   // uncontrolled, so this only takes effect via the remount key below.
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: `page/${slug}`,
     over: true,
     title: "name",
@@ -50,7 +51,7 @@ export default function EditPageForm({
   return (
     <form
       id="page-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="w-full h-full flex flex-col grow"
       action={dispatch}
       onSubmit={drafts.onSubmit}

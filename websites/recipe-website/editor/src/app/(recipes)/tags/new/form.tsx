@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import TermFields, {
   termFromFields,
@@ -31,7 +31,8 @@ export default function NewTermForm({
     savesDraft(createTermFromForm, keeper.finish),
     initialState,
   );
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: "new-term",
     /* "Add a narrower term" is about its parent, not the last draft. */
     auto: !parent,
@@ -42,7 +43,7 @@ export default function NewTermForm({
   return (
     <form
       id="term-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="m-2 w-full"
       action={dispatch}
       onSubmit={drafts.onSubmit}

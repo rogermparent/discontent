@@ -10,7 +10,7 @@ import { useFieldsDraft } from "recipe-website-common/components/Form/useFieldsD
 import { savesDraft } from "recipe-website-common/state/draftKeeper";
 import { useDraftKeeper } from "recipe-website-common/state/useDraft";
 import type { FormFields } from "@discontent/cms/forms/readFormFields";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import { FeaturedRecipeFormState } from "recipe-website-common/controller/featuredRecipeFormState";
 import { updateFeaturedRecipe } from "recipe-editor/controller/actions/featuredRecipes";
@@ -32,7 +32,8 @@ export default function EditFeaturedRecipeForm({
     ),
     initialState,
   );
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: `feature/${slug}`,
     over: true,
     title: "recipe",
@@ -43,7 +44,7 @@ export default function EditFeaturedRecipeForm({
   return (
     <form
       id="featured-recipe-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="m-2 w-full"
       action={dispatch}
       onSubmit={drafts.onSubmit}

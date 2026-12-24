@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import type { StaticImageProps } from "@discontent/next-static-image/src";
 import TermFields, {
@@ -41,7 +41,8 @@ export default function EditTermForm({
     savesDraft(saveTermFromForm.bind(null, slug), keeper.finish),
     initialState,
   );
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: `term/${slug}`,
     over: true,
     title: "label",
@@ -51,7 +52,7 @@ export default function EditTermForm({
   return (
     <form
       id="term-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="m-2 w-full"
       action={dispatch}
       onSubmit={drafts.onSubmit}

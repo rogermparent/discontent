@@ -9,7 +9,7 @@ import { useFieldsDraft } from "recipe-website-common/components/Form/useFieldsD
 import { savesDraft } from "recipe-website-common/state/draftKeeper";
 import { useDraftKeeper } from "recipe-website-common/state/useDraft";
 import type { FormFields } from "@discontent/cms/forms/readFormFields";
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import { Menu } from "@discontent/menus-collection/controller/types";
 import { MenuFormState } from "@discontent/menus-collection/controller/formState";
@@ -30,7 +30,8 @@ export default function EditMenuForm({
     savesDraft(updateThisMenu, keeper.finish),
     initialState,
   );
-  const drafts = useFieldsDraft(keeper, {
+  const formRef = useRef<HTMLFormElement>(null);
+  const drafts = useFieldsDraft(keeper, formRef, {
     item: `menu/${slug}`,
     over: true,
     title: "name",
@@ -39,7 +40,7 @@ export default function EditMenuForm({
   return (
     <form
       id="menu-form"
-      ref={drafts.formRef}
+      ref={formRef}
       className="w-full h-full flex flex-col grow"
       action={dispatch}
       onSubmit={drafts.onSubmit}
