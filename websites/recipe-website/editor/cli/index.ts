@@ -48,6 +48,7 @@ import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
 import { linkedCommand } from "./commands/linked";
 import { reviseCommand } from "./commands/revise";
 import { scalingCheckCommand } from "./commands/scalingCheck";
+import { checkUpApplyCommand } from "./commands/checkUpApply";
 import { scalingApplyCommand } from "./commands/scalingApply";
 import { retagCommand } from "./commands/retag";
 import { migrateSlugsCommand } from "./commands/migrateSlugs";
@@ -117,6 +118,7 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   /* Stored lines whose scaling tags read wrong, written nowhere (scale tags). */
   "scaling-check": scalingCheckCommand,
   "scaling-apply": scalingApplyCommand,
+  "check-up-apply": checkUpApplyCommand,
   /* A recipe's code-read tags read again, as a diff (65b). */
   retag: retagCommand,
   /* Stored tags as term slugs, a record for every tag in use (slug refs). */
@@ -240,6 +242,8 @@ const USAGE = `Usage: pnpm recipes <command> [options]
          [--out patch.json] [--verbose]
   scaling-check [--slug s …]
   scaling-apply <corrections.json> [--apply] [--slug s …]
+  check-up-apply <check-up.json> [--apply] [--skip-guesses]
+                 [--only yield,times,tags,video] [--slug s …]
   retag <slug…> | --all [--only vegetarian,quick,…] [--apply [--remove]]
   migrate-slugs [--apply (--notify | --editor-stopped)]
   grams <slug> [--paste file] [--model] [--with auto|local|claude] [--dry-run]
@@ -616,6 +620,10 @@ same tags in the ingredients, the yield and the steps: \`revise <slug> "Fix whic
 tags read wrong (a scaled size, an unscaled yield) and writes nothing.
 \`scaling-apply <file>\` stores a reviewed list of corrections: a dry run
 unless --apply, each line changed only while it still reads as reviewed.
+\`check-up-apply <file>\` does the same for a reviewed list of missing
+servings, times and tags: a gap is filled only while it is still empty, a
+stored value corrected only while it still says what was reviewed, and a
+link to a site's raw video file becomes "the page has a video".
 
 Tags read again: \`retag <slug…>\` (or --all) reads a recipe's code-read
 tags against its current name, lines and times — vegetarian (a line's

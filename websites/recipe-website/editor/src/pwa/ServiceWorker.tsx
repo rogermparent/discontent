@@ -26,6 +26,14 @@ import {
   workerBuild,
 } from "./serviceWorkerRules";
 
+/** 71a: after a load, once the page has its own documents. */
+const KEEP_SEARCH_AFTER_MS = 4_000;
+
+/** 71a: ask the worker for what an offline search still lacks. */
+function keepSearch(): void {
+  navigator.serviceWorker?.controller?.postMessage({ type: "keep-search" });
+}
+
 /** How often an open app looks for a new build. */
 const CHECK_EVERY_MS = 30 * 60_000;
 
@@ -74,6 +82,9 @@ function keptAtLabel(at: number): string {
  *   the next load purges again. Each load also tells the worker when the
  *   session ends: a copy is never served past it.
  * - A soft navigation to a kept page asks the worker to keep it ("keep").
+ * - A few seconds after a load, and when the app comes back into view, it
+ *   asks the worker to keep what `/search` and ⌘K need offline
+ *   ("keep-search", 71a).
  * - A page that is a kept copy (served offline) says so: "Saved copy from
  *   <time>".
  */
@@ -93,7 +104,9 @@ export function ServiceWorker({
   const [keptAt, setKeptAt] = useState<number | undefined>(undefined);
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? "";
-  const address = search ? `${pathname}?${search}` : pathname;
+  /* 71a: `/search`'s `?q=` follows the typing: the page is the same one. */
+  const address =
+    search && pathname !== "/search" ? `${pathname}?${search}` : pathname;
   const firstAddress = useRef(true);
   const marker = sessionMarker(session?.key);
   const sessionKey = session?.key ?? null;
@@ -147,6 +160,28 @@ export function ServiceWorker({
     });
     return () => {
       cancelled = true;
+    };
+  }, [marker, until]);
+
+  /* 71a: search works offline. Only signed in: a guest keeps nothing. */
+  useEffect(() => {
+    if (until === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(keepSearch, KEEP_SEARCH_AFTER_MS);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") soon();
+    };
+    soon();
+    const container = navigator.serviceWorker;
+    container?.addEventListener("controllerchange", soon);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(timer);
+      container?.removeEventListener("controllerchange", soon);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [marker, until]);
 

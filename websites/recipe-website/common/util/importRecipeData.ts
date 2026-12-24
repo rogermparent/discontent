@@ -278,10 +278,16 @@ function videoCandidates(value: unknown, base: string, out: string[]) {
  * API) is never stored: it hotlinks the source's own video. It used to be
  * `contentUrl || embedUrl || url`, which kept 41 such links by 2026-11-29.
  */
-function getVideoUrl(input: unknown, base: string): string | undefined {
+function getVideoUrl(
+  input: unknown,
+  base: string,
+): Pick<ImportedRecipe, "videoImportUrl" | "pageVideo"> {
   const candidates: string[] = [];
   videoCandidates(input, base, candidates);
-  return candidates.find(isEmbeddableVideoUrl);
+  const embed = candidates.find(isEmbeddableVideoUrl);
+  if (embed) return { videoImportUrl: embed };
+  /* 71b: one we don't store: the recipe still says the page has it. */
+  return candidates.length > 0 ? { pageVideo: true } : {};
 }
 
 /* `isVideoUrl` lives in `./videoUrl` (36d), small enough for the browser. */
@@ -543,7 +549,7 @@ export function mapRecipePage(
   /* 58c: the page's own nutrition label, per serving, checked. */
   const nutrition = pageNutritionOf(recipeObject.nutrition, now);
 
-  const videoURL = video ? getVideoUrl(video, url) : undefined;
+  const pageVideo = video ? getVideoUrl(video, url) : {};
 
   const newDescription =
     typeof description === "string" && description
@@ -554,7 +560,8 @@ export function mapRecipePage(
     name: typeof name === "string" ? decodeText(name) : seoName(meta),
     imageImportUrl: bestImage,
     images: topImages,
-    videoImportUrl: videoURL,
+    videoImportUrl: pageVideo.videoImportUrl,
+    ...(pageVideo.pageVideo ? { pageVideo: true as const } : {}),
     description: newDescription,
     source: buildSource(
       url,

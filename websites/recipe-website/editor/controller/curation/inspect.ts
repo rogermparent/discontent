@@ -253,6 +253,7 @@ export function toDraft(imported: Partial<ImportedRecipe>): RecipeDraft {
   }
   if (imported.imageImportUrl) draft.imageImportUrl = imported.imageImportUrl;
   if (imported.videoImportUrl) draft.videoImportUrl = imported.videoImportUrl;
+  else if (imported.pageVideo) draft.pageVideo = true;
   return draft;
 }
 
