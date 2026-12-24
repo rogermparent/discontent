@@ -2,17 +2,28 @@ import { groupMovedOrNotFound } from "../../formerSlugRedirect";
 import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups";
 import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import GroupDetailPage from "recipe-website-common/components/GroupDetailPage";
+import type { ResolvedGroupItem } from "recipe-website-common/components/GroupDetailPage";
 import type {
+  PlanCooked,
   PlanEditor,
   PlanShoppingSummary,
 } from "recipe-website-common/components/GroupDetailPage/types";
 import { secondaryInventory } from "recipe-website-common/controller/secondaryInventory";
 import { buildShoppingView } from "recipe-website-common/util/shoppingView";
 import { planDocket } from "recipe-website-common/util/planSheet";
+import {
+  cookedBefore,
+  loggedTicks,
+} from "recipe-website-common/util/cookedEntry";
 import type {
+  Group,
   GroupItem,
   GroupItemRef,
 } from "recipe-website-common/controller/types";
+import {
+  tickPlanRow,
+  untickPlanRow,
+} from "recipe-editor/controller/actions/cooked";
 import {
   addPlanItem,
   deleteGroup,
@@ -25,6 +36,7 @@ import {
   updateShoppingList,
 } from "recipe-editor/controller/actions/shopping";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
+import { readCookedLog } from "recipe-editor/controller/curation/cooked";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import {
   createShoppingList,
@@ -114,6 +126,46 @@ async function shoppingSummary(
   }
 }
 
+/**
+ * The cooked log on this plan (72a): each dish's last time and note, and the
+ * rows ticked. One read of the log per page. A log that can't be read leaves
+ * the plan with this browser's ticks, as a guest's.
+ */
+async function planCooked(
+  email: string,
+  slug: string,
+  group: Group,
+  items: readonly ResolvedGroupItem[],
+): Promise<PlanCooked | undefined> {
+  const formerSlugs = group.formerSlugs ?? [];
+  const log = await readCookedLog(curationContextFor(email)).catch(
+    () => undefined,
+  );
+  if (!log) return undefined;
+  return {
+    before: cookedBefore(
+      log,
+      items.flatMap(({ item }) => item.recipe ?? []),
+    ),
+    ticks: loggedTicks(log, [
+      { slug, formerSlugs },
+      ...items.flatMap(({ item, group: child }) =>
+        item.group && child
+          ? [{ slug: item.group, formerSlugs: child.formerSlugs }]
+          : [],
+      ),
+    ]),
+    tick: async (tick, date) => {
+      "use server";
+      return tickPlanRow(slug, tick, date);
+    },
+    untick: async (row) => {
+      "use server";
+      return untickPlanRow(slug, formerSlugs, row);
+    },
+  };
+}
+
 export default async function GroupPage({
   params,
   searchParams,
@@ -156,9 +208,12 @@ export default async function GroupPage({
     );
     /* 50d: the list made from this plan, newest first. */
     const planList = lists?.find((list) => list.plan === slug);
-    const [shopping, saved] = await Promise.all([
+    const [shopping, saved, cooked] = await Promise.all([
       shoppingSummary(email, slug, planList, lists),
       readInventory(curationContextFor(email)).catch(() => ({ items: [] })),
+      group.kind === "meal-plan"
+        ? planCooked(email, slug, group, items)
+        : undefined,
     ]);
     /* Take it off the list the summary is about. */
     const summaryList = shopping?.list?.id ?? planList?.id ?? "main";
@@ -188,6 +243,7 @@ export default async function GroupPage({
           ? { error: result.error }
           : { ok: true as const };
       },
+      ...(cooked ? { cooked } : {}),
       ...(lists ? { lists } : {}),
       createList: createSavedShoppingList,
       ...(planList ? { planList } : {}),

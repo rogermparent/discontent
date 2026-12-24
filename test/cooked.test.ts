@@ -26,6 +26,8 @@ import {
   readCooked,
   readCookedLog,
   removeCooked,
+  tickCooked,
+  untickCooked,
   updateCooked,
 } from "../websites/recipe-website/editor/controller/curation/cooked";
 import {
@@ -35,9 +37,11 @@ import {
 } from "../websites/recipe-website/editor/controller/curation/recipes";
 import { changesOnlyUnindexed } from "../websites/recipe-website/editor/controller/curation/unindexed";
 import {
+  cookedBefore,
   cookedSummary,
   isCookedDay,
   localDay,
+  loggedTicks,
 } from "recipe-website-common/util/cookedEntry";
 import { revalidatedPaths, resetRevalidatedPaths } from "./stub_cache";
 
@@ -55,7 +59,7 @@ vi.mock("recipe-editor/controller/apiContext", () => ({
     author: { name: email, email },
   }),
 }));
-const { changeCooked, forgetCooked, logCooked } =
+const { changeCooked, forgetCooked, logCooked, tickPlanRow, untickPlanRow } =
   await import("../websites/recipe-website/editor/controller/actions/cooked");
 
 const head = async () => (await git.revparse(["HEAD"])).trim();
@@ -222,6 +226,113 @@ describe("the cooked log", () => {
   });
 });
 
+describe("a plan's ticks", () => {
+  const tick = {
+    recipe: "pie",
+    plan: "week-1",
+    row: "recipe:pie",
+    date: "2026-12-10",
+  };
+
+  it("ticks a row as one entry, once", async () => {
+    const entry = await tickCooked(ctx, tick);
+    expect(entry).toMatchObject({ ...tick, name: "Pie" });
+    const commits = (await subjects()).length;
+    /* The other phone's tick, a day later, is the same tick. */
+    expect(await tickCooked(ctx, { ...tick, date: "2026-12-11" })).toEqual(
+      entry,
+    );
+    expect(await subjects()).toHaveLength(commits);
+    expect(await readCookedLog(ctx)).toEqual([entry]);
+    expect((await git.status()).isClean()).toBe(true);
+  });
+
+  it("is one cooking with the day's Made it, whichever came first", async () => {
+    const made = await addCooked(ctx, {
+      recipe: "pie",
+      date: "2026-12-10",
+      note: "Less salt",
+    });
+    expect(await tickCooked(ctx, tick)).toEqual({
+      ...made,
+      plan: "week-1",
+      row: "recipe:pie",
+    });
+
+    const other = await tickCooked(ctx, {
+      ...tick,
+      date: "2026-12-12",
+      plan: "week-2",
+    });
+    expect(
+      await addCooked(ctx, { recipe: "pie", date: "2026-12-12", note: "Hot" }),
+    ).toEqual({ ...other, note: "Hot" });
+    expect(await readCookedLog(ctx)).toHaveLength(2);
+    /* A second one the same day, with words of its own, is a second one. */
+    await addCooked(ctx, { recipe: "pie", date: "2026-12-12", note: "Again" });
+    expect(await readCookedLog(ctx)).toHaveLength(3);
+  });
+
+  it("takes a mistaken tick out, and keeps the cook's words", async () => {
+    await tickCooked(ctx, tick);
+    expect(
+      await untickCooked(ctx, { plans: ["week-1"], row: "recipe:pie" }),
+    ).toEqual({ removed: 1, kept: 0 });
+    expect(await readCookedLog(ctx)).toEqual([]);
+
+    await tickCooked(ctx, tick);
+    await addCooked(ctx, { recipe: "pie", date: tick.date, note: "Hot" });
+    expect(
+      await untickCooked(ctx, { plans: ["week-1"], row: "recipe:pie" }),
+    ).toEqual({ removed: 0, kept: 1 });
+    const [kept] = await readCookedLog(ctx);
+    expect(kept).toMatchObject({ recipe: "pie", note: "Hot" });
+    expect(kept).not.toHaveProperty("plan");
+    expect(kept).not.toHaveProperty("row");
+  });
+
+  it("starts a renamed plan over in one commit, the log kept", async () => {
+    await createRecipe(ctx, { name: "Soup" });
+    await tickCooked(ctx, { ...tick, plan: "old-week" });
+    await tickCooked(ctx, { ...tick, recipe: "soup", row: "recipe:soup" });
+    await tickCooked(ctx, { ...tick, plan: "week-2" });
+    const commits = (await subjects()).length;
+    expect(await untickCooked(ctx, { plans: ["week-1", "old-week"] })).toEqual({
+      removed: 0,
+      kept: 2,
+    });
+    expect(await subjects()).toHaveLength(commits + 1);
+    expect((await git.status()).isClean()).toBe(true);
+    const log = await readCookedLog(ctx);
+    expect(log).toHaveLength(3);
+    expect(log.flatMap(({ plan }) => plan ?? [])).toEqual(["week-2"]);
+    /* Nothing left to start over: nothing committed. */
+    await untickCooked(ctx, { plans: ["week-1"] });
+    expect(await subjects()).toHaveLength(commits + 1);
+  });
+
+  it("follows a recipe's rename, its row's key too", async () => {
+    await tickCooked(ctx, { ...tick, row: "recipe:pie~crust:oat#1" });
+    await tickCooked(ctx, { ...tick, row: "cook:c1" });
+    await updateRecipe(ctx, "pie", { slug: "custard-pie" });
+    const rows = (await readCookedLog(ctx)).map(({ recipe, row }) => [
+      recipe,
+      row,
+    ]);
+    expect(rows.sort()).toEqual([
+      ["custard-pie", "cook:c1"],
+      ["custard-pie", "recipe:custard-pie~crust:oat#1"],
+    ]);
+  });
+
+  it("refuses a recipe that is gone and an unreadable tick", async () => {
+    await expect(
+      tickCooked(ctx, { ...tick, recipe: "gone" }),
+    ).rejects.toMatchObject({ code: "unknown_recipe" });
+    await expect(tickCooked(ctx, { ...tick, row: "" })).rejects.toThrow();
+  });
+});
+
 describe("the recipe page's actions", () => {
   beforeEach(() => resetRevalidatedPaths());
 
@@ -233,6 +344,12 @@ describe("the recipe page's actions", () => {
       await logCooked("pie", fields),
       await changeCooked("pie", "01kd0000000000000000000000", fields),
       await forgetCooked("pie", "01kd0000000000000000000000"),
+      await tickPlanRow(
+        "week-1",
+        { recipe: "pie", row: "recipe:pie" },
+        "2026-12-10",
+      ),
+      await untickPlanRow("week-1", []),
     ]) {
       expect(answer).toEqual({ error: "Sign in to log what you made." });
     }
@@ -250,6 +367,23 @@ describe("the recipe page's actions", () => {
     expect(await logCooked("pie", { date: "2999-01-01", note: "" })).toEqual({
       error: "The date is in the future",
     });
+  });
+
+  it("ticks a plan's row and takes it back, refreshing the plan", async () => {
+    signedIn = "cook@test.local";
+    const row = { recipe: "pie", row: "recipe:pie" };
+    expect(await tickPlanRow("week-1", row, "2026-12-10")).toEqual({
+      ok: true,
+    });
+    expect(await readCookedLog(ctx)).toMatchObject([{ plan: "week-1" }]);
+    expect(await untickPlanRow("week-1", ["week-0"], "recipe:pie")).toEqual({
+      ok: true,
+    });
+    expect(await readCookedLog(ctx)).toEqual([]);
+    expect(revalidatedPaths.map(({ path }) => path)).toEqual([
+      "/group/week-1",
+      "/group/week-1",
+    ]);
   });
 });
 
@@ -269,6 +403,37 @@ describe("the words", () => {
     expect(cookedSummary([entry("2026-12-12"), entry("2026-11-01")])).toBe(
       "Made 2 times, last on Dec 12, 2026",
     );
+  });
+
+  it("says when a plan's dishes were last made, with the newest note", () => {
+    const log = [
+      entry("2026-12-12"),
+      { ...entry("2026-12-01"), note: "Less salt" },
+      { ...entry("2026-11-01"), note: "More" },
+      { ...entry("2026-10-01"), recipe: "soup" },
+    ];
+    expect(cookedBefore(log, ["pie", "stew"])).toEqual({
+      pie: { last: "2026-12-12", times: 3, note: "Less salt" },
+    });
+  });
+
+  it("finds a plan's ticks, under its former slugs too", () => {
+    const at = (plan: string, row: string) => ({
+      ...entry("2026-12-12"),
+      plan,
+      row,
+    });
+    expect(
+      loggedTicks(
+        [at("old", "a"), at("week", "b"), at("other", "c"), entry("2026-1-1")],
+        [{ slug: "week", formerSlugs: ["old"] }, { slug: "sub" }],
+      ),
+    ).toEqual({
+      week: [
+        { recipe: "pie", row: "a" },
+        { recipe: "pie", row: "b" },
+      ],
+    });
   });
 
   it("knows a day", () => {

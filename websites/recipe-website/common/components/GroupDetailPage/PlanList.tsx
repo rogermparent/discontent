@@ -36,6 +36,7 @@ import {
 } from "@discontent/component-library/components/ui/select";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { GroupItem, GroupItemRef } from "../../controller/types";
+import type { CookedBefore } from "../../util/planCooked";
 import {
   draftChanges,
   draftItems,
@@ -180,6 +181,29 @@ export function HeadsUp({ row }: { row: PlanRowView }) {
   );
 }
 
+/**
+ * "Next time: less salt" under a dish made before (72a): the newest note
+ * left on it, read while the plan is made, shopped for and cooked.
+ */
+export function NextTime({
+  row,
+  before,
+}: {
+  row: PlanRowView;
+  before?: Record<string, CookedBefore>;
+}) {
+  const note = row.recipe && !row.item.from && before?.[row.recipe.slug]?.note;
+  if (!note) return null;
+  return (
+    <p
+      className="border-l-2 border-primary pl-2 text-sm break-words whitespace-pre-line"
+      data-testid="plan-next-time"
+    >
+      <b className="font-semibold">Next time:</b> {note}
+    </p>
+  );
+}
+
 /** A square crop of the row's picture (server-rendered, 42c1's images). */
 export function Thumb({
   node,
@@ -295,11 +319,13 @@ function RowBody({
   scale,
   expanded,
   onToggle,
+  before,
 }: {
   row: PlanRowView;
   scale?: string;
   expanded?: boolean;
   onToggle?: () => void;
+  before?: Record<string, CookedBefore>;
 }) {
   if (row.missing) {
     return (
@@ -379,6 +405,7 @@ function RowBody({
         </p>
       )}
       <HeadsUp row={row} />
+      <NextTime row={row} before={before} />
       {row.item.note && (
         <p className="text-sm text-muted-foreground">{row.item.note}</p>
       )}
@@ -964,6 +991,7 @@ export function PlanList({
                       <RowBody
                         row={row}
                         scale={scale}
+                        before={editor?.cooked?.before}
                         expanded={isOpen}
                         onToggle={row.group ? () => toggle(index) : undefined}
                       />

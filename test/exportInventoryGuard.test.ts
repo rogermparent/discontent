@@ -136,6 +136,10 @@ describe("the export never carries the saved inventory (U6)", () => {
     const page = "export/src/app/(recipes)/recipe/[slug]/page.tsx";
     expect(files.map(rel)).toContain(page);
     expect(code(join(site, page))).not.toMatch(/cookedLog|afterCooking/);
+    /* 72a: the plan page takes it only with the editor's writes. */
+    const plan = "export/src/app/(recipes)/group/[slug]/page.tsx";
+    expect(files.map(rel)).toContain(plan);
+    expect(code(join(site, plan))).not.toMatch(/editor=|cooked/i);
   });
 
   it("does not depend on the editor package", () => {

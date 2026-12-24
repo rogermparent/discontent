@@ -2,13 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { curationContextFor } from "../apiContext";
-import { addCooked, removeCooked, updateCooked } from "../curation/cooked";
+import {
+  addCooked,
+  removeCooked,
+  tickCooked,
+  untickCooked,
+  updateCooked,
+} from "../curation/cooked";
 import type { CurationContext } from "../curation/context";
 import { toErrorObject } from "../curation/errors";
 import { authenticateUser } from "./shared";
 
 /**
- * The recipe page's "Made it" (71f). Each write is one commit authored by
+ * The recipe page's "Made it" (71f) and a plan's ticks (72a). Each write is one commit authored by
  * whoever is signed in. The answer says only whether it was saved: the page
  * reads the log per request, and `revalidatePath` sends it back, re-rendered,
  * with the action's own response.
@@ -16,7 +22,8 @@ import { authenticateUser } from "./shared";
 export type CookedResult = { ok: true } | { error: string };
 
 async function cookedWrite(
-  recipe: string,
+  /** The page the log is read on. */
+  page: string,
   run: (ctx: CurationContext) => Promise<unknown>,
 ): Promise<CookedResult> {
   const email = await authenticateUser();
@@ -36,7 +43,7 @@ async function cookedWrite(
     }
     return { error: issues?.[0]?.message ?? message };
   }
-  revalidatePath(`/recipe/${recipe}`);
+  revalidatePath(page);
   return { ok: true };
 }
 
@@ -50,7 +57,9 @@ export async function logCooked(
   recipe: string,
   { date, note }: CookedFields,
 ): Promise<CookedResult> {
-  return cookedWrite(recipe, (ctx) => addCooked(ctx, { recipe, date, note }));
+  return cookedWrite(`/recipe/${recipe}`, (ctx) =>
+    addCooked(ctx, { recipe, date, note }),
+  );
 }
 
 export async function changeCooked(
@@ -58,12 +67,39 @@ export async function changeCooked(
   id: string,
   { date, note }: CookedFields,
 ): Promise<CookedResult> {
-  return cookedWrite(recipe, (ctx) => updateCooked(ctx, id, { date, note }));
+  return cookedWrite(`/recipe/${recipe}`, (ctx) =>
+    updateCooked(ctx, id, { date, note }),
+  );
 }
 
 export async function forgetCooked(
   recipe: string,
   id: string,
 ): Promise<CookedResult> {
-  return cookedWrite(recipe, (ctx) => removeCooked(ctx, id));
+  return cookedWrite(`/recipe/${recipe}`, (ctx) => removeCooked(ctx, id));
+}
+
+/** A plan's row ticked made: the log's entry is the tick (72a). */
+export async function tickPlanRow(
+  plan: string,
+  { recipe, row }: { recipe: string; row: string },
+  date: string,
+): Promise<CookedResult> {
+  return cookedWrite(`/group/${plan}`, (ctx) =>
+    tickCooked(ctx, { recipe, plan, row, date }),
+  );
+}
+
+/** One of a plan's ticks taken back, or all of them ("Start over"). */
+export async function untickPlanRow(
+  plan: string,
+  formerSlugs: readonly string[],
+  row?: string,
+): Promise<CookedResult> {
+  return cookedWrite(`/group/${plan}`, (ctx) =>
+    untickCooked(ctx, {
+      plans: [plan, ...formerSlugs],
+      ...(row === undefined ? {} : { row }),
+    }),
+  );
 }
