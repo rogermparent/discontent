@@ -33,6 +33,7 @@ import type { JobMeta } from "../websites/recipe-website/editor/controller/jobs/
 import { summarizeJob } from "../websites/recipe-website/editor/controller/jobs/views";
 import { labelForPath } from "../websites/recipe-website/editor/controller/curation/git";
 import {
+  commitPhoto,
   commitTitle,
   contentNames,
   namedLabelForPath,
@@ -301,6 +302,39 @@ describe("the git page's words (rows 9, 10)", () => {
     expect(
       await title("Update shopping list: +The Best Pumpkin Bars (20 items)"),
     ).toBe("Update shopping list: +The Best Pumpkin Bars (20 items)");
+  });
+
+  it("finds the photo of the recipe a commit is about, and no other's (71h)", async () => {
+    await outputJson(join(dir, "recipes/data/naan/recipe.json"), {
+      name: "Naan",
+      image: "naan.jpg",
+    });
+    await outputJson(join(dir, "recipes/data/dosa/recipe.json"), {
+      name: "Dosa",
+    });
+    await outputJson(join(dir, "groups/data/week-one/group.json"), {
+      name: "Week One",
+      image: "week.jpg",
+    });
+    const names = contentNames(dir);
+    const photo = (message: string) => commitPhoto(message, names);
+    const naan = { slug: "naan", image: "naan.jpg" };
+    expect(await photo("Create recipe: naan")).toEqual(naan);
+    expect(await photo("Update recipe image: naan")).toEqual(naan);
+    expect(
+      await photo("Add new featured recipe: 01m676tr9jpw4w5naadh9dp98h"),
+    ).toEqual(naan);
+    /* A feature of a tag, a plan, a tag, no photo, gone, not a record. */
+    for (const message of [
+      "Add new featured recipe: 01m5p8nw8kbf1p11fx6jgy7xte",
+      "Update group: week-one",
+      "Assign term: punch (+8 recipes)",
+      "Update recipe: dosa",
+      "Delete recipe: gone",
+      "Merge remote-tracking branch 'x/y'",
+    ]) {
+      expect(await photo(message), message).toBeUndefined();
+    }
   });
 
   it("labels every kind of content path, named where it can be", async () => {
