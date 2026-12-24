@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { rename } from "node:fs/promises";
 import { join, parse, posix } from "path";
-import { ensureDir, move, remove, stat } from "fs-extra";
+import { ensureDir, remove, stat } from "fs-extra";
 import sharp from "sharp";
 
 /** What every chat app and social site crops a link's picture to. */
@@ -60,7 +61,7 @@ export async function getShareImage({
         .flatten({ background: "#ffffff" })
         .jpeg({ quality: 80, progressive: true })
         .toFile(partial);
-      await move(partial, path, { overwrite: true });
+      await rename(partial, path);
     } catch (error) {
       await remove(partial);
       throw error;
