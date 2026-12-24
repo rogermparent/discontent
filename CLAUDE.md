@@ -750,6 +750,12 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
   see) and `/drinks/round`, several drinks made at once.
+- `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
+  main dish: which recipes it can offer, where each reason comes from (plans,
+  cuisine, a shared ingredient, a free oven), and why it asks no model.
+- `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
+  the public site, offered only once that site has the recipe and never the
+  editor's own address, or the whole recipe as text at the amounts on screen.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
@@ -768,12 +774,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
-- `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
-  main dish: which recipes it can offer, where each reason comes from (plans,
-  cuisine, a shared ingredient, a free oven), and why it asks no model.
-- `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
-  the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
