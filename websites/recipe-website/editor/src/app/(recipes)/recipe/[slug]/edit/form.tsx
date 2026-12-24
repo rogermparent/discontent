@@ -37,6 +37,28 @@ import {
 import { BASE_VERSION_FIELD } from "@discontent/cms/forms/formState";
 import { ChangedSinceOpened } from "recipe-website-common/components/Form/ChangedSinceOpened";
 import {
+  keptPictures,
+  marksStillHeld,
+  sameRecipeForm,
+  valuesAsRecipe,
+  type RecipeDraft,
+} from "recipe-website-common/components/Form/recipeDraft";
+import {
+  DraftBar,
+  DraftKept,
+  draftTime,
+} from "recipe-website-common/components/Form/DraftBar";
+import {
+  DraftPartsProvider,
+  useDraftParts,
+} from "recipe-website-common/components/Form/draftParts";
+import {
+  savesDraft,
+  type DraftOf,
+  type DraftReading,
+} from "recipe-website-common/state/draftKeeper";
+import { useDraft, useDraftKeeper } from "recipe-website-common/state/useDraft";
+import {
   changedPictures,
   RECIPE_MERGE_FIELDS,
 } from "recipe-website-common/components/Form/recipeMerge";
@@ -128,6 +150,8 @@ interface AppliedFill {
 interface FormReading {
   values: RecipeFormValues;
   pictures: PictureInputs;
+  /** What it was filled with: a mark goes once a field says something else. */
+  left?: RecipeFormValues;
 }
 
 /**
@@ -148,6 +172,7 @@ function ValuesProbe({
       return {
         values: form.state.values,
         pictures: element ? readPictureInputs(element) : {},
+        left: form.options.defaultValues,
       };
     };
   }, [form, readRef]);
@@ -188,10 +213,13 @@ interface Opened {
 function RecipeChanged({
   opened,
   now,
+  since,
   onMerge,
 }: {
   opened: Opened;
   now: Opened;
+  /** The time of the draft it changed since; none, since it was opened. */
+  since?: number;
   onMerge(values: RecipeFormValues, kept: "both" | MergeSide): void;
 }) {
   const form = useRecipeForm();
@@ -200,6 +228,11 @@ function RecipeChanged({
   return (
     <ChangedSinceOpened
       noun="recipe"
+      since={
+        since === undefined
+          ? undefined
+          : `since your unsaved changes from ${draftTime(since)}`
+      }
       fields={RECIPE_MERGE_FIELDS}
       base={recipeToFormValues(opened.recipe, opened.slug)}
       mine={mine}
@@ -216,29 +249,6 @@ function RecipeChanged({
       onMerge={onMerge}
     />
   );
-}
-
-/** The form's values as a recipe, over the stored one (its picture, video…). */
-function valuesAsRecipe(
-  stored: Partial<ImportedRecipe>,
-  values: RecipeFormValues | undefined,
-): Partial<ImportedRecipe> {
-  if (!values) return stored;
-  const { drink, source, ...rest } = values;
-  const hasDrink = Object.values(drink).some((part) => part.trim());
-  const hasSource = Object.values(source).some((part) => part.trim());
-  return {
-    ...stored,
-    ...Object.fromEntries(
-      Object.entries(rest).filter(([, value]) => value !== undefined),
-    ),
-    drink: hasDrink
-      ? (Object.fromEntries(
-          Object.entries(drink).filter(([, part]) => part.trim()),
-        ) as Recipe["drink"])
-      : undefined,
-    source: hasSource ? source : undefined,
-  };
 }
 
 /**
@@ -320,6 +330,12 @@ export default function EditRecipeForm({
     version: openedVersion,
   });
   const { recipe, slug, version } = opened;
+  /* The newest version this page knows: what discarding a draft goes back to. */
+  const [newest, setNewest] = useState<Opened>(opened);
+  /* 70d: a restored draft made over an older version than the newest. */
+  const [outdated, setOutdated] = useState<{ at: number }>();
+  const keeper = useDraftKeeper<RecipeDraft>();
+  const parts = useDraftParts(keeper.touch);
   /* The page made this for the picture it loaded; another has none here. */
   const defaultImage =
     recipe.image === openedRecipe.image && slug === openedSlug
@@ -370,7 +386,7 @@ export default function EditRecipeForm({
   const { date } = recipe;
   const initialState = { message: "", errors: {} } as RecipeFormState;
   const [state, dispatch] = useActionState(
-    saveRecipe.bind(null, date, slug),
+    savesDraft(saveRecipe.bind(null, date, slug), keeper.finish),
     initialState,
   );
   /* One state for every save: a refused Overwrite is said like any other. */
@@ -402,7 +418,7 @@ export default function EditRecipeForm({
   const shown = passed ? initialState : state;
   /* The recipe changed, or went, since the form was opened: nothing saved. */
   const changed = shown.changed;
-  const now = useMemo<Opened | undefined>(
+  const refused = useMemo<Opened | undefined>(
     () =>
       changed && {
         recipe: changed.record as Recipe,
@@ -411,6 +427,7 @@ export default function EditRecipeForm({
       },
     [changed],
   );
+  const now = refused ?? (outdated ? newest : undefined);
   const [mergedNote, setMergedNote] = useState<string>();
   /* Each such refusal mounts the form afresh, a second one like the first:
    * React resets a form its action answered, and a picked file with it. */
@@ -692,6 +709,8 @@ export default function EditRecipeForm({
           : pictureCarry(inputs, pictureTouched(inputs, recipe));
       remounts.current += 1;
       setOpened(now);
+      setNewest(now);
+      setOutdated(undefined);
       setApplied({
         key: `merge-${remounts.current}`,
         recipe: valuesAsRecipe(now.recipe, values),
@@ -711,6 +730,76 @@ export default function EditRecipeForm({
     [now, recipe],
   );
 
+  /* 70d: what a draft keeps of the form, and the form filled from one. */
+  const readDraft = (): DraftReading<RecipeDraft> | undefined => {
+    const reading = readForm.current?.();
+    if (!reading) return undefined;
+    const { values } = reading;
+    const inputs = pictureCarry(
+      reading.pictures,
+      pictureTouched(reading.pictures, recipe),
+    );
+    const { pictures, files } = keptPictures(inputs);
+    const marks = marksStillHeld(fill?.marks, reading.left, values);
+    const kept = parts.read();
+    return {
+      held: {
+        recipe: valuesAsRecipe(effectiveRecipe, values),
+        slug: values.slug,
+        base: { recipe, slug },
+        ...(marks ? { marks } : {}),
+        ...(pictures ? { pictures } : {}),
+        ...(Object.keys(kept).length > 0 ? { parts: kept } : {}),
+      },
+      title: values.name,
+      over: version,
+      files,
+      pristine:
+        !fill?.marks.filled.some(
+          (field) => field === "image" || field === "video",
+        ) && sameRecipeForm(baseline, values, inputs),
+    };
+  };
+  const restoreDraft = (found: DraftOf<RecipeDraft> | null) => {
+    remounts.current += 1;
+    setPassedState(stateNow.current);
+    setMergedNote(undefined);
+    const { recipe: kept, base, marks, pictures } = found?.held ?? {};
+    /* A refused save has just said what the recipe is now. */
+    const latest = refused ?? newest;
+    setNewest(latest);
+    const current = !found || !base || found.over === latest.version;
+    setOpened(current ? latest : { ...base, version: found.over ?? "unknown" });
+    setOutdated(current ? undefined : { at: found.at });
+    setApplied(
+      found && kept
+        ? {
+            key: `draft-${remounts.current}`,
+            recipe: { ...kept, slug: found.held.slug },
+            marks: marks ?? { filled: [], estimated: [] },
+            extraChanges:
+              (marks?.filled.includes("image") ? 1 : 0) +
+              (marks?.filled.includes("video") ? 1 : 0) +
+              (pictures ? 1 : 0),
+            ...(pictures ? { pictures } : {}),
+          }
+        : null,
+    );
+    setUndoKey(`undo-${remounts.current}`);
+    parts.restore(found?.held.parts ?? {});
+  };
+  const drafts = useDraft(
+    keeper,
+    {
+      item: `recipe/${openedSlug}`,
+      also: openedRecipe.formerSlugs?.map((former) => `recipe/${former}`),
+      auto: true,
+      read: readDraft,
+      restore: restoreDraft,
+    },
+    fill,
+  );
+
   /* 62n: "Add groups from the source" — a source page (not a video), and a
    * list still flat. */
   const groupsSource =
@@ -725,158 +814,164 @@ export default function EditRecipeForm({
   return (
     /* 62n: the groups mark outlives the shell's remounts (a fill, a request);
      * 65i's ready mark too. */
-    <FormMarksProvider>
-      <RecipeFormFrame
-        eyebrow={
-          <>
-            Editing recipe<span className="sr-only">:</span>
-          </>
-        }
-        title={recipe.name}
-      >
-        <EditWithAi
-          slug={slug}
-          models={editModels ?? {}}
-          usesAsk={usesAsk}
-          marks={fill?.marks}
-          readValues={() => {
-            const reading = readForm.current?.();
-            return reading ? editValuesOf(reading.values) : undefined;
-          }}
-          onEdit={onEdit}
-          onUses={onUses}
-          onAccept={onAcceptEdit}
-          onUndo={onUndoEdit}
-          fill={
-            fillSource
-              ? (active) => (
-                  <FillFromSource
-                    slug={slug}
-                    sourceUrl={fillSource}
-                    stored={recipe}
-                    llmModel={llmModel}
-                    usesModel={usesModel}
-                    initialJob={initialFillJob}
-                    applied={fill?.marks}
-                    onApply={onApply}
-                    onUndo={onUndo}
-                    quiet={!active.fill}
-                    busy={active.busy}
-                    onStart={active.startedFill}
-                    onRunning={active.fillRunning}
-                    nested={active.nested}
-                  />
-                )
-              : undefined
+    <DraftPartsProvider parts={parts}>
+      <FormMarksProvider>
+        <RecipeFormFrame
+          eyebrow={
+            <>
+              Editing recipe<span className="sr-only">:</span>
+            </>
           }
-        />
-        {groupsSource ? (
-          <AddGroups
-            sourceUrl={groupsSource}
-            model="the model set for other AI tasks"
-          />
-        ) : null}
-        {/* 65i: groups, step uses and times for the cook view, in one job. */}
-        <ReadyToCook />
-        <ModelChoicesProvider value={modelChoices}>
-          <GramsProvider value={gramsSurface}>
-            {/* 51f review finding 2: the gram marks outlive the shell's
-            remounts (a fill, Edit with AI, an Undo of either). */}
-            <GramMarksProvider>
-              {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
-              <NutritionProvider surface={nutritionSurface}>
-                <RecipeFormShell
-                  key={
-                    now
-                      ? `changed-${refusals.count}`
-                      : failed
-                        ? failed.message
-                        : (fill?.key ?? undoKey)
-                  }
-                  action={dispatch}
-                  recipe={effectiveRecipe}
-                  slug={effectiveSlug}
-                  tagPicker={tagPicker}
-                  className="flex w-full flex-col gap-7"
-                >
-                  <ValuesProbe readRef={readForm} />
-                  <input
-                    type="hidden"
-                    name={BASE_VERSION_FIELD}
-                    value={version}
-                  />
-                  {now ? (
-                    <RecipeChanged
-                      key={now.version}
-                      opened={opened}
-                      now={now}
-                      onMerge={onMerge}
+          title={recipe.name}
+        >
+          <DraftBar keeper={keeper} view={drafts} noun="recipe" />
+          <EditWithAi
+            slug={slug}
+            models={editModels ?? {}}
+            usesAsk={usesAsk}
+            marks={fill?.marks}
+            readValues={() => {
+              const reading = readForm.current?.();
+              return reading ? editValuesOf(reading.values) : undefined;
+            }}
+            onEdit={onEdit}
+            onUses={onUses}
+            onAccept={onAcceptEdit}
+            onUndo={onUndoEdit}
+            fill={
+              fillSource
+                ? (active) => (
+                    <FillFromSource
+                      slug={slug}
+                      sourceUrl={fillSource}
+                      stored={recipe}
+                      llmModel={llmModel}
+                      usesModel={usesModel}
+                      initialJob={initialFillJob}
+                      applied={fill?.marks}
+                      onApply={onApply}
+                      onUndo={onUndo}
+                      quiet={!active.fill}
+                      busy={active.busy}
+                      onStart={active.startedFill}
+                      onRunning={active.fillRunning}
+                      nested={active.nested}
                     />
-                  ) : null}
-                  <GroupsFormBridge />
-                  <ReadyFormBridge />
-                  <UpdateRecipeFields
-                    recipe={effectiveRecipe}
-                    slug={effectiveSlug}
-                    storedSlug={slug}
-                    state={withSlugConflict(shown)}
-                    defaultImage={defaultImage}
-                    fill={fill?.marks}
-                    pictures={now ? sentPictures : fill?.pictures}
-                  />
-                  {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
-                  <RecipeFormRail
-                    mode="edit"
-                    eyebrow="Editing"
-                    picture={
-                      (now ? sentPictures : fill?.pictures)
-                        ? "new"
-                        : fill?.recipe.imageImportUrl &&
-                            fill.marks.filled.includes("image")
-                          ? "page"
-                          : defaultImage
-                            ? "saved"
-                            : "none"
-                    }
-                    errors={withSlugConflict(shown).errors}
-                    saveLabel="Save"
-                    cancelHref={`/recipe/${slug}`}
-                    message={shown.message || undefined}
-                    notice={
-                      mergedNote && !shown.message ? (
-                        <p
-                          className="border-l-2 border-primary pl-2 text-sm"
-                          role="status"
-                          data-testid="recipe-form-merged"
-                        >
-                          {mergedNote}
-                        </p>
-                      ) : undefined
-                    }
-                    overwrite={
-                      shown.slugConflict
-                        ? saveAs("overwrite")
-                        : shown.gone
-                          ? saveAs("new")
-                          : undefined
-                    }
-                    overwriteLabel={
-                      shown.gone
-                        ? "Save as a new recipe"
-                        : shown.formerSlugOf
-                          ? "Take the slug"
-                          : undefined
-                    }
-                    baseline={baseline}
-                    fill={fill?.marks}
-                    extraChanges={fill?.extraChanges}
-                  />
-                </RecipeFormShell>
-              </NutritionProvider>
-            </GramMarksProvider>
-          </GramsProvider>
-        </ModelChoicesProvider>
-      </RecipeFormFrame>
-    </FormMarksProvider>
+                  )
+                : undefined
+            }
+          />
+          {groupsSource ? (
+            <AddGroups
+              sourceUrl={groupsSource}
+              model="the model set for other AI tasks"
+            />
+          ) : null}
+          {/* 65i: groups, step uses and times for the cook view, in one job. */}
+          <ReadyToCook />
+          <ModelChoicesProvider value={modelChoices}>
+            <GramsProvider value={gramsSurface}>
+              {/* 51f review finding 2: the gram marks outlive the shell's
+            remounts (a fill, Edit with AI, an Undo of either). */}
+              <GramMarksProvider>
+                {/* 58b: Add nutrition's marks and kept yield, above the shell too. */}
+                <NutritionProvider surface={nutritionSurface}>
+                  <DraftKept view={drafts}>
+                    <RecipeFormShell
+                      key={
+                        refused
+                          ? `changed-${refusals.count}`
+                          : failed
+                            ? failed.message
+                            : (fill?.key ?? undoKey)
+                      }
+                      action={dispatch}
+                      recipe={effectiveRecipe}
+                      slug={effectiveSlug}
+                      tagPicker={tagPicker}
+                      className="flex w-full flex-col gap-7"
+                    >
+                      <ValuesProbe readRef={readForm} />
+                      <input
+                        type="hidden"
+                        name={BASE_VERSION_FIELD}
+                        value={version}
+                      />
+                      {now ? (
+                        <RecipeChanged
+                          key={now.version}
+                          opened={opened}
+                          now={now}
+                          since={refused ? undefined : outdated?.at}
+                          onMerge={onMerge}
+                        />
+                      ) : null}
+                      <GroupsFormBridge />
+                      <ReadyFormBridge />
+                      <UpdateRecipeFields
+                        recipe={effectiveRecipe}
+                        slug={effectiveSlug}
+                        storedSlug={slug}
+                        state={withSlugConflict(shown)}
+                        defaultImage={defaultImage}
+                        fill={fill?.marks}
+                        pictures={refused ? sentPictures : fill?.pictures}
+                      />
+                      {/* Last: on a phone its save bar ends the form, sticky above the tab bar. */}
+                      <RecipeFormRail
+                        mode="edit"
+                        eyebrow="Editing"
+                        picture={
+                          (refused ? sentPictures : fill?.pictures)
+                            ? "new"
+                            : fill?.recipe.imageImportUrl &&
+                                fill.marks.filled.includes("image")
+                              ? "page"
+                              : defaultImage
+                                ? "saved"
+                                : "none"
+                        }
+                        errors={withSlugConflict(shown).errors}
+                        saveLabel="Save"
+                        cancelHref={`/recipe/${slug}`}
+                        message={shown.message || undefined}
+                        notice={
+                          mergedNote && !shown.message ? (
+                            <p
+                              className="border-l-2 border-primary pl-2 text-sm"
+                              role="status"
+                              data-testid="recipe-form-merged"
+                            >
+                              {mergedNote}
+                            </p>
+                          ) : undefined
+                        }
+                        overwrite={
+                          shown.slugConflict
+                            ? saveAs("overwrite")
+                            : shown.gone
+                              ? saveAs("new")
+                              : undefined
+                        }
+                        overwriteLabel={
+                          shown.gone
+                            ? "Save as a new recipe"
+                            : shown.formerSlugOf
+                              ? "Take the slug"
+                              : undefined
+                        }
+                        baseline={baseline}
+                        fill={fill?.marks}
+                        extraChanges={fill?.extraChanges}
+                      />
+                    </RecipeFormShell>
+                  </DraftKept>
+                </NutritionProvider>
+              </GramMarksProvider>
+            </GramsProvider>
+          </ModelChoicesProvider>
+        </RecipeFormFrame>
+      </FormMarksProvider>
+    </DraftPartsProvider>
   );
 }

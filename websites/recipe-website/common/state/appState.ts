@@ -89,14 +89,17 @@ export function createAppState(storage: Storage | undefined) {
       return null;
     }
   };
-  const writeRaw = (key: string, raw: string | null) => {
+  /** Whether it will outlast the document. */
+  const writeRaw = (key: string, raw: string | null): boolean => {
     try {
       if (!storage) throw new Error("No storage");
       if (raw === null) storage.removeItem(key);
       else storage.setItem(key, raw);
       unsaved.delete(key);
+      return true;
     } catch {
       unsaved.set(key, raw);
+      return false;
     }
   };
   const keys = (): string[] => {
@@ -120,6 +123,9 @@ export function createAppState(storage: Storage | undefined) {
   drop((entry) => !entry || isOver(entry));
 
   const clearPersonal = () => drop((entry) => entry?.personal === true);
+
+  /** Who this document was last told is signed in (`belongTo`). */
+  let present: string | null = null;
 
   return {
     /** The value kept, or undefined: none, out of date, or unreadable. */
@@ -148,16 +154,35 @@ export function createAppState(storage: Storage | undefined) {
         : (last.value as T | undefined);
     },
 
-    /** Keep `value` (anything JSON holds); undefined forgets it. */
-    set<T>(kind: StateKind<T>, about: string, value: T | undefined): void {
+    /** Every entry of a kind whose `about` starts with `prefix`. */
+    all<T>(kind: StateKind<T>, prefix = ""): { about: string; value: T }[] {
+      const start = keyOf(kind, "");
+      return keys()
+        .filter((key) => key.startsWith(start + prefix))
+        .flatMap((key) => {
+          const about = key.slice(start.length);
+          const value = this.get(kind, about);
+          return value === undefined ? [] : [{ about, value }];
+        });
+    },
+
+    /**
+     * Keep `value` (anything JSON holds); undefined forgets it. False when
+     * storage would not take it: it lasts only as long as the document.
+     */
+    set<T>(kind: StateKind<T>, about: string, value: T | undefined): boolean {
       const key = keyOf(kind, about);
       const entry: Entry = {
         value,
         until: kind.forMs === undefined ? null : Date.now() + kind.forMs,
         ...(kind.personal ? { personal: true } : {}),
       };
-      writeRaw(key, value === undefined ? null : JSON.stringify(entry));
+      const kept = writeRaw(
+        key,
+        value === undefined ? null : JSON.stringify(entry),
+      );
       tell(key);
+      return kept;
     },
 
     subscribe<T>(
@@ -186,20 +211,45 @@ export function createAppState(storage: Storage | undefined) {
 
     /** Signing out (D8): what is somebody's goes. */
     signedOut(): void {
+      present = null;
       clearPersonal();
       writeRaw(OWNER, null);
+      tell(OWNER);
     },
 
     /**
-     * Who is signed in. Another person than the last finds nothing of
-     * theirs; what a guest had here comes along. A sign-in that only ran
-     * out is not a sign-out (Dc6): nothing is called, and it waits.
+     * Who is signed in; null for nobody. Another person than the last finds
+     * nothing of theirs; what a guest had here comes along. A sign-in that
+     * only ran out is not a sign-out (Dc6): what was kept waits for the same
+     * person.
      */
-    belongTo(person: string): void {
+    belongTo(person: string | null): void {
       const last = readRaw(OWNER);
-      if (last === person) return;
-      if (last !== null) clearPersonal();
-      writeRaw(OWNER, person);
+      if (person !== null && last !== person) {
+        if (last !== null) clearPersonal();
+        writeRaw(OWNER, person);
+      }
+      if (present === person && last === person) return;
+      present = person;
+      tell(OWNER);
+    },
+
+    /**
+     * Who the kept state is known to be, once this document has been told:
+     * null before that, for a guest, and as soon as somebody signs out or in
+     * in any window. What must never reach another person (a draft) is read
+     * and written only while this says who it is.
+     */
+    person(): string | null {
+      return present !== null && readRaw(OWNER) === present ? present : null;
+    },
+
+    onPerson(listener: () => void): () => void {
+      const own = listeners.get(OWNER) ?? new Set();
+      listeners.set(OWNER, own.add(listener));
+      return () => {
+        own.delete(listener);
+      };
     },
   };
 }

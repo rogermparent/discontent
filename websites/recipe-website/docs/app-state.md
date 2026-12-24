@@ -45,19 +45,39 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `recipe-scale` | recipe      | 12 hours   | yes      | the page's visit, in the shell's session                      |
 | `cook-view`    | recipe+path | 12 hours   | yes      | the window, in the shell's session (a browser tab: as it was) |
 | `show-grams`   | –           | for good   | no       | `recipe-show-grams`, still read until it is set again         |
+| `draft`        | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved              |
 
 A plan row's link (`?scale=2`) opens at the link's scale until the reader
 changes it there; from then on that is the recipe's scale, and the link opens
 at it too.
+
+## Drafts
+
+What is typed in a form and not saved (70d; the decisions are in
+`agent-epic-70.md`, "70d — Drafts").
+
+- `draftKeeper.ts`: one open form's draft, framework-free. `useDraft.ts` ties
+  it to a form, `components/Form/DraftBar.tsx` says what became of it.
+- **`about` is `<item>~<id>`**: `recipe/<slug>`, `group/<slug>`,
+  `new-recipe`, … and an id, since two windows on one recipe each write their
+  own. `appState().all(draft, "recipe/apple-pie~")` lists an item's.
+- The value: what the form holds (`held`), its name, which version of the item
+  it is over, the names of files picked, when, and which open form writes it.
+- **Another view reads one with `useAppState` or `all`.** Only its form writes
+  it.
+- **Never in one:** a file (only its name), a password field, and anything the
+  form doesn't list. Settings and sign-in aren't drafts at all.
+- **Written only while the person signed in is known** (`appState().person()`,
+  told by the editor's `ServiceWorker.tsx`), and only as the person the form
+  was opened by, so nothing typed lands after a sign-out.
+- **`set` answers whether it was kept.** A form on a device with no room says
+  so instead of promising.
 
 ## Still to move
 
 Each works today; moving one is a kind, a `before` that reads the old key, and
 its own store code deleted.
 
-- **Drafts (70d)**, new: `draft` by recipe slug or a new recipe's id, 7 days,
-  personal (D6, D8). The form writes it, debounced; any view reads it with
-  `useAppState`. What was opened and when goes in the value.
 - **About a recipe or a plan:** the pick among alternatives (`recipe-pick:`),
   a plan's made and mixed ticks (`plan-made:`, `plan-mixed:`).
 - **Kitchen timers**, the last thing in the session's `wide`: after 70e and 70f

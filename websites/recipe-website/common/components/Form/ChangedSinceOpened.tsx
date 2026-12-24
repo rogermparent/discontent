@@ -131,6 +131,7 @@ function Row<Values>({
  */
 export function ChangedSinceOpened<Values extends object>({
   noun,
+  since = "since you opened it",
   fields,
   base,
   mine: shownMine,
@@ -141,6 +142,8 @@ export function ChangedSinceOpened<Values extends object>({
 }: {
   /** "recipe", "plan". */
   noun: string;
+  /** What it changed after: "since your unsaved changes from 10:42". */
+  since?: string;
   fields: readonly MergeField<Values>[];
   base: Values;
   mine: Values;
@@ -195,7 +198,7 @@ export function ChangedSinceOpened<Values extends object>({
           tabIndex={-1}
           className="scroll-mt-[calc(var(--sticky-chrome-offset,0px)+1.5rem)] font-display text-lg font-semibold outline-none"
         >
-          This {noun} changed since you opened it
+          This {noun} changed {since}
         </h2>
         <p className="text-sm">
           {rows.length === 0

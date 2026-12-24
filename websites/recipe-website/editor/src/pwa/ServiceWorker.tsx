@@ -112,7 +112,7 @@ export function ServiceWorker({
    */
   useEffect(() => {
     void bindKeptShoppingSession(sessionKey);
-    if (sessionKey) appState().belongTo(sessionKey);
+    appState().belongTo(sessionKey);
   }, [sessionKey]);
 
   /* D8: the kept copies are one session's. */

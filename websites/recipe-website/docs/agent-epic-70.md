@@ -10,11 +10,10 @@
 
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded · 📝 proposed.
 
-**Now:** 🟡 70e, tabs, and 70f, the export site, are **built** and in review
-(not merged, not deployed), ahead of 70d: a switch asks before it drops
-typing instead (De5).
+**Now:** 🟡 70d, drafts, 70e, tabs, and 70f, the export site, are **built** and
+in review (not merged, not deployed).
 70a (#87, `3deac662`), 70b (#103, `90f0da79`) and 70c (#105, `126f7466`) are
-merged. 70d, drafts, is next.
+merged. 70g, views and layouts, is next.
 
 ## The ask
 
@@ -91,7 +90,7 @@ point."
 | 70a   | `claude/70-shell`              | ✅     | The spike: go or no-go on link capture, the single-window hand-off, the shell's history beside Next's, and the saved session. A test-only prototype, a spec, a probe in an installed app, a manual checklist.                                                                   |
 | 70b   | `claude/70b-one-window`        | ✅     | **One window.** Link capture in the app window (D3); the hand-off of a second window (D4); `launch_handler: focus-existing` with a `launchQueue` consumer for the icon, shortcuts and shared links (Da1); "Open in new window" from ⌘K and the tab menu, marked explicit (D4a). |
 | 70c   | `claude/70c-resume`            | ✅     | **Resume.** The saved session record, scroll per entry, and a small hook pages use to save their own state: the cook view (D5, 12 hours), the curator's typed ask and Build it panel, the shopping walkthrough, the search box. Restored from the icon.                         |
-| 70d   |                                | 📝     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
+| 70d   | `claude/project-thread-gzkrqh` | 🟡     | **Drafts.** The create and edit forms autosave (D6): "Restored unsaved changes from 10:42" with Discard; if the recipe changed since, a Before/After choice; model-made marks kept until approved. Sign-out clears them (D8).                                                   |
 | 70e   | `claude/70e-tabs-09ez0g`       | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
 | 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
 | 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
@@ -777,6 +776,80 @@ Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
 - **The worker's offline page is one copy for everyone**: it can't say who is
   signed in, so the shell takes the session it had.
 
+## 70d — Drafts
+
+### What was built
+
+What is typed in a form is written to the app's stored state (`app-state.md`,
+"Drafts") as it is typed, and is there when the form is opened again: after
+leaving the page, a tab switch, a reload, or the app closed.
+
+- **The forms:** a recipe's edit, copy and new; a plan's and group's edit and
+  new; terms, featured recipes, pages and menus. A recipe's marks (what a
+  model wrote and nobody has approved, what a page's groups added, Get ready
+  to cook, grams) are in its draft, so Save still asks about them.
+- **The bar** (`DraftBar.tsx`): "Restored unsaved changes from 10:42" with
+  Discard, and Undo after it. A new item's has **Start a new one**, and lists
+  the others that wait, each with Open.
+- **A recipe or plan that changed since:** the panel of `ChangedSinceOpened`
+  says what each side changed, and Keep both joins them. The form shows
+  what was typed, and Save is refused until one is chosen. Terms, pages,
+  featured recipes and menus show the newer version, with Use mine and
+  Discard.
+- **The tab switch asks nothing** where a draft is kept (De5): `shell/work.ts`
+  reads `data-draft-kept`. A picked file, or a device with no room, still
+  asks (`data-holds-work`).
+- `packages/cms/forms/readFormFields.ts` reads a plain form's fields; the
+  recipe form's are TanStack Form's values (`recipeDraft.ts`).
+
+### Decisions
+
+- **Dd1: nothing is written until the person does something**, and typing
+  taken back takes the draft away. Opening a form to look leaves none.
+- **Dd2: every open form has a draft of its own.** Opening the form again
+  takes over the newest; the window that had it notices at its next change
+  and goes on under a new id. Neither writes over the other, and the older
+  one is listed.
+- **Dd3: Cancel on an edit form keeps the draft.** It is a link away from the
+  page like any other; Discard is what throws away.
+- **Dd4: files aren't kept**, only their names, so the bar says which to pick
+  again. `localStorage` has room for words.
+- **Dd5: only a save that went through ends a draft.** One that is refused,
+  or that never reached the server, leaves it.
+- **Dd6: an import fills a new recipe over what was typed**, and what was
+  typed waits as another draft. A form an import opened (`?import=`, a job,
+  a batch) only offers the older ones.
+- **Dd7: one person's.** Drafts are read and written only while the person
+  signed in is known. Sign-out clears them (D8); a sign-in that ran out
+  leaves them for the same person (Dc6).
+
+### Left out
+
+- "Edit with AI" and roundup fields that aren't the form's own, and Settings.
+- Photos in IndexedDB.
+- A list of every draft in one place.
+
+### Traps
+
+- **The markdown editor reads its value once.** Filling a form again mounts
+  its fields anew.
+- **A server action's redirect reaches the page as a thrown error**
+  (`NEXT_REDIRECT;` in its `digest`): that is a save that went through
+  (`savesDraft`).
+- **A pending write must not land after sign-out**: the keeper asks who is
+  signed in at each write, not once.
+- **A rename moves the item**: an edit form also looks under the recipe's
+  former slugs.
+
+### To check by hand, once deployed
+
+1. Phone: type in a recipe's edit form, swipe the app away, open it from the
+   icon: the form, the words, and the bar.
+2. Phone: start a new recipe, go and look at another, come back.
+3. Edit one recipe on the phone, leave it unsaved, change it on the desktop,
+   open the edit form on the phone: both changes are shown.
+4. Sign out and in: no draft.
+
 ## 70e — Tabs
 
 ### What was built
@@ -820,13 +893,13 @@ Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
   place and history, until sign-out (D8).
 - **De4: another window's tab opens here too.** A page can't bring a window
   forward, and moving the tab would take it from under whoever uses it.
-- **De5: a switch asks before it drops typing**, since 70d isn't built: on
+- **De5: a switch asks before it drops typing** that no draft keeps: on
   the forms any typing or press in the form; elsewhere a text field that
   says something else than it did; or a page that says so
   (`data-holds-work`, a plan's reordered rows). What 70c keeps is marked
   `data-shell-kept`, and a search field never counts. It can't tell what
-  a form has saved in place (Settings), so it may ask once too often. With
-  70d, a page with a draft no longer counts. Db2 stands: what opens from
+  a form has saved in place (Settings), so it may ask once too often. A page
+  whose typing is a draft (70d) doesn't count. Db2 stands: what opens from
   outside still waits behind such a page.
 - The per-window record is `v: 2`. An older one is dropped, and the saved
   session (`session:v1`, which only gained fields) brings the tabs back.

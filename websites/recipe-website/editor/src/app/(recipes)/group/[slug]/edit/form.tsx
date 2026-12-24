@@ -1,6 +1,21 @@
 "use client";
 
 import CreateGroupFields from "recipe-website-common/components/Form/Group/Create";
+import {
+  groupFromFields,
+  sameGroupForm,
+  withoutBlankRows,
+  type GroupDraft,
+} from "recipe-website-common/components/Form/Group/groupDraft";
+import {
+  DraftBar,
+  draftAttributes,
+  draftTime,
+} from "recipe-website-common/components/Form/DraftBar";
+import { keptPictures } from "recipe-website-common/components/Form/recipeDraft";
+import { savesDraft } from "recipe-website-common/state/draftKeeper";
+import { useDraft, useDraftKeeper } from "recipe-website-common/state/useDraft";
+import readFormFields from "@discontent/cms/forms/readFormFields";
 import { useActionState, useRef, useState } from "react";
 import { FormerSlugConfirm } from "recipe-website-common/components/Form/Group/FormerSlugConfirm";
 import { ChangedSinceOpened } from "recipe-website-common/components/Form/ChangedSinceOpened";
@@ -10,6 +25,8 @@ import {
   type GroupMergeValues,
 } from "recipe-website-common/components/Form/Group/groupMerge";
 import {
+  pictureCarry,
+  pictureTouched,
   readPictureInputs,
   type PictureInputs,
 } from "recipe-website-common/components/Form/pictureCarry";
@@ -66,13 +83,26 @@ export default function EditGroupForm({
    * refresh hands this form newer props, never newer inputs), until a merge
    * with a newer version puts that one in its place. */
   const [opened, setOpened] = useState<Opened>({ group, slug, version });
+  const keeper = useDraftKeeper<GroupDraft>();
   const [state, dispatch] = useActionState(
-    updateGroup.bind(null, opened.group.date, opened.slug),
+    savesDraft(
+      updateGroup.bind(null, opened.group.date, opened.slug),
+      keeper.finish,
+    ),
     initialState,
   );
+  /* The newest version this page knows: what discarding a draft goes back to. */
+  const [newest, setNewest] = useState<Opened>(opened);
+  /* 70d: a restored draft made over an older version than the newest. */
+  const [outdated, setOutdated] = useState<{ at: number }>();
+  const [restores, setRestores] = useState(0);
   const [merged, setMerged] = useState<Held & { after: GroupFormState }>();
-  /* The picture input at the last Submit: a file isn't in what comes back. */
-  const [sent, setSent] = useState<PictureInputs>();
+  /* The form at the last Submit: a picked file isn't in what comes back, and
+   * nothing is when the save couldn't read the form (a scale of "two"). */
+  const [sent, setSent] = useState<{
+    values?: GroupMergeValues;
+    pictures: PictureInputs;
+  }>();
   const formRef = useRef<HTMLFormElement>(null);
 
   /* Each answer mounts the fields afresh, a second one like the first too. */
@@ -83,8 +113,14 @@ export default function EditGroupForm({
 
   /* What the last save said, unless a merge came after it. */
   const answer = merged?.after === state ? initialState : state;
-  const { changed } = answer;
+  const refusedOver: Opened | undefined = answer.changed && {
+    group: answer.changed.record as Group,
+    slug: answer.changed.slug,
+    version: answer.changed.version,
+  };
+  const now = refusedOver ?? (outdated ? newest : undefined);
   const refused = answer.formData;
+  const unread = answers.count > 0 && answer === state && !refused;
   /* A refused save's inputs start over with what was sent (React resets a
    * form its action has answered), a merge's with what it made. */
   const held: Held | undefined = refused
@@ -94,9 +130,24 @@ export default function EditGroupForm({
           ...groupMergeValues(refused, refused.slug || opened.slug),
           date: refused.date ?? opened.group.date,
         },
-        pictures: sent,
+        pictures: sent?.pictures,
       }
-    : merged;
+    : unread && sent?.values
+      ? {
+          key: `refused-${answers.count}`,
+          values: sent.values,
+          pictures: sent.pictures,
+        }
+      : merged;
+
+  /** The fields as they stand, half-typed rows included. */
+  const readFields = (form: HTMLFormElement): GroupMergeValues => {
+    const { date, ...rest } = groupFromFields(readFormFields(form).fields);
+    return groupMergeValues(
+      { ...rest, date: date ?? opened.group.date },
+      rest.slug,
+    );
+  };
 
   const readMine = (): GroupMergeValues | undefined => {
     if (!formRef.current) return undefined;
@@ -110,9 +161,9 @@ export default function EditGroupForm({
   };
 
   const onMerge = (values: GroupMergeValues, kept: "both" | MergeSide) => {
-    if (!changed) return;
+    if (!now) return;
     setMerged({
-      key: `merged-${changed.version}`,
+      key: `merged-${now.version}`,
       values,
       ...(kept !== "theirs" && formRef.current
         ? { pictures: readPictureInputs(formRef.current) }
@@ -120,12 +171,60 @@ export default function EditGroupForm({
       note: MERGED_NOTE[kept],
       after: state,
     });
-    setOpened({
-      group: changed.record as Group,
-      slug: changed.slug,
-      version: changed.version,
-    });
+    setOpened(now);
+    setNewest(now);
+    setOutdated(undefined);
   };
+
+  /* 70d: what a draft keeps of the form, and the form filled from one. */
+  const drafts = useDraft(keeper, {
+    item: `group/${slug}`,
+    also: group.formerSlugs?.map((former) => `group/${former}`),
+    auto: true,
+    read() {
+      const form = formRef.current;
+      if (!form) return undefined;
+      const values = readFields(form);
+      const read = readPictureInputs(form);
+      const { pictures, files } = keptPictures(
+        pictureCarry(read, pictureTouched(read, {})),
+      );
+      return {
+        held: {
+          values,
+          base: { group: opened.group, slug: opened.slug },
+          ...(pictures ? { pictures } : {}),
+        },
+        title: values.name,
+        over: opened.version,
+        files,
+        pristine:
+          !pictures &&
+          files.length === 0 &&
+          sameGroupForm(values, groupMergeValues(opened.group, opened.slug)),
+      };
+    },
+    restore(found) {
+      /* A refused save has just said what the plan is now. */
+      const latest = refusedOver ?? newest;
+      const current = !found || found.over === latest.version;
+      setNewest(latest);
+      setOpened(
+        current
+          ? latest
+          : { ...found.held.base, version: found.over ?? "unknown" },
+      );
+      setOutdated(current ? undefined : { at: found.at });
+      setRestores(restores + 1);
+      setMerged({
+        key: `draft-${restores + 1}`,
+        values:
+          found?.held.values ?? groupMergeValues(latest.group, latest.slug),
+        ...(found?.held.pictures ? { pictures: found.held.pictures } : {}),
+        after: state,
+      });
+    },
+  });
 
   return (
     <form
@@ -133,21 +232,37 @@ export default function EditGroupForm({
       ref={formRef}
       className="m-2 w-full"
       action={dispatch}
-      onSubmit={(event) => setSent(readPictureInputs(event.currentTarget))}
+      onSubmit={({ currentTarget }) =>
+        setSent({
+          values: readFields(currentTarget),
+          pictures: readPictureInputs(currentTarget),
+        })
+      }
+      {...draftAttributes(drafts)}
     >
       <h2 className="mb-2 text-2xl font-bold">Editing Group: {opened.slug}</h2>
+      <DraftBar
+        keeper={keeper}
+        view={drafts}
+        noun={opened.group.kind === "meal-plan" ? "plan" : "group"}
+      />
       <input type="hidden" name={BASE_VERSION_FIELD} value={opened.version} />
-      {changed && held ? (
+      {now && held ? (
         <ChangedSinceOpened
-          key={answers.count}
+          key={`${answers.count}-${restores}`}
+          since={
+            outdated && !refusedOver
+              ? `since your unsaved changes from ${draftTime(outdated.at)}`
+              : undefined
+          }
           noun={opened.group.kind === "meal-plan" ? "plan" : "group"}
           fields={GROUP_MERGE_FIELDS}
           base={groupMergeValues(opened.group, opened.slug)}
-          mine={held.values}
-          theirs={groupMergeValues(changed.record as Group, changed.slug)}
+          mine={withoutBlankRows(held.values)}
+          theirs={groupMergeValues(now.group, now.slug)}
           readMine={readMine}
           notes={
-            opened.group.image !== (changed.record as Group).image
+            opened.group.image !== now.group.image
               ? [
                   "Its picture changed too. The newer one stays unless you set your own below.",
                 ]

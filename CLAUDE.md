@@ -727,9 +727,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   widths and a trimmed `out/image`).
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
-  (a recipe's scale, the cook view's ticks), how long it counts, what sign-out
-  clears, and what is still to move there (drafts, picks, settings). Add a
-  kind there rather than another `localStorage` key.
+  (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
+  it counts, what sign-out clears, and what is still to move there (picks,
+  settings). Add a kind there rather than another `localStorage` key; a new
+  form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.

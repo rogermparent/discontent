@@ -46,3 +46,42 @@ export const showGrams = defineState<boolean>({
     return value === null ? undefined : value === "1";
   },
 });
+
+/** A form's unsaved work (70d), as `draftKeeper.ts` writes it. */
+export interface Draft {
+  /** When it was last typed in. */
+  at: number;
+  /** The open form that writes it; empty when it was put aside. */
+  by: string;
+  /** What to call it: the name typed so far. */
+  title: string;
+  /** The version of the item it was made over; null for a new one. */
+  over: string | null;
+  /** Files picked in the form, by name: they are not kept. */
+  files: string[];
+  /** What the form holds, in the form's own shape. */
+  held: unknown;
+}
+
+/** D6: seven days from the last change. */
+export const DRAFT_MS = 7 * 24 * 60 * 60_000;
+
+export const draft = defineState<Draft>({
+  name: "draft",
+  forMs: DRAFT_MS,
+  personal: true,
+  read(value) {
+    const { at, by, title, over, files, held } = (value ??
+      {}) as Partial<Draft>;
+    return typeof at === "number" &&
+      typeof by === "string" &&
+      typeof title === "string" &&
+      (over === null || typeof over === "string") &&
+      Array.isArray(files) &&
+      files.every((name) => typeof name === "string") &&
+      typeof held === "object" &&
+      held !== null
+      ? { at, by, title, over, files, held }
+      : undefined;
+  },
+});
