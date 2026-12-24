@@ -12,8 +12,10 @@
  * in `RecipeView`), so the bank never ships to the browser; this module
  * holds only the choice and each line's number.
  */
-import React, { useMemo, useSyncExternalStore, type ReactNode } from "react";
+import React, { useMemo, type ReactNode } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
+import { showGrams } from "../../../state/kinds";
+import { useAppState } from "../../../state/useAppState";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 
 interface ViewGrams {
@@ -32,42 +34,6 @@ const ViewGramsContext = React.createContext<ViewGrams>({
   any: false,
 });
 
-const STORAGE_KEY = "recipe-show-grams";
-
-let memory: boolean | undefined;
-const listeners = new Set<() => void>();
-
-function readStored(): boolean | undefined {
-  try {
-    const value = window.localStorage.getItem(STORAGE_KEY);
-    return value === "1" ? true : value === "0" ? false : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function store(shown: boolean) {
-  memory = shown;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, shown ? "1" : "0");
-  } catch {
-    /* Blocked storage: the choice lasts this page only. */
-  }
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-const getSnapshot = () => memory ?? readStored() ?? false;
-const getServerSnapshot = () => false;
-
 export function ViewGramsProvider({
   grams = [],
   children,
@@ -75,15 +41,11 @@ export function ViewGramsProvider({
   grams?: readonly (number | null)[];
   children: ReactNode;
 }) {
-  const chosen = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getServerSnapshot,
-  );
+  const [chosen = false, setShown] = useAppState(showGrams);
   const value = useMemo<ViewGrams>(() => {
     const any = grams.some((each) => each !== null);
-    return { shown: any && chosen, setShown: store, grams, any };
-  }, [grams, chosen]);
+    return { shown: any && chosen, setShown, grams, any };
+  }, [grams, chosen, setShown]);
   return (
     <ViewGramsContext.Provider value={value}>
       {children}

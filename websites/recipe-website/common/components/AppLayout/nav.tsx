@@ -257,6 +257,10 @@ export function HeaderNav({
   );
 }
 
+/** One destination in the phone's bar. */
+export const phoneTabClass =
+  "flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary";
+
 /**
  * The phone's tab bar (U2): Recipes · Drinks · Make · Saved within thumb
  * reach, `sm:hidden`; between `sm` and `md` the sheet carries them instead.
@@ -269,8 +273,11 @@ export function HeaderNav({
  * With sticky headers off (or a short viewport under "auto") it releases
  * like the masthead and simply ends the page. Never also give it `sticky`:
  * see theme.css.
+ *
+ * `tabs` is the installed app's Tabs button (70e, 70f): a fifth column there
+ * and nothing at all in a browser.
  */
-export function PhoneTabBar() {
+export function PhoneTabBar({ tabs }: { tabs?: ReactNode }) {
   const pathname = usePathname();
   return (
     <nav
@@ -281,7 +288,7 @@ export function PhoneTabBar() {
       {/* A `<div>`, not a list: this is on every page, and listitems here
           would pollute the unscoped `getByRole('listitem')` recipe counts
           the mobile specs rely on (the footer's reason, below). */}
-      <div className="grid grid-cols-4">
+      <div className="grid auto-cols-fr grid-flow-col">
         {SITE_NAV.filter((item) => item.tab).map((item) => {
           const Icon = item.icon;
           return (
@@ -291,13 +298,14 @@ export function PhoneTabBar() {
               aria-current={
                 isCurrentPath(pathname, item.href) ? "page" : undefined
               }
-              className="flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary"
+              className={phoneTabClass}
             >
               <Icon className="size-5" />
               {item.shortName ?? item.name}
             </Link>
           );
         })}
+        {tabs}
       </div>
     </nav>
   );

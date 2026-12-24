@@ -4,15 +4,16 @@
  * the layout. A reload, or closing and reopening the view, finds them where
  * they were; a new tab or a new session starts clean — sessionStorage, not
  * localStorage, because yesterday's half-made recipe should not greet today's
- * cook. The installed editor keeps them 12 hours instead (70c, D5;
- * `keptCookStore`), so closing it mid-recipe loses nothing.
+ * cook. The installed app keeps them 12 hours in its stored state instead (70c,
+ * D5; `appCookStore`), so closing it mid-recipe loses nothing.
  *
  * Storage is passed in (the page passes `window.sessionStorage`), and every
  * read and write is guarded: a private window, blocked storage or a stale
  * shape reads as nothing ticked.
  */
 
-import { HALF_DAY_MS, type Keeper } from "../../../context/PageKeeper";
+import { appState } from "../../../state/appState";
+import { cookView } from "../../../state/kinds";
 
 export type CookLayout = "step" | "list";
 
@@ -105,21 +106,18 @@ export function writeCookProgress(
   }
 }
 
-/** The app's session as a store (70c): each write is good for 12 hours. */
-export function keptCookStore(
-  keeper: Keeper,
-): Pick<Storage, "getItem" | "setItem"> {
-  return {
-    getItem(key) {
-      const kept = keeper.read(key);
-      return typeof kept === "string" ? kept : null;
-    },
-    /* Only a change counts: looking at it doesn't make it newer. */
-    setItem(key, value) {
-      if (keeper.read(key) !== value) keeper.write(key, value, HALF_DAY_MS);
-    },
-  };
-}
+const about = (key: string) => key.slice("cook-view:".length);
+
+/** The app's stored state as a store (70c): a write is good for 12 hours. */
+export const appCookStore: Pick<Storage, "getItem" | "setItem"> = {
+  getItem: (key) => appState().get(cookView, about(key)) ?? null,
+  /* Only a change counts: looking at it doesn't make it newer. */
+  setItem(key, value) {
+    if (appState().get(cookView, about(key)) !== value) {
+      appState().set(cookView, about(key), value);
+    }
+  },
+};
 
 /** `window.sessionStorage`, or `undefined` where touching it throws. */
 export function sessionStore(): Storage | undefined {

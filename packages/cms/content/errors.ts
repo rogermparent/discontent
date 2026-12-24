@@ -49,3 +49,32 @@ export class UploadImportError extends Error {
     this.name = "UploadImportError";
   }
 }
+
+/**
+ * The item is not the one the write was made over: something else wrote it
+ * after the caller read it (`UpdateContentOptions.expectVersion`). Nothing
+ * was written. `current` is the stored record now and `version` its version,
+ * so the caller can show both and write again over this one.
+ */
+export class ContentChangedError extends Error {
+  constructor(
+    public readonly slug: string,
+    public readonly version: string,
+    public readonly current: unknown,
+  ) {
+    super(`"${slug}" changed since it was read, so nothing was written.`);
+    this.name = "ContentChangedError";
+  }
+}
+
+/**
+ * The item a write means to change is not there any more: deleted since the
+ * caller read it (a rename leaves a former slug, which a form's write
+ * follows). Nothing was written.
+ */
+export class ContentGoneError extends Error {
+  constructor(public readonly slug: string) {
+    super(`"${slug}" was deleted since it was read, so nothing was written.`);
+    this.name = "ContentGoneError";
+  }
+}

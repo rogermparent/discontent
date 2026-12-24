@@ -47,3 +47,6 @@ export type RecipeFormState = ContentFormState<
   RecipeFormErrors,
   RecipeFormData
 >;
+
+/** What a refusal's own button asks of the edit form's save: "overwrite", "new". */
+export const SAVE_AS_FIELD = "saveAs";

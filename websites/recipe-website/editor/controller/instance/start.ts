@@ -5,10 +5,13 @@
  * Every role:
  * - **watches the content repository's refs** (`watchRefs`), and
  * - **reindexes when HEAD moved without the editor** (D12): a push received
- *   from the workstation, a `git commit` in a shell, a CLI write. The
+ *   from the workstation, a `git commit` in a shell. The
  *   editor's own commits advance the index stamp, so they never trigger it
  *   (the stamp is re-read after a short settle, since it lands just after
  *   HEAD moves);
+ * - **refreshes its caches after another process's engine write**
+ *   (`refreshAfterForeignWrites`), which leaves the indexes in step and so
+ *   asks for no reindex;
  * - **reindexes once at start when the index version moved** (epic 39 D1):
  *   the indexes were built by code whose declared specs differ from this
  *   process's, or by code from before the version stamp;
@@ -42,6 +45,7 @@ import { directoryIsGitRepo } from "@discontent/cms/git/commit";
 import { readHead, readIndexFreshness } from "@discontent/cms/git/indexStamp";
 import { readSyncState } from "@discontent/cms/git/syncState";
 import { contentGit } from "@discontent/cms/git/client";
+import { isOwnCommit } from "@discontent/cms/git/ownCommits";
 import { watchRefs, type RefWatcher } from "@discontent/cms/git/watchRefs";
 import {
   getEditorRole,
@@ -49,7 +53,10 @@ import {
 } from "recipe-website-common/config/role";
 import { readSettings } from "../../src/settings";
 import { updateAnnexedWorktree } from "../curation/annex";
-import { advanceStampPastUnindexed } from "../curation/unindexed";
+import {
+  advanceStampPastUnindexed,
+  changesOnlyUnindexed,
+} from "../curation/unindexed";
 import { currentIndexVersion } from "../indexVersion";
 import { jobContext, type JobRun } from "../jobs/context";
 import { outsideQueue, repoResource } from "../jobs/queue";
@@ -219,6 +226,36 @@ export async function reindexWhenForeign(
   });
   if (result.skipped) return false;
   await refreshEditor();
+  return true;
+}
+
+/**
+ * Refresh the caches when HEAD moved by a write another process made with the
+ * engine: the CLI's or an MCP server's. Such a write keeps the indexes and
+ * their stamp in step, so `reindexWhenForeign` has nothing to do, but this
+ * process's cached records and pages still say what they said before it.
+ * `RECIPE_EDITOR_URL` has the writer tell the editor precisely and at once;
+ * this is for a writer that wasn't told where the editor is. Answers whether
+ * it refreshed. Nothing to do when every commit is this process's own, or
+ * they touch only what no cache holds.
+ */
+export async function refreshAfterForeignWrites(
+  contentDirectory: string,
+  head: string,
+  previous: string | null,
+  refresh: () => Promise<void> = refreshEditor,
+): Promise<boolean> {
+  const commits = previous
+    ? await contentGit({ baseDir: contentDirectory })
+        .raw(["rev-list", "--max-count=500", `${previous}..${head}`])
+        .then((out) => String(out).split("\n").filter(Boolean))
+        .catch(() => [head])
+    : [head];
+  if (commits.every(isOwnCommit)) return false;
+  if (await changesOnlyUnindexed(contentDirectory, previous, head)) {
+    return false;
+  }
+  await refresh();
   return true;
 }
 
@@ -555,13 +592,14 @@ async function start(): Promise<Instance | undefined> {
   }
 
   instance.watcher = await watchRefs(contentDirectory, {
-    onChange: async (head) => {
+    onChange: async (head, previous) => {
       /* Annexed content that arrived with a push (28e) becomes real files
        * before the reindex reads them. */
       await updateAnnexedWorktree(contentDirectory);
       /* This move asks by itself: a pending retry would only repeat it. */
       rebuildRetry.headMoved();
       await reindexIfForeign();
+      await refreshAfterForeignWrites(contentDirectory, head, previous);
       instance.runner?.headMoved(head);
       instance.pinger?.request("change");
     },
