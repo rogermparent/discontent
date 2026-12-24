@@ -21,6 +21,7 @@ import {
   formatYield,
   type PlanTimes,
 } from "./planTimes";
+import type { PrepStep } from "./prepSteps";
 
 /** One recipe row's recipe, as the page shows it. */
 export interface PlanRecipeView {
@@ -36,6 +37,8 @@ export interface PlanRecipeView {
   ingredientCount: number;
   drink: boolean;
   times: PlanTimes;
+  /** What it needs started early (`readPrepSteps`); absent for nothing. */
+  prep?: PrepStep[];
 }
 
 /** A sub-plan row: the child plan, with its own recipes walked. */

@@ -17,12 +17,15 @@ import {
   type MakeAhead,
 } from "../../util/planTimes";
 import type { PlanRowView } from "../../util/planPage";
+import { formatDayShort, parseDayKey } from "../../util/holidays";
 import { quoteQueryValue } from "../SearchForm/queryLanguage";
 import { AddGroupToShopping } from "../ShoppingPage/AddToShopping";
 import { MAIN_SHOPPING_LIST, shoppingListHref } from "../../util/shoppingLists";
 import { isActionError } from "../../util/shoppingActionResult";
 import type { SecondList } from "../MakePage/InventoryPanel";
 import { useMakeable, type Makeable } from "../MakePage/useMakeable";
+import { PrepDays } from "../PlanPrep";
+import type { PlanPrep } from "./planPrepState";
 import type { PlanEditor } from "./types";
 
 const FOCUS =
@@ -448,7 +451,14 @@ export function useMakeAhead(rows: readonly PlanRowView[]): MakeAhead {
 }
 
 /** "5 doughs chill", or "nothing to start early" — the cook view's link row. */
-export function makeAheadCaption(summary: MakeAhead): string {
+export function makeAheadCaption(summary: MakeAhead, prep?: PlanPrep): string {
+  /* On its days: the next one something starts. */
+  const next = prep?.tasks.find(({ start }) => start >= (prep.today ?? ""));
+  if (next) {
+    return next.start === prep?.today
+      ? "start today"
+      : `next: ${formatDayShort(parseDayKey(next.start))}`;
+  }
   if (summary.chilling.length === 0) {
     return summary.ovens.length > 0
       ? `oven at ${formatOven(summary.ovens[0].oven)}`
@@ -480,27 +490,64 @@ function ovenSentence(summary: MakeAhead): string | undefined {
  * Make ahead: which recipes chill, longest first, and how long they keep;
  * the oven; the timed extras — every word from the steps (D5), and the
  * panel says so.
+ *
+ * With a day to count back from (`prep`), the work is listed on the days it
+ * starts instead of "the day before", and only the chills too short to be on
+ * that list keep a line. Without one, a signed-in editor is told what is missing.
  */
-export function MakeAheadBody({ summary }: { summary: MakeAhead }) {
+export function MakeAheadBody({
+  slug,
+  summary,
+  prep,
+  canEdit,
+}: {
+  slug: string;
+  summary: MakeAhead;
+  prep: PlanPrep;
+  canEdit: boolean;
+}) {
+  const dated = prep.today !== null && prep.tasks.length > 0;
+  const listed = new Set(
+    prep.tasks.flatMap(({ recipe, step }) =>
+      step.kind === "chill" ? [recipe.name] : [],
+    ),
+  );
+  const short = summary.chilling.filter(({ name }) => !listed.has(name));
+  const chilling = dated ? short : summary.chilling;
+  /* A long freeze, or icing that sets for hours, is on its day already. */
+  const extras = dated
+    ? summary.extras.filter(({ extra }) => extra.span.min < 120)
+    : summary.extras;
   const oven = ovenSentence(summary);
   const nothing =
-    summary.chilling.length === 0 && !oven && summary.extras.length === 0;
+    !dated &&
+    !prep.undated &&
+    summary.chilling.length === 0 &&
+    !oven &&
+    summary.extras.length === 0;
   return (
     <>
-      {summary.chilling.length > 0 && (
+      {dated && <PrepDays tasks={prep.tasks} today={prep.today!} />}
+      {chilling.length > 0 && (
         <>
           <p className="text-sm">
-            {summary.chilling.length} of {summary.recipes}{" "}
-            {summary.doughs ? "doughs" : "recipes"} chill.
-            {summary.keepsDays
-              ? ` ${summary.doughs ? "Mix" : "Start"} them the day before; they keep ${formatDays(summary.keepsDays)}.`
-              : ""}
+            {dated ? (
+              "Also chills:"
+            ) : (
+              <>
+                {summary.chilling.length} of {summary.recipes}{" "}
+                {summary.doughs ? "doughs" : "recipes"} chill.
+                {summary.keepsDays
+                  ? ` ${summary.doughs ? "Mix" : "Start"} them the day before; they keep ${formatDays(summary.keepsDays)}.`
+                  : ""}
+              </>
+            )}
           </p>
           <dl
             className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-sm"
             data-testid="plan-make-ahead"
           >
-            {summary.chilling.map(({ name, chill }, index) => (
+            {chilling.map(({ name, chill }, index) => (
               <div key={`${index}-${name}`} className="contents">
                 <dt className="truncate">{name}</dt>
                 <dd className="text-right font-mono text-[0.8125rem] text-muted-foreground">
@@ -511,11 +558,28 @@ export function MakeAheadBody({ summary }: { summary: MakeAhead }) {
           </dl>
         </>
       )}
-      {(oven || summary.extras.length > 0) && summary.chilling.length > 0 && (
+      {prep.undated && (
+        <p className="text-sm text-muted-foreground" data-testid="plan-no-day">
+          {canEdit ? (
+            <>
+              <Link
+                href={`/group/${slug}/edit`}
+                className={cn("underline underline-offset-4", FOCUS)}
+              >
+                Set the plan&rsquo;s date
+              </Link>{" "}
+              to see which day to start each one.
+            </>
+          ) : (
+            "The plan has no date, so it can’t say which day to start."
+          )}
+        </p>
+      )}
+      {(oven || extras.length > 0) && (dated || chilling.length > 0) && (
         <hr className="border-border" />
       )}
       {oven && <p className="text-sm">{oven}</p>}
-      {summary.extras.map(({ name, extra }, index) => (
+      {extras.map(({ name, extra }, index) => (
         <p key={`${index}-${name}`} className="text-sm">
           {name}: {formatExtra(extra)}.
         </p>
@@ -525,19 +589,28 @@ export function MakeAheadBody({ summary }: { summary: MakeAhead }) {
           The steps don&rsquo;t say to start anything early.
         </p>
       )}
-      <p className="font-mono text-xs text-muted-foreground">From the steps.</p>
+      <p className="font-mono text-xs text-muted-foreground">
+        {prep.tasks.some(({ step }) => step.kind === "thaw")
+          ? "From the steps and ingredients."
+          : "From the steps."}
+      </p>
     </>
   );
 }
 
-export function MakeAheadPanel({ summary }: { summary: MakeAhead }) {
+export function MakeAheadPanel(props: {
+  slug: string;
+  summary: MakeAhead;
+  prep: PlanPrep;
+  canEdit: boolean;
+}) {
   return (
     <section className={panelClass} aria-labelledby="plan-ahead-heading">
       <h2 id="plan-ahead-heading" className={headingClass}>
         <Clock aria-hidden className="size-5" />
         Make ahead
       </h2>
-      <MakeAheadBody summary={summary} />
+      <MakeAheadBody {...props} />
     </section>
   );
 }

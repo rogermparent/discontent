@@ -12,6 +12,7 @@ import {
 import { walkGroupRecipes } from "../../util/groupShoppingWalk";
 import { isDrinkRecipe } from "../../util/drinkCount";
 import { readPlanTimes } from "../../util/planTimes";
+import { readPrepSteps } from "../../util/prepSteps";
 import {
   readVariations,
   recipeOnPath,
@@ -80,6 +81,7 @@ export function planRecipeView(
   /* The total the recipe page shows (46f, Df1): prep + cook when the
      recipe states no total, the row's option's times field by field. */
   const { totalTime } = timesOnPath(stored, picks);
+  const prep = readPrepSteps(recipe);
   return {
     slug,
     name: recipe.name,
@@ -92,6 +94,7 @@ export function planRecipeView(
     ingredientCount: ingredientCount(recipe),
     drink: isDrinkRecipe(recipe),
     times: readPlanTimes(recipe),
+    ...(prep.length > 0 ? { prep } : {}),
   };
 }
 

@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  createContext,
-  useContext,
-  useMemo,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import {
   homepageDay,
   type DayFeast,
@@ -15,7 +9,7 @@ import {
 import type { ShownFeature } from "../../controller/homepageComingUp";
 import type { DayPlan } from "../../controller/homepagePlans";
 import { parseDayKey } from "../../util/holidays";
-import { useToday } from "./useToday";
+import { usePageTime, useToday } from "./useToday";
 
 /** The day's answer and what every island draws it with. */
 export interface HomeDayValue {
@@ -41,18 +35,6 @@ export interface HomeDayValue {
 }
 
 const HomeDayContext = createContext<HomeDayValue | null>(null);
-
-/*
- * The page's render time, read once per page load (a stable snapshot, as
- * `useSyncExternalStore` asks): the server's render has none, so hydration
- * matches and the browser's takes over right after.
- */
-let loadedAt: number | undefined;
-const noSubscribe = () => () => {};
-function renderTime(): number {
-  loadedAt ??= Date.now();
-  return loadedAt;
-}
 
 /**
  * The homepage's day (48e, `homepageDay`): the next holiday and the ones
@@ -97,11 +79,7 @@ export function HomeDayProvider({
 }) {
   const browserDay = useToday(null);
   const today = browserDay ?? serverDay;
-  const now = useSyncExternalStore<number | undefined>(
-    noSubscribe,
-    renderTime,
-    () => undefined,
-  );
+  const now = usePageTime();
   /* 67a: each holiday's plans with their dates, for the day's order. */
   const datedFeasts = useMemo<DayFeast[]>(
     () =>

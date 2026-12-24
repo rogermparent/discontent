@@ -45,6 +45,7 @@ import {
   planMakeHref,
   shelfCaption,
 } from "./PlanRail";
+import type { PlanPrep } from "./planPrepState";
 import { useMadeCount, useMadeTicks } from "./planState";
 import type { PlanEditor } from "./types";
 
@@ -425,6 +426,7 @@ export function CookList({
   editor,
   shelf,
   makeAhead,
+  prep,
 }: {
   slug: string;
   rows: PlanRowView[];
@@ -432,6 +434,7 @@ export function CookList({
   editor?: PlanEditor;
   shelf: Makeable;
   makeAhead: MakeAhead;
+  prep: PlanPrep;
 }) {
   const { made, toggle, clear } = useMadeTicks(slug);
   const keys = tickKeys(rows.map((row) => row.item));
@@ -642,9 +645,14 @@ export function CookList({
         <LineRow
           icon={<Clock aria-hidden className="size-5" />}
           label="Make ahead"
-          caption={makeAheadCaption(makeAhead)}
+          caption={makeAheadCaption(makeAhead, prep)}
         >
-          <MakeAheadBody summary={makeAhead} />
+          <MakeAheadBody
+            slug={slug}
+            summary={makeAhead}
+            prep={prep}
+            canEdit={Boolean(editor)}
+          />
         </LineRow>
       </div>
     </div>

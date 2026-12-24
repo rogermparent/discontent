@@ -731,6 +731,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
+  on real days ("Start this today"): which day a dish is eaten, how a wait is
+  counted back, the thawing rules (always in the fridge, the USDA's days), and
+  what phone alerts for it would need.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.

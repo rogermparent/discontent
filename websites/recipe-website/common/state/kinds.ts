@@ -47,6 +47,21 @@ export const showGrams = defineState<boolean>({
   },
 });
 
+/**
+ * What of a plan's make-ahead work has been started, by plan slug
+ * (`PrepTask.key`, which carries the day it is eaten): the plan page's and the
+ * homepage's ticks are the same ones. A month outlasts any plan's run-up.
+ */
+export const planStarted = defineState<string[]>({
+  name: "plan-started",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read: (value) =>
+    Array.isArray(value) && value.every((key) => typeof key === "string")
+      ? value
+      : undefined,
+});
+
 /** A form's unsaved work (70d), as `draftKeeper.ts` writes it. */
 export interface Draft {
   /** When it was last typed in. */

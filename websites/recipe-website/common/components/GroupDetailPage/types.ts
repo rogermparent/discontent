@@ -92,4 +92,6 @@ export interface PlanPageProps extends PlanSlots {
   second?: SecondList;
   /** `?mode=` as the server read it (the editor's dynamic page only). */
   serverMode?: PlanMode;
+  /** The server's day, `YYYY-MM-DD` (the editor's dynamic page only). */
+  serverDay?: string;
 }
