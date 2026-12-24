@@ -361,7 +361,7 @@ export function ServiceWorker({
               <time dateTime={new Date(keptAt).toISOString()}>
                 {keptAtLabel(keptAt)}
               </time>
-              . You&apos;re offline.
+              . The editor isn&apos;t answering.
             </span>
             {/* WCAG 2.4.11: it can always be moved off a focused control. */}
             <Button

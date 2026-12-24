@@ -34,6 +34,9 @@ const amount = (...given: [number, string][]): Amount => ({
   }),
 });
 
+/** A package's label, in ounces. */
+const oz = (qty: number) => ({ qty, unit: "oz", family: "us-weight" });
+
 describe("normalizeUnit", () => {
   it("reads spellings, plurals and full stops", () => {
     expect(normalizeUnit("Tablespoons")).toEqual({
@@ -119,7 +122,7 @@ describe("parseAmount — quantities", () => {
     expect(parts("2¼ tsp yeast")[0].qty).toBe(2.25);
     expect(parts("1-1/2 cups rice")[0].qty).toBe(1.5);
     expect(parts("2 cans (15-1/2 ounces each) beans")).toEqual([
-      { qty: 2, unit: "can", family: "container" },
+      { qty: 2, unit: "can", family: "container", size: oz(15.5) },
     ]);
   });
 
@@ -146,7 +149,7 @@ describe("parseAmount — quantities", () => {
   it("reads quantity words", () => {
     expect(parts("one onion")[0].qty).toBe(1);
     expect(parts("Two 15-ounce cans black beans")).toEqual([
-      { qty: 2, unit: "can", family: "container" },
+      { qty: 2, unit: "can", family: "container", size: oz(15) },
     ]);
     expect(parts("half an onion")[0].qty).toBe(0.5);
     expect(parts("a couple of carrots")[0].qty).toBe(2);
@@ -249,14 +252,58 @@ describe("parseAmount — units", () => {
 
   it("counts a sized container as the container", () => {
     expect(parts("1 (15-ounce) can pumpkin puree")).toEqual([
-      { qty: 1, unit: "can", family: "container" },
+      { qty: 1, unit: "can", family: "container", size: oz(15) },
     ]);
     expect(parts("2 14.5oz/411g cans diced tomatoes")).toEqual([
-      { qty: 2, unit: "can", family: "container" },
+      {
+        qty: 2,
+        unit: "can",
+        family: "container",
+        size: oz(14.5),
+        form: "diced",
+      },
     ]);
     expect(parts("28oz/800g can crushed tomatoes")).toEqual([
-      { qty: 1, unit: "can", family: "container" },
+      {
+        qty: 1,
+        unit: "can",
+        family: "container",
+        size: oz(28),
+        form: "crushed",
+      },
     ]);
+  });
+
+  it("reads a size after the container, and only a label's", () => {
+    expect(parts("1 can (28 oz) whole peeled tomatoes, crushed")).toEqual([
+      {
+        qty: 1,
+        unit: "can",
+        family: "container",
+        size: oz(28),
+        form: "whole",
+      },
+    ]);
+    expect(parts("1 can/398ml black beans")[0].size).toEqual({
+      qty: 398,
+      unit: "ml",
+      family: "metric-volume",
+    });
+    /* All of them, a remark, a thing with no label, what the cook does. */
+    for (const line of [
+      "2 cans (about 30 oz total) beans",
+      "1 can (1 1/2 cups) chickpeas",
+      "2 sticks (8 oz) butter",
+      "1 can chickpeas, drained and chopped",
+      "1 can chickpeas drained and chopped",
+      "1 can whole kernel corn",
+    ]) {
+      expect(Object.keys(parts(line)[0]), line).toEqual([
+        "qty",
+        "unit",
+        "family",
+      ]);
+    }
   });
 
   it("multiplies a size that isn't a container's", () => {
@@ -287,7 +334,12 @@ describe("parseAmount — units", () => {
 
   it("reads `2 x 400g tins` as the tins", () => {
     expect(parts("2 x 400g tins tomatoes")).toEqual([
-      { qty: 2, unit: "tin", family: "container" },
+      {
+        qty: 2,
+        unit: "tin",
+        family: "container",
+        size: { qty: 400, unit: "g", family: "metric-weight" },
+      },
     ]);
     expect(parts("2x 400g cans chickpeas")[0]).toMatchObject({
       qty: 2,

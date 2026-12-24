@@ -24,7 +24,7 @@ interface UnitState {
   setMode: (mode: UnitMode) => void;
   /** The smallest oz amount, which reads "1 part". */
   base?: Fraction;
-  /** How many oz amounts the recipe has; the toggle hides at 0. */
+  /** How many oz amounts the drink has (0 on a food); the toggle hides at 0. */
   ozCount: number;
 }
 
@@ -81,10 +81,17 @@ const getServerSnapshot = (): UnitMode => "oz";
 
 export function UnitProvider({
   lines,
+  drink,
   children,
 }: {
   /** The recipe's stored ingredient lines, headings included. */
   lines: string[];
+  /**
+   * Whether the recipe is a drink. Only a drink's ounces are fluid ounces: 12
+   * oz of ground beef is a weight, so on anything else the reader's choice of
+   * ml or parts is neither offered nor applied (it is kept for their drinks).
+   */
+  drink: boolean;
   children: ReactNode;
 }) {
   const chosen = useSyncExternalStore(
@@ -94,7 +101,7 @@ export function UnitProvider({
   );
 
   const value = useMemo<UnitState>(() => {
-    const ozCount = ounceAmounts(lines).length;
+    const ozCount = drink ? ounceAmounts(lines).length : 0;
     const base = ratioBase(lines);
     const mode =
       ozCount === 0 || (chosen === "parts" && ozCount < 2) ? "oz" : chosen;
@@ -104,7 +111,7 @@ export function UnitProvider({
       ozCount,
       setMode: storeMode,
     };
-  }, [lines, chosen]);
+  }, [lines, drink, chosen]);
 
   return <UnitContext.Provider value={value}>{children}</UnitContext.Provider>;
 }
@@ -121,7 +128,7 @@ const LABELS: Record<UnitMode, { label: string; name: string }> = {
 
 /**
  * The three-way oz · ml · parts control, beside the scaler. Renders nothing
- * for a recipe with no oz lines; `parts` is offered only with two or more,
+ * for a food, or a drink with no oz lines; `parts` is offered only with two or more,
  * since a ratio needs something to be a ratio of.
  */
 export function UnitToggle() {
