@@ -9,7 +9,14 @@
  * record, and a newer one migrates by reading the older key.
  */
 
-import { readKept, readOpenPages, type Kept, type OpenPage } from "./pages";
+import {
+  readClosed,
+  readKept,
+  readOpenPages,
+  type ClosedPage,
+  type Kept,
+  type OpenPage,
+} from "./pages";
 
 export type SessionRecord = {
   v: 1;
@@ -20,6 +27,8 @@ export type SessionRecord = {
   savedAt: number;
   active: string;
   pages: OpenPage[];
+  /** The tabs closed last (70e): an older app's record has none. */
+  closed?: ClosedPage[];
   /** What the window keeps whatever page it shows (the timers). */
   wide: Kept;
 };
@@ -58,6 +67,7 @@ export function readSession(
     savedAt: typeof record.savedAt === "number" ? record.savedAt : 0,
     active: record.active as string,
     pages,
+    closed: readClosed(record.closed, now),
     wide: readKept(record.wide, now),
   };
 }

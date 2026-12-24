@@ -377,7 +377,7 @@ with its content type; it passed against `next dev` and a production build.
 
 - **Db1** — the stamp's variable is the editor's own (the first trap).
 - **Db2** — "the network fails" means the fetch throws: a 5xx from a live
-  editor or the LAN proxy is shown as it is, and there is no timeout.
+  editor or the LAN proxy is shown as it is. (There was no timeout until w02's change, below.)
 - **Db3** — the purge follows a change of session, not the buttons: one
   mechanism for every way out, another device's included; a first visit
   (nothing recorded) purges nothing.
@@ -393,6 +393,10 @@ with its content type; it passed against `next dev` and a production build.
 - w02 — a kept page only when the network is unreachable: a 502 from the
   proxy while the editor restarts shows the error, and a weak signal waits
   for the browser's own timeout. OK, or the copy on a 5xx / after N seconds?
+  **After N seconds, since 2026-12-24:** with nothing back in 4 s a kept page
+  shows its copy, any other page (and a Reload) goes to the offline page or
+  the copy after 30 s, and a late answer still renews the copy. A 5xx is still
+  an answer.
 - w03 — only an owner's pages are kept (nothing signed out). Signing in, or
   as another account, also drops what was kept, and any guest page after an
   owner one purges (a session that ran out, "Sign out everywhere"

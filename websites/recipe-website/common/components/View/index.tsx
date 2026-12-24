@@ -189,11 +189,12 @@ export async function RecipeView({
     : undefined;
 
   return (
-    <MultiplierProvider drinkBase={drinkBase}>
+    <MultiplierProvider slug={slug} drinkBase={drinkBase}>
       {/* oz · ml · parts (27c): one mode for the list, the batching note and
           the focus view, worked out from the stored lines. */}
       <UnitProvider
         lines={(ingredients ?? []).map(({ ingredient }) => ingredient)}
+        drink={isDrink}
       >
         <ViewGramsProvider grams={gramsShown}>
           <VideoPlayerProvider>
