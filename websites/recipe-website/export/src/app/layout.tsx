@@ -12,6 +12,7 @@ import { exportDefaultMode, exportTheme } from "../pwa/exportTheme";
 import { appNames } from "../pwa/identity";
 import { ServiceWorker } from "../pwa/ServiceWorker";
 import { SavedOffline } from "../pwa/SavedOffline";
+import { KitchenTimers } from "recipe-website-common/components/View/Timers";
 
 const { title, description } = getSiteConfig();
 
@@ -53,7 +54,8 @@ export default async function RootLayout({
       <ServiceWorker mode={mode} />
       <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
       <SavedOffline />
-      {children}
+      {/* Above the pages, so a timer keeps counting when its recipe is left. */}
+      <KitchenTimers>{children}</KitchenTimers>
     </AppLayout>
   );
 }

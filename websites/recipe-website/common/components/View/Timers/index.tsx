@@ -36,6 +36,7 @@ import {
   findStepTimes,
   formatCountdown,
 } from "../../../util/timeText";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { useKeptState } from "../../../context/PageKeeper";
 
 /**
@@ -114,7 +115,7 @@ interface TimersValue {
 }
 
 const TimersContext = createContext<TimersValue | undefined>(undefined);
-/** 70c: the timers above every page; absent (the export), a page has its own. */
+/** 70c: the timers above every page; absent, a page has its own. */
 const KitchenContext = createContext<TimersValue | undefined>(undefined);
 
 /** The page's timers, or `undefined` outside a recipe view. */
@@ -570,7 +571,7 @@ export function StepText({
       components={components}
       renderRule={timerRenderRule(step, timerKey)}
     >
-      {text}
+      {joinSplitNumbers(text)}
     </StyledMarkdown>
   );
 }
