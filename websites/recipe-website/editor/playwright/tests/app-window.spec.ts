@@ -270,18 +270,15 @@ test.describe("70b: one app window", () => {
     await expect(page).toHaveURL(/\/new-recipe$/);
     await expect(name).toHaveValue("Half a recipe");
 
-    /* 70e: going there asks first, and staying loses nothing. */
-    const question = page.getByRole("alertdialog", {
-      name: "Leave this page?",
-    });
+    /* 70d: going there asks nothing: what was typed is a draft, and it is
+     * there on the way back. */
     await page.getByRole("button", { name: "Go to it" }).click();
-    await question.getByRole("button", { name: "Stay here" }).click();
-    await expect(question).toHaveCount(0);
+    await expect(page).toHaveURL(/\/new-recipe\?import=https%3A%2F%2Fsite/);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    /* By name, or by address: one loaded whole has no name yet. */
+    await tab(page, /new.recipe$/i).click();
     await expect(page).toHaveURL(/\/new-recipe$/);
     await expect(name).toHaveValue("Half a recipe");
-    await tab(page, /import/i).click();
-    await question.getByRole("button", { name: "Leave", exact: true }).click();
-    await expect(page).toHaveURL(/\/new-recipe\?import=https%3A%2F%2Fsite/);
   });
 
   test("⌘K's Open in new window opens one that stays, with pages of its own", async ({

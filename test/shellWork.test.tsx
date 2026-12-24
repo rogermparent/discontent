@@ -68,6 +68,31 @@ describe("watchWork", () => {
     expect(work.held()).toBe(false);
   });
 
+  it("not what a draft keeps, but a field beside it, and a picked file", () => {
+    watch(true);
+    const page = (picked: boolean) => (
+      <>
+        <form data-draft-kept {...(picked ? { "data-holds-work": "" } : {})}>
+          <input aria-label="Name" />
+          <button type="button">Add a row</button>
+        </form>
+        <form>
+          <input aria-label="Ask for a change" />
+        </form>
+      </>
+    );
+    const { rerender } = render(page(false));
+    type(screen.getByLabelText("Name"), "Dal");
+    fireEvent.click(screen.getByText("Add a row"));
+    expect(work.held()).toBe(false);
+    type(screen.getByLabelText("Ask for a change"), "less salt");
+    expect(work.held()).toBe(true);
+    type(screen.getByLabelText("Ask for a change"), "");
+    expect(work.held()).toBe(false);
+    rerender(page(true));
+    expect(work.held()).toBe(true);
+  });
+
   it("not a search, nor what the page keeps; and a page can say it holds some", () => {
     watch(true);
     const { rerender } = render(

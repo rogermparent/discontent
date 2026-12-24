@@ -184,13 +184,22 @@ test.describe("70i: the menu on a link", () => {
       data: { name: "Party" },
     });
     const { id } = ((await made.json()) as { list: { id: string } }).list;
+
+    /* At the scale the recipe was left at. */
+    await page.goto("/recipe/onion-soup");
+    const scale = page.getByLabel("Multiply");
+    await expectHydrated(scale);
+    await scale.fill("2");
+    await page.goto("/recipes");
+    await shellReady(page);
+
     await ask();
     const lists = page.getByTestId("link-menu-shopping-row");
     /* The one used last comes first. */
     await expect(lists).toHaveText([/^Main list/, /^Party/]);
     await expectNoViolations(page);
     await lists.nth(1).click();
-    await expect(notice(page)).toContainText('added to "Party".');
+    await expect(notice(page)).toContainText('added to "Party". At 2×.');
     expect(await itemsOn("main")).toBe(once);
     expect(await itemsOn(id)).toBe(once);
     await notice(page).getByRole("link", { name: "Open" }).click();

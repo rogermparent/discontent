@@ -25,6 +25,9 @@ import {
 } from "recipe-website-common/components/AppShell/itemActions";
 import { GroupChoiceList } from "recipe-website-common/components/GroupPicker";
 import type { GroupChoice } from "recipe-website-common/util/groupChoices";
+import { appState } from "recipe-website-common/state/appState";
+import { openingScale, recipeScale } from "recipe-website-common/state/kinds";
+import { formatScale, parseScale } from "recipe-website-common/util/scale";
 import { isActionError } from "recipe-website-common/util/shoppingActionResult";
 import { addAndSay } from "recipe-website-common/util/shoppingAddAndSay";
 import {
@@ -159,9 +162,16 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
   );
 }
 
+/** The scale the recipe's page would open at (`docs/app-state.md`). */
+function scaleOf({ slug, url }: MenuItem) {
+  const param = new URL(url).searchParams.get("scale");
+  const link = param !== null && parseScale(param) ? param.trim() : null;
+  return parseScale(openingScale(appState().get(recipeScale, slug), link));
+}
+
 /**
- * The recipe page's "Add to list", as the recipe is written: at once with
- * one list, else on the list picked, the one used last first.
+ * The recipe page's "Add to list", at the scale that page would open at: at
+ * once with one list, else on the list picked, the one used last first.
  */
 function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
   const offline = useOffline();
@@ -171,15 +181,18 @@ function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   /* The one list was added to unasked: never twice, however this renders. */
   const added = useRef(false);
-  const { slug } = item;
 
   const add = useCallback(
     async ({ id, name }: ShoppingListSummary) => {
       setBusy(true);
       setError("");
+      const scale = scaleOf(item);
       const answer = await addAndSay(
         addToShoppingList,
-        { recipe: slug },
+        {
+          recipe: item.slug,
+          ...(scale ? { scale: scale.toFraction() } : {}),
+        },
         { list: id, name },
       );
       setBusy(false);
@@ -188,12 +201,14 @@ function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
         return;
       }
       done();
-      appShell()?.say(answer.message, {
+      const at =
+        scale && scale.valueOf() !== 1 ? ` At ${formatScale(scale)}.` : "";
+      appShell()?.say(answer.message + at, {
         url: id === MAIN_SHOPPING_LIST ? "/shopping" : shoppingListHref(id),
         label: "Open",
       });
     },
-    [slug, done],
+    [item, done],
   );
 
   useEffect(() => box.current?.focus(), []);

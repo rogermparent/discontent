@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import {
   AppWindowIcon,
   LinkIcon,
@@ -106,9 +106,12 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
     setShown({ shown: menu, times: times + 1 });
     setPanel(null);
   }
-  if (!shown) return null;
+  const item = useMemo<MenuItem | null>(
+    () => shown && menuItem(shown.url, shown.name),
+    [shown],
+  );
+  if (!shown || !item) return null;
 
-  const item: MenuItem = menuItem(shown.url, shown.name);
   const actions: ItemAction[] = [
     openTab,
     ...(desktop ? [openWindow] : []),
