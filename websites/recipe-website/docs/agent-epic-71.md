@@ -96,7 +96,7 @@ list is content and stays out of this repo.
 ## 71d — tags and picking
 
 Roger's 63 a05 ("Make it so it's okay to make a mistake and re parse later",
-CLI only since 65b) and four 65 rows he marked OK: b03, b06, j01, j02.
+CLI only since 65b) and three 65 rows he marked OK: b06, j01, j02.
 
 ### Re-read tags
 
@@ -132,18 +132,11 @@ CLI only since 65b) and four 65 rows he marked OK: b03, b06, j01, j02.
   show whatever the tab searched last, on a tag's link, the home search and
   this Select; a full load never did.
 
-### "Fast" asks for quick
-
-- An online ask's "fast", and a time of 30 minutes or less ("15-minute", "under
-  30 minutes"), write `quick` as "quick" does, still only on a page whose own
-  time is 30 minutes or less (`askTags.ts` `QUICK_ASK`). Not a longer time, a
-  floor ("more than 20 minutes"), fast food or breaking a fast.
-- It is the one change under `controller/agent/`, so the ship gate runs the
-  curator's cases.
-
 ### Not done (71d)
 
 - No button on the edit form: 71c owns that form, and a re-read there would
   have to fit its unsaved tags.
 - A course read wrong at import still has to be fixed by hand (or by the
   curator's `organize`).
+- "Fast" and "15-minute" asks still don't write `quick` (65's b03): built,
+  then taken out at Roger's word (2026-12-24).
