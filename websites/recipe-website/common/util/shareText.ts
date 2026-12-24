@@ -22,10 +22,11 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A recipe's own description, or what its page says at a glance. */
 export function recipeShareText(stored: Recipe): string {
-  /* An old import's first line is its source, which the page shows apart. */
+  /* Some old imports begin with their source's address, "Imported from" or
+     not: a link's preview is no place for another link. */
   const own = clip(
     flattenMarkdown(stored.description ?? "").replace(
-      /^Imported from:? \S+\s*/i,
+      /^(?:Imported from:? )?https?:\/\/\S+\s*/i,
       "",
     ),
   );
