@@ -13,6 +13,7 @@ import {
 import clsx from "clsx";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Skeleton } from "@discontent/component-library/components/ui/skeleton";
+import { PureRecipeImage } from "recipe-website-common/components/RecipeImage/PureRecipeImage";
 import { useHydrated, When } from "@/curator/time";
 import {
   getCommitDiff,
@@ -51,6 +52,8 @@ function CommitLogItem({
   const [diff, setDiff] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const Icon = KIND_ICONS[changeKind(entry.message)];
+  const glyph = <Icon className="size-4" />;
+  const hydrated = useHydrated();
 
   function toggle() {
     const next = !open;
@@ -70,9 +73,24 @@ function CommitLogItem({
     >
       <span
         aria-hidden="true"
-        className="mt-0.5 flex size-8 items-center justify-center rounded-md bg-muted text-muted-foreground"
+        className="mt-0.5 flex size-8 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground"
       >
-        <Icon className="size-4" />
+        {/* 71h: the recipe's photo, or its kind's glyph where there is none
+            (or, on a mirror, not here yet). Once hydrated: an image that
+            fails before then never reaches its `onError`. */}
+        {entry.photo && hydrated ? (
+          <PureRecipeImage
+            slug={entry.photo.slug}
+            image={entry.photo.image}
+            alt=""
+            width={160}
+            height={160}
+            className="h-full w-full object-cover"
+            fallback={glyph}
+          />
+        ) : (
+          glyph
+        )}
       </span>
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
