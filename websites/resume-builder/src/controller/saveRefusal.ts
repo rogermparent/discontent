@@ -13,7 +13,10 @@ import { resumeContentConfig } from "./resumeContentConfig";
 /** Whether another resume already lives at `slug`. */
 export async function isSlugTaken(slug: string): Promise<boolean> {
   return exists(
-    getContentItemDirectory(resumeContentConfig as ContentTypeConfig, slug),
+    getContentItemDirectory(
+      resumeContentConfig as unknown as ContentTypeConfig,
+      slug,
+    ),
   );
 }
 
