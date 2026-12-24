@@ -35,17 +35,21 @@ import {
 import { appState } from "recipe-website-common/state/appState";
 import { draft } from "recipe-website-common/state/kinds";
 
+import NewRecipeForm from "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/form";
 import EditGroupForm from "../websites/recipe-website/editor/src/app/(recipes)/group/[slug]/edit/form";
 import EditRecipeForm from "../websites/recipe-website/editor/src/app/(recipes)/recipe/[slug]/edit/form";
 import NewTermForm from "../websites/recipe-website/editor/src/app/(recipes)/tags/new/form";
 
 const actions = vi.hoisted(() => ({
   saveRecipe: vi.fn(),
+  createRecipe: vi.fn(),
   updateGroup: vi.fn(),
   createTermFromForm: vi.fn(),
 }));
 vi.mock("../websites/recipe-website/editor/controller/actions", () => ({
   saveRecipe: actions.saveRecipe,
+  createRecipe: actions.createRecipe,
+  overwriteRecipe: vi.fn(),
 }));
 vi.mock("../websites/recipe-website/editor/controller/actions/groups", () => ({
   updateGroup: actions.updateGroup,
@@ -90,6 +94,33 @@ vi.mock(
 vi.mock(
   "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/readyActions",
   () => ({ readyStartAction: vi.fn(), readyResultAction: vi.fn() }),
+);
+vi.mock(
+  "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/actions",
+  () => ({
+    importRecipeAction: vi.fn(),
+    importRecipeTextAction: vi.fn(),
+    importRecipePhotoAction: vi.fn(),
+  }),
+);
+vi.mock(
+  "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/batchActions",
+  () => ({ importRecipeBatchAction: vi.fn() }),
+);
+vi.mock(
+  "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/duplicateActions",
+  () => ({
+    copySlugAction: vi.fn(),
+    sameSourceAction: vi.fn(),
+  }),
+);
+vi.mock(
+  "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/linkedActions",
+  () => ({ renameLinkedAction: vi.fn() }),
+);
+vi.mock(
+  "../websites/recipe-website/editor/src/app/(recipes)/new-recipe/roundupActions",
+  () => ({}),
 );
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: unknown }) => (
@@ -342,6 +373,42 @@ describe("a plan's edit page", () => {
   });
 });
 
+describe("a new recipe", () => {
+  const open = (address: string, importUrl?: string) => {
+    history.replaceState(null, "", address);
+    return visit(
+      <NewRecipeForm
+        initialState={null}
+        initialImportUrl={importUrl}
+        terms={[]}
+      />,
+    );
+  };
+
+  it("comes back, and one an import opens starts empty beside it", async () => {
+    await open("/new-recipe");
+    type("name", "Leek Pie");
+    await open("/new-recipe?import=x", "https://site.example/dal");
+    expect(field("name")).toHaveValue("");
+    expect(await bar()).toHaveTextContent(/^Also unsaved: Leek Pie/);
+    await open("/new-recipe");
+    expect(field("name")).toHaveValue("Leek Pie");
+    fireEvent.click(screen.getByRole("button", { name: "Start a new one" }));
+    await settle();
+    expect(field("name")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Open Leek Pie" }));
+    await settle();
+    expect(field("name")).toHaveValue("Leek Pie");
+  });
+
+  it("keeps a link typed in Start from", async () => {
+    await open("/new-recipe");
+    type("importMode", "https://site.example/dal");
+    await open("/new-recipe");
+    expect(field("importMode")).toHaveValue("https://site.example/dal");
+  });
+});
+
 describe("a new term", () => {
   const open = (parent?: string) => {
     /* Which draft a page had is remembered by its address. */
@@ -369,6 +436,17 @@ describe("a new term", () => {
     await settle();
     expect(field("label")).toHaveValue("Fish stews");
   });
+});
+
+it("a form left for another at once keeps its draft under its own address", async () => {
+  history.replaceState(null, "", "/tags/new");
+  await visit(<NewTermForm parentOptions={[]} />);
+  type("label", "Fish stews");
+  /* The address changes before the form goes: the app's switch of tabs. */
+  history.replaceState(null, "", "/tags/new?parent=soups");
+  await visit(<NewTermForm parentOptions={[]} parent="soups" />);
+  expect(field("label")).toHaveValue("");
+  expect(await bar()).toHaveTextContent(/^Also unsaved: Fish stews/);
 });
 
 it("a form's text never includes a password, nor a file", () => {

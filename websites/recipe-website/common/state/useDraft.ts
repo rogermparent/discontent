@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -32,8 +33,14 @@ const MEMORY = "draft";
  */
 function useDraftMemory(): DraftForm<unknown>["memory"] {
   const place = useContext(PageKeeperContext)?.page;
+  /* The address the form opened at: by the time it is left, and writes what
+   * was typed last, the address is the next page's. */
+  const address = useRef("");
+  useLayoutEffect(() => {
+    address.current ||= `${location.pathname}${location.search}`;
+  }, []);
   return useMemo(() => {
-    const key = () => `${MEMORY}:${location.pathname}${location.search}`;
+    const key = () => `${MEMORY}:${address.current}`;
     return {
       read() {
         const kept = place?.read(MEMORY);
