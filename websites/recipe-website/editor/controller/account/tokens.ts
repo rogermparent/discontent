@@ -20,24 +20,16 @@
  *
  * Plain Node, no Next: the account page's actions call it, and vitest does.
  */
-import { contentGit } from "@discontent/cms/git/client";
-import { readFile } from "node:fs/promises";
-import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import { relative } from "node:path";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-  directoryIsGitRepo,
-} from "@discontent/cms/git/commit";
+import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import {
   addTokenToUser,
   readUser,
   removeTokensFromUser,
   scopeOf,
-  userFilePath,
   type TokenScope,
 } from "../../src/users";
+import { changeAndCommit } from "./userFile";
 
 export interface TokenView {
   id: string;
@@ -84,66 +76,6 @@ export async function listTokens(
       createdAt: token.createdAt,
     }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-/** Whether git would ignore the user file (then it is not committed). */
-async function ignored(contentDirectory: string, path: string) {
-  /*
-   * `check-ignore` prints the path when it is ignored and nothing when it is
-   * not; its exit status is no use here, since simple-git resolves a quiet
-   * exit 1 (27 T3).
-   */
-  const out = await contentGit({ baseDir: contentDirectory }).raw([
-    "check-ignore",
-    "--",
-    path,
-  ]);
-  return String(out).trim().length > 0;
-}
-
-async function commitUserFile(
-  contentDirectory: string,
-  email: string,
-  message: string,
-) {
-  if (!(await directoryIsGitRepo(contentDirectory))) return;
-  const path = relative(
-    contentDirectory,
-    userFilePath(contentDirectory, email),
-  );
-  if (await ignored(contentDirectory, path)) return;
-  await commitContentChanges(
-    message,
-    { name: email, email },
-    [path],
-    contentDirectory,
-  );
-}
-
-/**
- * Change the owner's user file and commit it, or neither: a commit that
- * fails (no git identity, a held `index.lock`) puts the file back as it
- * was, so no token lives on unseen and no uncommitted user file stops the
- * syncs (Dd6).
- */
-async function changeAndCommit<T>(
-  contentDirectory: string,
-  email: string,
-  change: () => Promise<T>,
-  message: (result: T) => string | null,
-): Promise<T> {
-  const path = userFilePath(contentDirectory, email);
-  const before = await readFile(path, "utf8").catch(() => null);
-  const result = await change();
-  const subject = message(result);
-  if (subject === null) return result;
-  try {
-    await commitUserFile(contentDirectory, email, subject);
-  } catch (error) {
-    if (before !== null) await writeFileAtomic(path, before);
-    throw error;
-  }
-  return result;
 }
 
 /**
