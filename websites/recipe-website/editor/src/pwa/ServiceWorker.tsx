@@ -8,10 +8,11 @@ import { bindKeptShoppingSession } from "recipe-website-common/util/shoppingOffl
 import { appState } from "recipe-website-common/state/appState";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
-import { editorReachable } from "./editorReachable";
+import { useEditorBack } from "./editorBack";
 import { timersRunning } from "./timersRunning";
 import {
   SESSION_KEY,
+  WORKER_SESSION_EVENT,
   ask,
   purgeOfflineCopies,
   tellSession,
@@ -87,14 +88,19 @@ function keptAtLabel(at: number): string {
  *   asks the worker to keep what `/search` and ⌘K need offline
  *   ("keep-search", 71a).
  * - A page that is a kept copy (served offline) says so: "Saved copy from
- *   <time>".
+ *   <time>", and "The editor is back" once it answers (72a).
+ * - It tells the worker the public site's address (72a), which the worker
+ *   reads from while the editor is out of reach.
  */
 export function ServiceWorker({
   session,
+  publicSite,
   allowLoopback,
 }: {
   /** The signed-in session: a hash of the user's id, and when it ends. */
   session: { key: string; until: number } | null;
+  /** 72a: Settings › Export › Site address, for a signed-in owner. */
+  publicSite?: string;
   allowLoopback: boolean;
 }) {
   const [ready, setReady] = useState(false);
@@ -103,6 +109,7 @@ export function ServiceWorker({
   const reloading = useRef(false);
 
   const [keptAt, setKeptAt] = useState<number | undefined>(undefined);
+  const back = useEditorBack(keptAt !== undefined);
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? "";
   /* 71a: `/search`'s `?q=` follows the typing: the page is the same one. */
@@ -204,20 +211,25 @@ export function ServiceWorker({
     });
   }, [address, pathname]);
 
-  /* Back online, and the editor answers: the notice no longer says what
-   * is true, and the controls may write again. (`online` alone is any
-   * network: on mobile data the LAN address is still out of reach.) */
+  /* 72a: the editor answers again (`useEditorBack`; the browser's `online`
+   * alone is any network): the controls may write again. */
   useEffect(() => {
-    const onOnline = () => {
-      void editorReachable().then((reachable) => {
-        if (!reachable) return;
-        setKeptAt(undefined);
-        markKeptCopy(false);
+    if (back) markKeptCopy(false);
+  }, [back]);
+
+  /* 72a: a purge forgets the address with everything else, so it is said
+   * again each time the worker has heard the session. */
+  useEffect(() => {
+    if (until === null) return;
+    const tell = () =>
+      navigator.serviceWorker?.controller?.postMessage({
+        type: "site",
+        address: publicSite ?? null,
       });
-    };
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, []);
+    tell();
+    window.addEventListener(WORKER_SESSION_EVENT, tell);
+    return () => window.removeEventListener(WORKER_SESSION_EVENT, tell);
+  }, [until, publicSite]);
 
   /* Is this page a kept copy? The worker knows which it answered so. */
   useEffect(() => {
@@ -396,8 +408,21 @@ export function ServiceWorker({
               <time dateTime={new Date(keptAt).toISOString()}>
                 {keptAtLabel(keptAt)}
               </time>
-              . The editor isn&apos;t answering.
+              .{" "}
+              {back
+                ? "The editor is back."
+                : "The editor isn\u2019t answering."}
             </span>
+            {back ? (
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-11"
+                onClick={() => window.location.reload()}
+              >
+                Reload
+              </Button>
+            ) : null}
             {/* WCAG 2.4.11: it can always be moved off a focused control. */}
             <Button
               type="button"

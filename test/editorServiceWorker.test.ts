@@ -37,13 +37,22 @@ const SW_JS = readFileSync(path.join(PUBLIC, "sw.js"), "utf8");
 /* 64d: the shopping outbox's Background Sync, its own script. */
 const SHOPPING_JS = readFileSync(path.join(PUBLIC, "sw-shopping.js"), "utf8");
 const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
+/* 72a: the editor out of reach (`editorServiceWorkerAway.test.ts`). */
+const AWAY_JS = readFileSync(path.join(PUBLIC, "sw-away.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
-type Kind = "none" | "static" | "page" | "navigate" | "search";
+type Kind =
+  "none" | "static" | "page" | "navigate" | "search" | "soft" | "library";
 type Routes = {
   route: (
-    request: { method: string; url: string; mode: string; range?: boolean },
+    request: {
+      method: string;
+      url: string;
+      mode: string;
+      range?: boolean;
+      rsc?: boolean;
+    },
     origin: string,
   ) => Kind;
 };
@@ -134,12 +143,21 @@ describe("the routing table (sw-routes.js)", () => {
       "/image/onion-soup/photo.webp",
       "/uploads/onion-soup/photo.jpg",
       "/favicon.ico",
-      /* An RSC fetch (a soft navigation, a prefetch) is no navigation. */
-      "/recipe/onion-soup?_rsc=1x2y",
       "/shopping",
     ]) {
       expect(get(path), path).toBe("none");
     }
+  });
+
+  it("72a: an RSC fetch (a soft navigation, a prefetch) is its own kind", () => {
+    expect(get("/recipe/onion-soup?_rsc=1x2y")).toBe("soft");
+    expect(
+      route(
+        { method: "GET", url: ORIGIN + "/groups", mode: "cors", rsc: true },
+        ORIGIN,
+      ),
+    ).toBe("soft");
+    expect(get("/__library__")).toBe("library");
   });
 
   it("never handles a non-GET, a Range request or another origin", () => {
@@ -271,7 +289,7 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
     },
     addEventListener: (type: string, fn: (event: unknown) => void) =>
       listeners.set(type, fn),
-    clients: { claim: async () => undefined },
+    clients: { claim: async () => undefined, matchAll: async () => [] },
     skipWaiting: async () => undefined,
   };
   /** The worker's clock, moved on by `advance`. */
@@ -303,6 +321,10 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       /* 69n: the push handlers load too (`editorPushWorker.test.ts`). */
       if (url === "/sw-push.js?build=b1") {
         vm.runInContext(PUSH_JS, context);
+        return;
+      }
+      if (url === "/sw-away.js?build=b1") {
+        vm.runInContext(AWAY_JS, context);
         return;
       }
       expect(url).toBe("/sw-routes.js?build=b1");
@@ -410,6 +432,11 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
   };
 }
 
+const ALWAYS: Record<string, string | undefined> = {
+  "/away": "away",
+  "/api/version": "b1",
+};
+
 /** The server: each path's page, read when fetched; `null` is no network. */
 function serve(
   worker: ReturnType<typeof loadWorker>,
@@ -417,7 +444,12 @@ function serve(
 ) {
   worker.fetchStub.mockImplementation(async (input) => {
     const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
-    const page = pages[url.pathname + url.search] ?? pages[url.pathname];
+    /* 72a: `/away` installs with the shell; the smallest question is
+     * answered whenever the editor is there. */
+    const page =
+      pages[url.pathname + url.search] ??
+      pages[url.pathname] ??
+      (pages["/offline"] !== undefined ? ALWAYS[url.pathname] : undefined);
     if (page === null || pages.offline === null) {
       throw new TypeError("Failed to fetch");
     }
@@ -447,19 +479,20 @@ describe("sw.js", () => {
     }
   });
 
-  it("install keeps the offline page in this build's shell", async () => {
+  it("install keeps the offline page and /away in this build's shell", async () => {
     const worker = loadWorker();
     serve(worker, { "/offline": "You're offline" });
     await worker.install();
     expect([...worker.stores.get("shell-b1")!.keys()]).toEqual([
       `${ORIGIN}/offline`,
+      `${ORIGIN}/away`,
     ]);
   });
 
   it("install fails without the offline page (the old worker stays)", async () => {
     const worker = loadWorker();
     serve(worker, {});
-    await expect(worker.install()).rejects.toThrow(/offline page/);
+    await expect(worker.install()).rejects.toThrow(/\/offline/);
   });
 
   it("online, a kept page is always the network's, never the copy", async () => {
@@ -964,6 +997,21 @@ function searchServer(worker: ReturnType<typeof loadWorker>) {
         }),
       );
     }
+    if (url.pathname === "/library/all") {
+      /* 72a: every recipe as one document (`editorServiceWorkerAway`). */
+      return basic(
+        new Response(
+          JSON.stringify({ format: 1, asOf: Date.now(), recipes: [] }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "x-content-version": `recipes:${state.recipes},groups:g1,tag-terms:${state.terms}`,
+            },
+          },
+        ),
+      );
+    }
     return basic(html(url.pathname));
   });
   return { state, asked };
@@ -1062,11 +1110,11 @@ describe("search offline (71a)", () => {
     await worker.message({ type: "keep-search" });
     expect(asked).toEqual(["/search/term-descriptions"]);
 
-    /* A day on, the page itself. */
+    /* 72a: the library follows too, some minutes on. */
     worker.advance(DAY - 60_000);
     asked.length = 0;
     await worker.message({ type: "keep-search" });
-    expect(asked).toEqual([]);
+    expect(asked).toEqual(["/library/all"]);
   });
 
   it("keeps the steps and notes once a search read them, then up to date", async () => {
@@ -1158,9 +1206,12 @@ describe("64c: the routing table's photos (69c)", () => {
     expect(get(photoAt("onion-soup", 3840))).toBe("photo");
     /* A navigation to one is a navigation. */
     expect(get(photoAt("onion-soup", 640), "navigate")).toBe("navigate");
+    /* 72a: a plan's and a tag's too, which the public site can stand in for. */
+    expect(get("/image/uploads/group/plans/uploads/a.jpg/a-w640q75.webp")).toBe(
+      "photo",
+    );
     for (const path of [
       "/image/onion-soup/photo.webp",
-      "/image/uploads/group/plans/uploads/a.jpg/a-w640q75.webp",
       "/uploads/recipe/onion-soup/uploads/photo.jpg",
       "/image/uploads/recipe/onion-soup/uploads/photo.jpg",
     ]) {
@@ -1236,6 +1287,8 @@ function serveSite(
     if (gate) await Promise.race([gate, aborted(signal)]);
     if (site.offline) throw new TypeError("Failed to fetch");
     if (path === "/offline") return basic(html("You're offline"));
+    if (path === "/away") return basic(html("away"));
+    if (path === "/api/version") return basic(new Response("b1"));
     if (path.startsWith("/_next/static/")) return basic(new Response("js"));
     if (path.startsWith("/image/")) {
       const body = site.photos.get(path) ?? `photo ${path}`;
@@ -1387,9 +1440,8 @@ describe("sw.js: saved recipes (64c, 69c)", () => {
       expect(await hit!.text(), String(width)).toBe(kept);
     }
     /* A photo no saved recipe has: the network's error. */
-    await expect(
-      worker.request(photoAt("crepes", 640), "no-cors"),
-    ).rejects.toThrow();
+    const missing = await worker.request(photoAt("crepes", 640), "no-cors");
+    expect(missing!.type).toBe("error");
     /* A search on it, never visited: the saved copy. */
     const scaled = await worker.request("/recipe/onion-soup?scale=2");
     expect(await scaled!.text()).toContain("Onion Soup");
@@ -1770,9 +1822,8 @@ describe("sw.js: saved recipes (64c, 69c)", () => {
     s.offline = true;
     const page = await worker.request("/recipe/onion-soup");
     expect(await page!.text()).toContain("You're offline");
-    await expect(
-      worker.request(photoAt("onion-soup", 1080), "no-cors"),
-    ).rejects.toThrow();
+    const past = await worker.request(photoAt("onion-soup", 1080), "no-cors");
+    expect(past!.type).toBe("error");
 
     s.offline = false;
     await worker.message({ type: "purge", until: null });

@@ -731,6 +731,14 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   in `/search`'s Select (`retag`'s reading, ticked by a person, one commit),
   picks kept across searches, Select on tag pages; the phases proposed after
   it.
+- `websites/recipe-website/docs/agent-epic-72.md` — epic 72, every recipe
+  wherever you are: 72a, the installed editor with the editor out of reach
+  draws any recipe, plan, tag, holiday or list (`/away`, `src/away/`) from one
+  "library" document (`common/library/`, `/library/all` in both apps), this
+  device's or the public site's, whichever is newer; `public/sw-away.js` tells
+  a gone editor from a slow one in about two seconds. The public site is only
+  read: no cookies, no scripts of it. A new page field is published only when
+  named in `library.ts`.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -752,6 +760,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
+  one list of every dish's steps counted back from the meal, what happens when
+  it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in

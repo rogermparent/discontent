@@ -27,7 +27,14 @@ function basic(body: string, status = 200): Response {
   return response;
 }
 
-async function loadWorker() {
+/** One answer to several requests: each reads a body of its own. */
+function basicClone(response: Response): Response {
+  const copy = response.clone();
+  Object.defineProperty(copy, "type", { value: "basic" });
+  return copy;
+}
+
+async function loadWorker({ there = false } = {}) {
   const listeners = new Map<string, (event: unknown) => void>();
   const stores = new Map<string, Map<string, Response>>();
   const href = (key: Request | string) =>
@@ -52,7 +59,7 @@ async function loadWorker() {
       location: { href: `${ORIGIN}/sw.js?build=b1`, origin: ORIGIN },
       addEventListener: (type: string, fn: (event: unknown) => void) =>
         listeners.has(type) || listeners.set(type, fn),
-      clients: { claim: async () => undefined },
+      clients: { claim: async () => undefined, matchAll: async () => [] },
       skipWaiting: async () => undefined,
     },
     caches: {
@@ -60,7 +67,15 @@ async function loadWorker() {
       keys: async () => [...stores.keys()],
       delete: async (name: string) => stores.delete(name),
     },
-    fetch: (input: Request | string) => fetchStub(input),
+    fetch: (input: Request | string, init?: RequestInit) =>
+      Promise.race([
+        fetchStub(input),
+        new Promise<never>((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          ),
+        ),
+      ]),
     Date,
     Request,
     Response,
@@ -74,6 +89,9 @@ async function loadWorker() {
       /* The outbox and push scripts listen for events of their own. */
       if (url.startsWith("/sw-routes.js")) {
         vm.runInContext(read("sw-routes.js"), context);
+      }
+      if (url.startsWith("/sw-away.js")) {
+        vm.runInContext(read("sw-away.js"), context);
       }
     },
   });
@@ -116,34 +134,61 @@ async function loadWorker() {
   await vi.advanceTimersByTimeAsync(10);
   expect(visited.text).toBe("first visit");
 
-  /** From here on nothing answers until told to. */
+  /**
+   * From here on nothing answers until told to; `there` (72a): but the
+   * smallest question, so the editor is only slow.
+   */
   const answers: ((response: Response) => void)[] = [];
-  fetchStub.mockImplementation(
-    () => new Promise((resolve) => answers.push(resolve)),
+  fetchStub.mockImplementation((input) =>
+    there && href(input).endsWith("/api/version")
+      ? Promise.resolve(basic("b1"))
+      : new Promise((resolve) => answers.push(resolve)),
   );
   return {
     navigate,
     answer: (response: Response) =>
-      answers.splice(0).forEach((a) => a(response)),
+      answers.splice(0).forEach((a) => a(basicClone(response))),
   };
 }
 
 describe("an editor that says nothing", () => {
-  it("shows the kept copy after a few seconds, and a late answer renews it", async () => {
+  it("shows the kept copy as soon as that is known, and a late answer renews it", async () => {
     vi.useFakeTimers();
     try {
       const worker = await loadWorker();
       const page = worker.navigate("/shopping");
-      await vi.advanceTimersByTimeAsync(3_000);
+      await vi.advanceTimersByTimeAsync(2_000);
       expect(page.text).toBe("waiting");
-      await vi.advanceTimersByTimeAsync(1_500);
+      await vi.advanceTimersByTimeAsync(400);
       expect(page.text).toBe("first visit");
 
       worker.answer(basic("answered late"));
       await vi.advanceTimersByTimeAsync(10);
       const again = worker.navigate("/shopping");
-      await vi.advanceTimersByTimeAsync(4_500);
+      await vi.advanceTimersByTimeAsync(2_400);
       expect(again.text).toBe("answered late");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hardly waits again once it is known (72a)", async () => {
+    vi.useFakeTimers();
+    try {
+      const worker = await loadWorker();
+      const first = worker.navigate("/groups");
+      await vi.advanceTimersByTimeAsync(2_400);
+      expect(first.text).toBe("offline page");
+      const next = worker.navigate("/shopping");
+      await vi.advanceTimersByTimeAsync(600);
+      expect(next.text).toBe("first visit");
+      /* A while later: a short look first. */
+      await vi.advanceTimersByTimeAsync(60_000);
+      const later = worker.navigate("/shopping");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(later.text).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(later.text).toBe("first visit");
     } finally {
       vi.useRealTimers();
     }
@@ -162,11 +207,27 @@ describe("an editor that says nothing", () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe("an editor that is there but slow", () => {
+  it("shows the kept copy after a few seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const worker = await loadWorker({ there: true });
+      const page = worker.navigate("/shopping");
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(page.text).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(page.text).toBe("first visit");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("waits longer for a Reload, and for a page with no copy", async () => {
     vi.useFakeTimers();
     try {
-      const worker = await loadWorker();
+      const worker = await loadWorker({ there: true });
       const reloaded = worker.navigate("/shopping", "no-cache");
       const slow = worker.navigate("/recipe/never-seen");
       const other = worker.navigate("/groups");

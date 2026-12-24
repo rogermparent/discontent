@@ -7,7 +7,9 @@ import { fillSignInForm, searchFor, signIn } from "../support/helpers";
  * 64b (69b): the editor's service worker (`public/sw.js`). Online, every
  * page is the editor's own, fresh; offline, `/`, `/bookmarks`,
  * `/recipe/<slug>`, `/shopping` and `/search` (71a) are the copies kept when
- * last seen and every other page is the offline page — after a soft navigation too. A new
+ * last seen, a recipe, plan or tag with none is drawn from the library
+ * (72a, `/away`: `pwa-away.spec.ts`) and every other page is the offline
+ * page — after a soft navigation too. A new
  * build offers "New version — Reload", and signing out clears what was kept.
  *
  * The suite blocks service workers (`playwright.config.ts`); this file
@@ -170,7 +172,7 @@ test.describe("The editor's service worker (64b)", () => {
       ).toBeVisible();
 
       /* Every other page: the offline page, not the browser's error. */
-      for (const path of ["/groups", "/recipe/spanish-omelette", "/settings"]) {
+      for (const path of ["/make", "/recipe/onion-soup/edit", "/settings"]) {
         await page.goto(path);
         await expect(offlinePage(page), path).toBeVisible();
       }
@@ -178,14 +180,14 @@ test.describe("The editor's service worker (64b)", () => {
       /*
        * A soft navigation offline: Next's RSC fetch fails (the worker never
        * answers one), so Next loads the page in full — a navigation the
-       * worker answers. From a kept recipe to Plans: the offline page.
+       * worker answers. From a kept recipe to Make: the offline page.
        */
       await page.goto("/recipe/onion-soup");
-      const plans = page.getByRole("link", { name: "Plans" }).first();
-      await expectHydrated(plans);
-      await plans.click();
+      const make = page.locator('header a[href="/make"]').first();
+      await expectHydrated(make);
+      await make.click();
       await expect(offlinePage(page)).toBeVisible();
-      await expect(page).toHaveURL(/\/groups$/);
+      await expect(page).toHaveURL(/\/make$/);
       /* And from the offline page's own links to a kept page. */
       await page
         .getByTestId("offline-page")

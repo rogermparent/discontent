@@ -30,6 +30,9 @@ function buildStamp() {
 }
 
 process.env.RECIPE_BUILD_STAMP ??= buildStamp();
+/* 72a: when this build began, for the library's `asOf`: one time for every
+ * worker of the build, as the stamp is. */
+process.env.RECIPE_BUILD_AT ??= String(Date.now());
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

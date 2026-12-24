@@ -245,8 +245,15 @@ export const RULES = [
     ],
   },
   {
+    // 72a: the pages drawn with the editor out of reach (`/away`), which
+    // only the service worker serves, and only its specs open.
+    name: "the pages drawn away from the editor",
+    match: /^websites\/recipe-website\/editor\/src\/(away|app\/away)\//,
+    specs: { mentioning: ["/away"] },
+  },
+  {
     // 67t: the Make page's question, kind menu, results, ticker and toast,
-    // which `/drinks` and `/holidays` render too.
+    // which `/drinks` and `/holidays` render too, in `/away` as well (72a).
     name: "the Make page's parts in Drinks and Holidays",
     match:
       /^websites\/recipe-website\/common\/components\/MakePage\/(KindMenu|MakeQuestion|MakeResults|MakeTicker|Toast)\.tsx$/,
@@ -257,6 +264,7 @@ export const RULES = [
         "open in make",
         "/drinks",
         "/holidays",
+        "/away",
       ],
     },
     importedFrom: [
@@ -264,6 +272,7 @@ export const RULES = [
       /^websites\/recipe-website\/common\/components\/MakePage\/(index|MakeSuggestions)\.tsx$/,
       /^websites\/recipe-website\/common\/components\/(DrinksPage|HolidaysPage)\//,
       /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/(make|drinks|holidays)\//,
+      /^websites\/recipe-website\/editor\/src\/(away|app\/away)\//,
     ],
   },
   {

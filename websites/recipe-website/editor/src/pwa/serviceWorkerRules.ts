@@ -57,7 +57,7 @@ export function canRegister(
 
 /** The caches `public/sw.js` makes, in any version (its `OWN`). */
 export const OWN_CACHE =
-  /^(?:(?:static|pages|meta|saved|search)-v\d+|shell-.+)$/;
+  /^(?:(?:static|pages|meta|saved|search|library)-v\d+|shell-.+)$/;
 
 /**
  * The pages the worker keeps for offline use — `sw-routes.js`'s
