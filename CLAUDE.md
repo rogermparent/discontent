@@ -763,6 +763,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/pan-scaling.md` — "My pan" and "What I have"
+  beside the scaler: how a recipe's pan is read (and when it asks instead), how
+  much each pan holds and where that comes from. It sets the scale only; times
+  and oven heat are never rewritten.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in

@@ -37,6 +37,7 @@ import { RecipeNotes } from "./Notes";
 import { ViewGramsProvider } from "./Grams";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
+import { scaleHelpOf } from "../../util/scaleHelp";
 import {
   nutritionTableOfBank,
   type NutritionBank,
@@ -202,9 +203,11 @@ export function RecipeViewBody({
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
+  /* "My pan" and "What I have", beside a food's scaler. */
+  const scaleHelp = isDrink ? undefined : scaleHelpOf(recipe, gramsShown);
 
   return (
-    <MultiplierProvider slug={slug} drinkBase={drinkBase}>
+    <MultiplierProvider slug={slug} drinkBase={drinkBase} scaleHelp={scaleHelp}>
       {/* oz · ml · parts (27c): one mode for the list, the batching note and
           the focus view, worked out from the stored lines. */}
       <UnitProvider
