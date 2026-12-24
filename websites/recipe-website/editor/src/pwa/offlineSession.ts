@@ -4,6 +4,7 @@ import {
   shoppingDbExists,
   shoppingStore,
 } from "recipe-website-common/util/shoppingOfflineDb";
+import { appState } from "recipe-website-common/state/appState";
 import { forgetPushDevice } from "./pushClient";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut, signOutOwner } from "./shoppingSignOut";
@@ -147,6 +148,7 @@ export async function prepareSignOut(): Promise<boolean> {
   }
   /* 70b (D8): and this window's open pages, titles and all. */
   appShell()?.forget();
+  appState().signedOut();
   /* 69n: and this device's push notifications stop, in the same wait. */
   const push = within(forgetPushDevice(), SIGN_OUT_WAIT_MS);
   try {

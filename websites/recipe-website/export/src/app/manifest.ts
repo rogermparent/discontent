@@ -20,6 +20,8 @@ import { appNames } from "../pwa/identity";
  *   (`editor/scripts/generate-pwa-icons.ts` writes both apps' copies).
  * - No share target and no shortcuts: the reader site imports nothing and
  *   has no curator.
+ * - `launch_handler` (70f), as the editor's: the icon or a captured link
+ *   comes to the window that is already open, which opens it itself.
  */
 export const dynamic = "force-static";
 
@@ -36,6 +38,7 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    launch_handler: { client_mode: ["focus-existing", "auto"] },
     theme_color: mode.chrome,
     background_color: mode.background,
     categories: ["food", "lifestyle"],

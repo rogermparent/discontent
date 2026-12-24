@@ -28,7 +28,7 @@ export default async function Recipe({
     <PageMain>
       <PageSection maxWidth="xl" grow>
         <PageHeading as="h1">Copying recipe</PageHeading>
-        <CopyForm recipe={recipe} tagPicker={tagPicker} />
+        <CopyForm recipe={recipe} slug={slug} tagPicker={tagPicker} />
       </PageSection>
     </PageMain>
   );
