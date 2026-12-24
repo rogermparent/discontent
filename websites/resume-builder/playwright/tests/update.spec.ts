@@ -79,6 +79,25 @@ test.describe("Resume Update Operations", () => {
       expect(response.status()).toBe(404);
     });
 
+    test("should keep the edit if the new slug is taken", async ({ page }) => {
+      await page.goto("/new-resume");
+      await page.getByLabel("Company").fill("Other Corp");
+      await page.getByLabel("Job").fill("Engineer");
+      await page.getByRole("button", { name: "Submit" }).click();
+      await expect(page).toHaveURL(/\/resume\/other-corp-engineer/);
+
+      await page.getByRole("link", { name: "Edit" }).click();
+      await page.getByLabel("Job").fill("Renamed Engineer");
+      await page.getByText("Advanced").click();
+      await page.getByLabel("Slug").fill("acme-corp-engineer");
+      await page.getByRole("button", { name: "Submit" }).click();
+
+      await expect(
+        page.getByText('another resume is already at "acme-corp-engineer"'),
+      ).toBeVisible();
+      await expect(page.getByLabel("Job")).toHaveValue("Renamed Engineer");
+    });
+
     test("should cancel edit and return to view page without saving", async ({
       page,
     }) => {
