@@ -30,7 +30,9 @@
  *   the last copy offline (`data-v1`).
  * - **Photos** (images under `/image/` and `/uploads/`): cache first
  *   (`images-v1`, the IMAGE_LIMIT used last); a saved recipe's photo is found
- *   in `saved-v1`.
+ *   in `saved-v1`. A photo's address is its file's name, so a replaced photo
+ *   can keep it: a copy kept under another build is asked for again behind
+ *   the answer, once a build, and the next view has the new one.
  *
  * Never handled: `/app-version` (how an open app learns of a new build), RSC
  * fetches (a soft navigation that fails offline makes Next load the page in
@@ -106,6 +108,8 @@ const STATIC_LIMIT = 800;
 const IMAGE_LIMIT = 150;
 /** A saved recipe's record: which build its copy is from, and its photos. */
 const SAVED_META = "/__saved__/";
+/** On a kept photo: the build it was last checked under. */
+const KEPT_BUILD = "x-kept-build";
 
 /* When nothing else is there. Dark, as the site is by default (67b). */
 const FALLBACK_DARK = "background:#15120f;color:#ece6dd}a{color:#e87f25}";
@@ -394,10 +398,7 @@ async function cacheFirst(event, cacheName, options = {}) {
   const request = event.request;
   const cache = await caches.open(cacheName);
   const hit = await cache.match(request);
-  if (hit) {
-    if (options.touch) event.waitUntil(touch(cacheName, request, hit.clone()));
-    return hit;
-  }
+  if (hit) return hit;
   const response = await fetch(request);
   if (keepable(response)) {
     const copy = response.clone();
@@ -412,11 +413,54 @@ async function cacheFirst(event, cacheName, options = {}) {
   return response;
 }
 
+/** A photo's copy with this build's stamp (`KEPT_BUILD`). */
+async function stamped(response) {
+  const headers = new Headers(response.headers);
+  headers.set(KEPT_BUILD, BUILD);
+  return new Response(await response.blob(), { status: 200, headers });
+}
+
+/** Ask for a kept photo again: the new one kept, or a gone one dropped. */
+async function renewPhoto(request) {
+  try {
+    const response = await fetch(request.url, { cache: "no-cache" });
+    if (keepable(response)) {
+      await safePut(IMAGES_CACHE, request, await stamped(response));
+    } else if (response.status === 404 || response.status === 410) {
+      await (await caches.open(IMAGES_CACHE)).delete(request);
+    }
+  } catch {
+    /* Offline: the copy stays, and the next view asks. */
+  }
+}
+
 async function image(event) {
+  const request = event.request;
   const saved = await caches.open(SAVED_CACHE);
-  const hit = await saved.match(event.request);
-  if (hit) return hit;
-  return cacheFirst(event, IMAGES_CACHE, { limit: IMAGE_LIMIT, touch: true });
+  /* `keepSaved` renews these, with their page, after a new build. */
+  const savedHit = await saved.match(request);
+  if (savedHit) return savedHit;
+  const hit = await (await caches.open(IMAGES_CACHE)).match(request);
+  if (hit) {
+    event.waitUntil(
+      hit.headers.get(KEPT_BUILD) === BUILD
+        ? touch(IMAGES_CACHE, request, hit.clone())
+        : renewPhoto(request),
+    );
+    return hit;
+  }
+  const response = await fetch(request);
+  if (keepable(response)) {
+    const copy = response.clone();
+    event.waitUntil(
+      (async () => {
+        if (await safePut(IMAGES_CACHE, request, await stamped(copy))) {
+          await trim(IMAGES_CACHE, IMAGE_LIMIT);
+        }
+      })(),
+    );
+  }
+  return response;
 }
 
 async function networkFirstData(event) {
@@ -519,10 +563,11 @@ async function keepSaved(cache, slug) {
     await cache.put(recipePath(slug), response);
     const photos = mainPhotoUrls(html);
     for (const path of photos) {
-      /* A photo kept already is the same file: a new build need not fetch it. */
-      if (await cache.match(path)) continue;
+      /* Kept already, it may still have been replaced by a file of the same
+       * name: asked for again, which an unchanged one answers with a 304. */
+      const again = (await cache.match(path)) ? { cache: "no-cache" } : {};
       try {
-        const photo = await fetch(path);
+        const photo = await fetch(path, again);
         if (keepable(photo)) await cache.put(path, photo);
       } catch {
         /* Fetched again with the next build or save. */

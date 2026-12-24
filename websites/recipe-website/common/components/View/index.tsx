@@ -203,6 +203,7 @@ export async function RecipeView({
           the focus view, worked out from the stored lines. */}
       <UnitProvider
         lines={(ingredients ?? []).map(({ ingredient }) => ingredient)}
+        drink={isDrink}
       >
         <ViewGramsProvider grams={gramsShown}>
           <VideoPlayerProvider>

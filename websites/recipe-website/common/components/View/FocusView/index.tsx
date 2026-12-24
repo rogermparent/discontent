@@ -26,6 +26,7 @@ import { stepPlainText } from "../../../util/stepPlainText";
 import { COOK_VIEW_PARAM } from "../../../util/cookViewParam";
 import { DrinkSpecBar } from "../DrinkSpec";
 import { MultiplierInput } from "../Multiplier";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import {
   HALF_DAY_MS,
@@ -238,7 +239,7 @@ function IngredientChecklist({
             className="pt-2 text-lg font-semibold text-muted-foreground"
           >
             <StyledMarkdown components={markdownComponents}>
-              {ingredient}
+              {joinSplitNumbers(ingredient)}
             </StyledMarkdown>
           </li>
         ) : (
