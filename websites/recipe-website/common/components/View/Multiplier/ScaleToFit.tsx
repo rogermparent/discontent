@@ -35,7 +35,7 @@ import {
 import { formatScale } from "../../../util/scale";
 import type { ScaleHelp } from "../../../util/scaleHelp";
 import { useChoices } from "../Choices";
-import { useMultiplier } from "./Provider";
+import { useMultiplier, useScaleHelp } from "./Provider";
 
 type Tab = "pan" | "have";
 type Side = "theirs" | "yours";
@@ -47,12 +47,18 @@ interface Picked {
   typed?: string;
 }
 
+/** The button and its sheet; nothing on a drink, or with nothing to scale. */
+export function ScaleToFit() {
+  const help = useScaleHelp();
+  return help ? <FitSheet help={help} /> : null;
+}
+
 /**
  * The scaler's help: which scale fits the pan on hand, or the amount of one
  * ingredient there is. It only ever sets the scale. The times and the oven's
  * heat stay the recipe's, and the panel says so.
  */
-export function ScaleToFit({ help }: { help: ScaleHelp }) {
+function FitSheet({ help }: { help: ScaleHelp }) {
   const { pans, food } = help;
   const [open, setOpen] = useState(false);
   const knowsPan = pans.pan !== undefined || pans.candidates.length > 0;

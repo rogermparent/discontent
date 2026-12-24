@@ -18,6 +18,7 @@ import {
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { MultiplierInput } from "../Multiplier";
+import { ScaleToFit } from "../Multiplier/ScaleToFit";
 import { INGREDIENTS_ID } from "../JumpLinks";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
@@ -280,20 +281,24 @@ export function Ingredients({
             >
               Ingredients
             </h2>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="print:hidden"
-              onClick={() =>
-                changeProgress(about, (kept) => ({ ...kept, gathered: [] }))
-              }
-            >
-              Reset
-            </Button>
+            {/* Up here, not with the scaler: a third row of controls would
+                make the pinned header taller on a phone. */}
+            <div className="flex flex-row items-center gap-2 print:hidden">
+              <ScaleToFit />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  changeProgress(about, (kept) => ({ ...kept, gathered: [] }))
+                }
+              >
+                Reset
+              </Button>
+            </div>
           </div>
           <div className="mt-2 flex flex-row flex-wrap items-center gap-2">
-            <MultiplierInput />
+            <MultiplierInput fit={false} />
             {/* 51f: the bank's grams, at view time. */}
             <ShowGramsToggle />
           </div>

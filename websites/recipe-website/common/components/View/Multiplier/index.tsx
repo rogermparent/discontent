@@ -6,7 +6,7 @@ import Fraction from "fraction.js";
 import { TextInput } from "@discontent/component-library/components/Form/inputs/Text";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Recipe } from "../../../controller/types";
-import { useDrinkBase, useMultiplier, useScaleHelp } from "./Provider";
+import { useDrinkBase, useMultiplier } from "./Provider";
 import { ScaleToFit } from "./ScaleToFit";
 import { Multiplyable } from "./Multiplyable";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
@@ -53,10 +53,14 @@ const fieldClassName = (parts: boolean) =>
  * On a drink (42c2) the same multiplier counts drinks instead: "1 drink · 2
  * drinks · 4 drinks" and a "Drinks" field (`DrinkScaler`).
  */
-export function MultiplierInput() {
+export function MultiplierInput({
+  fit = true,
+}: {
+  /** With "My pan" beside it; a host with a better place for it says no. */
+  fit?: boolean;
+}) {
   const [{ input }, setMultiplier] = useMultiplier();
   const drinkBase = useDrinkBase();
-  const scaleHelp = useScaleHelp();
   /*
    * The page and the cook view each render a scaler; a fixed id would be
    * duplicated while the view is open and both labels would name the first
@@ -119,7 +123,7 @@ export function MultiplierInput() {
               }}
             />
           </label>
-          {scaleHelp && <ScaleToFit help={scaleHelp} />}
+          {fit && <ScaleToFit />}
         </>
       )}
       <UnitToggle />

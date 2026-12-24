@@ -1,6 +1,6 @@
 # "My pan" and "What I have"
 
-A button beside the scaler, on a recipe's page and in its cook view, on both
+A button by the scaler, on a recipe's page and in its cook view, on both
 sites. It says "My pan" where the recipe names a pan and "What I have"
 otherwise, and opens a sheet with both:
 

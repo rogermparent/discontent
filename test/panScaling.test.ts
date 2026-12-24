@@ -52,6 +52,8 @@ describe("the pan a recipe is for", () => {
       .toEqual([]);
     expect(read("Simmer in a medium saucepan, 3 inches deep.")).toEqual([]);
     expect(read("Line two 13x18-inch baking sheets.")).toEqual([]);
+    expect(read("Put 8 in a round cake pan.")).toEqual([]);
+    expect(read("Butter a 9 in. round cake pan.")).toBe("9 inch round");
     expect(read("Divide 2 apples into an 8x8 pan.")).toBe("8 × 8");
     expect(
       read("Roll into a 12x16-inch rectangle, then bake in a 9x13 pan."),

@@ -183,20 +183,29 @@ const GLYPHS: Readonly<Record<string, string>> = {
 
 /** Sizes in one spelling: "8 1/2-by-4½-inch" is "8.5 x 4.5 inch". */
 function plainSizes(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/(\d)?\s*([½¼¾])/g, (_all, digit = "", glyph: string) =>
-      digit ? digit + GLYPHS[glyph] : `0${GLYPHS[glyph]}`,
-    )
-    .replace(/(\d+)[\s-]+1\/2\b/g, "$1.5")
-    .replace(/(\d+)[\s-]+1\/4\b/g, "$1.25")
-    .replace(/(\d+)[\s-]+3\/4\b/g, "$1.75")
-    .replace(/(\d)\s*(?:"|”|″|'')/g, "$1 inch ")
-    .replace(/(\d)[\s-]*(?:inch(?:es)?|in\.?)(?![a-z])/g, "$1 inch ")
-    .replace(/(\d)[\s-]*(?:cm|centi(?:meter|metre)s?)\b/g, "$1 cm ")
-    .replace(/[\s-]*(?:×|(?<=[\d\s-]|inch|cm)x(?=[\s\d])|\bby\b)[\s-]*/g, " x ")
-    .replace(/[–—]/g, "-")
-    .replace(/\s+/g, " ");
+  return (
+    text
+      .toLowerCase()
+      .replace(/(\d)?\s*([½¼¾])/g, (_all, digit = "", glyph: string) =>
+        digit ? digit + GLYPHS[glyph] : `0${GLYPHS[glyph]}`,
+      )
+      .replace(/(\d+)[\s-]+1\/2\b/g, "$1.5")
+      .replace(/(\d+)[\s-]+1\/4\b/g, "$1.25")
+      .replace(/(\d+)[\s-]+3\/4\b/g, "$1.75")
+      .replace(/(\d)\s*(?:"|”|″|'')/g, "$1 inch ")
+      /* "8 in a round pan" is eight of something. */
+      .replace(
+        /(\d)[\s-]*(?:inch(?:es)?|in\.?(?!\s+(?:an?|the|each|one|two|your|another|this|it|\d)\b))(?![a-z])/g,
+        "$1 inch ",
+      )
+      .replace(/(\d)[\s-]*(?:cm|centi(?:meter|metre)s?)\b/g, "$1 cm ")
+      .replace(
+        /[\s-]*(?:×|(?<=[\d\s-]|inch|cm)x(?=[\s\d])|\bby\b)[\s-]*/g,
+        " x ",
+      )
+      .replace(/[–—]/g, "-")
+      .replace(/\s+/g, " ")
+  );
 }
 
 const NUM = String.raw`(\d+(?:\.\d+)?)`;
