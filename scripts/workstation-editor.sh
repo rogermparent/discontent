@@ -5,7 +5,9 @@
 #     scripts/workstation-editor.sh install   write the env file (once) and the
 #                                             unit, build, enable + start
 #     scripts/workstation-editor.sh update    git pull --ff-only, pnpm install,
-#                                             build, restart, health-check
+#                                             build, restart, health-check; a
+#                                             failed build goes back to the
+#                                             last good one
 #     scripts/workstation-editor.sh restart | stop | status | logs
 #     scripts/workstation-editor.sh uninstall disable and remove the unit
 #
@@ -30,7 +32,7 @@
 # here).
 set -euo pipefail
 
-usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
 
 UNIT=recipe-workstation.service
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -73,14 +75,73 @@ health() {
 # mtimes. Written only after a build that succeeded.
 stamp_file="$editor/.next/BUILT_FROM"
 
+# `next build` empties `.next` before it writes the new one, under the running
+# editor. So the finished build there is copied aside first, and a build that
+# fails or is stopped puts it back and starts the editor on it again. Without
+# `cache` (kept by Next, and most of the size) and `dev` (`next dev`'s own).
+next_dir="$editor/.next"
+previous="$editor/.next-previous"
+
+keep_previous() {
+  # No stamp: what is there is not a finished build. Keep the copy from the
+  # last one that was, if a stopped update (a kill, a power cut) left it.
+  [ -f "$stamp_file" ] || return 0
+  rm -rf "$previous.part"
+  mkdir "$previous.part"
+  find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache ! -name dev \
+    -exec cp -a --reflink=auto -t "$previous.part" {} +
+  rm -rf "$previous"
+  mv "$previous.part" "$previous"
+}
+
+restore_previous() {
+  [ -f "$previous/BUILT_FROM" ] || return 1
+  mkdir -p "$next_dir"
+  find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache ! -name dev \
+    -exec rm -rf {} +
+  # The stamp last: it says the build under it is whole.
+  find "$previous" -mindepth 1 -maxdepth 1 ! -name BUILT_FROM \
+    -exec mv -t "$next_dir" {} +
+  mv "$previous/BUILT_FROM" "$stamp_file"
+  rmdir "$previous"
+}
+
+build_stopped() {
+  local code=$?
+  trap - EXIT INT TERM HUP
+  [ "$code" != 0 ] || code=1
+  if restore_previous; then
+    note "the build did not finish; back on the one from $(cut -c1-8 "$stamp_file")"
+    # Not one stopped on purpose (`inactive`), nor a first install's.
+    case "$(systemctl --user is-active "$UNIT" || true)" in
+      active | activating | failed)
+        systemctl --user restart "$UNIT"
+        health
+        ;;
+    esac
+  else
+    note "the build did not finish, and there is no earlier one to go back to"
+  fi
+  exit "$code"
+}
+
 build() {
   step "Build ($repo)"
   local sha dirty=""
   sha=$(git -C "$repo" rev-parse HEAD)
   [ -z "$(git -C "$repo" status --porcelain --untracked-files=no)" ] || dirty=" dirty"
+  (cd "$repo" && pnpm install --frozen-lockfile)
+  keep_previous
+  trap build_stopped EXIT
+  # Trapped, a signal waits for the build itself to end, so nothing is put
+  # back under a build that is still writing.
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
   rm -f "$stamp_file"
-  (cd "$repo" && pnpm install --frozen-lockfile && pnpm --filter recipe-editor build)
+  (cd "$repo" && pnpm --filter recipe-editor build)
   printf '%s%s\n' "$sha" "$dirty" > "$stamp_file"
+  trap - EXIT INT TERM HUP
+  rm -rf "$previous"
   note "built from ${sha:0:8}${dirty} ($stamp_file)"
 }
 
