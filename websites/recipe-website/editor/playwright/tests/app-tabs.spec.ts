@@ -246,6 +246,12 @@ test.describe("70e: the phone's Tabs sheet @mobile", () => {
   const bar = (page: Page) => page.getByTestId("phone-tab-bar");
   const sheet = (page: Page) => page.getByRole("dialog", { name: "Tabs" });
   const tabsButton = (page: Page) => bar(page).getByTestId("phone-tabs");
+  /** Once the sheet before has slid away. */
+  const openSheet = async (page: Page) => {
+    await expect(sheet(page)).toHaveCount(0);
+    await tabsButton(page).click();
+    await expect(sheet(page)).toBeVisible();
+  };
 
   test("opens tabs, switches, steps back, closes and reopens", async ({
     page,
@@ -260,7 +266,7 @@ test.describe("70e: the phone's Tabs sheet @mobile", () => {
     await bar(page).getByRole("link", { name: "Drinks" }).click();
     await expect(page).toHaveURL(/\/drinks$/);
 
-    await tabsButton(page).click();
+    await openSheet(page);
     await sheet(page).getByRole("button", { name: "New tab" }).click();
     await expect(sheet(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
@@ -269,7 +275,7 @@ test.describe("70e: the phone's Tabs sheet @mobile", () => {
       "Tabs, 2 open",
     );
 
-    await tabsButton(page).click();
+    await openSheet(page);
     await expect(sheet(page).getByTestId("tab-list")).toBeVisible();
     await expectNoViolations(page);
     await sheet(page)
@@ -277,13 +283,13 @@ test.describe("70e: the phone's Tabs sheet @mobile", () => {
       .click();
     await expect(page).toHaveURL(/\/drinks$/);
 
-    await tabsButton(page).click();
-    await sheet(page)
-      .getByRole("button", { name: /^Back to / })
-      .click();
+    await openSheet(page);
+    const back = sheet(page).getByRole("button", { name: /^Back/ });
+    await expect(back).toHaveAccessibleName(/^Back to /);
+    await back.click();
     await expect(page).toHaveURL(/\/$/);
 
-    await tabsButton(page).click();
+    await openSheet(page);
     await sheet(page)
       .getByRole("button", { name: /^Close / })
       .last()

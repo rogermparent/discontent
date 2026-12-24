@@ -84,7 +84,10 @@ export async function fillSignInForm(
    * posts natively, which works but reloads the page under the spec, and the
    * "Remember this device" box only toggles once React owns it.
    */
-  const submit = page.getByRole("button", { name: "Sign in", exact: true });
+  /* In main: the installed app's tab on this page says "Sign in" too. */
+  const submit = page
+    .getByRole("main")
+    .getByRole("button", { name: "Sign in", exact: true });
   await expectHydrated(submit);
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
