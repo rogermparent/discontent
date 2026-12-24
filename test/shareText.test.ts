@@ -23,6 +23,17 @@ describe("a shared link's description", () => {
     ).toBe("A plain pie. Hot.");
   });
 
+  it("leaves out the source line an old import begins with", () => {
+    expect(
+      recipeShareText(
+        recipe({
+          description:
+            "*Imported from [https://example.com/pie/](https://example.com/pie/)*\n\nA pie.",
+        }),
+      ),
+    ).toBe("A pie.");
+  });
+
   it("is cut at a word when it is long", () => {
     const text = shareText("butter, ".repeat(60));
     expect(text.length).toBeLessThanOrEqual(SHARE_TEXT_MAX + 1);

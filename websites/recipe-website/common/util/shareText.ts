@@ -8,7 +8,10 @@ export const SHARE_TEXT_MAX = 200;
 
 /** Markdown as a link's one-line description, cut at a word. */
 export function shareText(markdown: string | undefined): string {
-  const text = markdown ? flattenMarkdown(markdown) : "";
+  return clip(flattenMarkdown(markdown ?? ""));
+}
+
+function clip(text: string): string {
   if (text.length <= SHARE_TEXT_MAX) return text;
   const cut = text.slice(0, SHARE_TEXT_MAX);
   const end = cut.lastIndexOf(" ");
@@ -19,7 +22,13 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A recipe's own description, or what its page says at a glance. */
 export function recipeShareText(stored: Recipe): string {
-  const own = shareText(stored.description);
+  /* An old import's first line is its source, which the page shows apart. */
+  const own = clip(
+    flattenMarkdown(stored.description ?? "").replace(
+      /^Imported from:? \S+\s*/i,
+      "",
+    ),
+  );
   if (own) return own;
   const recipe = recipeOnPath(stored);
   const { totalTime } = timesOnPath(stored);
