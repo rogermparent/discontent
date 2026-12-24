@@ -40,12 +40,14 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 
 ## What it holds
 
-| Kind           | About       | Counts for | Personal | Before                                                        |
-| -------------- | ----------- | ---------- | -------- | ------------------------------------------------------------- |
-| `recipe-scale` | recipe      | 12 hours   | yes      | the page's visit, in the shell's session                      |
-| `cook-view`    | recipe+path | 12 hours   | yes      | the window, in the shell's session (a browser tab: as it was) |
-| `show-grams`   | –           | for good   | no       | `recipe-show-grams`, still read until it is set again         |
-| `draft`        | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved              |
+| Kind             | About       | Counts for | Personal | Before                                                          |
+| ---------------- | ----------- | ---------- | -------- | --------------------------------------------------------------- |
+| `recipe-scale`   | recipe      | 12 hours   | yes      | the page's visit, in the shell's session                        |
+| `cook-view`      | recipe+path | 12 hours   | yes      | the window, in the shell's session (a browser tab: as it was)   |
+| `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again           |
+| `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                |
+| `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`) |
+| `public-address` | –           | for good   | no       | new: the public site's address, where Settings has none         |
 
 A plan row's link (`?scale=2`) opens at the link's scale until the reader
 changes it there; from then on that is the recipe's scale, and the link opens
