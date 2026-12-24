@@ -377,6 +377,43 @@ describe("sign-out", () => {
   });
 });
 
+describe("after a changed password (71h)", () => {
+  it("ends every other device's session and keeps this one", async () => {
+    await signInOn("192.168.1.20:3000");
+    const phone = new Map(request.jar);
+    request.jar.clear();
+    await signInOn("localhost:3019");
+
+    browserOn("localhost:3019");
+    expect(await helpers.signOutOtherSessions()).toBe(1);
+    browserOn("localhost:3019");
+    expect((await helpers.auth())?.user.email).toBe("admin@nextmail.com");
+    expect(await helpers.signOutOtherSessions()).toBe(0);
+
+    request.jar.clear();
+    for (const [name, cookie] of phone) request.jar.set(name, cookie);
+    browserOn("192.168.1.20:3000");
+    expect(await helpers.auth()).toBeNull();
+    /* Signed out, it ends nobody's. */
+    expect(await helpers.signOutOtherSessions()).toBe(0);
+  });
+
+  it("counts tries at the current password with the account's sign-in tries", async () => {
+    const email = "admin@nextmail.com";
+    for (let i = 0; i < 10; i += 1) {
+      expect(await helpers.currentPasswordRefusal(email)).toBeNull();
+    }
+    expect(await helpers.currentPasswordRefusal(email)).toMatch(
+      /^Too many sign-in attempts/,
+    );
+    expect((await signInOn("uraninite:3000"))?.error).toMatch(
+      /Too many sign-in attempts/,
+    );
+    await helpers.currentPasswordAccepted(email);
+    expect(await helpers.currentPasswordRefusal(email)).toBeNull();
+  });
+});
+
 describe("the footer's Sign In", () => {
   it("goes to /login with this page as redirectTo", async () => {
     browserOn("uraninite:3000", {
