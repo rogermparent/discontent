@@ -712,7 +712,11 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     presets and a view bus (70g) and kiosk mode (70h);
   - since 70f both apps share one shell: `common/shell/` (framework-free) and
     `common/components/AppShell/`, which each app sets up in its
-    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`.
+    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`;
+  - since 70i a link held down (or right-clicked) in the installed app opens
+    the app's own menu; a kind of item gets an action there with
+    `useRegisterItemActions` (`AppShell/itemActions.ts`), an owner's in
+    `editor/src/pwa/OwnerItemActions.tsx`.
 
   The browser facts with sources, the manual checklist and the traps are in
   the doc.

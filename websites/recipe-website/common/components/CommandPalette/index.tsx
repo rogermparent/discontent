@@ -324,8 +324,10 @@ export function CommandPalette({
     (handler: PaletteAskHandler | undefined) => setAskHandler(handler),
     [],
   );
-  /* 70b: the installed editor's "Open in new window", while it is there. */
-  const [windowAction, setWindowAction] = useState<PaletteAction>();
+  /* 70b: what the installed app's shell offers, while it is there. */
+  const [shellActions, setShellActions] = useState<readonly PaletteAction[]>(
+    [],
+  );
   const [askForced, setAskForced] = useState(false);
   const [askState, setAskState] = useState<AskState>();
   const [snappedAsk, setSnappedAsk] = useState<string | undefined>();
@@ -551,8 +553,9 @@ export function CommandPalette({
   const showAuthAction =
     !!authAction && (!q || "sign in sign out log in log out".includes(q));
 
-  const showWindowAction =
-    !!windowAction && matchesQuery(windowAction.name, windowAction.keywords);
+  const matchedShellActions = shellActions.filter((action) =>
+    matchesQuery(action.name, action.keywords),
+  );
 
   // The recipe group is usable app-wide now that export has /search/all
   // parity; the guard just avoids a flash before the index
@@ -874,7 +877,7 @@ export function CommandPalette({
   return (
     <CommandPaletteContext.Provider value={contextValue}>
       <PaletteAskRegistry.Provider value={registerAsk}>
-        <PaletteActionRegistry.Provider value={setWindowAction}>
+        <PaletteActionRegistry.Provider value={setShellActions}>
           {children}
         </PaletteActionRegistry.Provider>
         {askSlot}
@@ -1259,20 +1262,23 @@ export function CommandPalette({
           )}
 
           {!hasRecipeHits &&
-            (themeActions.length > 0 || showAuthAction || showWindowAction) && (
+            (themeActions.length > 0 ||
+              showAuthAction ||
+              matchedShellActions.length > 0) && (
               <CommandGroup heading="Actions">
-                {showWindowAction && (
+                {matchedShellActions.map((action) => (
                   <CommandItem
-                    value={windowAction.value}
+                    key={action.value}
+                    value={action.value}
                     onSelect={() => {
                       setOpen(false);
-                      windowAction.run();
+                      action.run();
                     }}
                   >
-                    <windowAction.icon className="size-4 shrink-0 text-muted-foreground" />
-                    <span>{windowAction.name}</span>
+                    <action.icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span>{action.name}</span>
                   </CommandItem>
-                )}
+                ))}
                 {themeActions.map((action) => {
                   const Icon = action.icon;
                   return (

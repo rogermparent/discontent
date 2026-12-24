@@ -28,6 +28,19 @@ export const recipeScale = defineState<RecipeScale>({
   },
 });
 
+/**
+ * The scale a recipe opens at, as typed: what was set on it, unless the
+ * link's own (`?scale=`) stands. Undefined is as written.
+ */
+export function openingScale(
+  kept: RecipeScale | undefined,
+  link: string | null,
+): string | undefined {
+  return kept && (link === null || kept.over === link)
+    ? kept.input
+    : (link ?? undefined);
+}
+
 export type CookLayout = "step" | "list";
 
 /** How far a cook has got, by recipe and path (`View/Ticks/cookProgress.ts`). */

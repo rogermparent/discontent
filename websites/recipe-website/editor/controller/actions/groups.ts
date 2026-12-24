@@ -25,7 +25,10 @@ import type {
 } from "recipe-website-common/controller/types";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
-import { recipesToAppend } from "recipe-website-common/util/groupChoices";
+import {
+  recipesToAppend,
+  type GroupChoice,
+} from "recipe-website-common/util/groupChoices";
 import { z } from "zod";
 import parseGroupFormData, {
   ParsedGroupFormData,
@@ -46,6 +49,7 @@ import {
   checkVariations,
   deleteGroup as deleteGroupAndFeatures,
   getGroup,
+  readGroupChoices,
   setItems,
 } from "../curation/groups";
 import {
@@ -511,6 +515,27 @@ export async function addRecipeToGroup(
       return { error: "This recipe is gone, so it can't be added." };
     }
     return { error: message };
+  }
+}
+
+/**
+ * The groups that picker offers, for a recipe that isn't open: the installed
+ * app's own menu on a link to it (70i).
+ */
+export async function groupChoicesFor(
+  recipe: unknown,
+): Promise<{ groups: GroupChoice[] } | { error: string }> {
+  if (typeof recipe !== "string" || !recipe) {
+    return { error: "This recipe is gone, so it can't be added." };
+  }
+  const email = await authenticateUser();
+  if (!email) return { error: "Sign in to add this recipe to a group." };
+  try {
+    return {
+      groups: await readGroupChoices(curationContextFor(email), recipe),
+    };
+  } catch (error) {
+    return { error: toErrorObject(error).error.message };
   }
 }
 
