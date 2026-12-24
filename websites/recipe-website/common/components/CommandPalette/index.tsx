@@ -43,6 +43,7 @@ import type {
   GroupSearchEntry,
   GroupSearchThumbnail,
 } from "../../controller/data/readGroupSearchCorpus";
+import { nothingSays } from "../SearchForm/CorrectionNote";
 import { SEARCH_DEBOUNCE_MS, useSearch } from "../SearchForm/SearchContext";
 import {
   appendFilterTerm,
@@ -275,6 +276,7 @@ export function CommandPalette({
     // every route but `/search`. Now the filter is whatever this very field
     // says, so honouring it is the only honest thing to do.
     displayedRecipes,
+    correction: closest,
     matchedGroups,
     allTerms,
     recentSearches,
@@ -562,11 +564,31 @@ export function CommandPalette({
   // parity; the guard just avoids a flash before the index
   // is built (or when it has errored).
   const indexUsable = status !== "error" && (indexPopulated || isSearching);
+  /* The holidays the committed query names (46e; shown below). */
+  const holidayRows = browserDay
+    ? paletteHolidayRows(holidayCandidates, query, parseDayKey(browserDay))
+    : undefined;
+  /*
+   * A word nowhere in the book shows the closest one's recipes, and says so
+   * — never when the palette has something for the word as typed, a page or
+   * an action, which recipe rows would hide or push down.
+   */
+  const correction =
+    query &&
+    navItems.length === 0 &&
+    themeActions.length === 0 &&
+    matchedShellActions.length === 0 &&
+    !showAuthAction &&
+    !(holidayRows?.mode === "match" && holidayRows.rows.length > 0)
+      ? closest
+      : undefined;
   // Results reflect the debounced `query`, not the live `value`. Guarded on
   // `query` so an empty palette lists no recipes at all — `displayedRecipes`
   // falls back to the whole corpus when nothing is typed.
-  const recipeResults = query ? (displayedRecipes ?? []) : [];
-  const highlightQuery = parsedQuery.text;
+  const recipeResults = query
+    ? (correction?.recipes ?? displayedRecipes ?? [])
+    : [];
+  const highlightQuery = correction?.text ?? parsedQuery.text;
   const words = queryWords(highlightQuery);
   const topRecipes = recipeResults.slice(0, MAX_RECIPE_ROWS);
   const hasMore = recipeResults.length > MAX_RECIPE_ROWS;
@@ -616,7 +638,9 @@ export function CommandPalette({
    * index is still populating. Gated on the committed `query` for the same
    * reason the recipe rows are — an empty palette is a launcher, not a listing.
    */
-  const groupRows = query ? matchedGroups.slice(0, MAX_GROUP_ROWS) : [];
+  const groupRows = query
+    ? (correction?.groups ?? matchedGroups).slice(0, MAX_GROUP_ROWS)
+    : [];
 
   // --- rows that build the query instead of leaving it (PR 21b) ---
   //
@@ -691,9 +715,7 @@ export function CommandPalette({
    * recipe (46e review).
    */
   const holidays =
-    browserDay && trimmed === query && !recipesPending
-      ? paletteHolidayRows(holidayCandidates, query, parseDayKey(browserDay))
-      : undefined;
+    trimmed === query && !recipesPending ? holidayRows : undefined;
 
   // RECENT leads the empty palette: with nothing typed, the last few committed
   // queries are the most useful thing to offer.
@@ -907,7 +929,7 @@ export function CommandPalette({
           role="status"
           data-testid="palette-searching"
           className={
-            recipesPending
+            recipesPending || correction
               ? "px-4 pt-3 text-sm text-muted-foreground"
               : "sr-only"
           }
@@ -917,7 +939,9 @@ export function CommandPalette({
             ? allRecipes.length > 0
               ? `Searching ${allRecipes.length} recipes…`
               : "Searching recipes…"
-            : ""}
+            : correction
+              ? `Showing “${correction.text}”. ${nothingSays(correction.typed, isOwner, false)}`
+              : ""}
         </p>
         {/* Ask's progress (43q), for a screen reader: mounted once Ask is. */}
         {askHandler && (
@@ -965,7 +989,7 @@ export function CommandPalette({
                     // Opening a result is a commit — the same point `/search`
                     // treats as one, so the palette now feeds the RECENT row too.
                     onSelect={() => {
-                      recordSearch(query);
+                      recordSearch(correction?.query ?? query);
                       go(`/recipe/${recipe.slug}`);
                     }}
                   >
@@ -1055,7 +1079,7 @@ export function CommandPalette({
                   key={group.slug}
                   value={`group:${group.slug}`}
                   onSelect={() => {
-                    recordSearch(query);
+                    recordSearch(correction?.query ?? query);
                     go(`/group/${group.slug}`);
                   }}
                 >
