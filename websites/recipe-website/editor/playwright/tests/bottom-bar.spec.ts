@@ -33,7 +33,10 @@ async function openMenuPicker(page: Page) {
   const open = page.getByRole("button", { name: "Open menu" });
   await expectHydrated(open);
   await open.click();
-  await page.getByRole("dialog").getByText("Bottom bar").click();
+  await page
+    .getByRole("dialog")
+    .getByText("Bottom bar", { exact: true })
+    .click();
   await expect(picker(page)).toBeVisible();
 }
 

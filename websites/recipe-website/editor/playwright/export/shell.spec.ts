@@ -259,7 +259,10 @@ test.describe("On a phone (70f)", () => {
     const open = page.getByRole("button", { name: "Open menu" });
     await expectHydrated(open);
     await open.click();
-    await page.getByRole("dialog").getByText("Bottom bar").click();
+    await page
+      .getByRole("dialog")
+      .getByText("Bottom bar", { exact: true })
+      .click();
     const picker = page.getByTestId("phone-bar-picker");
     await picker.getByRole("checkbox", { name: "Drinks" }).click();
     await picker.getByRole("checkbox", { name: "Shopping" }).click();
