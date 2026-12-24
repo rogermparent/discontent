@@ -290,8 +290,9 @@ test.describe("Timer buttons in step text (42c2)", () => {
     const pausedAt = await timer("Step 4 · 50 minutes").textContent();
     await page.clock.fastForward("05:00");
     await expect(timer("Step 4 · 50 minutes")).toHaveText(pausedAt!);
+    /* Done five minutes ago, and ringing since. */
     await tray
-      .getByRole("button", { name: "Clear Step 4 · 25 minutes" })
+      .getByRole("button", { name: "Stop Step 4 · 25 minutes" })
       .click();
     await expect(tray.getByTestId("timer-row")).toHaveCount(1);
   });
@@ -308,12 +309,14 @@ test.describe("Timer buttons in step text (42c2)", () => {
     const tray = page.getByRole("region", { name: "Timers" });
     const stop = tray.getByRole("button", { name: "Stop Step 4 · 25 minutes" });
     await expect(stop).toBeInViewport();
-    /* Over a dialog opened on top, the search palette. */
+    /* Over a dialog opened on top, the search palette, which hides what is
+       outside it from roles: found by its test id, pressed all the same. */
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByRole("dialog")).toBeVisible();
-    await stop.click();
-    await expect(tray.getByTestId("timer-row")).toHaveCount(1);
+    await page.locator("[data-timer-ringing]").getByText("Stop").click();
+    await expect(page.getByTestId("timer-row")).toHaveCount(1);
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     const view = await openCookView(page);
     await page.clock.fastForward("05:00");
