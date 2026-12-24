@@ -1,8 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectNoViolations } from "../support/a11y";
 import { fillSignInForm } from "../support/helpers";
-import { snapshotPage } from "../support/visual";
 import { stubWakeLock } from "../support/wakeLock";
 
 /*
@@ -51,6 +50,14 @@ async function buyFour(page: Page) {
   await expect(sheet(page)).toBeVisible();
 }
 
+/** How far the page is wider than the phone. */
+const sideways = (page: Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
 /** The shared shelf, as the editor has it. */
 async function onHand(page: Page): Promise<string[]> {
   return (await (await page.request.get("/api/inventory")).json()).items;
@@ -80,13 +87,29 @@ test.describe("Shop awake, then put it away @mobile", () => {
     const pill = page.getByTestId("shop-screen");
     await expect(pill).toHaveText("Screen stays on");
     await expect.poll(held).toBe(1);
+    /* It fits beside Plan, Shop and Export, its words whole. */
+    await expect(pill).toBeInViewport({ ratio: 1 });
     expect(
-      await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth,
-      ),
+      await pill
+        .locator("span")
+        .evaluate((words) => words.scrollWidth - words.clientWidth),
     ).toBeLessThanOrEqual(0);
+    const middle = async (locator: Locator) => {
+      const box = (await locator.boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    expect(
+      Math.abs(
+        (await middle(pill)) -
+          (await middle(page.getByTestId("shopping-mode"))),
+      ),
+    ).toBeLessThanOrEqual(2);
+    const phone = page.viewportSize()!;
+    for (const width of [phone.width, 360]) {
+      await page.setViewportSize({ ...phone, width });
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize(phone);
 
     await pill.click();
     await expect(pill).toHaveText("Screen can sleep");
@@ -113,6 +136,12 @@ test.describe("Shop awake, then put it away @mobile", () => {
     await buyFour(page);
     await expect(sheet(page)).toContainText("You bought 4 things.");
     await expect(sheet(page)).toContainText("At home already: olive oil.");
+    /* All of it in reach of a thumb, with no scrolling. */
+    for (const name of ["Add 3 things", "Not this time"]) {
+      await expect(sheet(page).getByRole("button", { name })).toBeInViewport({
+        ratio: 1,
+      });
+    }
     await expectNoViolations(page);
     /* Made into soup before it reached the shelf. */
     await sheet(page)
@@ -123,6 +152,10 @@ test.describe("Shop awake, then put it away @mobile", () => {
     await expect(sheet(page)).toHaveCount(0);
     await expect(shelved(page)).toContainText("2 things went on your shelf.");
     await expect(shelved(page).locator("p")).toBeFocused();
+    await expect(
+      shelved(page).getByRole("button", { name: "Dismiss" }),
+    ).toBeInViewport({ ratio: 1 });
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
     await expectNoViolations(page);
     await expect
       .poll(() => onHand(page), { timeout: 15_000 })
@@ -185,11 +218,5 @@ test.describe("Shop awake, then put it away @mobile", () => {
       "4 of 10 ticked",
     );
     expect(await onHand(page)).toEqual(["olive oil"]);
-  });
-
-  test("the question @visual", async ({ page }) => {
-    await openShop(page);
-    await buyFour(page);
-    await snapshotPage(page, "shopping-put-away.png", { fullPage: false });
   });
 });

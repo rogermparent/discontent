@@ -1,5 +1,12 @@
 import type { Page } from "@playwright/test";
 
+/** A browser that can't keep its screen on: Shop shows no button for it. */
+export async function noWakeLock(page: Page) {
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as { wakeLock?: unknown }).wakeLock;
+  });
+}
+
 /**
  * A stand-in Screen Wake Lock that logs requests and releases;
  * `__wakeDrop()` lets every lock go, as the browser does when the page hides.

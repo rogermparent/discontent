@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { snapshotPage } from "../support/visual";
-import { stubWakeLock } from "../support/wakeLock";
+import { noWakeLock } from "../support/wakeLock";
 
 /*
  * 42g: `/shopping`'s two jobs against the `shopping` fixture (see
@@ -440,7 +440,8 @@ test.describe("Shopping list: in the store @mobile", () => {
   });
 
   test("the in-store view @visual", async ({ page }) => {
-    await stubWakeLock(page);
+    /* The screen's button is shopping-put-away.spec.ts's. */
+    await noWakeLock(page);
     await openWith(page, [PLAN, { recipe: "lemonade" }], {
       features: { onHand: true },
     });
@@ -613,7 +614,8 @@ test.describe("Shopping list: at home", () => {
   });
 
   test("the in-store view on a wide screen @visual", async ({ page }) => {
-    await stubWakeLock(page);
+    /* The screen's button is shopping-put-away.spec.ts's. */
+    await noWakeLock(page);
     await openWith(page, [PLAN, { recipe: "lemonade" }], {
       features: { onHand: true },
     });

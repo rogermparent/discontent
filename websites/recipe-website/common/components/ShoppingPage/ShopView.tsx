@@ -700,7 +700,7 @@ export function ShopView({
             view={fullView}
             store={store}
             title={exportTitle}
-            compact
+            compact={storesOn}
           />
           {!storesOn && total > 0 && <ScreenPill className="ml-auto" />}
           {storesOn && (
