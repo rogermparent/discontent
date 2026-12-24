@@ -26,6 +26,7 @@ import {
   scaleAmount,
   type Amount,
 } from "./ingredientAmount";
+import { pouredAmount } from "./liquids";
 import {
   activeMerges,
   amountInUnit,
@@ -98,12 +99,9 @@ interface Unit {
   name?: string;
 }
 
-function amountOf(
-  items: readonly ShoppingItem[],
-  countUnit?: string,
-): Amount[] {
+function amountOf({ key, items }: KeyGroup, countUnit?: string): Amount[] {
   return items.flatMap((item) => {
-    const amount = parseAmount(item.text);
+    const amount = pouredAmount(parseAmount(item.text), key);
     return amount
       ? [countsAs(scaleAmount(amount, factorOf(item)), countUnit)]
       : [];
@@ -144,7 +142,7 @@ function proposalRowOf(
 ): ShoppingProposalRow {
   /* 50a: one name in cups and grams adds up by its density, as its row does. */
   const { amount, estimated } = consolidateAmounts(
-    settings.features.quantities ? amountOf(group.items, countUnit) : [],
+    settings.features.quantities ? amountOf(group, countUnit) : [],
     gramsPerCupFor(group.key),
   );
   return {
@@ -237,11 +235,11 @@ function proposalsFor(
     const ownName = units.find((unit) => unit.name)?.name;
     const name = ownName ?? set.name;
     /* Quantities off: the list shows no amounts, nor does the proposal. */
-    const counted = (items: readonly ShoppingItem[], unit?: string) =>
-      settings.features.quantities ? amountOf(items, unit) : [];
+    const counted = (group: KeyGroup, unit?: string) =>
+      settings.features.quantities ? amountOf(group, unit) : [];
     const proposalRows = rows.map((row) => proposalRowOf(row, settings));
     const { amount, estimated } = consolidateAmounts(
-      rows.flatMap((row) => counted(row.items, countUnits[row.key])),
+      rows.flatMap((row) => counted(row, countUnits[row.key])),
       gramsPerCupFor(set.key, keys),
     );
     const texts = rows.flatMap((row) => row.items.map((item) => item.text));
@@ -446,7 +444,7 @@ function amountInUnitOf(
   const set = sets.size === 1 ? [...sets][0] : undefined;
   const amounts = keys.flatMap((key) => {
     const group = groups.get(key);
-    return group ? amountOf(group.items, set?.countUnits?.[key]) : [];
+    return group ? amountOf(group, set?.countUnits?.[key]) : [];
   });
   return amountInUnit(
     addAmounts(...amounts),
