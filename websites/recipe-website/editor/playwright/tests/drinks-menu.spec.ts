@@ -57,16 +57,16 @@ test.describe("A drinks menu for guests", () => {
     await find.fill("vodka");
     await page.getByRole("button", { name: "Add Vodka Sour" }).click();
     await find.fill("");
-    await page.getByRole("button", { name: "Zero-proof" }).click();
+    await page.getByRole("button", { name: "Zero-proof", exact: true }).click();
     await page
       .getByRole("button", { name: "Add Lavender Gnista Tonic" })
       .click();
-    await page.getByLabel("Title").fill("Friday");
+    await page.getByLabel("Title", { exact: true }).fill("Friday");
 
     await page
       .getByLabel("Your public site's address")
       .fill("recipes.example.com");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
       page.getByRole("img", { name: "QR code for Friday" }),
     ).toBeVisible();
@@ -90,6 +90,6 @@ test.describe("A drinks menu for guests", () => {
     /* Only the card prints. */
     await page.emulateMedia({ media: "print" });
     await expect(page.getByTestId("menu-card")).toBeVisible();
-    await expect(page.getByLabel("Title")).toBeHidden();
+    await expect(page.getByLabel("Title", { exact: true })).toBeHidden();
   });
 });
