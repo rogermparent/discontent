@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ReactNode, useState, useSyncExternalStore } from "react";
+import { ReactNode, useState } from "react";
 import { MenuIcon } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -285,8 +285,6 @@ function SheetLinks({
 export const phoneTabClass =
   "relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary aria-[current=true]:text-primary";
 
-const noSubscription = () => () => {};
-
 /**
  * The phone's tab bar (U2): four destinations within thumb reach, `sm:hidden`:
  * Recipes · Drinks · Make · Saved, or the ones picked on this device; between `sm` and `md` the sheet carries them instead.
@@ -312,13 +310,7 @@ export function PhoneTabBar({
   shoppingCount?: ReactNode;
 }) {
   const pathname = usePathname();
-  const { items } = usePhoneBar(useIsOwner());
-  /* False until React has read the pick (`phoneBarPrePaint.ts`). */
-  const settled = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
+  const { items, settled } = usePhoneBar(useIsOwner());
   return (
     <nav
       aria-label="Sections"

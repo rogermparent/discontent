@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useSyncExternalStore } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import { useAppState } from "../../state/useAppState";
@@ -13,13 +13,22 @@ import {
   type SiteNavItem,
 } from "./siteNav";
 
+const noSubscription = () => () => {};
+
 /** The bottom bar's pages on this device, and what picks them. */
 export function usePhoneBar(isOwner: boolean): {
   items: SiteNavItem[];
   pick: (hrefs: string[]) => void;
+  /** False until React has read the pick (`phoneBarPrePaint.ts`). */
+  settled: boolean;
 } {
   const [picked, setPicked] = useAppState(phoneBar);
-  return { items: phoneBarItems(picked, isOwner), pick: setPicked };
+  const settled = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+  return { items: phoneBarItems(picked, isOwner), pick: setPicked, settled };
 }
 
 /**
