@@ -189,6 +189,9 @@ const TRAILING = new Set(
   ),
 );
 
+/** After one of these a liquid is what the thing comes in: "tuna in water". */
+const HOLDS = new Set(["in", "with", "and", "for", "from"]);
+
 const keyOf = (name: string) => nameKey(toName(name));
 
 const BY_TAIL = new Map<string, LiquidKind | null>([
@@ -220,7 +223,12 @@ function kindOfWords(words: string[]): LiquidKind | undefined {
   }
   for (let start = 0; start < words.length; start++) {
     const found = BY_TAIL.get(words.slice(start).join(" "));
-    if (found !== undefined) return found ?? undefined;
+    if (found === null) return undefined;
+    if (found) {
+      return words.slice(0, start).some((word) => HOLDS.has(word))
+        ? undefined
+        : found;
+    }
   }
   return words.length > 1 && TRAILING.has(words[words.length - 1])
     ? kindOfWords(words.slice(0, -1))

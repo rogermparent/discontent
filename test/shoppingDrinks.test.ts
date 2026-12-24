@@ -368,6 +368,8 @@ describe("liquidKind", () => {
       "8 oz gingersnaps",
       "4 oz wine jelly",
       "1 lb beer brats",
+      "5 oz tuna in water",
+      "8 oz whole milk mozzarella",
     ];
     expect(kinds(texts)).toEqual(texts.map((text) => [text, undefined]));
   });
