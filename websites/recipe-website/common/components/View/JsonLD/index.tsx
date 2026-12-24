@@ -2,7 +2,13 @@ import { tagLabel, type TagLabels } from "../../../controller/tagRefs";
 import { Recipe as JsonLDRecipe, WithContext } from "schema-dts";
 import { Recipe } from "../../../controller/types";
 import { flattenMarkdown } from "recipe-website-common/controller/buildIndexValue";
-import { getWebsiteRoot } from "@discontent/cms/util/getWebsiteRoot";
+import { absoluteUrl } from "../../../config/siteAddress";
+import {
+  PAGE_NUTRIENTS,
+  PAGE_NUTRIENT_PROPERTIES,
+  PAGE_NUTRIENT_UNITS,
+  type PageNutrition,
+} from "../../../util/pageNutrition";
 import { minutesToDuration } from "recipe-website-common/util/isoDuration";
 import {
   recipeOnPath,
@@ -62,15 +68,36 @@ export function buildJsonLDInstructions(
   return recipeInstructions as JsonLDRecipe["recipeInstructions"];
 }
 
-/** A site-relative path made absolute; an absolute URL passed through. */
-function absoluteUrl(src: string): string {
-  return /^https?:\/\//.test(src) ? src : getWebsiteRoot() + src;
+/** The source page's own label, a serving, in schema.org's words. */
+function buildJsonLDNutrition({
+  perServing,
+  servingSize,
+  lessThan,
+}: PageNutrition): JsonLDRecipe["nutrition"] {
+  const stated = PAGE_NUTRIENTS.flatMap((nutrient) => {
+    const value = perServing[nutrient];
+    if (value === undefined) return [];
+    /* Stored as half the bound the page gave, "<1 g". */
+    const amount = lessThan?.[nutrient] ? `<${value * 2}` : `${value}`;
+    const unit = PAGE_NUTRIENT_UNITS[nutrient];
+    return [
+      [
+        PAGE_NUTRIENT_PROPERTIES[nutrient],
+        `${amount} ${unit === "kcal" ? "calories" : unit}`,
+      ],
+    ];
+  });
+  return {
+    "@type": "NutritionInformation",
+    ...(servingSize ? { servingSize } : {}),
+    ...Object.fromEntries(stated),
+  } as JsonLDRecipe["nutrition"];
 }
 
 /**
  * The recipe as schema.org JSON-LD. `image` and `video` are the sources the
  * page itself renders (a transformed image path; `resolveRecipeVideoSrc`'s
- * URL or upload path), made absolute here.
+ * URL or upload path), made absolute here once the site's address is known.
  *
  * Since 26d it carries what the recipe stores beyond the lists: the
  * description (flattened, as the index flattens it), the yield, the times as
@@ -102,6 +129,16 @@ export function buildRecipeJsonLD(
     ? flattenMarkdown(recipe.description)
     : "";
   if (description) jsonLD.description = description;
+
+  if (recipe.date > 0) {
+    jsonLD.datePublished = new Date(recipe.date).toISOString().slice(0, 10);
+  }
+  if (recipe.source?.author) {
+    jsonLD.author = { "@type": "Person", name: recipe.source.author };
+  }
+  if (recipe.nutrition && Object.keys(recipe.nutrition.perServing).length) {
+    jsonLD.nutrition = buildJsonLDNutrition(recipe.nutrition);
+  }
 
   if (recipe.recipeYield) jsonLD.recipeYield = recipe.recipeYield;
 

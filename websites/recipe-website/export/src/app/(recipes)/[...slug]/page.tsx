@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import getPageBySlug from "@discontent/pages-collection/controller/data/read";
 import getPages from "@discontent/pages-collection/controller/data/readIndex";
+import { pageShareMetadata } from "recipe-website-common/controller/data/readShareMetadata";
+import { shareText } from "recipe-website-common/util/shareText";
 import RenderedPage from "recipe-website-common/components/RenderedPage";
 
 export async function generateMetadata({
@@ -10,7 +12,13 @@ export async function generateMetadata({
 }) {
   const { slug: slugSegments } = await params;
   const slug = slugSegments.join("/");
-  return { title: slug };
+  const page = await getPageBySlug(slug).catch(() => undefined);
+  if (!page) return { title: slug };
+  return pageShareMetadata({
+    title: page.name || slug,
+    description: shareText(page.content),
+    path: `/${slug}`,
+  });
 }
 
 export default async function Page({

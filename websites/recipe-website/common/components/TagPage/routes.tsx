@@ -11,6 +11,7 @@ import {
   resolveTermAlias,
   resolveTermPage,
 } from "../../controller/data/readTermPage";
+import { termShareMetadata } from "../../controller/data/readShareMetadata";
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { facetTermsFromTree } from "../../util/facets";
 import { TermPicture } from "../Homepage/TermPicture";
@@ -231,6 +232,14 @@ export async function generateTagMetadata({
     title: term.label,
     ...(term.description ? { description: term.description } : {}),
   };
+}
+
+/** The export's: the same title, with what a shared link shows. */
+export async function generateExportTagMetadata(props: {
+  params: Promise<{ tag: string }>;
+}) {
+  const term = await resolveTermPage((await props.params).tag);
+  return term ? termShareMetadata(term) : generateTagMetadata(props);
 }
 
 /**
