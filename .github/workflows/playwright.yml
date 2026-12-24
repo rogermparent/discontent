@@ -2,7 +2,9 @@ name: Playwright Tests
 
 on:
   push:
-    branches: [main, playwright]
+    # `ship-queue/**`: the ship runner's PRs merged together, tested once
+    # before main moves to that commit. A push runs every suite in full.
+    branches: [main, playwright, "ship-queue/**"]
   pull_request:
     branches: [main]
 
