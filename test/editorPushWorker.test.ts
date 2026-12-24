@@ -184,18 +184,22 @@ describe("push", () => {
     expect(worker.shown).toHaveLength(1);
   });
 
-  it("shows it when the recipe is open but not in front, or another page is", async () => {
+  it("asks the window in front, whatever page it shows (70c), and no other", async () => {
     const behind = client("/recipe/onion-soup", { ringing: true });
     const elsewhere = client("/shopping", {
       focused: true,
       visibilityState: "visible",
       ringing: true,
     });
-    const worker = loadWorker([behind, elsewhere]);
-    await worker.push(timerPush);
-    expect(worker.shown).toHaveLength(1);
+    const rung = loadWorker([behind, elsewhere]);
+    await rung.push(timerPush);
+    expect(rung.shown).toHaveLength(0);
     expect(behind.asked).toEqual([]);
-    expect(elsewhere.asked).toEqual([]);
+    expect(elsewhere.asked).toHaveLength(1);
+    /* None in front: the notification. */
+    const alone = loadWorker([behind]);
+    await alone.push(timerPush);
+    expect(alone.shown).toHaveLength(1);
   });
 
   it("shows an import and the curator's count even with the page in front", async () => {

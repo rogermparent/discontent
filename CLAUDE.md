@@ -725,6 +725,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
   workstation/mirror roles.
+- `websites/recipe-website/docs/deploy-export.md` — the public site
+  (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
+  one-time setup, going back, and Pages' limits (20,000 files, so five photo
+  widths and a trimmed `out/image`).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.

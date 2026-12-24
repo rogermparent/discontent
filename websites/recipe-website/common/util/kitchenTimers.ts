@@ -26,6 +26,12 @@ export interface KitchenTimer {
   endsAt?: number;
   /** While paused: what was left, in ms. */
   remainingMs?: number;
+  /** While paused or done: since when (70c). */
+  since?: number;
+  /** 70c: the recipe it was started from, where every page shares a list. */
+  recipe?: string;
+  /** …and that recipe's page. */
+  page?: string;
 }
 
 export interface KitchenTimerStart {
@@ -33,6 +39,8 @@ export interface KitchenTimerStart {
   label: string;
   text: string;
   seconds: number;
+  recipe?: string;
+  page?: string;
 }
 
 /**
@@ -75,6 +83,7 @@ export function pauseTimer(
           status: "paused",
           remainingMs: remainingMs(timer, now),
           endsAt: undefined,
+          since: now,
         }
       : timer,
   );
@@ -93,6 +102,7 @@ export function resumeTimer(
           status: "running",
           endsAt: now + (timer.remainingMs ?? 0),
           remainingMs: undefined,
+          since: undefined,
         }
       : timer,
   );
@@ -124,7 +134,13 @@ export function finishDue(
   return {
     timers: timers.map((timer) =>
       ids.has(timer.id)
-        ? { ...timer, status: "done", endsAt: undefined, remainingMs: 0 }
+        ? {
+            ...timer,
+            status: "done",
+            endsAt: undefined,
+            remainingMs: 0,
+            since: timer.endsAt,
+          }
         : timer,
     ),
     finished: finished.map((timer) => ({ ...timer, status: "done" })),
@@ -144,4 +160,46 @@ export function anyRunning(timers: readonly KitchenTimer[]): boolean {
  */
 export function stepTimerId(step: number | string, index: number): string {
   return `step-${step}-${index}`;
+}
+
+/** 70c: a timer's id among every page's: its step's, with its page. */
+export function timerKey(page: string | undefined, id: string): string {
+  return page ? `${page}#${id}` : id;
+}
+
+/** A timer's id on its own page: what `timerKey` was given. */
+export function timerOnPage(timer: { id: string; page?: string }): string {
+  return timer.page && timer.id.startsWith(`${timer.page}#`)
+    ? timer.id.slice(timer.page.length + 1)
+    : timer.id;
+}
+
+/** How long after it ended, or was paused, a timer is still wanted (D5). */
+const WANTED_MS = 12 * 60 * 60_000;
+
+/**
+ * 70c: the timers a closed app kept, as they stand now: another version may
+ * have written them, and one that ended (or was paused) over 12 hours ago
+ * is yesterday's.
+ */
+export function keptTimers(kept: unknown, now: number): KitchenTimer[] {
+  if (!Array.isArray(kept)) return [];
+  return (kept as Partial<KitchenTimer>[]).filter(
+    (timer): timer is KitchenTimer => {
+      if (
+        typeof timer?.id !== "string" ||
+        typeof timer.label !== "string" ||
+        typeof timer.text !== "string" ||
+        typeof timer.seconds !== "number"
+      ) {
+        return false;
+      }
+      const { status } = timer;
+      if (status !== "running" && status !== "paused" && status !== "done") {
+        return false;
+      }
+      const from = status === "running" ? timer.endsAt : timer.since;
+      return typeof from === "number" && now - from < WANTED_MS;
+    },
+  );
 }

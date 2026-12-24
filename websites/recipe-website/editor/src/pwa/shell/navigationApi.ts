@@ -26,6 +26,10 @@ export interface ShellNavigation {
     ) => void,
   ): void;
   removeEventListener(
+    type: "navigate",
+    listener: (event: Event & { navigationType: NavigationType }) => void,
+  ): void;
+  removeEventListener(
     type: "currententrychange",
     listener: (
       event: Event & { navigationType: NavigationType | null },

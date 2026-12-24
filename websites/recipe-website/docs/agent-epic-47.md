@@ -673,6 +673,24 @@ password, createdAt?, tokens?}`); nothing in sign-in writes them, so no API
   its own sign-ins). Removing a user file from the content repo does sign
   that person out on both, once it syncs (De8).
 
+- **De14 — Change password (71h, 2026-12-24)**, canvas B's link on Account &
+  devices: `/settings/account/password`.
+  - It asks for the current password, and each try counts with the account's
+    sign-in tries (De5), so a browser left signed in is no way round them.
+  - The new hash is written to the user file and committed under the write
+    lock, as an API token is (48d Dd6): tokens and every other field stay, a
+    failed commit puts the old hash back, and the next sync carries it to the
+    other editor. It never costs less to guess than the hash it replaces. The
+    rules are `create-user`'s, moved to `src/users/passwordRules.ts`, with
+    bcrypt's 72 bytes added.
+  - **Every other sign-in on this editor ends and this one stays.** Someone who
+    knew the old password may be on one of them, and signing in again costs a
+    device once. The other editor's sign-ins are its own (De13), so they stay
+    until signed out there, and the page says so. API tokens keep working (De7).
+  - Known gap: a sign-in that checked the old password in the same instant can
+    still get its session after the others end (48d Td2's class). Sign out
+    everywhere ends it.
+
 #### Traps
 
 - **Te1 — The Playwright suites remove `test-settings` before every test**,

@@ -1,7 +1,9 @@
 import { mayHoldWork } from "./heldPages";
 import { createShell, type Shell } from "./shell/shell";
 import { SHARE_TARGET_PATH, shareDestination } from "./shareTarget";
-import { timersRunning } from "./timersRunning";
+
+/** Names the shell's lock, channel and records. */
+export const SHELL_NAME = "recipe-shell";
 
 /** The manifest's `start_url`. */
 export const START_URL = "/";
@@ -27,12 +29,15 @@ let shell: Shell | null = null;
 export function appShell(): Shell | null {
   if (typeof window === "undefined") return null;
   shell ??= createShell(window, {
-    name: "recipe-shell",
+    name: SHELL_NAME,
     startUrl: START_URL,
     skipPrefixes: ["/api/", "/uploads/", "/image/", "/_next/", "/icons/"],
     resolve: shellAddress,
-    holdsWork: () => mayHoldWork(location.pathname) || timersRunning(),
+    holdsWork: () => mayHoldWork(location.pathname),
     navigate: (url) => location.assign(url),
+    /* The worker's offline page is one copy for everyone. */
+    sessionUnknown: () =>
+      document.querySelector('[data-testid="offline-page"]') !== null,
   });
   return shell;
 }

@@ -19,6 +19,13 @@ interface Named {
   recipe?: unknown;
   group?: unknown;
   term?: unknown;
+  image?: unknown;
+}
+
+/** A recipe's own photo, as the history shows it (71h). */
+export interface CommitPhoto {
+  slug: string;
+  image: string;
 }
 
 /** What one commit's subject or one path names, read from its record. */
@@ -28,6 +35,10 @@ export interface ContentNames {
   term(slug: string): Promise<string | undefined>;
   /** A feature's target in words: “Creamy Soup Blueprint”, “Thanksgiving” (tag). */
   featured(id: string): Promise<string | undefined>;
+  /** The recipe's photo, when it has one (71h). */
+  photo(slug: string): Promise<CommitPhoto | undefined>;
+  /** The photo of the recipe a feature names (71h); none for a plan or a tag. */
+  featuredPhoto(id: string): Promise<CommitPhoto | undefined>;
 }
 
 /** Only a slug's characters reach a path (no `..`, no separators). */
@@ -87,6 +98,21 @@ export function contentNames(contentDirectory: string): ContentNames {
       if (term) return `“${(await names.term(term)) ?? term}” (tag)`;
       return undefined;
     },
+    async photo(slug) {
+      if (!SLUG.test(slug)) return undefined;
+      const image = text(
+        (await read(`recipes/data/${slug}/recipe.json`))?.image,
+      );
+      return image ? { slug, image } : undefined;
+    },
+    async featuredPhoto(id) {
+      if (!SLUG.test(id)) return undefined;
+      const entry = await read(
+        `featured-recipes/data/${id}/featured-recipe.json`,
+      );
+      const recipe = text(entry?.recipe);
+      return recipe ? names.photo(recipe) : undefined;
+    },
   };
   return names;
 }
@@ -119,6 +145,22 @@ export async function commitTitle(
     name = quoted(await names.term(slug));
   } else name = quoted(await names.recipe(slug));
   return name ? `${head}: ${name}${rest}` : message;
+}
+
+/**
+ * The photo beside a commit in "What moved" (71h, the picked design's): of
+ * the recipe its subject names, or the one a homepage feature puts there.
+ * As it is now, like the names: a recipe deleted since, or with no photo,
+ * has none, and so has every other kind of change.
+ */
+export async function commitPhoto(
+  message: string,
+  names: ContentNames,
+): Promise<CommitPhoto | undefined> {
+  const [, , kind, slug] = SUBJECT.exec(message) ?? [];
+  if (kind === "recipe" || kind === "recipe image") return names.photo(slug);
+  if (kind === "featured recipe") return names.featuredPhoto(slug);
+  return undefined;
 }
 
 function quoted(name: string | undefined): string | undefined {

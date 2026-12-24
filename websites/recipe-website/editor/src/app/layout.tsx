@@ -19,6 +19,9 @@ import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
 import { AppShell } from "@/pwa/AppShell";
+import { ShellProvider } from "@/pwa/ShellProvider";
+import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
+import { resumePrePaintScript } from "@/pwa/shell/session";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
@@ -94,6 +97,13 @@ export default async function RootLayout({
        * exists (`curatorSetup`, the page's own rule; else a 404). */
       ownerAction={curator ? <CuratorNavLink /> : undefined}
     >
+      {/* 70c: opened from the icon with a page to go back to, the start page
+          isn't shown on the way (`globals.css`, `data-resuming`). */}
+      <script
+        dangerouslySetInnerHTML={{
+          __html: resumePrePaintScript(SHELL_NAME, START_URL),
+        }}
+      />
       {/* 69x review (as the export's 67b): the status bar follows the mode
           the page shows — the reader's own Light or Dark, or the system's. */}
       <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
@@ -111,9 +121,11 @@ export default async function RootLayout({
       {/* 69n: kitchen timers tell the editor when they end, for a push to
           a device that gets notifications (signed in, push set up). */}
       {isOwner && pushEnabled() ? (
-        <TimerPush testSeam={!!process.env.TEST_MODE}>{children}</TimerPush>
+        <TimerPush testSeam={!!process.env.TEST_MODE}>
+          <ShellProvider>{children}</ShellProvider>
+        </TimerPush>
       ) : (
-        children
+        <ShellProvider>{children}</ShellProvider>
       )}
       {/* 64b: the service worker (the HTTPS origin; loopback under
           TEST_MODE), "New version — Reload", and kept copies cleared when

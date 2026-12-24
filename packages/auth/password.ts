@@ -8,8 +8,24 @@ import bcrypt from "bcrypt";
  */
 export const BCRYPT_ROUNDS = 10;
 
-export function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, BCRYPT_ROUNDS);
+export function hashPassword(
+  password: string,
+  rounds = BCRYPT_ROUNDS,
+): Promise<string> {
+  return bcrypt.hash(password, rounds);
+}
+
+/**
+ * The cost a new hash takes in place of `hash`: the old one's, and never less
+ * than ours (`create-user` writes 12), so a changed password is no cheaper to
+ * guess than the one before it.
+ */
+export function roundsFor(hash: string): number {
+  try {
+    return Math.max(BCRYPT_ROUNDS, bcrypt.getRounds(hash));
+  } catch {
+    return BCRYPT_ROUNDS;
+  }
 }
 
 /**

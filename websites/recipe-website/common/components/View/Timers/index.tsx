@@ -10,6 +10,8 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { RuleType, type MarkdownToJSX } from "markdown-to-jsx/react";
 import { Check, Pause, Play, TimerIcon, X } from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
@@ -17,12 +19,15 @@ import { cn } from "@discontent/component-library/lib/utils";
 import {
   anyRunning,
   finishDue,
+  keptTimers,
   pauseTimer,
   remainingMs,
   removeTimer,
   resumeTimer,
   startTimer,
   stepTimerId,
+  timerKey,
+  timerOnPage,
   type KitchenTimer,
   type KitchenTimerStart,
 } from "../../../util/kitchenTimers";
@@ -31,13 +36,18 @@ import {
   findStepTimes,
   formatCountdown,
 } from "../../../util/timeText";
+import { useKeptState } from "../../../context/PageKeeper";
 
 /**
  * Kitchen timers in step text (42c2, canvas C's timer buttons).
  *
  * `TimersProvider` sits around the whole recipe view, so a timer started on
  * the page is the same timer in the cook view, and it outlives the cook view
- * opening and closing, scrolling, and the scaler. State is
+ * opening and closing, scrolling, and the scaler. In the editor the timers
+ * are not the page's at all (70c): `KitchenTimers`, above every page, holds
+ * them, so they run on wherever the reader goes, its tray in sight on each,
+ * and the installed app brings them back; `TimersProvider` then only says
+ * which recipe a timer is started from. State is
  * `util/kitchenTimers` (end times, not counted intervals); the provider adds
  * the clock, the alarm and the announcements.
  *
@@ -72,8 +82,10 @@ export interface TimerEvents {
     endsAt: number;
     /** The recipe's name, for the notification's second line. */
     recipe?: string;
+    /** The recipe's page (70c); absent, the page on screen. */
+    page?: string;
   }): void;
-  stopped(id: string): void;
+  stopped(id: string, page?: string): void;
   /**
    * A provider's timers, readable while it is mounted: the service worker
    * asks whether a timer still rings here. Answers the detach.
@@ -86,12 +98,15 @@ export const TimerEventsContext = createContext<TimerEvents | undefined>(
 );
 
 interface TimersValue {
+  /** Ids are `timerKey`s: a step's own, with its page where one is known. */
   timers: readonly KitchenTimer[];
   now: number;
   start: (timer: KitchenTimerStart) => void;
   pause: (id: string) => void;
   resume: (id: string) => void;
   remove: (id: string) => void;
+  /** The recipe's page a timer button here belongs to (70c). */
+  page?: string;
   /** The latest start or finish, for whichever live region is speaking. */
   announcement: string;
   /** A `TimerAnnouncer` mounted inside a dialog takes over the speaking. */
@@ -99,6 +114,8 @@ interface TimersValue {
 }
 
 const TimersContext = createContext<TimersValue | undefined>(undefined);
+/** 70c: the timers above every page; absent (the export), a page has its own. */
+const KitchenContext = createContext<TimersValue | undefined>(undefined);
 
 /** The page's timers, or `undefined` outside a recipe view. */
 export function useTimers(): TimersValue | undefined {
@@ -137,10 +154,56 @@ function chime(context: AudioContext) {
 export function TimersProvider({
   children,
   recipe,
+  page,
 }: {
   children: ReactNode;
   /** The recipe's name (69n: a timer's push notification says it). */
   recipe?: string;
+  /** The recipe's page: whose timers these are among everyone's (70c). */
+  page?: string;
+}) {
+  const kitchen = useContext(KitchenContext);
+  const own = useMemo<TimersValue | undefined>(
+    () =>
+      kitchen && {
+        ...kitchen,
+        page,
+        start: (timer) =>
+          kitchen.start({
+            ...timer,
+            id: timerKey(page, timer.id),
+            ...(page ? { page } : {}),
+            ...(recipe ? { recipe } : {}),
+          }),
+      },
+    [kitchen, page, recipe],
+  );
+  if (own) {
+    return (
+      <TimersContext.Provider value={own}>{children}</TimersContext.Provider>
+    );
+  }
+  return <TimersHost recipe={recipe}>{children}</TimersHost>;
+}
+
+/**
+ * 70c: every recipe's timers, above the pages. They outlast the page they
+ * were started on; in the installed app they are kept with the session, so
+ * a closed window's timers are still counting (or done) when it is back.
+ */
+export function KitchenTimers({ children }: { children: ReactNode }) {
+  return <TimersHost everywhere>{children}</TimersHost>;
+}
+
+function TimersHost({
+  children,
+  recipe,
+  everywhere = false,
+}: {
+  children: ReactNode;
+  recipe?: string;
+  /** Above every page, with a tray of its own. */
+  everywhere?: boolean;
 }) {
   const events = useContext(TimerEventsContext);
   const [timers, setTimers] = useState<readonly KitchenTimer[]>([]);
@@ -228,6 +291,27 @@ export function TimersProvider({
     [],
   );
 
+  /* 70c: kept with the app's session. A page's own host keeps nothing. */
+  const restore = useCallback(
+    (kept: unknown) => {
+      const here = timersRef.current;
+      const more = keptTimers(kept, Date.now()).filter(
+        ({ id }) => !here.some((timer) => timer.id === id),
+      );
+      if (more.length === 0) return;
+      const back = [...here, ...more];
+      timersRef.current = back;
+      setTimers(back);
+      /* One that ended meanwhile says so now. */
+      check();
+    },
+    [check],
+  );
+  useKeptState("timers", everywhere ? timers : null, restore, {
+    scope: "window",
+    merges: true,
+  });
+
   /* 69n: the push side can ask what still rings here while mounted. */
   useEffect(() => events?.attach(() => timersRef.current), [events]);
 
@@ -235,6 +319,14 @@ export function TimersProvider({
     setHosts((count) => count + 1);
     return () => setHosts((count) => count - 1);
   }, []);
+
+  const stopped = useCallback(
+    (id: string) => {
+      const timer = timersRef.current.find((one) => one.id === id);
+      events?.stopped(timer ? timerOnPage(timer) : id, timer?.page);
+    },
+    [events],
+  );
 
   const value = useMemo<TimersValue>(
     () => ({
@@ -246,18 +338,20 @@ export function TimersProvider({
         setNow(at);
         setTimers((current) => startTimer(current, timer, at));
         setAnnouncement(`Timer started: ${timer.label}`);
+        const from = timer.recipe ?? recipe;
         events?.started({
-          id: timer.id,
+          id: timerOnPage(timer),
           label: timer.label,
           endsAt: at + timer.seconds * 1000,
-          ...(recipe ? { recipe } : {}),
+          ...(from ? { recipe: from } : {}),
+          ...(timer.page ? { page: timer.page } : {}),
         });
       },
       pause: (id) => {
         const at = Date.now();
         setNow(at);
         setTimers((current) => pauseTimer(current, id, at));
-        events?.stopped(id);
+        stopped(id);
       },
       resume: (id) => {
         primeAudio();
@@ -269,31 +363,39 @@ export function TimersProvider({
           (timer) => timer.id === id && timer.status === "paused",
         );
         if (paused) {
+          const from = paused.recipe ?? recipe;
           events?.started({
-            id,
+            id: timerOnPage(paused),
             label: paused.label,
             endsAt: at + (paused.remainingMs ?? 0),
-            ...(recipe ? { recipe } : {}),
+            ...(from ? { recipe: from } : {}),
+            ...(paused.page ? { page: paused.page } : {}),
           });
         }
       },
       remove: (id) => {
+        stopped(id);
         setTimers((current) => removeTimer(current, id));
-        events?.stopped(id);
       },
       announcement,
       host,
     }),
-    [timers, now, primeAudio, announcement, host, events, recipe],
+    [timers, now, primeAudio, announcement, host, events, stopped, recipe],
   );
 
+  const Context = everywhere ? KitchenContext : TimersContext;
   return (
-    <TimersContext.Provider value={value}>
+    <Context.Provider value={value}>
       {children}
+      {everywhere && (
+        <TimersContext.Provider value={value}>
+          <Tray variant="floating" />
+        </TimersContext.Provider>
+      )}
       <p aria-live="polite" className="sr-only" data-testid="timer-announcer">
         {hosts > 0 ? "" : announcement}
       </p>
-    </TimersContext.Provider>
+    </Context.Provider>
   );
 }
 
@@ -305,12 +407,13 @@ export function TimersProvider({
  * still say what they see (41f, WCAG 2.5.3 label in name; Dc2-2).
  */
 export function TimerButton({
-  id,
+  id: stepId,
   step,
   text,
   seconds,
   maxSeconds,
 }: {
+  /** The step's own (`stepTimerId`). */
   id: string;
   step: number;
   text: string;
@@ -319,7 +422,8 @@ export function TimerButton({
 }) {
   const context = useTimers();
   if (!context) return <>{text}</>;
-  const { timers, now, start, pause, resume, remove } = context;
+  const { timers, now, start, pause, resume, remove, page } = context;
+  const id = timerKey(page, stepId);
   const timer = timers.find((candidate) => candidate.id === id);
   const status = timer?.status ?? "idle";
   const left = timer ? formatCountdown(remainingMs(timer, now)) : undefined;
@@ -357,7 +461,8 @@ export function TimerButton({
         if (status === "running") pause(id);
         else if (status === "paused") resume(id);
         else if (status === "done") remove(id);
-        else start({ id, label: `Step ${step} · ${text}`, text, seconds });
+        else
+          start({ id: stepId, label: `Step ${step} · ${text}`, text, seconds });
       }}
       className={cn(
         "mx-0.5 inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 align-baseline font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal",
@@ -491,9 +596,20 @@ export function TimerAnnouncer() {
  * countdown, pause or resume, and cancel; a finished timer says "Done" and
  * offers to clear. `floating` pins it to the viewport's bottom corner on the
  * page, above the phone's tab bar, so it stays in sight while the reader
- * scrolls; `inline` is the cook view's, at the top of its screen.
+ * scrolls; `inline` is the cook view's, at the top of its screen. In the
+ * editor the floating one is `KitchenTimers`', over every page, and a
+ * recipe's own is not drawn. A timer from another recipe names it.
  */
-export function TimerTray({
+export function TimerTray(props: {
+  variant: "floating" | "inline";
+  className?: string;
+}) {
+  const kitchen = useContext(KitchenContext);
+  if (kitchen && props.variant === "floating") return null;
+  return <Tray {...props} />;
+}
+
+function Tray({
   variant,
   className,
 }: {
@@ -501,6 +617,7 @@ export function TimerTray({
   className?: string;
 }) {
   const context = useTimers();
+  const pathname = usePathname();
   const trayRef = useRef<HTMLElement>(null);
   const shown = Boolean(context && context.timers.length > 0);
   const rows = context?.timers.length ?? 0;
@@ -522,8 +639,13 @@ export function TimerTray({
       variant === "floating" ? "scrollPaddingBottom" : "scrollPaddingTop";
     const before = scroller.style[side];
     scroller.style[side] = `${tray.offsetHeight + 16}px`;
+    /* 70c: what else sits at the foot of a phone's page goes above it. */
+    if (variant === "floating") {
+      scroller.style.setProperty("--timer-tray", `${tray.offsetHeight + 8}px`);
+    }
     return () => {
       scroller.style[side] = before;
+      if (variant === "floating") scroller.style.removeProperty("--timer-tray");
     };
   }, [shown, rows, variant]);
   if (!context || !shown) return null;
@@ -543,6 +665,8 @@ export function TimerTray({
       {timers.map((timer) => {
         const done = timer.status === "done";
         const running = timer.status === "running";
+        const elsewhere =
+          timer.page && timer.page !== pathname ? timer.recipe : undefined;
         return (
           <div
             key={timer.id}
@@ -563,8 +687,16 @@ export function TimerTray({
                 className={cn("size-5", !running && "text-primary")}
               />
             )}
-            <p className="min-w-0 truncate text-sm leading-tight">
-              {timer.label}
+            <p className="min-w-0 text-sm leading-tight">
+              <span className="block truncate">{timer.label}</span>
+              {elsewhere && timer.page && (
+                <Link
+                  href={`${timer.page}?cook=1`}
+                  className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {elsewhere}
+                </Link>
+              )}
             </p>
             <span
               role="timer"
