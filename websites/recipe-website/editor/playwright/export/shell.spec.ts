@@ -251,4 +251,36 @@ test.describe("On a phone (70f)", () => {
     await expect(bar.getByRole("link")).toHaveCount(4);
     await expect(tabsButton(page)).toHaveCount(0);
   });
+
+  test("a reader puts Shopping in the bar, with their own list's count", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const open = page.getByRole("button", { name: "Open menu" });
+    await expectHydrated(open);
+    await open.click();
+    await page.getByRole("dialog").getByText("Bottom bar").click();
+    const picker = page.getByTestId("phone-bar-picker");
+    await picker.getByRole("checkbox", { name: "Drinks" }).click();
+    await picker.getByRole("checkbox", { name: "Shopping" }).click();
+    await page.keyboard.press("Escape");
+    const bar = page.getByTestId("phone-tab-bar");
+    await expect(bar.getByRole("link")).toHaveText([
+      "Recipes",
+      "Shopping",
+      "Make",
+      "Saved",
+    ]);
+
+    await page.goto("/recipe/lemonade");
+    const add = page.getByRole("button", { name: "Add to list" });
+    await expectHydrated(add);
+    await expect(bar.getByTestId("tab-count")).toHaveCount(0);
+    await add.click();
+    /* Sugar and lemon juice: water is left off, as on the list. */
+    await expect(bar.getByTestId("tab-count")).toHaveText("2");
+    await bar.getByRole("link", { name: /^Shopping/ }).click();
+    await expect(page.getByTestId("shopping-counts")).toContainText("2 to buy");
+    await expectPageFits(page, "/shopping with a count in the bar");
+  });
 });

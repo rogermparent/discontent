@@ -215,6 +215,9 @@ export const RULES = [
         // changes waiting — and only a spec that says "shopping" makes any.
         /^websites\/recipe-website\/editor\/public\/sw-shopping\.js$/,
         /^websites\/recipe-website\/editor\/src\/pwa\/SignOutGuard\.tsx$/,
+        // The count on the phone's bottom bar, for an owner who put Shopping
+        // there: only a spec that says so (and "shopping") does.
+        /^websites\/recipe-website\/editor\/src\/shopping\/ShoppingCount\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/layout\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
         /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,

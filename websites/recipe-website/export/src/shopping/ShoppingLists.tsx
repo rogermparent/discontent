@@ -23,6 +23,7 @@ import { isAisle } from "recipe-website-common/util/aisles";
 import {
   addItems,
   browserListSettings,
+  browserListView,
   clearChecked,
   removeItems,
   renameList,
@@ -37,12 +38,10 @@ import {
   saveCurrentShoppingList,
 } from "recipe-website-common/util/shoppingLists";
 import {
-  buildShoppingView,
   formatShoppingText,
   type ShoppingRow,
 } from "recipe-website-common/util/shoppingView";
 import type { ShoppingSettings } from "recipe-website-common/util/shoppingTypes";
-import { DEFAULT_STAPLES } from "recipe-website-common/util/makeable";
 import { createBrowserList, useBrowserLists } from "./actions";
 import { listStore, newItemId } from "./store";
 
@@ -316,10 +315,7 @@ function ListBody({
     [overrides],
   );
   const view = useMemo(
-    () =>
-      buildShoppingView(list.items, settings, [], DEFAULT_STAPLES, [], {
-        rules: [],
-      }),
+    () => browserListView(list.items, settings),
     [list.items, settings],
   );
   const text = useMemo(() => formatShoppingText(view), [view]);
