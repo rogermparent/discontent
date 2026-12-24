@@ -5,6 +5,7 @@ import {
 } from "recipe-website-common/components/YearReview/routes";
 import { yearHref } from "recipe-website-common/components/YearReview/shared";
 import { auth, redirectToLogin } from "@/auth";
+import { readTimeZone } from "@/settings";
 
 /**
  * `/year/<year>`: a look back at one year of the book, for whoever is signed
@@ -18,7 +19,7 @@ export default async function YearPage(props: {
     const year = parseYear((await props.params).year);
     return redirectToLogin(year === undefined ? "/year" : yearHref(year));
   }
-  return yearRoute(props);
+  return yearRoute(props, await readTimeZone());
 }
 
 export const generateMetadata = generateYearMetadata;

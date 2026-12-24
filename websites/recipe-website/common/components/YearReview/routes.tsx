@@ -3,7 +3,7 @@ import {
   readReviewYears,
   readYearReview,
 } from "../../controller/data/readYearReview";
-import { yearPagesPublic } from "../../config/yearPages";
+import { exportTimeZone, yearPagesPublic } from "../../config/yearPages";
 import { yearTitle } from "./shared";
 import { YearReview } from ".";
 
@@ -21,9 +21,10 @@ export function parseYear(param: string): number | undefined {
   return /^[1-9]\d{3}$/.test(param) ? Number(param) : undefined;
 }
 
-export async function yearRoute({ params }: YearParams) {
+export async function yearRoute({ params }: YearParams, timeZone?: string) {
   const year = parseYear((await params).year);
-  const found = year === undefined ? null : await readYearReview(year);
+  const found =
+    year === undefined ? null : await readYearReview(year, timeZone);
   if (!found) notFound();
   return <YearReview {...found} />;
 }
@@ -36,7 +37,7 @@ export async function generateYearMetadata({ params }: YearParams) {
 /** The public site's `/year/<year>`: a 404 while the setting is off. */
 export async function exportYearRoute(props: YearParams) {
   if (!yearPagesPublic()) notFound();
-  return yearRoute(props);
+  return yearRoute(props, exportTimeZone());
 }
 
 /**
@@ -47,7 +48,9 @@ export async function exportYearRoute(props: YearParams) {
 export async function generateExportYearStaticParams(): Promise<
   { year: string }[]
 > {
-  const years = yearPagesPublic() ? await readReviewYears() : [];
+  const years = yearPagesPublic()
+    ? await readReviewYears(exportTimeZone())
+    : [];
   return years.length > 0
     ? years.map((year) => ({ year: String(year) }))
     : [{ year: "_" }];

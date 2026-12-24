@@ -3,7 +3,7 @@
  * (epic 28, D7).
  *
  * The body is the complete set of site keys (`theme`, `presets`,
- * `footerNote`, `contact`): a key left out is one the workstation cleared.
+ * `footerNote`, `contact`, `timeZone`): a key left out is one the workstation cleared.
  * Every other key in this instance's settings — `ytdlpPath` above all — is
  * kept, and a body naming one is refused. Write token required; a
  * workstation answers 403, since its own settings are the source.

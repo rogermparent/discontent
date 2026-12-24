@@ -14,6 +14,7 @@
 // stub `vitest.config.js` aliases in.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { systemTimeZone } from "../websites/recipe-website/common/util/timeZone";
 import { auth, redirectToLogin } from "./stub_auth.js";
 
 const mocks = vi.hoisted(() => ({
@@ -111,7 +112,11 @@ describe("buildExport", () => {
       env,
       expect.any(Function),
     );
-    expect(env).toEqual({ SITE_HOUSE_INVENTORY: "", SITE_YEAR_PAGES: "" });
+    expect(env).toEqual({
+      SITE_HOUSE_INVENTORY: "",
+      SITE_YEAR_PAGES: "",
+      SITE_TIME_ZONE: systemTimeZone(),
+    });
     expect(mocks.readInventory).not.toHaveBeenCalled();
   });
 

@@ -8,6 +8,7 @@ import type { TermTree } from "@discontent/cms/taxonomies/tree";
 import { describe, expect, it } from "vitest";
 import {
   YEAR_PAGES_ENV,
+  exportTimeZone,
   yearPagesPublic,
 } from "../websites/recipe-website/common/config/yearPages";
 import {
@@ -20,6 +21,11 @@ import {
   type YearGroupRow,
   type YearRecipeRow,
 } from "../websites/recipe-website/common/controller/yearReview";
+import {
+  dayInZone,
+  parseTimeZone,
+  systemTimeZone,
+} from "../websites/recipe-website/common/util/timeZone";
 import { exportBuildEnv } from "../websites/recipe-website/editor/controller/exportEnv";
 
 const NEW_YORK = "America/New_York";
@@ -98,6 +104,52 @@ describe("which day a row is on", () => {
     expect(yearDay(eve, NEW_YORK)).toEqual({ year: 2026, month: 12, day: 31 });
     expect(yearDay(eve, "UTC").year).toBe(2027);
     expect(review([recipe("2027-01-01T01:00:00Z")]).months[11].count).toBe(1);
+  });
+
+  it("counts New Year's Eve the same on a server on UTC and one in New York", () => {
+    const rows = [
+      recipe("2026-12-31T23:30:00Z"),
+      /* 7:30 pm and 11:59 pm in New York, then midnight. */
+      recipe("2027-01-01T00:30:00Z"),
+      recipe("2027-01-01T04:59:00Z"),
+      recipe("2027-01-01T05:00:00.001Z"),
+    ];
+    const before = process.env.TZ;
+    const counts = (timeZone?: string) =>
+      ["UTC", NEW_YORK].map((machine) => {
+        process.env.TZ = machine;
+        return yearReview({
+          year: 2026,
+          recipes: rows,
+          groups: [],
+          tree: TREE,
+          timeZone,
+        }).months[11].count;
+      });
+    try {
+      expect(counts(NEW_YORK)).toEqual([3, 3]);
+      expect(counts("UTC")).toEqual([1, 1]);
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  it("opens the owner's year while UTC is already in the next", () => {
+    const at = Date.parse("2027-01-01T01:00:00Z");
+    expect(dayInZone(at, NEW_YORK)).toEqual({ year: 2026, month: 12, day: 31 });
+    expect(dayInZone(at, "UTC")).toEqual({ year: 2027, month: 1, day: 1 });
+    const rows = [recipe("2027-01-01T00:30:00Z")];
+    expect(reviewYears(rows, [], dayInZone(at, NEW_YORK), NEW_YORK)).toEqual([
+      2026,
+    ]);
+  });
+
+  it("takes only a real time zone", () => {
+    expect(parseTimeZone(" America/New_York ")).toBe(NEW_YORK);
+    for (const value of ["", "  ", "Mars/Olympus", 5, null, undefined]) {
+      expect(parseTimeZone(value)).toBeUndefined();
+    }
   });
 
   it("reads a date given as a day as that day anywhere", () => {
@@ -324,5 +376,16 @@ describe("the public site's switch", () => {
     expect(yearPagesPublic({ [YEAR_PAGES_ENV]: "0" })).toBe(false);
     const on = await exportBuildEnv({ shareYearOnExport: true }, list);
     expect(yearPagesPublic(on)).toBe(true);
+  });
+
+  it("builds on the owner's calendar, else this machine's", async () => {
+    const list = async () => [];
+    expect(
+      exportTimeZone(await exportBuildEnv({ timeZone: NEW_YORK }, list)),
+    ).toBe(NEW_YORK);
+    expect(exportTimeZone(await exportBuildEnv({}, list))).toBe(
+      systemTimeZone(),
+    );
+    expect(exportTimeZone({})).toBeUndefined();
   });
 });

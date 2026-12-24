@@ -20,10 +20,15 @@ January the one just over.
 
 ## Rules
 
-- **A recipe's month** is its `date`'s on the server's own calendar (`TZ`). A
-  date that is exactly a day's start in UTC names a day, so it is read in UTC.
-  A server on UTC (the Pi's container, unless given `TZ`) puts a recipe added
-  in New York after 7 pm on 31 December in January; the workstation doesn't.
+- **A recipe's month** is its `date`'s in the owner's time zone. A date that is
+  exactly a day's start in UTC names a day, so it is read in UTC.
+- **The time zone** is Settings › Site details › Time zone (`timeZone`). Left
+  blank it is the workstation's own, and the workstation sends mirrors
+  whichever it is with the other site settings after a sync, so the Pi, whose
+  container runs on UTC, counts New Year's Eve as the workstation does. The
+  export's Build bakes it in (`SITE_TIME_ZONE`). A mirror not yet updated
+  refuses the new key, and the site settings with it, until it is; the next
+  sync after that sends them again.
 - **A holiday's plan** belongs to the year of the holiday it was for
   (`planOccurrenceYear`, as on the homepage): one saved on 2 January is the
   Christmas before's. One made this year for next year's day (New Year's) shows

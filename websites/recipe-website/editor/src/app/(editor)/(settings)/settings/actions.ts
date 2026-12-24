@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { parseTheme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { parseTimeZone } from "recipe-website-common/util/timeZone";
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
 import { auth } from "@/auth";
 import {
@@ -48,6 +49,7 @@ export async function updateSettings(
     isMirror() &&
     (formData.has("theme") ||
       formData.has("footerNote") ||
+      formData.has("timeZone") ||
       CONTACT_KEYS.some((key) => formData.has(`contact.${key}`)))
   ) {
     return { message: MIRROR_REFUSAL(), success: false };
@@ -77,6 +79,18 @@ export async function updateSettings(
     const note = formData.get("footerNote");
     next.footerNote =
       typeof note === "string" && note.trim() ? note.trim() : undefined;
+  }
+
+  if (formData.has("timeZone")) {
+    const raw = formData.get("timeZone");
+    const timeZone = parseTimeZone(raw);
+    if (typeof raw === "string" && raw.trim() && !timeZone) {
+      return {
+        message: `“${raw.trim()}” isn’t a time zone. Pick one from the list, like America/New_York.`,
+        success: false,
+      };
+    }
+    next.timeZone = timeZone;
   }
 
   // The Site details form namespaces contact inputs as `contact.<key>`; collect

@@ -19,6 +19,46 @@ test.describe("The year in the kitchen", () => {
     await resetData("year-in-kitchen");
   });
 
+  test("counts New Year's Eve in the owner's time zone", async ({
+    page,
+    request,
+    createApiToken,
+    writeSettings,
+  }) => {
+    /* 8 pm on 31 December in New York; January already in UTC. */
+    const created = await request.post("/api/recipes", {
+      headers: { authorization: `Bearer ${await createApiToken()}` },
+      data: { name: "Midnight Fondue", date: Date.UTC(2027, 0, 1, 1) },
+    });
+    expect(created.status()).toBe(201);
+
+    await writeSettings({ timeZone: "UTC" });
+    await page.goto("/year/2026");
+    await fillSignInForm(page);
+    const lead = page.getByTestId("year-lead");
+    await expect(lead).toContainText("21 recipes joined the book");
+
+    await page.goto("/settings");
+    const card = page.getByTestId("time-zone");
+    const field = card.getByLabel("Time zone");
+    await expect(field).toHaveValue("UTC");
+    const save = card.getByRole("button", { name: "Save time zone" });
+    await expectHydrated(save);
+    await field.fill("Mars/Olympus");
+    await save.click();
+    await expect(card.getByRole("status")).toContainText("isn’t a time zone");
+    await field.fill("America/New_York");
+    await save.click();
+    await expect(card.getByRole("status")).toHaveText("Settings saved.");
+    await expect(field).toHaveValue("America/New_York");
+
+    await page.goto("/year/2026");
+    await expect(lead).toContainText("22 recipes joined the book");
+    await expect(
+      page.getByTestId("year-months").getByRole("listitem").nth(11),
+    ).toContainText("2");
+  });
+
   test("is for whoever is signed in", async ({ page }) => {
     await page.goto("/holidays");
     await expect(

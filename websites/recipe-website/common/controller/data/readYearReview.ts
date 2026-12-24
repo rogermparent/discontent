@@ -1,7 +1,7 @@
 import { readContentIndex } from "@discontent/cms/content/readContentIndex";
 import { groupContentConfig } from "../groupContentConfig";
 import type { GroupEntryKey, GroupEntryValue } from "../types";
-import { localDay } from "../../util/holidays";
+import { dayInZone } from "../../util/timeZone";
 import {
   currentReviewYear,
   reviewYears,
@@ -37,21 +37,34 @@ async function readRows() {
   return { recipes, groups };
 }
 
-const yearsOf = ({ recipes, groups }: Awaited<ReturnType<typeof readRows>>) =>
-  reviewYears(recipes, groups, localDay(new Date()));
+const yearsOf = (
+  { recipes, groups }: Awaited<ReturnType<typeof readRows>>,
+  timeZone: string | undefined,
+) => reviewYears(recipes, groups, dayInZone(Date.now(), timeZone), timeZone);
 
-/** Every year there is a page for, newest first. */
-export async function readReviewYears(): Promise<number[]> {
-  return yearsOf(await readRows());
+/**
+ * Every year there is a page for, newest first. `timeZone`, here and below, is
+ * the owner's; this server's without it.
+ */
+export async function readReviewYears(timeZone?: string): Promise<number[]> {
+  return yearsOf(await readRows(), timeZone);
 }
 
 /** The year `/year` opens; `undefined` in an empty book. */
-export async function readCurrentReviewYear(): Promise<number | undefined> {
-  return currentReviewYear(await readReviewYears(), localDay(new Date()));
+export async function readCurrentReviewYear(
+  timeZone?: string,
+): Promise<number | undefined> {
+  return currentReviewYear(
+    await readReviewYears(timeZone),
+    dayInZone(Date.now(), timeZone),
+  );
 }
 
 /** One year, and the years either side that have a page; `null` for none. */
-export async function readYearReview(year: number): Promise<{
+export async function readYearReview(
+  year: number,
+  timeZone?: string,
+): Promise<{
   review: YearReview;
   earlier?: number;
   later?: number;
@@ -60,11 +73,11 @@ export async function readYearReview(year: number): Promise<{
     readRows(),
     tagTermReads.tree.read(),
   ]);
-  const years = yearsOf(rows);
+  const years = yearsOf(rows, timeZone);
   const at = years.indexOf(year);
   if (at < 0) return null;
   return {
-    review: yearReview({ year, ...rows, tree }),
+    review: yearReview({ year, ...rows, tree, timeZone }),
     ...(at + 1 < years.length ? { earlier: years[at + 1] } : {}),
     ...(at > 0 ? { later: years[at - 1] } : {}),
   };

@@ -5,7 +5,7 @@ import {
   readHolidaySlugs,
 } from "../../controller/data/readHolidays";
 import { readCurrentReviewYear } from "../../controller/data/readYearReview";
-import { yearPagesPublic } from "../../config/yearPages";
+import { exportTimeZone, yearPagesPublic } from "../../config/yearPages";
 import { yearHref } from "../YearReview/shared";
 import { dayKey, localDay } from "../../util/holidays";
 import { TagAliasRedirect } from "../TagPage/AliasRedirect";
@@ -45,7 +45,9 @@ export async function holidaysPage(lookBack?: string) {
 
 /** The export's: the look back only when the owner made the years public. */
 export async function exportHolidaysRoute() {
-  const year = yearPagesPublic() ? await readCurrentReviewYear() : undefined;
+  const year = yearPagesPublic()
+    ? await readCurrentReviewYear(exportTimeZone())
+    : undefined;
   return holidaysPage(year === undefined ? undefined : yearHref(year));
 }
 

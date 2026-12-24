@@ -1,7 +1,7 @@
 /**
  * Site settings follow the workstation (epic 28, D7).
  *
- * Theme, presets, footer note and contact are site identity, but they live
+ * Theme, presets, footer note, contact and time zone are site identity, but they live
  * per instance in `SETTINGS_DIRECTORY/settings.json`, outside the content
  * repository, so a mirror's copy froze at setup. After every sync that
  * succeeded, the workstation sends its site keys to the mirror's
@@ -27,6 +27,10 @@ import {
 } from "@discontent/cms/git/syncState";
 import type { ContactLinks } from "recipe-website-common/config/site";
 import {
+  parseTimeZone,
+  systemTimeZone,
+} from "recipe-website-common/util/timeZone";
+import {
   readSettings,
   type NamedPreset,
   type Settings,
@@ -35,7 +39,13 @@ import { ValidationError } from "../curation/errors";
 import type { MirrorTarget } from "./mirrors";
 
 /** The keys that make up a site's identity, and the only ones a mirror takes. */
-export const SITE_KEYS = ["theme", "presets", "footerNote", "contact"] as const;
+export const SITE_KEYS = [
+  "theme",
+  "presets",
+  "footerNote",
+  "contact",
+  "timeZone",
+] as const;
 
 /** The contact keys the footer knows, in display order. */
 export const CONTACT_KEYS: (keyof ContactLinks)[] = [
@@ -52,9 +62,15 @@ export type SiteSettings = Pick<Settings, (typeof SITE_KEYS)[number]>;
 
 export const MIRROR_PORT = 3000;
 
-/** The site keys of `settings`, absent ones left out. */
+/**
+ * The site keys of `settings`, absent ones left out, except the time zone:
+ * with none chosen, this machine's own goes, so a mirror on UTC still counts
+ * the owner's days.
+ */
 export function pickSiteSettings(settings: Settings): SiteSettings {
-  const site: SiteSettings = {};
+  const site: SiteSettings = {
+    timeZone: parseTimeZone(settings.timeZone) ?? systemTimeZone(),
+  };
   if (settings.theme) site.theme = settings.theme;
   if (settings.presets?.length) site.presets = settings.presets;
   if (settings.footerNote) site.footerNote = settings.footerNote;
@@ -162,6 +178,14 @@ export function parseSiteSettings(body: unknown): SiteSettings {
       if (value.trim()) contact[key as keyof ContactLinks] = value.trim();
     }
     if (Object.keys(contact).length > 0) site.contact = contact;
+  }
+
+  if (body.timeZone != null) {
+    const timeZone = parseTimeZone(body.timeZone);
+    if (!timeZone) {
+      throw new ValidationError("timeZone must be an IANA time zone.");
+    }
+    site.timeZone = timeZone;
   }
 
   return site;

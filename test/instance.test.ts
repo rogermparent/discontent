@@ -50,6 +50,7 @@ import {
   applySiteSettings,
   mirrorEditorUrl,
   parseSiteSettings,
+  pickSiteSettings,
   pushSiteSettings,
 } from "../websites/recipe-website/editor/controller/instance/siteSettings";
 import {
@@ -445,6 +446,24 @@ describe("site settings follow the workstation (D7)", () => {
         presets: [],
       }),
     ).toEqual({ footerNote: "Cooked at home.", contact: { email: "a@b.c" } });
+    expect(parseSiteSettings({ timeZone: " America/New_York " })).toEqual({
+      timeZone: "America/New_York",
+    });
+    expect(() => parseSiteSettings({ timeZone: "Mars/Olympus" })).toThrow(
+      /timeZone/,
+    );
+  });
+
+  it("sends the chosen time zone, else this machine's own", () => {
+    expect(pickSiteSettings({ timeZone: "America/New_York" })).toEqual({
+      timeZone: "America/New_York",
+    });
+    /* So a mirror on UTC counts the owner's days with nothing set up. */
+    const own = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(pickSiteSettings({})).toEqual({ timeZone: own });
+    expect(pickSiteSettings({ timeZone: "Mars/Olympus" })).toEqual({
+      timeZone: own,
+    });
   });
 
   it("replaces the site keys and keeps this instance's own", () => {
@@ -529,7 +548,13 @@ describe("site settings follow the workstation (D7)", () => {
 
     process.env.MIRROR_SYNC_TOKEN = "rcp_mirror";
     expect((await pushSiteSettings(dir, target)).status).toBe("sent");
-    expect(bodies).toEqual([{ theme, footerNote: "First" }]);
+    expect(bodies).toEqual([
+      {
+        theme,
+        footerNote: "First",
+        timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      },
+    ]);
     expect((await pushSiteSettings(dir, target)).status).toBe("unchanged");
     expect(bodies).toHaveLength(1);
 

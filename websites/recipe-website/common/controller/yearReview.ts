@@ -4,6 +4,7 @@ import {
   nextOccurrence,
   type CalendarDay,
 } from "../util/holidays";
+import { dayInZone } from "../util/timeZone";
 import { DRINK_ROOT, DRINK_STYLE_SLUGS, SPIRIT_ROOT } from "./drinksPage";
 import { holidayChildren, holidayRule } from "./holidaysPage";
 import { explicitShape, planOccurrenceYear } from "./homepagePlans";
@@ -20,8 +21,8 @@ import type { GroupKind } from "./types";
  * record of cooking, and the page says so in words.
  *
  * **Which month a recipe is in** is its `date`'s, the day it was added unless
- * someone typed another, on the calendar of `timeZone` (the server's own when
- * not given). A date that is a day's start in UTC names a day rather than a
+ * someone typed another, on the calendar of `timeZone`: the owner's
+ * (Settings › Site details), the server's own when not given. A date that is a day's start in UTC names a day rather than a
  * moment (`explicitShape`), so it is read in UTC.
  */
 
@@ -143,27 +144,9 @@ export interface YearReview {
   quickest?: YearTimedRecipe;
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
 /** The calendar day of a stored date (see the module's note on months). */
 export function yearDay(date: number, timeZone?: string): CalendarDay {
-  const zone = explicitShape(date) ? "UTC" : timeZone;
-  let formatter = formatters.get(zone ?? "");
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      calendar: "gregory",
-      numberingSystem: "latn",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-    });
-    formatters.set(zone ?? "", formatter);
-  }
-  const parts = formatter.formatToParts(Number.isFinite(date) ? date : 0);
-  const part = (type: string) =>
-    Number(parts.find((each) => each.type === type)?.value);
-  return { year: part("year"), month: part("month"), day: part("day") };
+  return dayInZone(date, explicitShape(date) ? "UTC" : timeZone);
 }
 
 /** The holidays a plan serves in `year`, or was made in `year` for the next. */
