@@ -739,6 +739,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
+  on the recipe page and in the cook view, one committed file per cooking in
+  `<content>/cooked/`, never indexed and never on the export; the planner does
+  not read it yet.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

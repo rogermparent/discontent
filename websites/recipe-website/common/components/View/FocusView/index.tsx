@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
@@ -88,6 +89,8 @@ interface FocusViewProps {
   uses?: StepLines;
   /** The recipe's own notes (47j): a closed "Notes" block, not steps. */
   notes?: string[];
+  /** 71f: what to offer once the last step is done (the editor's "Made it"). */
+  afterCooking?: ReactNode;
 }
 
 /**
@@ -261,6 +264,7 @@ function FocusOverlay({
   instructions,
   uses,
   notes,
+  afterCooking,
   label,
   defaultLayout,
   onClose,
@@ -621,6 +625,7 @@ function FocusOverlay({
               </details>
             )}
             <CookNotes notes={notes} />
+            {last && done.has(current) && afterCooking}
           </section>
         ) : (
           <>
@@ -688,6 +693,8 @@ function FocusOverlay({
               </section>
             )}
             <CookNotes notes={notes} />
+            {/* A list may be cooked from without a tick, so it is always there. */}
+            {afterCooking && <div className="pb-6">{afterCooking}</div>}
           </>
         )}
 

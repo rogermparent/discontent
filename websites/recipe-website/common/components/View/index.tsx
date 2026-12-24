@@ -72,6 +72,8 @@ export async function RecipeView({
   recipe,
   slug,
   ingredientActions,
+  cookedLog,
+  afterCooking,
   gramsBank,
   nutritionBank,
 }: {
@@ -95,6 +97,13 @@ export async function RecipeView({
    * rendered inside `MultiplierProvider`. Only the editor passes them.
    */
   ingredientActions?: ReactNode;
+  /**
+   * 71f: "Made it" under the recipe's facts, and the same question at the
+   * end of the cook view. Only the signed-in editor passes them: the log is
+   * the cook's own and never on the public site.
+   */
+  cookedLog?: ReactNode;
+  afterCooking?: ReactNode;
 }) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
@@ -280,6 +289,7 @@ export async function RecipeView({
                             instructions={instructions}
                             uses={stepLines}
                             notes={notes}
+                            afterCooking={afterCooking}
                           />
                           <BookmarkButton
                             recipe={{ slug, date, name, image }}
@@ -332,6 +342,7 @@ export async function RecipeView({
                         ]}
                       />
                       <DrinkSpecBar drink={recipe.drink} />
+                      {cookedLog}
                       {/* 45e: its count follows the reader's path, as the
                         steps do; the server renders the default's. */}
                       <PathJumpLinks

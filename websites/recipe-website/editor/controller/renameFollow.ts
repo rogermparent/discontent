@@ -65,7 +65,10 @@ export function relinkedOf(result: ContentWriteResult, slug: string): Relinked {
   if (found.groups.size > 0) relinked.groups = sorted(found.groups);
   if (found.terms.size > 0) relinked.terms = sorted(found.terms);
   if (found.featured.size > 0) relinked.featured = sorted(found.featured);
-  const shopping = result.renamePaths?.length ?? 0;
+  /* 71f: the cooked log follows too, silently, as features do. */
+  const shopping = (result.renamePaths ?? []).filter((path) =>
+    /^shopping[\\/]/.test(path),
+  ).length;
   if (shopping > 0) relinked.shoppingItems = shopping;
   return relinked;
 }
