@@ -1,4 +1,5 @@
-import { expectNoViolations } from "../support/a11y";
+import AxeBuilder from "@axe-core/playwright";
+import { WCAG_TAGS } from "../support/a11y";
 import { test, expect, type Page } from "../support/test";
 import { searchFor, signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
@@ -207,13 +208,35 @@ test.describe("Search — Select to a group", () => {
     await toggle(page).click();
     await check(page, "Linzer Cookies").click();
     await expect(bar(page)).toContainText("1 selected");
-    await expectNoViolations(page);
+    const results = await new AxeBuilder({ page })
+      .withTags(WCAG_TAGS)
+      .analyze();
+    expect(results.violations).toEqual([]);
 
     /* And with the dialog open. */
     await page.getByTestId("search-select-make").click();
     const open = page.getByTestId("make-group-dialog");
     await expect(open).toBeVisible();
-    await expectNoViolations(page);
+    /*
+     * After the dialog's fade and zoom and the overlay's fade-in have run:
+     * mid-animation axe reads the text blended with the overlay below it
+     * (CI, 65j: muted text 3.45:1, Create 4.2:1), not the at-rest tokens.
+     */
+    await page.evaluate(() =>
+      Promise.all(
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            '[data-testid="make-group-dialog"], [data-dialog-overlay]',
+          ),
+        ].flatMap((element) =>
+          element
+            .getAnimations({ subtree: true })
+            .map((animation) => animation.finished.then(() => undefined)),
+        ),
+      ).then(() => undefined),
+    );
+    const dialog = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+    expect(dialog.violations).toEqual([]);
   });
 });
 
