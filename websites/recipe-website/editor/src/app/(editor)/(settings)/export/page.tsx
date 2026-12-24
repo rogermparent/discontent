@@ -2,6 +2,7 @@ import { auth, redirectToLogin } from "@/auth";
 import { readSettings } from "@/settings";
 import { Exporters } from "./exporter";
 import { ShareInventoryForm } from "./ShareInventoryForm";
+import { ShareYearForm } from "./ShareYearForm";
 import { exportUnavailableReason } from "./availability";
 import { ExportStaleness } from "./ExportStaleness";
 import {
@@ -29,6 +30,7 @@ export default async function SettingsPage() {
             <ShareInventoryForm
               enabled={settings.shareInventoryOnExport === true}
             />
+            <ShareYearForm enabled={settings.shareYearOnExport === true} />
             <p className="p-2 text-sm text-muted-foreground">
               Build makes the static site. Deploy publishes the last finished
               build to Cloudflare Pages, live.

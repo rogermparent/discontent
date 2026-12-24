@@ -1,0 +1,20 @@
+{
+  "name": "Molasses Cookies",
+  "date": 1791043214000,
+  "image": "molasses-cookies.webp",
+  "totalTime": 60,
+  "source": {
+    "url": "https://dailycrumb.example/molasses-cookies",
+    "name": "The Daily Crumb"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

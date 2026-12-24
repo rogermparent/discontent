@@ -13,6 +13,7 @@
  */
 import type { Theme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { YEAR_PAGES_ENV } from "recipe-website-common/config/yearPages";
 import { HOUSE_INVENTORY_ENV } from "recipe-website-common/controller/secondaryInventory";
 
 export interface ExportEnvSettings {
@@ -21,6 +22,8 @@ export interface ExportEnvSettings {
   contact?: ContactLinks;
   /** U6: share the operator's saved inventory on the export (off by default). */
   shareInventoryOnExport?: boolean;
+  /** Put `/year/<year>` on the export (off by default). */
+  shareYearOnExport?: boolean;
 }
 
 export async function exportBuildEnv(
@@ -40,5 +43,7 @@ export async function exportBuildEnv(
     const items = await readSavedInventory();
     if (items.length > 0) env[HOUSE_INVENTORY_ENV] = JSON.stringify(items);
   }
+  /* Always set, for the same reason. */
+  env[YEAR_PAGES_ENV] = settings.shareYearOnExport === true ? "1" : "";
   return env;
 }

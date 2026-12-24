@@ -1,0 +1,20 @@
+{
+  "name": "Tomato Toast",
+  "date": 1786723213000,
+  "image": "tomato-toast.webp",
+  "totalTime": 10,
+  "source": {
+    "url": "https://hillsidetable.example/tomato-toast",
+    "name": "Hillside Table"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

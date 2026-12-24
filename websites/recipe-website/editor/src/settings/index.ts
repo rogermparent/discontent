@@ -112,6 +112,13 @@ export interface Settings extends ThemedSettings {
    */
   shareInventoryOnExport?: boolean;
   /**
+   * "Put the year pages on the public site" (the Export page): the next
+   * build has `/year/<year>`, a look back at each year. Off (absent) by
+   * default, and then only the signed-in editor has them. Per instance, as
+   * `shareInventoryOnExport` is.
+   */
+  shareYearOnExport?: boolean;
+  /**
    * 38a: `/make`'s "Assume I always have" list as the signed-in owner last
    * saved it (`make-settings-v1.staples` in the browser), so a new browser
    * starts from it. Absent: nothing saved, each browser has the default.

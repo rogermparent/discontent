@@ -1,0 +1,20 @@
+{
+  "name": "Pumpkin Loaf",
+  "date": 1791302415000,
+  "image": "pumpkin-loaf.webp",
+  "totalTime": 65,
+  "source": {
+    "url": "https://dailycrumb.example/pumpkin-loaf",
+    "name": "The Daily Crumb"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

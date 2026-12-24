@@ -1,0 +1,20 @@
+{
+  "name": "Pear Crumble",
+  "date": 1792598420000,
+  "image": "pear-crumble.webp",
+  "totalTime": 90,
+  "source": {
+    "url": "https://orchardlane.example/pear-crumble",
+    "name": "Orchard Lane"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

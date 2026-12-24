@@ -101,6 +101,12 @@ export async function updateSettings(
       formData.get("shareInventoryOnExport") === "on" ? true : undefined;
   }
 
+  /* The year pages' switch, the same way. */
+  if (formData.has("shareYearOnExport.present")) {
+    next.shareYearOnExport =
+      formData.get("shareYearOnExport") === "on" ? true : undefined;
+  }
+
   try {
     await updateSettingsLocked((current) => ({ ...current, ...next }));
     // The site default is injected in the root layout, so refresh every route.

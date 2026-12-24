@@ -44,10 +44,13 @@ const content = resolve(testRoot, "content");
 const MARKER = ".playwright-export";
 /** Where `next build` writes (`EXPORT_OUT_DIR`, relative to `export/`). */
 const BUILD_DIR = "playwright-out";
-/** The build served, and the next one (`support.ts` names both). */
+/**
+ * The build served, and the next one (`support.ts` names both). The next one
+ * has the year pages, as after the owner turned them on (`year.spec.ts`).
+ */
 const BUILDS = [
-  ["out", "a"],
-  ["build-b", "b"],
+  ["out", "a", { SITE_YEAR_PAGES: "" }],
+  ["build-b", "b", { SITE_YEAR_PAGES: "1" }],
 ];
 
 function fail(message) {
@@ -83,7 +86,7 @@ if (fixture === "export-pwa") {
 }
 
 const at = new Date().toISOString();
-for (const [dir, name] of BUILDS) {
+for (const [dir, name, settings] of BUILDS) {
   const out = resolve(testRoot, dir);
   const stamp = `test-${name} ${at}`;
   const build = spawnSync("pnpm", ["exec", "next", "build"], {
@@ -91,6 +94,7 @@ for (const [dir, name] of BUILDS) {
     stdio: "inherit",
     env: {
       ...process.env,
+      ...settings,
       NODE_ENV: "production",
       CONTENT_DIRECTORY: content,
       RECIPE_BUILD_STAMP: stamp,
