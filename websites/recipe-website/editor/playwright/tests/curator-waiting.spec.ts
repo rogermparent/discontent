@@ -710,6 +710,22 @@ test.describe("Curator: waiting on you (65e)", () => {
     await expect(dialog).toHaveCount(0);
     await expect(start).toBeFocused();
     await expect(rows(page)).toHaveCount(2);
+
+    /* 71h: another visit remembers them: marked in the list, and the walk
+     * starts with only the later ones left. Opening one shows it. */
+    await page.reload();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(page.getByText("for later", { exact: true })).toHaveCount(2);
+    await expectHydrated(start);
+    await start.click();
+    await expect(page.getByTestId("curator-walk-done")).toContainText(
+      "Only the later ones left",
+    );
+    await axeClean(page);
+    await dialog
+      .getByRole("button", { name: "Go through the later ones" })
+      .click();
+    await expect(status).toHaveText("Decision 1 of 2");
   });
 
   test("a phone: the grouped list, no sideways scroll, a row opens one at a time as a modal", async ({
