@@ -19,6 +19,7 @@ describe("what a menu says is in a drink", () => {
     ["1 1/2 oz non-alcoholic aperitif (Gnista)", "non-alcoholic aperitif"],
     ["Club soda, to top", "club soda"],
     ["Campari", "Campari"],
+    ["1 cup [Simple Syrup](/recipe/simple-syrup)", "simple syrup"],
     ["¾ oz freshly squeezed lemon juice", "lemon juice"],
     [
       "1 oz orgeat syrup or 1/2 oz simple syrup",

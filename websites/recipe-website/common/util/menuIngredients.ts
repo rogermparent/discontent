@@ -40,6 +40,10 @@ const TRAILING_WORDS =
 const COMMON_FIRST_WORDS =
   /^(?:absinthe|apple|beer|black|champagne|cinnamon|club|coconut|coffee|cola|cranberry|cream|dry|egg|ginger|grapefruit|heavy|honey|lemon|lemonade|lime|maple|milk|mint|nutmeg|orange|pineapple|salt|seltzer|simple|soda|sparkling|sugar|sweet|sweetened|tonic|vanilla|whipped|whole)\b/i;
 
+/** And the plain word such a name ends in: "Simple Syrup", "Lemon Juice". */
+const COMMON_LATER_WORDS =
+  /(?<=\s)(?:beer|bitters|cider|cream|extract|juice|milk|soda|sticks?|sugar|syrup|vermouth|water|whites?|wine|yolks?|zest)\b/gi;
+
 const AMOUNT_WORDS = new RegExp(
   String.raw`^(?:(?:juice|zest) (?:of|from)\s+)?(?:${MODIFIER}\s+)?`,
   "i",
@@ -125,7 +129,10 @@ export function menuIngredientName(line: string): string {
   }
   if (!/\p{L}/u.test(text)) return "";
   return COMMON_FIRST_WORDS.test(text)
-    ? text[0].toLocaleLowerCase("en") + text.slice(1)
+    ? text[0].toLocaleLowerCase("en") +
+        text
+          .slice(1)
+          .replace(COMMON_LATER_WORDS, (word) => word.toLocaleLowerCase("en"))
     : text;
 }
 

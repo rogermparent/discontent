@@ -28,7 +28,7 @@ test.describe("The guests' drinks menu", () => {
     await expect(drinks).toHaveCount(3);
     await expect(drinks.nth(0)).toContainText("Lemonade");
     await expect(drinks.nth(0)).toContainText(
-      "Lemon juice, Simple Syrup, sugar",
+      "Lemon juice, simple syrup, sugar",
     );
     await expect(drinks.nth(2)).toContainText("House Punch");
     await expect(drinks.nth(2)).toContainText("Ask what’s in it");
@@ -77,7 +77,7 @@ test.describe("The guests' drinks menu", () => {
     const lemonade = await request.get("/menu/drink/lemonade.json");
     expect(await lemonade.json()).toEqual({
       name: "Lemonade",
-      in: ["lemon juice", "Simple Syrup", "sugar"],
+      in: ["lemon juice", "simple syrup", "sugar"],
     });
     expect((await request.get("/menu/drink/onion-soup.json")).status()).toBe(
       404,
