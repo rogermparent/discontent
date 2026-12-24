@@ -210,6 +210,11 @@ export class OutboxSync {
   private sending = false;
   private retrying = false;
   private reachable = true;
+  /**
+   * How often the page was told it is offline: an answer to a request sent
+   * before the last time says nothing about now (`answered`).
+   */
+  private cutOffs = 0;
   private signin = false;
   private error: string | undefined;
   private expired: ExpiredChange[] = [];
@@ -476,9 +481,11 @@ export class OutboxSync {
 
   /**
    * Is the editor there? One small GET; a reply of any kind is yes. Back from
-   * unreachable, what waits is sent.
+   * unreachable, what waits is sent. True is the editor there now: an answer
+   * that was on its way when the browser went offline is not.
    */
   async probe(): Promise<boolean> {
+    const sentAt = this.cutOffs;
     if (this.options.reachable) {
       const up = await this.options.reachable().catch(() => false);
       if (!up) {
@@ -486,7 +493,7 @@ export class OutboxSync {
         this.scheduleReprobe();
         return false;
       }
-      return this.cameBack();
+      return this.answered(sentAt);
     }
     try {
       const response = await this.options.fetch(
@@ -507,11 +514,19 @@ export class OutboxSync {
       this.scheduleReprobe();
       return false;
     }
-    return this.cameBack();
+    return this.answered(sentAt);
   }
 
-  /** The editor answered: back from unreachable, what waits is sent. */
-  private cameBack(): boolean {
+  /**
+   * The editor answered a request sent when `cutOffs` was `sentAt`: back
+   * from unreachable, what waits is sent. If the browser has gone offline
+   * since, the answer is from before that, and the page stays offline until
+   * the next look (`scheduleReprobe`). Without this a page opened just as
+   * the phone left the network said nothing until its next change
+   * (`shopping-offline.spec`, 22 retries in 147 CI runs).
+   */
+  private answered(sentAt: number): boolean {
+    if (sentAt !== this.cutOffs) return this.reachable;
     const was = this.reachable;
     this.setReachable(true);
     if (!was && hasSendable(this.entries())) this.schedule(0);
@@ -520,6 +535,7 @@ export class OutboxSync {
 
   /** The browser says it is offline (or a server action could not go). */
   markUnreachable(): void {
+    this.cutOffs += 1;
     this.setReachable(false);
   }
 
@@ -588,6 +604,7 @@ export class OutboxSync {
   }
 
   private async sendAll(withHeld: WithHeld, keepalive: boolean) {
+    const sentAt = this.cutOffs;
     this.sending = true;
     this.emit();
     let failure: Outcome | undefined;
@@ -635,7 +652,7 @@ export class OutboxSync {
       this.retrying = false;
       this.error = undefined;
       this.signin = false;
-      this.setReachable(true);
+      if (sentAt === this.cutOffs) this.setReachable(true);
       this.emit();
       this.options.announce?.();
       return true;

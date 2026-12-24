@@ -133,6 +133,41 @@ test.describe("The shopping list offline (64d)", () => {
     await expect(page.getByLabel("10 eggs", { exact: true })).toBeChecked();
   });
 
+  /*
+   * The page asks once, as it opens, whether the editor is there. That
+   * answer landing just after the browser went offline used to switch the
+   * notice off again until the next change: every test here that went
+   * offline straight after opening the page met it now and then in CI.
+   */
+  test("an answer still on its way when the browser goes offline doesn't say online", async ({
+    page,
+    context,
+  }) => {
+    const held: (() => void)[] = [];
+    await page.route("**/api/version", async (route) => {
+      const response = await route.fetch();
+      await new Promise<void>((resolve) => held.push(resolve));
+      await route.fulfill({ response });
+    });
+    await openList(page);
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+
+    await goOffline(page, context);
+    const answered = page.waitForEvent("requestfinished", (request) =>
+      request.url().endsWith("/api/version"),
+    );
+    for (const release of held) release();
+    await answered;
+    /* Two frames on, what the page made of the answer is drawn. */
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(chip(page)).toContainText("Offline");
+  });
+
   test("a tick for a line removed on another device couldn't apply, and says so (D3)", async ({
     page,
     context,

@@ -116,6 +116,8 @@ export interface ShoppingAskSpec {
   backend?: EditBackend;
   /** 61b: Auto, Local or Claude (wins over `backend`); unset, Settings' default. */
   model?: ModelChoice;
+  /** Db10, as the fills': a read-scoped token asked — never the Claude API. */
+  noClaude?: true;
 }
 
 export const REVISE_SYSTEM_PROMPT = `You decide how lines on a shopping list are bought. Return JSON.

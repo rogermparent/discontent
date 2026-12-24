@@ -98,10 +98,10 @@ others' VRAM ≥ 2 GiB, the model on the CPU, or a queue wait over 30 s), and
 then reads with Claude. It never pauses the transcription lane. A read
 token never spends on Claude. Since 62b a local load first checks free VRAM (others' programs only; Ollama's own models are room): Auto then reads the rest of the job with Claude, Local refuses with the numbers. Since 63e a local call is refused whenever the transcription lane is running (a watcher unloads any model of ours while it is), and a load that lands partly on the CPU is unloaded and refused, with the same Auto → Claude fallback; never load a local model to test it beside the lane. Since 65d the other AI tasks' Auto follows the last model you picked explicitly (a per-run pick or `--model`, not Settings' Auto): that model, the other when it can't run; with no pick, Claude where a key is set, else local; the lane guard always wins, imports' Auto is unchanged. Settings and `/jobs` show a running monthly Claude total that survives job pruning.
 
-**The GitHub repo was recreated on 2026-12-04** with its history rewritten,
-so PR numbers restarted at #1. SHAs and PR numbers quoted in docs before
-then are the old repo's. Never name the GPU-sharing transcription project,
-its session or its repo path in anything committed.
+**The GitHub repo was recreated on 2026-12-04**, so PR numbers restarted at
+#1. SHAs and PR numbers quoted in docs before then are the old repo's.
+
+Docs, commits and PRs describe this repo only.
 
 The `curator-drive` skill (`.claude/skills/curator-drive/`, Claude Code only)
 runs an ask through the workstation editor's `/curator` instead of doing the
@@ -712,7 +712,11 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     presets and a view bus (70g) and kiosk mode (70h);
   - since 70f both apps share one shell: `common/shell/` (framework-free) and
     `common/components/AppShell/`, which each app sets up in its
-    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`.
+    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`;
+  - since 70i a link held down (or right-clicked) in the installed app opens
+    the app's own menu; a kind of item gets an action there with
+    `useRegisterItemActions` (`AppShell/itemActions.ts`), an owner's in
+    `editor/src/pwa/OwnerItemActions.tsx`.
 
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
@@ -723,7 +727,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`/search/text`, `textMatch.ts` shared with the curator's deep search); 71b,
   `recipes check-up-apply <file>` (a reviewed list of missing servings, times
   and tags; a dry run unless `--apply`) and `pageVideo`, "the page has a
-  video" beside a recipe's source; the phases proposed after it.
+  video" beside a recipe's source; 71d, "Re-read tags" on the recipe page and
+  in `/search`'s Select (`retag`'s reading, ticked by a person, one commit),
+  picks kept across searches, Select on tag pages; the phases proposed after
+  it.
 - `websites/recipe-website/docs/agent-epic-72.md` — epic 72, every recipe
   wherever you are: 72a, the installed editor with the editor out of reach
   draws any recipe, plan, tag, holiday or list (`/away`, `src/away/`) from one
@@ -747,6 +754,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
+  on the recipe page and in the cook view, one committed file per cooking in
+  `<content>/cooked/`, never indexed and never on the export; the planner does
+  not read it yet.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

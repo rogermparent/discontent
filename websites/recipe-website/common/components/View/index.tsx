@@ -1,12 +1,10 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import type { Recipe } from "../../controller/types";
 import { getTransformedRecipeImageProps } from "../RecipeImage";
 import { RecipeJsonLD } from "./JsonLD";
 import { AppearsIn } from "./AppearsIn";
 import { resolveRecipeVideoSrc } from "../../controller/recipeVideo";
 import { tagTermReads } from "../../controller/data/readTagTerms";
-import type { GramsBankEntry } from "../../util/gramsBank";
-import type { NutritionBank } from "../../util/nutritionBank";
 import { RECIPE_PHOTO, RecipeViewBody } from "./Body";
 
 /**
@@ -17,19 +15,19 @@ import { RECIPE_PHOTO, RecipeViewBody } from "./Body";
 export async function RecipeView({
   recipe,
   slug,
-  ingredientActions,
-  gramsBank,
-  nutritionBank,
+  ...rest
 }: {
   recipe?: Recipe;
   slug: string;
-  /** The gram bank's entries (`readGramsBankEntries`), for "Show grams". */
-  gramsBank?: readonly GramsBankEntry[];
-  /** The nutrition bank (`readNutritionBankData`), for the Nutrition panel. */
-  nutritionBank?: NutritionBank;
-  /** Controls for the Ingredients header; only the editor passes them. */
-  ingredientActions?: ReactNode;
-}) {
+} & Pick<
+  ComponentProps<typeof RecipeViewBody>,
+  | "gramsBank"
+  | "nutritionBank"
+  | "ingredientActions"
+  | "tagActions"
+  | "cookedLog"
+  | "afterCooking"
+>) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
   }
@@ -48,11 +46,9 @@ export async function RecipeView({
     : undefined;
   return (
     <RecipeViewBody
+      {...rest}
       recipe={recipe}
       slug={slug}
-      gramsBank={gramsBank}
-      nutritionBank={nutritionBank}
-      ingredientActions={ingredientActions}
       tagLabels={tagTree}
       photo={photo?.props}
       jsonLd={

@@ -11,7 +11,7 @@ import { testBuildRefusal } from "@/app/(editor)/(settings)/export/testBuild";
 
 /**
  * The one build or deploy running in this process. On `globalThis`, so the
- * Export page's Build (`exportAction.ts`) and Deploy (`commandAction`) see the
+ * Export page's Build (`exportAction.ts`) and Deploy (`deployAction`) see the
  * same one even if Next loads this module once per action bundle.
  */
 const RUNNING = Symbol.for("discontent.export.currentStream");
@@ -27,7 +27,7 @@ export type StreamActionResult = string | ReadableStream<Uint8Array>;
  * `onSuccess` runs once the command exits 0 (the Export page's Build records
  * the commit it built, epic 39 D6). Not a server action itself (39d review):
  * a `"use server"` export would take that function from a client; only
- * server code calls this — `commandAction` without one, `buildExport` with.
+ * server code calls this — `deployAction` without one, `buildExport` with.
  */
 export async function runCommand(
   command: string,

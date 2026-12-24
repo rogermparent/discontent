@@ -16,12 +16,15 @@ import { groupSlugFromName } from "../../controller/createGroupSlug";
 import type { GroupFormState } from "../../controller/groupFormState";
 import { appendSummary, type GroupChoice } from "../../util/groupChoices";
 import { GroupPickerMenu } from "../GroupPicker";
-import { addSlugs, orderPicks, recipeCount } from "./selection";
+import type { RereadTags } from "../../util/rereadTags";
+import { RereadTagsDialog } from "../RereadTags";
+import { addSlugs, hiddenCount, orderPicks, recipeCount } from "./selection";
 
 /**
  * `/search`'s Select mode (65j): pick recipes off the results and make a
- * group of them, or add them to one. The editor's page passes this in for a
- * signed-in owner; the reader export never does, so none of it renders there.
+ * group of them, add them to one, or re-read their tags (71d). The editor's
+ * page passes this in for a signed-in owner; the reader export never does, so
+ * none of it renders there.
  *
  * The writes are the editor's own: `create` is the group form's action
  * (`createGroup` — the same parse, checks, commit and redirect as
@@ -41,11 +44,13 @@ export interface SelectToGroup {
     | { ok: true; slug: string; name: string; added: number; skipped: number }
     | { error: string }
   >;
+  /** 71d: read the picks' tags again, and save what is ticked. */
+  reread: RereadTags;
 }
 
 /**
  * The sticky bar while Select is on: the count, Select all shown, Clear,
- * Add to a group and Make a group.
+ * Re-read tags, Add to a group and Make a group.
  */
 export function SelectBar({
   select,
@@ -53,6 +58,7 @@ export function SelectBar({
   setSlugs,
   onPage,
   results,
+  settled,
   names,
   defaultName,
 }: {
@@ -63,12 +69,17 @@ export function SelectBar({
   onPage: () => string[];
   /** Every result, in the results' order. */
   results: readonly string[];
+  /** The results are in: what they leave out can be counted. */
+  settled: boolean;
   /** Recipe names by slug, for the dialog's list. */
   names: ReadonlyMap<string, string>;
   defaultName: string;
 }) {
   const [making, setMaking] = useState(false);
+  /* What the dialog reads: the picks as they were when it opened. */
+  const [rereading, setRereading] = useState<string[]>();
   const count = slugs.length;
+  const hidden = settled ? hiddenCount(slugs, results) : 0;
   const ordered = () => orderPicks(slugs, onPage(), results);
   return (
     <div
@@ -83,6 +94,12 @@ export function SelectBar({
         data-testid="search-select-count"
       >
         {count} selected
+        {hidden > 0 && (
+          <span className="text-muted-foreground">
+            {" "}
+            · {hidden} not in this search
+          </span>
+        )}
       </p>
       <Button
         type="button"
@@ -100,6 +117,16 @@ export function SelectBar({
         onClick={() => setSlugs(() => [])}
       >
         Clear
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        disabled={count === 0}
+        onClick={() => setRereading(ordered())}
+        data-testid="search-select-reread"
+      >
+        Re-read tags
       </Button>
       <GroupPickerMenu
         groups={select.groups}
@@ -136,6 +163,13 @@ export function SelectBar({
       >
         Make a group
       </Button>
+      {rereading && (
+        <RereadTagsDialog
+          slugs={rereading}
+          reread={select.reread}
+          onClose={() => setRereading(undefined)}
+        />
+      )}
       {making && (
         <MakeGroupDialog
           open={making}
@@ -199,7 +233,7 @@ function MakeGroupDialog({
         <DialogHeader>
           <DialogTitle>Make a group</DialogTitle>
           <DialogDescription>
-            {recipeCount(picks.length)}, in the order shown.
+            {recipeCount(picks.length)}, in the order below.
           </DialogDescription>
         </DialogHeader>
         <form action={dispatch} className="flex flex-col gap-4">

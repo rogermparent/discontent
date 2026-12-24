@@ -31,12 +31,19 @@ import {
 } from "recipe-website-common/controller/data/readNutritionBank";
 
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
+import {
+  previewTagReread,
+  saveTagReread,
+} from "recipe-editor/controller/actions/rereadTags";
 import { RenameNotice } from "./RenameNotice";
+import { RereadTagsButton } from "./RereadTagsButton";
 import { OfflineGate } from "@/pwa/OfflineGate";
 import {
   RECIPE_VERSION_META,
   recipeVersion,
 } from "recipe-website-common/library/library";
+import { readCooked } from "recipe-editor/controller/curation/cooked";
+import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +100,16 @@ export default async function RecipePage({
       )
     : undefined;
 
+  /* 71f: the cooked log is the cook's own: never read for a guest. A failed
+     read hides it rather than saying the dish was never made. */
+  const cooked = email
+    ? await readCooked(
+        curationContextFor(email),
+        slug,
+        recipe.formerSlugs,
+      ).catch(() => undefined)
+    : undefined;
+
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
   /* 58b: the Nutrition panel works its label out from the nutrition bank. */
@@ -112,6 +129,14 @@ export default async function RecipePage({
           slug={slug}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
+          tagActions={
+            signedIn ? (
+              <RereadTagsButton
+                slug={slug}
+                reread={{ preview: previewTagReread, save: saveTagReread }}
+              />
+            ) : undefined
+          }
           ingredientActions={
             signedIn ? (
               /* 64c: a kept copy offline can't add to a list. */
@@ -125,6 +150,12 @@ export default async function RecipePage({
               </OfflineGate>
             ) : undefined
           }
+          {...(cooked
+            ? {
+                cookedLog: <CookedLog recipe={slug} entries={cooked} />,
+                afterCooking: <MadeItAfterCooking recipe={slug} />,
+              }
+            : {})}
         />
       </PageSection>
       {signedIn && (

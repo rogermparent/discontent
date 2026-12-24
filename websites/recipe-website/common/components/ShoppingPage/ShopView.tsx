@@ -32,6 +32,7 @@ import {
   lineCount,
   syncLabel,
 } from "./parts";
+import { ExportList } from "./ExportList";
 import { ProposalsLine } from "./MergeProposals";
 import type { RowHandlers } from "./ShoppingRowView";
 import { useDoneAisles, type ShoppingMode } from "./shopState";
@@ -369,6 +370,7 @@ export function ShopView({
   storesOn,
   mode,
   setMode,
+  exportTitle,
   listName,
 }: {
   list: ShoppingList;
@@ -386,6 +388,8 @@ export function ShopView({
   storesOn: boolean;
   mode: ShoppingMode;
   setMode(mode: ShoppingMode): void;
+  /** What the exported text is headed: the list's name. */
+  exportTitle: string;
   /** 50d: which list this is, said once there is more than one. */
   listName?: string;
 }) {
@@ -667,14 +671,22 @@ export function ShopView({
       >
         <div className="flex items-center gap-2.5">
           <ModeSwitch mode={mode} onChange={setMode} />
+          <ExportList
+            view={fullView}
+            store={store}
+            title={exportTitle}
+            compact={storesOn}
+          />
           {storesOn && (
             <>
               <label htmlFor={storeId} className="sr-only">
                 Store
               </label>
+              {/* `w-0`: it grows into the room left, and its longest store
+                  name never widens the page. */}
               <select
                 id={storeId}
-                className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-base font-bold"
+                className="h-11 w-0 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-base font-bold"
                 value={store}
                 onChange={(event) => setStore(event.target.value)}
               >

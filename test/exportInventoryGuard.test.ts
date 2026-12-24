@@ -124,6 +124,20 @@ describe("the export never carries the saved inventory (U6)", () => {
     expect(readers.map(rel)).toEqual([]);
   });
 
+  /* 71f: "Made it" and its notes are the cook's own. */
+  it("reaches nothing that reads the cooked log", () => {
+    const readers = files.filter((file) =>
+      /readCooked|COOKED_DIRECTORY|util\/cookedEntry|curation\/cooked/.test(
+        code(file),
+      ),
+    );
+    expect(readers.map(rel)).toEqual([]);
+    /* The recipe page both apps render takes it only as a slot. */
+    const page = "export/src/app/(recipes)/recipe/[slug]/page.tsx";
+    expect(files.map(rel)).toContain(page);
+    expect(code(join(site, page))).not.toMatch(/cookedLog|afterCooking/);
+  });
+
   it("does not depend on the editor package", () => {
     const manifest = JSON.parse(
       readFileSync(join(site, "export/package.json"), "utf8"),

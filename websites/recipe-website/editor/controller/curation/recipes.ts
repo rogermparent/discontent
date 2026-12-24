@@ -823,16 +823,12 @@ async function updateRecipeLocked(
     author: ctx.author,
     commitMessage: `Update recipe: ${slug}`,
     /*
-     * 52b: the shopping lists follow a rename, in its commit. Imported on
-     * demand: the shopping seat is large and most writes never rename.
+     * 52b: the shopping lists follow a rename, in its commit, and since 71f
+     * the cooked log. Imported on demand: the shopping seat is large and most
+     * writes never rename.
      */
-    onRename: async ({ contentDirectory, previousSlug, slug: to, warn }) =>
-      (await import("./shopping")).repointShoppingRecipe(
-        contentDirectory,
-        previousSlug,
-        to,
-        warn,
-      ),
+    onRename: async (rename) =>
+      (await import("./recipeRenamed")).followRecipeRename(rename),
     ...(tags.alongside ? { alongside: tags.alongside } : {}),
     ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),

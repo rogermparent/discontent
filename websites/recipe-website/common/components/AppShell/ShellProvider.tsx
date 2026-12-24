@@ -3,6 +3,7 @@
 import {
   Fragment,
   Suspense,
+  useEffect,
   useLayoutEffect,
   useSyncExternalStore,
   type ReactNode,
@@ -10,7 +11,9 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { PageKeeperContext } from "../../context/PageKeeper";
 import { KitchenTimers } from "../View/Timers";
+import { installAutoscroll } from "../../autoscroll/autoscroll";
 import { appShell } from "../../shell/appShell";
+import { APP_WINDOW } from "../../shell/capture";
 
 const subscribe = (listener: () => void) =>
   appShell()?.subscribe(listener) ?? (() => undefined);
@@ -41,6 +44,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     subscribe,
     () => appShell()?.getTurn() ?? 0,
     () => 0,
+  );
+  /* 70j: the middle button scrolls, in the app's own window. */
+  useEffect(
+    () =>
+      installAutoscroll(window, {
+        enabled: () => document.documentElement.hasAttribute(APP_WINDOW),
+      }),
+    [],
   );
   return (
     <PageKeeperContext value={keeper}>

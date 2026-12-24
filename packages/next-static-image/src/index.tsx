@@ -1,6 +1,5 @@
 import { ImageLoaderProps, ImageProps, getImageProps } from "next/image";
 import { join, parse, posix } from "path";
-import sharp from "sharp";
 import { ImgProps } from "next/dist/shared/lib/get-img-props";
 import { queuePossibleImageResize } from "./resizeImage";
 import { stat } from "fs-extra";
@@ -32,26 +31,28 @@ export async function getStaticImageProps(
   const { src } = imagePropsArgs;
 
   const { mtime } = await stat(srcPath);
-  const imageSharp = sharp(srcPath);
 
   const resultDirectory = join(localOutputDirectory, src);
-  const promisedResizedImages: Promise<void>[] = [];
+  /* By path: Next asks for the widest twice, for `srcset` and for `src`. */
+  const promisedResizedImages = new Map<string, Promise<void>>();
 
   function loader({ src, width, quality = 75 }: ImageLoaderProps) {
     const { name } = parse(src);
     const resultFilename = `${name}-w${width}q${quality}.webp`;
     const resultPath = join(resultDirectory, resultFilename);
 
-    promisedResizedImages.push(
-      queuePossibleImageResize({
-        sharp: imageSharp,
-        width,
-        quality,
+    if (!promisedResizedImages.has(resultPath)) {
+      promisedResizedImages.set(
         resultPath,
-        resultFilename,
-        srcMtime: mtime,
-      }),
-    );
+        queuePossibleImageResize({
+          srcPath,
+          srcMtime: mtime,
+          width,
+          quality,
+          resultPath,
+        }),
+      );
+    }
 
     const resultSrc = posix.join(
       "/image",
@@ -64,7 +65,7 @@ export async function getStaticImageProps(
 
   const imageProps = getImageProps({ loader, ...imagePropsArgs });
 
-  await Promise.all(promisedResizedImages);
+  await Promise.all(promisedResizedImages.values());
 
   return imageProps;
 }

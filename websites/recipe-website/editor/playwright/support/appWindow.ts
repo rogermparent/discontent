@@ -1,4 +1,10 @@
-import { expect, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 export type Launcher = {
   /** The page takes launches: its shell has started. */
@@ -93,3 +99,71 @@ export const tabRows = (page: Page): Promise<string[]> =>
       return `${title} | ${button.hasAttribute("aria-current") ? "This page" : url}`;
     }),
   );
+
+/** The app's own menu on a link (70i). */
+export const linkMenu = (page: Page) => page.getByTestId("link-menu");
+export const menuRow = (page: Page, name: string) =>
+  linkMenu(page).getByRole("button", { name, exact: true });
+
+/**
+ * A finger held on `target` until `held` is so, then lifted. Android asks for
+ * the menu while the finger is down. Headless Chromium on Linux may not, for
+ * a touch sent over CDP: then the event Android sends stands in.
+ */
+export async function hold(
+  page: Page,
+  target: Locator,
+  held: () => Promise<void>,
+) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (!box) throw new Error("nothing to hold");
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.menuAsked;
+    const asked = () => {
+      document.documentElement.dataset.menuAsked = "";
+    };
+    window.addEventListener("contextmenu", asked, {
+      once: true,
+      capture: true,
+    });
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [point],
+  });
+  const real = await page
+    .waitForFunction(
+      () => "menuAsked" in document.documentElement.dataset,
+      null,
+      { timeout: 1_500 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  if (!real) {
+    await page.evaluate(({ x, y }) => {
+      document.elementFromPoint(x, y)?.dispatchEvent(
+        new PointerEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX: x,
+          clientY: y,
+          pointerType: "touch",
+        }),
+      );
+    }, point);
+  }
+  test.info().annotations.push({
+    type: "long press",
+    description: real ? "the browser's own event" : "the stand-in",
+  });
+  await held();
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await cdp.detach();
+}

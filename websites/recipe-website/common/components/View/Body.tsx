@@ -82,7 +82,10 @@ export const RECIPE_PHOTO = {
 export function RecipeViewBody({
   recipe,
   slug,
+  tagActions,
   ingredientActions,
+  cookedLog,
+  afterCooking,
   gramsBank,
   nutritionBank,
   tagLabels,
@@ -92,6 +95,11 @@ export function RecipeViewBody({
 }: {
   recipe: Recipe;
   slug: string;
+  /**
+   * 71d: the editor's "Re-read tags", at the end of the tags. A recipe with
+   * no tags shows none: from nothing, a re-read could only add `quick`.
+   */
+  tagActions?: ReactNode;
   /** The terms' labels (the tag tree); a tag without one shows as stored. */
   tagLabels?: TagLabels;
   /** The photo's attributes; none when there is no photo, or none here (D10). */
@@ -117,6 +125,13 @@ export function RecipeViewBody({
    * rendered inside `MultiplierProvider`. Only the editor passes them.
    */
   ingredientActions?: ReactNode;
+  /**
+   * 71f: "Made it" under the recipe's facts, and the same question at the
+   * end of the cook view. Only the signed-in editor passes them: the log is
+   * the cook's own and never on the public site.
+   */
+  cookedLog?: ReactNode;
+  afterCooking?: ReactNode;
 }) {
   const {
     name,
@@ -272,6 +287,7 @@ export function RecipeViewBody({
                             instructions={instructions}
                             uses={stepLines}
                             notes={notes}
+                            afterCooking={afterCooking}
                           />
                           <BookmarkButton
                             recipe={{ slug, date, name, image }}
@@ -290,6 +306,7 @@ export function RecipeViewBody({
                               </Link>
                             </Badge>
                           ))}
+                          {tagActions}
                         </div>
                       )}
                       {description && (
@@ -324,6 +341,7 @@ export function RecipeViewBody({
                         ]}
                       />
                       <DrinkSpecBar drink={recipe.drink} />
+                      {cookedLog}
                       {/* 45e: its count follows the reader's path, as the
                         steps do; the server renders the default's. */}
                       <PathJumpLinks

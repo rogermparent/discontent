@@ -6,7 +6,11 @@ import {
   createAppState,
   defineState,
 } from "recipe-website-common/state/appState";
-import { recipeScale, showGrams } from "recipe-website-common/state/kinds";
+import {
+  openingScale,
+  recipeScale,
+  showGrams,
+} from "recipe-website-common/state/kinds";
 import { MultiplierInput } from "recipe-website-common/components/View/Multiplier";
 import { MultiplierProvider } from "recipe-website-common/components/View/Multiplier/Provider";
 
@@ -178,5 +182,16 @@ describe("a recipe's scale", () => {
       input: "2",
       over: null,
     });
+  });
+});
+
+describe("openingScale", () => {
+  it("is what was set on the recipe, unless a link's own stands", () => {
+    expect(openingScale(undefined, null)).toBeUndefined();
+    expect(openingScale({ input: "2", over: null }, null)).toBe("2");
+    expect(openingScale({ input: "2", over: "3" }, null)).toBe("2");
+    expect(openingScale({ input: "2", over: null }, "3")).toBe("3");
+    expect(openingScale({ input: "2", over: "3" }, "3")).toBe("2");
+    expect(openingScale(undefined, "3")).toBe("3");
   });
 });
