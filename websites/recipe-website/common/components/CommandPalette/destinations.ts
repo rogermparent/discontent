@@ -18,10 +18,10 @@ import {
   UserRound,
   FilePlus,
   CookingPot,
+  NotebookPen,
   ShoppingCart,
   Bot,
   Sparkles,
-  NotebookPen,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
@@ -114,15 +114,6 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     keywords: ["make", "inventory", "on hand", "pantry"],
   },
-  /* The editor's shared shopping list (35d): signed-in only, like its page. */
-  {
-    name: "Shopping list",
-    href: "/shopping",
-    icon: ShoppingCart,
-    group: "Browse",
-    ownerOnly: true,
-    keywords: ["groceries", "shop", "buy", "store", "list"],
-  },
   /* The Made it log by month (72c): the cook's own, editor only. */
   {
     name: "Kitchen diary",
@@ -131,6 +122,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     ownerOnly: true,
     keywords: ["made it", "cooked", "photos", "log"],
+  },
+  /* The editor's shared shopping list (35d): signed-in only, like its page. */
+  {
+    name: "Shopping list",
+    href: "/shopping",
+    icon: ShoppingCart,
+    group: "Browse",
+    ownerOnly: true,
+    keywords: ["groceries", "shop", "buy", "store", "list"],
   },
 
   // Owner destinations — mirror editor's SettingsNav (NAV_GROUPS).
