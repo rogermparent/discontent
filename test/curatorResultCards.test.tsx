@@ -636,6 +636,113 @@ describe("Save all never sends both of a pair (56a × 56c)", () => {
   });
 });
 
+describe('"Get ready to cook" has Save all for two or more recipes (71h)', () => {
+  type Call = CuratorReview["calls"][number];
+  const JOB = "01JD71HREADY00000000000001";
+  const recipe = (slug: string, call?: string) => ({
+    slug,
+    name: slug,
+    asked: slug,
+    how: "name" as const,
+    ...(call ? { call } : { already: true as const }),
+    proposed: !!call,
+    groups: { status: "done" as const, said: "", before: [], after: [] },
+    uses: { status: "already" as const, said: "", steps: [] },
+    times: { status: "already" as const, said: "", before: {}, after: {} },
+    cookView: {
+      before: { groups: 0, steps: 3, stepsKnown: 0, timers: 0 },
+      after: { groups: 2, steps: 3, stepsKnown: 3, timers: 0 },
+    },
+  });
+  const held = (id: string, extra: Partial<Call> = {}): Call => ({
+    id,
+    job: JOB,
+    tool: "recipe_update",
+    phrase: id,
+    input: {},
+    held: {},
+    state: "pending",
+    ...extra,
+  });
+  const show = (
+    recipes: ReturnType<typeof recipe>[],
+    calls: Call[],
+    onReviewed = vi.fn(),
+  ) => {
+    render(
+      <ResultCards
+        id={JOB}
+        outcome={
+          { kind: "ready", recipes, notes: [] } as unknown as Parameters<
+            typeof ResultCards
+          >[0]["outcome"]
+        }
+        headsUps={[]}
+        review={{ calls, pending: calls.length, live: false }}
+        cardReview={{ onReviewed }}
+        held="held"
+        model="qwen3.5:9b"
+        live={false}
+        known={NOTHING_KNOWN}
+      />,
+    );
+    return onReviewed;
+  };
+
+  it("saves every update still held in one review, and says one that failed", async () => {
+    const posts: unknown[] = [];
+    const answer: CuratorReview = {
+      calls: [
+        held("call_plan_1", { state: "applied" }),
+        held("call_plan_2", { state: "failed", error: "changed since" }),
+      ],
+      pending: 0,
+      live: false,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST" && String(url).endsWith("/review")) {
+          posts.push(JSON.parse(String(init.body)));
+          return Response.json(answer);
+        }
+        return Response.json({});
+      }),
+    );
+    const onReviewed = show(
+      [
+        recipe("pizza", "call_plan_1"),
+        recipe("gravy"),
+        recipe("linzers", "call_plan_2"),
+      ],
+      [held("call_plan_1"), held("call_plan_2")],
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save all" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("curator-save-all-status").textContent).toBe(
+        "Saved 1, 1 failed.",
+      ),
+    );
+    expect(posts).toEqual([
+      {
+        decisions: [
+          { call: "call_plan_1", apply: true },
+          { call: "call_plan_2", apply: true },
+        ],
+      },
+    ]);
+    expect(onReviewed).toHaveBeenCalledWith(answer);
+  });
+
+  it("offers none for one recipe", () => {
+    show(
+      [recipe("pizza", "call_plan_1"), recipe("gravy")],
+      [held("call_plan_1")],
+    );
+    expect(screen.queryByRole("button", { name: "Save all" })).toBeNull();
+  });
+});
+
 describe("a compound ask's part cards see only their own calls (56b review 5–6)", () => {
   type Call = CuratorReview["calls"][number];
   const JOB = "01JD56BPARTS0000000000001";
