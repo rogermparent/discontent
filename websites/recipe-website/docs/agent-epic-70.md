@@ -758,6 +758,19 @@ Chromium 159, a throwaway profile in a private headless Sway, `next dev`,
 | The icon, the cook view at step 2  | The cook view, step 2.                                                                 |
 | A shortcut                         | Its page in front, the saved ones behind.                                              |
 
+### After it: what Back closes, and the ticks (2026-12-24)
+
+- **Android's Back closes what is open first**: the cook view, dialogs,
+  sheets, menus and selects, the newest first, then it goes back. It is the
+  browser's own close request (`CloseWatcher`, `useCloseOnBack` in the
+  component library), so it makes no history entry and the shell's tabs and
+  their back and forward never see it. Suggestions under a search field are
+  left out. Safari and Firefox have no such request: Back leaves, as before.
+  A new overlay outside `components/ui/` calls the hook itself.
+- **The page's ticks and the cook view's are one set**, kept as the scale is
+  (`app-state.md`), in a browser tab too. Ticking steps on the page moves the
+  cook view to the first one not done.
+
 ### Traps
 
 - **A page can't tell its own first state from a change** unless it is told:

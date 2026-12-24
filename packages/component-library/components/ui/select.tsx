@@ -5,6 +5,7 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
 import { cn } from "@discontent/component-library/lib/utils";
+import { useOpenWithBack } from "@discontent/component-library/lib/useCloseOnBack";
 
 /*
  * Radix Select (since 2.3) follows its form's `reset` event: it puts back the
@@ -46,6 +47,7 @@ function Select({
     <SelectPrimitive.Root
       data-slot="select"
       {...props}
+      {...useOpenWithBack(props)}
       {...(onValueChange
         ? {
             onValueChange: (value: string | undefined) => {

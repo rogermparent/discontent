@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "../support/test";
 import { expectHydrated } from "../support/hydration";
+import { pressPhoneBack } from "../support/phoneBack";
 import { snapshotPage } from "../support/visual";
 import { expectMode, expectNoViolations } from "../support/a11y";
 
@@ -192,16 +193,115 @@ test.describe("Cook view, one step at a time (42c2)", () => {
       "2 of 4 steps done",
     );
 
-    /* sessionStorage, per recipe: the key is the recipe's. */
+    /* The app's stored state, about the recipe: ticks by their words. */
     const saved = await page.evaluate(
-      (slug) => sessionStorage.getItem(`cook-view:${slug}`),
+      (slug) => localStorage.getItem(`app-state:v1:cook-progress:${slug}`),
       SLUG,
     );
-    expect(JSON.parse(saved!)).toMatchObject({
-      done: [0, 1],
+    expect(JSON.parse(saved!).value).toMatchObject({
+      done: [
+        "Whisk the flour and salt. Cut in the butter. Chill for 30 minutes.",
+        "Roll it out on a floured counter.",
+      ],
+      gathered: ["1 cup packed brown sugar"],
       step: 2,
       layout: "list",
     });
+  });
+
+  test("ticks on the page are still there later, and are the cook view's", async ({
+    page,
+    context,
+  }) => {
+    await page.goto(`/recipe/${SLUG}`);
+    const flour = page.getByRole("checkbox", {
+      name: "1 1/4 cups all-purpose flour",
+    });
+    const whisk = page.getByRole("checkbox", { name: /^Whisk the flour/ });
+    await expectHydrated(flour);
+    await flour.click();
+    await whisk.click();
+    await expect(whisk).toBeChecked();
+
+    /* Another page, and back; and another browser tab. */
+    await page.goto("/recipes");
+    await page.goto(`/recipe/${SLUG}`);
+    await expect(flour).toBeChecked();
+    await expect(whisk).toBeChecked();
+    const other = await context.newPage();
+    await other.goto(`/recipe/${SLUG}`);
+    await expect(
+      other.getByRole("checkbox", { name: "1 1/4 cups all-purpose flour" }),
+    ).toBeChecked();
+    await other.close();
+
+    /* The cook view opens on the first step not done, with the same ticks. */
+    const view = await openCookView(page);
+    await expect(view.getByTestId("cook-progress")).toHaveText("Step 2 of 4");
+    await view.getByText("All ingredients").click();
+    await expect(
+      view.getByRole("checkbox", { name: "1 1/4 cups all-purpose flour" }),
+    ).toBeChecked();
+    await view.getByTestId("cook-done").click();
+    await view.getByRole("button", { name: "Close cook view" }).click();
+    await expect(
+      page.getByRole("checkbox", { name: /^Roll it out/ }),
+    ).toBeChecked();
+
+    /* Reset clears each list, for good. */
+    for (const reset of await page
+      .getByRole("button", { name: "Reset" })
+      .all()) {
+      await reset.click();
+    }
+    await expect(flour).not.toBeChecked();
+    await page.reload();
+    await expectHydrated(flour);
+    await expect(flour).not.toBeChecked();
+    await expect(whisk).not.toBeChecked();
+  });
+
+  test("a phone's Back closes what is open and stays on the recipe", async ({
+    page,
+  }) => {
+    await page.goto("/recipes");
+    await page.goto(`/recipe/${SLUG}`);
+    const view = await openCookView(page);
+
+    /* A dialog over the cook view goes first. */
+    await page.keyboard.press("ControlOrMeta+k");
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await expect(palette).toBeVisible();
+    await pressPhoneBack(page);
+    await expect(palette).toHaveCount(0);
+    await expect(view).toBeVisible();
+
+    await pressPhoneBack(page);
+    await expect(view).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+    await expect(page.getByRole("button", { name: "Cook view" })).toBeFocused();
+
+    /* It opens and closes again, and Escape does the same. */
+    await openCookView(page);
+    await pressPhoneBack(page);
+    await expect(view).toHaveCount(0);
+    await openCookView(page);
+    await page.keyboard.press("Escape");
+    await expect(view).toHaveCount(0);
+  });
+
+  test("a plan's link into the cook view closes the same way", async ({
+    page,
+  }) => {
+    await page.goto(`/recipe/${SLUG}?cook=1`);
+    const view = page.getByRole("dialog", { name: `Cook view: ${NAME}` });
+    await expect(view).toBeVisible();
+    await expect(
+      view.getByRole("button", { name: "Close cook view" }),
+    ).toBeFocused();
+    await pressPhoneBack(page);
+    await expect(view).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
   });
 });
 

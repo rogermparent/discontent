@@ -4,12 +4,19 @@ import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 
 import { cn } from "@discontent/component-library/lib/utils";
+import { useOpenWithBack } from "@discontent/component-library/lib/useCloseOnBack";
 import { buttonVariants } from "@discontent/component-library/components/ui/button";
 
-function AlertDialog({
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+function AlertDialog(
+  props: React.ComponentProps<typeof AlertDialogPrimitive.Root>,
+) {
+  return (
+    <AlertDialogPrimitive.Root
+      data-slot="alert-dialog"
+      {...props}
+      {...useOpenWithBack(props)}
+    />
+  );
 }
 
 function AlertDialogTrigger({

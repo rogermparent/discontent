@@ -43,7 +43,7 @@ import {
 } from "recipe-website-common/util/makeable";
 import buildRecipeIndexValue from "recipe-website-common/controller/buildIndexValue";
 import { buildRecipeJsonLD } from "recipe-website-common/components/View/JsonLD";
-import { cookProgressKey } from "recipe-website-common/components/View/FocusView/cookProgress";
+import { cookAbout } from "recipe-website-common/components/View/Ticks/cookProgress";
 import { stepTimerId } from "recipe-website-common/util/kitchenTimers";
 import { matchStepIngredients } from "recipe-website-common/util/stepIngredients";
 import {
@@ -517,10 +517,15 @@ describe("picks (G3)", () => {
     expect(() => writeStoredPicks(broken, "x", {})).not.toThrow();
   });
 
-  it("keys the cook view's ticks per path, the old key without alternatives", () => {
-    expect(cookProgressKey("dough")).toBe("cook-view:dough");
-    expect(cookProgressKey("dough", "then-make=pizza")).toBe(
-      "cook-view:dough|then-make=pizza",
+  it("keeps a cook's ticks per path, by the recipe alone without alternatives", () => {
+    const choices = readChoices(DOUGH);
+    expect(cookAbout("dough")).toBe("dough");
+    expect(cookAbout("dough", choices)).toBe(
+      `dough|${SET}=${choices.sets[0].options[0].slug}`,
+    );
+    /* "All" is cooked as the default. */
+    expect(cookAbout("dough", choices, { [SET]: "all" })).toBe(
+      cookAbout("dough", choices),
     );
   });
 });

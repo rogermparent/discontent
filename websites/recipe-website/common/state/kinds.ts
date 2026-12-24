@@ -28,13 +28,39 @@ export const recipeScale = defineState<RecipeScale>({
   },
 });
 
-/** The cook view's step, ticks and layout in the installed app (D5), as
- * `cookProgress.ts` writes them. */
-export const cookView = defineState<string>({
-  name: "cook-view",
+export type CookLayout = "step" | "list";
+
+/** How far a cook has got, by recipe and path (`View/Ticks/cookProgress.ts`). */
+export interface CookProgress {
+  /** The steps done and the lines gathered, by their words (`tickKeys`). */
+  done: string[];
+  gathered: string[];
+  /** The cook view's step, once it has been moved, and its layout. */
+  step?: number;
+  layout?: CookLayout;
+}
+
+const words = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((each): each is string => typeof each === "string")
+    : [];
+
+/** The ticks on a recipe's page and in its cook view, one set: 12 hours, as
+ * its scale (D5). */
+export const cookProgress = defineState<CookProgress>({
+  name: "cook-progress",
   forMs: HALF_DAY_MS,
   personal: true,
-  read: (value) => (typeof value === "string" ? value : undefined),
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { done, gathered, step, layout } = value as Partial<CookProgress>;
+    return {
+      done: words(done),
+      gathered: words(gathered),
+      ...(Number.isInteger(step) && step! >= 0 ? { step } : {}),
+      ...(layout === "step" || layout === "list" ? { layout } : {}),
+    };
+  },
 });
 
 /** "Show grams" on every recipe (51f): this device's. */
