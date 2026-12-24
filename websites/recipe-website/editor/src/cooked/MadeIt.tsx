@@ -1,22 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import { useState } from "react";
+import Link from "next/link";
 import { CookingPot } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Input } from "@discontent/component-library/components/ui/input";
-import { Label } from "@discontent/component-library/components/ui/label";
-import { Textarea } from "@discontent/component-library/components/ui/textarea";
-import { useCloseOnBack } from "@discontent/component-library/lib/useCloseOnBack";
 import {
   changeCooked,
   forgetCooked,
   logCooked,
   type CookedFields,
-  type CookedResult,
 } from "recipe-editor/controller/actions/cooked";
 import {
-  COOKED_NOTE_MAX,
   cookedDayText,
   cookedSummary,
   localDay,
@@ -24,149 +18,8 @@ import {
 } from "recipe-website-common/util/cookedEntry";
 import { OfflineGate } from "@/pwa/OfflineGate";
 import { useOffline } from "@/pwa/offlineState";
-
-const UNREACHABLE =
-  "Couldn't reach the editor. Check the connection and try again.";
-
-/**
- * The control a form stands in for, focused again once the form closes: a
- * keyboard reader is not dropped at the top of the page (or, in the cook
- * view, out of it).
- */
-function useFocusBack(open: boolean) {
-  const control = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (wasOpen.current && !open) control.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return control;
-}
-
-/**
- * The day and the note, for a new entry or one being changed. A save that
- * fails leaves both as typed and says why. Escape, or Back on a phone, closes
- * this form alone, not the cook view it may stand in.
- */
-function CookedForm({
-  start,
-  save,
-  remove,
-  onClose,
-}: {
-  start: CookedFields;
-  save: (fields: CookedFields) => Promise<CookedResult>;
-  /** Offered on an entry that exists. */
-  remove?: () => Promise<CookedResult>;
-  /** `said`: what was done, or nothing when it was left. */
-  onClose: (said?: string) => void;
-}) {
-  const id = useId();
-  const [date, setDate] = useState(start.date);
-  const [note, setNote] = useState(start.note);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  /* The form takes the focus its button had; not a field, which would open a
-     phone's keyboard before the reader asked for it. */
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => form.current?.focus(), []);
-  const leave = () => {
-    if (!busy) onClose();
-  };
-  useCloseOnBack(true, leave);
-
-  const run = async (write: () => Promise<CookedResult>, said: string) => {
-    if (busy) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      const answer = await write();
-      if ("ok" in answer) {
-        onClose(said);
-        return;
-      }
-      setError(answer.error);
-    } catch {
-      setError(UNREACHABLE);
-    }
-    setBusy(false);
-  };
-
-  return (
-    <form
-      ref={form}
-      tabIndex={-1}
-      aria-label="Made it"
-      className="flex max-w-md flex-col gap-3 rounded-md border border-border bg-card p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      data-testid="made-it-form"
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        void run(() => save({ date, note }), "Saved");
-      }}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== "Escape") return;
-        /* The cook view listens on the document, where React does too. */
-        event.nativeEvent.stopImmediatePropagation();
-        /* And the browser would make it a Back. */
-        event.preventDefault();
-        leave();
-      }}
-    >
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-date`}>Day you made it</Label>
-        <Input
-          id={`${id}-date`}
-          type="date"
-          required
-          max={localDay()}
-          value={date}
-          className="w-44"
-          onChange={(event) => setDate(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-note`}>Note for next time (optional)</Label>
-        <Textarea
-          id={`${id}-note`}
-          value={note}
-          maxLength={COOKED_NOTE_MAX}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-row flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => onClose()}
-        >
-          Cancel
-        </Button>
-        {remove && (
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            className="ml-auto"
-            disabled={busy}
-            onClick={() => void run(remove, "Removed")}
-          >
-            Remove
-          </Button>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
+import { CookedForm, useFocusBack } from "./CookedForm";
+import { CookedPhoto } from "./CookedPhoto";
 
 /** The button, its form, and the word it leaves. */
 function MadeItButton({
@@ -184,7 +37,7 @@ function MadeItButton({
     return (
       <CookedForm
         start={form}
-        save={(fields) => logCooked(recipe, fields)}
+        save={(fields, photo) => logCooked(recipe, fields, photo)}
         onClose={(what) => {
           setForm(undefined);
           setSaid(what);
@@ -225,13 +78,27 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
     <li className="py-2" data-testid="cooked-entry">
       {editing ? (
         <CookedForm
-          start={{ date: entry.date, note: entry.note ?? "" }}
-          save={(fields) => changeCooked(recipe, entry.id, fields)}
+          start={{
+            date: entry.date,
+            note: entry.note ?? "",
+            photo: entry.photo,
+          }}
+          save={(fields, photo) =>
+            changeCooked(recipe, entry.id, fields, photo)
+          }
           remove={() => forgetCooked(recipe, entry.id)}
           onClose={() => setEditing(false)}
         />
       ) : (
         <div className="flex flex-row items-start gap-3">
+          {entry.photo && (
+            <CookedPhoto
+              photo={entry.photo}
+              title={entry.name}
+              day={day}
+              className="size-14"
+            />
+          )}
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{day}</p>
             {entry.note && (
@@ -303,6 +170,12 @@ export function CookedLog({
               <CookedRow key={entry.id} recipe={recipe} entry={entry} />
             ))}
           </ul>
+          <Link
+            href="/made"
+            className="inline-flex min-h-6 items-center text-sm text-primary underline-offset-4 hover:underline"
+          >
+            Everything you&rsquo;ve made
+          </Link>
         </details>
       )}
     </section>

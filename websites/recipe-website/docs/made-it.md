@@ -2,7 +2,8 @@
 
 Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. Since
 72a a plan's ticks are in it, and the planner reads it. Since 72b a finished
-plan asks how it went.
+plan asks how it went, and since 72c the log has a page of its own, with
+photos.
 
 ## What it does
 
@@ -60,6 +61,30 @@ plan asks how it went.
   plan that year, with what changes once the last one was looked back on.
 - Answers not saved yet are kept in the browser (`look-back`, `app-state.md`).
 
+## The kitchen diary (72c)
+
+- **`/made`**, signed in only: the log a month at a time, newest first. How
+  much was cooked, the month's own photos (six), then each dish with its day,
+  how many times it had been made by then, and its note. Older and newer
+  months are a press away. It opens from the footer, ⌘K, and "Everything
+  you've made" under a recipe's log.
+- **A photo** goes with an entry wherever one is written or edited: the recipe
+  page, the end of the cook view, and the pencil in the diary. A press opens
+  it whole. A dish without one shows the recipe's own picture.
+- **What is kept:** two WebP files in `<content>/cooked/photos/`, at most
+  1600 px and a 320 px square, turned upright and encoded again, so the place
+  and phone written in a photo are gone. The entry names it: `"photo":
+"<ulid>.webp"`. A new photo is a new name. The files are written and deleted
+  in the entry's commit; git's history keeps a deleted one, as it does a note.
+- **Never public.** `/made/photo/<name>` answers only the signed-in cook, and
+  a guest gets a 404. The photos never go through the site's image transforms:
+  `transformed-images/` is on the public site. The public site's own suite
+  (`playwright/export/private.spec.ts`) builds it from content that has a
+  diary and reads every file for it.
+- Unticking a dish off a plan keeps an entry with a photo, as one with a note.
+- An editor from before this reads an entry with a photo but drops the photo
+  if it rewrites that entry: update both machines together.
+
 ## The planner (72a)
 
 A dish cooked in the three weeks before a plan, or on a saved meal plan in
@@ -112,13 +137,15 @@ keeps bringing the same dishes back. No plan came back short.
   `common/util/planLookBack.ts` says when to ask and works out the next plan;
   `editor/src/lookBack/LookBack.tsx` is the form, handed to the plan page as
   `lookBack`.
+- `editor/controller/curation/cookedPhoto.ts` makes a photo's files;
+  `editor/src/cooked/KitchenDiary.tsx` is the diary, `CookedForm.tsx` the form
+  every page shares.
 - `usePlanTicks` (`GroupDetailPage/planState.ts`): the plan page's ticks. The
   plan page is the export's too, so it knows only the shapes in
   `common/util/planCooked.ts`, and the export hands it none.
 
 ## Not done
 
-- A page of everything cooked.
 - The CLI, the HTTP API and the MCP tools: no seat reads or writes the log.
 - Logging while offline.
 
@@ -135,3 +162,6 @@ keeps bringing the same dishes back. No plan came back short.
 - m07 "Too much" starts the next plan at half, "Too little" at one and a half.
 - m08 answering Again or Change logs a dish that was never ticked off.
 - m09 a week's plan offers the questions; only a holiday's opens them.
+- m10 the diary shows one month at a time.
+- m11 a dish with no photo of yours shows the recipe's picture in the list, and
+  only yours are in the squares on top.

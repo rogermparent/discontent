@@ -771,7 +771,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   what was cooked or planned in the last three weeks. Since 72b a finished
   plan asks "How did it go?" and the next one starts from the answers
   (`cooked/plans/<plan>.json`; the notes go in the log, never on the plan,
-  which is public).
+  which is public). Since 72c `/made` is the kitchen diary, the log by month
+  with the cook's photos (`cooked/photos/`): signed in only, never through the
+  site's image transforms, never on the public site.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
