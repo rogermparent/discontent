@@ -200,11 +200,16 @@ test("the cook view comes back at its step, with the scale; after 12 hours it do
   const tab = await context.newPage();
   await tab.goto("/?tab");
   await tab.evaluate(() => {
-    const key = "recipe-shell:session:v1";
-    const aged = localStorage
-      .getItem(key)!
-      .replace(/"until":(\d+)/g, (_, until) => `"until":${until - 13 * 36e5}`);
-    localStorage.setItem(key, aged);
+    for (const key of Object.keys(localStorage)) {
+      if (!/^(recipe-shell:session|app-state):v1/.test(key)) continue;
+      const aged = localStorage
+        .getItem(key)!
+        .replace(
+          /"until":(\d+)/g,
+          (_, until) => `"until":${until - 13 * 36e5}`,
+        );
+      localStorage.setItem(key, aged);
+    }
   });
   await tab.close();
   const later = await open(context);
@@ -212,10 +217,46 @@ test("the cook view comes back at its step, with the scale; after 12 hours it do
   await expectHydrated(cookButton(later));
   await later.waitForTimeout(500);
   await expect(cookView(later)).toHaveCount(0);
+  await expect(later.getByLabel("Multiply")).toHaveValue("");
   await cookButton(later).click();
   await expect(cookView(later).getByTestId("cook-progress")).toHaveText(
     "Step 1 of 14",
   );
+});
+
+test("a recipe opened again is at the scale it was left at", async ({
+  context,
+}) => {
+  const scale = (of: Page) => of.getByLabel("Multiply");
+  let page = await open(context, `/recipe/${SLUG}`);
+  await expectHydrated(cookButton(page));
+  await scale(page).fill("3");
+  await expect(page.getByText("36 cups flour")).toBeVisible();
+
+  /* From a list: a new visit to the page, not a step back to the old one. */
+  await page.goto("/");
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: NAME })
+    .first()
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
+  await expect(scale(page)).toHaveValue("3");
+  await expect(page.getByText("36 cups flour")).toBeVisible();
+
+  /* The app closed, and opened on something else first. */
+  await masthead(page, "Drinks").click();
+  await expect(page).toHaveURL(/\/drinks$/);
+  page = await reopen(page, "/groups");
+  await page.goto(`/recipe/${SLUG}`);
+  await expect(scale(page)).toHaveValue("3");
+
+  /* A plan's own scale stands, and another recipe has none. */
+  await page.goto(`/recipe/${SLUG}?scale=2`);
+  await expect(scale(page)).toHaveValue("2");
+  await page.goto("/recipe/crepes");
+  await expectHydrated(cookButton(page));
+  await expect(scale(page)).toHaveValue("");
 });
 
 test("a timer runs on every page, and in the app that was closed", async ({

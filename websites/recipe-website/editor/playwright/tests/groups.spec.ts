@@ -887,13 +887,13 @@ test.describe("Groups", () => {
       await page.getByRole("button", { name: "Single batch" }).click();
       await expect(page.getByText("2 cups flour")).toBeVisible();
 
-      /* An invalid `?scale` is ignored: the page stays at 1×. */
+      /* An invalid `?scale` is ignored: the page stays at the reader's 1×. */
       await page.goto("/recipe/scaled-naan?scale=0");
       await expect(page.getByText("2 cups flour")).toBeVisible();
-      await expect(page.getByLabel("Multiply")).toHaveValue("");
+      await expect(page.getByLabel("Multiply")).toHaveValue("1");
       await page.goto("/recipe/scaled-naan?scale=lots");
       await expect(page.getByText("4 naan")).toBeVisible();
-      await expect(page.getByLabel("Multiply")).toHaveValue("");
+      await expect(page.getByLabel("Multiply")).toHaveValue("1");
 
       /* A fraction works too. */
       await page.goto("/recipe/scaled-naan?scale=1%2F2");
