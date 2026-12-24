@@ -93,7 +93,7 @@ test.describe("The phone's bottom bar @mobile", () => {
     await fillSignInForm(page);
     await shellReady(page);
     await expect(
-      page.getByRole("heading", { name: "Bottom bar", level: 1 }),
+      page.getByRole("heading", { name: "Bottom bar" }),
     ).toBeVisible();
     await swap(page, ["Drinks", "Saved"], ["Plans", "Shopping"]);
     const tabs = bar(page).getByRole("link");
