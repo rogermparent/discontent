@@ -33,6 +33,10 @@ import {
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
 import { RenameNotice } from "./RenameNotice";
 import { OfflineGate } from "@/pwa/OfflineGate";
+import {
+  RECIPE_VERSION_META,
+  recipeVersion,
+} from "recipe-website-common/library/library";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +53,12 @@ export async function generateMetadata({
   if (!recipe) {
     return recipeMovedOrNotFound(slug, { search: await searchParams });
   }
-  return { title: recipe?.name || slug };
+  return {
+    title: recipe?.name || slug,
+    /* 72a: which version of the recipe this page is, for the worker to
+     * compare a kept copy with the library's (`sw-away.js`). */
+    other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
+  };
 }
 
 export default async function RecipePage({

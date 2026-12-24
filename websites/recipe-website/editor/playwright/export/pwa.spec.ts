@@ -51,6 +51,23 @@ test.describe("The export as an installed app (66d1)", () => {
     await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
   });
 
+  test("72a: publishes every recipe as one file, and how new it is", async ({
+    request,
+  }) => {
+    const about = await (await request.get("/library/about")).json();
+    const library = await (await request.get("/library/all")).json();
+    expect(about.recipes).toBe(Object.keys(library.recipes).length);
+    expect(about.recipes).toBeGreaterThan(10);
+    /* One stamp a build: the app asks again only for another. */
+    expect(library.asOf).toBe(about.asOf);
+    expect(Math.abs(Date.now() - about.asOf)).toBeLessThan(24 * 3600 * 1000);
+    expect(library.recipes["onion-soup"].name).toBe("Onion Soup");
+    expect(library.versions["onion-soup"]).toMatch(/^[0-9a-z]+$/);
+    expect(library.groups["week-of-oct-19"].items).toHaveLength(2);
+    /* Every page's photo is at one of the widths it names. */
+    expect(about.photoWidths).toEqual(expect.arrayContaining([640, 1200]));
+  });
+
   test("67b: dark from the first paint, and a reader's Light choice wins", async ({
     page,
   }) => {

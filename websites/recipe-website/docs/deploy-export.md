@@ -61,6 +61,13 @@ the address in the pages, so it must be one that answers.
 Chat apps keep a link's preview for days. One shared before the change shows
 the old one until the app forgets it.
 
+**The installed editor reads this address too** (72a,
+[agent-epic-72.md](agent-epic-72.md)): with the editor out of reach it takes
+`/library/all`, the search documents and the photos from here when they are
+newer than its own. So a recipe added since the last publish shows away from
+home only from the device's own copy. `_headers` allows those paths to be read
+from another address.
+
 ## Setting it up once
 
 From `websites/recipe-website/export`, sign in, then make the project:

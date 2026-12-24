@@ -724,6 +724,14 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   `recipes check-up-apply <file>` (a reviewed list of missing servings, times
   and tags; a dry run unless `--apply`) and `pageVideo`, "the page has a
   video" beside a recipe's source; the phases proposed after it.
+- `websites/recipe-website/docs/agent-epic-72.md` — epic 72, every recipe
+  wherever you are: 72a, the installed editor with the editor out of reach
+  draws any recipe, plan, tag, holiday or list (`/away`, `src/away/`) from one
+  "library" document (`common/library/`, `/library/all` in both apps), this
+  device's or the public site's, whichever is newer; `public/sw-away.js` tells
+  a gone editor from a slow one in about two seconds. The public site is only
+  read: no cookies, no scripts of it. A new page field is published only when
+  named in `library.ts`.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

@@ -1,5 +1,5 @@
 import { groupsByGroupReads } from "../../controller/data/readGroupsByGroup";
-import { AppearsInList } from "../View/AppearsIn";
+import { AppearsInList } from "../View/AppearsInList";
 
 /**
  * The groups this *group* is in (23c/D16) — the recipe block's twin, over the

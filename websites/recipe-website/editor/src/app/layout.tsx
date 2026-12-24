@@ -60,7 +60,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { theme, footerNote, contact } = await readSettings();
+  const { theme, footerNote, contact, siteAddress } = await readSettings();
   const session = await auth();
   const isOwner = !!session;
   /* Ask (43q): a signed-in editor with a model set up; never the export. */
@@ -146,6 +146,9 @@ export default async function RootLayout({
                 }
               : null
           }
+          /* 72a: where the app reads the recipes with the editor out of
+           * reach; the public address, but an owner's app alone uses it. */
+          publicSite={isOwner ? siteAddress : undefined}
           allowLoopback={!!process.env.TEST_MODE}
         />
       </Suspense>
