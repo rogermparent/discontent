@@ -1,0 +1,23 @@
+{
+  "name": "Three-Day Brisket",
+  "date": 1797696023000,
+  "image": "three-day-brisket.webp",
+  "tags": [
+    "christmas"
+  ],
+  "totalTime": 4320,
+  "source": {
+    "url": "https://hillsidetable.example/three-day-brisket",
+    "name": "Hillside Table"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

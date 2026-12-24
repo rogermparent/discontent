@@ -1,0 +1,20 @@
+{
+  "name": "Maple Buns",
+  "date": 1791820817000,
+  "image": "maple-buns.webp",
+  "totalTime": 75,
+  "source": {
+    "url": "https://dailycrumb.example/maple-buns",
+    "name": "The Daily Crumb"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

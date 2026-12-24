@@ -21,6 +21,7 @@ import {
   ShoppingCart,
   Bot,
   Sparkles,
+  History,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
@@ -32,6 +33,8 @@ export interface NavDestination {
   group: DestinationGroup;
   /** Rendered only when the viewer is the site owner (signed-in editor). */
   ownerOnly?: boolean;
+  /** Left out until something is typed: found by name, never offered. */
+  typedOnly?: boolean;
   /** Extra terms folded into the palette's substring match. */
   keywords?: string[];
 }
@@ -121,6 +124,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     ownerOnly: true,
     keywords: ["groceries", "shop", "buy", "store", "list"],
+  },
+  /* A page for the turn of the year, so not a row all year round. */
+  {
+    name: "Your year in the kitchen",
+    href: "/year",
+    icon: History,
+    group: "Browse",
+    ownerOnly: true,
+    typedOnly: true,
+    keywords: ["looking back", "year in review", "recap"],
   },
 
   // Owner destinations — mirror editor's SettingsNav (NAV_GROUPS).

@@ -4,6 +4,9 @@ import {
   readHolidayMenu,
   readHolidaySlugs,
 } from "../../controller/data/readHolidays";
+import { readCurrentReviewYear } from "../../controller/data/readYearReview";
+import { exportTimeZone, yearPagesPublic } from "../../config/yearPages";
+import { yearHref } from "../YearReview/shared";
 import { termShareMetadata } from "../../controller/data/readShareMetadata";
 import { dayKey, localDay } from "../../util/holidays";
 import { TagAliasRedirect } from "../TagPage/AliasRedirect";
@@ -29,10 +32,24 @@ const serverDay = () => dayKey(localDay(new Date()));
 
 export const holidaysMetadata = { title: "Holidays" };
 
-/** `/holidays`, the almanac. */
-export async function holidaysRoute() {
+/** `/holidays`, the almanac; `lookBack` as `HolidaysPage` has it. */
+export async function holidaysPage(lookBack?: string) {
   const entries = await readHolidayAlmanac();
-  return <HolidaysPage entries={entries} serverDay={serverDay()} />;
+  return (
+    <HolidaysPage
+      entries={entries}
+      serverDay={serverDay()}
+      lookBack={lookBack}
+    />
+  );
+}
+
+/** The export's: the look back only when the owner made the years public. */
+export async function exportHolidaysRoute() {
+  const year = yearPagesPublic()
+    ? await readCurrentReviewYear(exportTimeZone())
+    : undefined;
+  return holidaysPage(year === undefined ? undefined : yearHref(year));
 }
 
 /**

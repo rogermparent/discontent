@@ -535,6 +535,7 @@ export function CommandPalette({
   const navItems = destinations.filter(
     (dest) =>
       (isOwner || !dest.ownerOnly) &&
+      (q || !dest.typedOnly) &&
       /* The almanac only on a site with holidays to show (46e). */
       (dest.href !== ALMANAC_HREF || holidayCandidates.length > 0) &&
       matchesQuery(dest.name, dest.keywords),

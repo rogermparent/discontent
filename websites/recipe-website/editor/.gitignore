@@ -79,6 +79,8 @@ next-env.d.ts
 # `export-pwa` (66d): `shopping`'s recipes and plans plus a recipe with a
 # photo, for the static export's offline and shopping specs.
 !/playwright/fixtures/test-content/export-pwa/groups/
+# `year-in-kitchen`: the plans the year page looks back on.
+!/playwright/fixtures/test-content/year-in-kitchen/groups/
 # And again for the `tag` vocabulary's term records (24c), in the same shape and
 # for the same reason: the first `/tags` render on any fixture opens the term
 # index and the `tree` aggregate, so a Playwright run would otherwise dirty
@@ -93,6 +95,8 @@ next-env.d.ts
 # `drinks-bar` (usability pass, U3): `make-drinks` plus `spirit`, `holidays`,
 # `shaken` and a drink-name family, for `/drinks`.
 !/playwright/fixtures/test-content/drinks-bar/taxonomies/
+# `year-in-kitchen`: its cuisines, drinks and holidays.
+!/playwright/fixtures/test-content/year-in-kitchen/taxonomies/
 # `three-recipes-groups` gains a `pages` artifact, because 22b's export-build
 # check points `CONTENT_DIRECTORY` straight at this fixture — so the export
 # opens every environment it reads, right here, rather than in a copy. Named per

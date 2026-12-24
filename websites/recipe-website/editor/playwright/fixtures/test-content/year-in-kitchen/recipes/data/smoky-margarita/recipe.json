@@ -1,0 +1,26 @@
+{
+  "name": "Smoky Margarita",
+  "date": 1781971209000,
+  "image": "smoky-margarita.webp",
+  "tags": [
+    "drink",
+    "margarita",
+    "tequila",
+    "shaken"
+  ],
+  "totalTime": 5,
+  "source": {
+    "url": "https://shakernotes.example/smoky-margarita",
+    "name": "Shaker Notes"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

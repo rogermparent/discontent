@@ -13,8 +13,16 @@
  */
 import type { Theme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import {
+  TIME_ZONE_ENV,
+  YEAR_PAGES_ENV,
+} from "recipe-website-common/config/yearPages";
 import { SITE_ADDRESS_ENV } from "recipe-website-common/config/siteAddress";
 import { HOUSE_INVENTORY_ENV } from "recipe-website-common/controller/secondaryInventory";
+import {
+  parseTimeZone,
+  systemTimeZone,
+} from "recipe-website-common/util/timeZone";
 
 export interface ExportEnvSettings {
   theme?: Theme;
@@ -24,6 +32,10 @@ export interface ExportEnvSettings {
   siteAddress?: string;
   /** U6: share the operator's saved inventory on the export (off by default). */
   shareInventoryOnExport?: boolean;
+  /** Put `/year/<year>` on the export (off by default). */
+  shareYearOnExport?: boolean;
+  /** The owner's time zone; this machine's without it. */
+  timeZone?: string;
 }
 
 export async function exportBuildEnv(
@@ -44,5 +56,8 @@ export async function exportBuildEnv(
     const items = await readSavedInventory();
     if (items.length > 0) env[HOUSE_INVENTORY_ENV] = JSON.stringify(items);
   }
+  /* Always set, for the same reason. */
+  env[YEAR_PAGES_ENV] = settings.shareYearOnExport === true ? "1" : "";
+  env[TIME_ZONE_ENV] = parseTimeZone(settings.timeZone) ?? systemTimeZone();
   return env;
 }

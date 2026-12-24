@@ -1,0 +1,22 @@
+{
+  "name": "Bean Tacos",
+  "date": 1746374400000,
+  "tags": [
+    "mexican"
+  ],
+  "totalTime": 25,
+  "source": {
+    "url": "https://ladleandpan.example/bean-tacos",
+    "name": "Ladle & Pan"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

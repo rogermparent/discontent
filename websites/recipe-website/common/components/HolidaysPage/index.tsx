@@ -20,9 +20,12 @@ import { Almanac } from "./Almanac";
 export function HolidaysPage({
   entries,
   serverDay,
+  lookBack,
 }: {
   entries: HolidayEntry[] | null;
   serverDay: string;
+  /** Where the year just had is looked back on, for a reader who has it. */
+  lookBack?: string;
 }) {
   return (
     <PageMain>
@@ -61,6 +64,17 @@ export function HolidaysPage({
               }
             />
           </>
+        )}
+        {lookBack && (
+          <p className="mt-14 mb-0 border-t border-border pt-5">
+            <Link
+              href={lookBack}
+              className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              data-testid="year-look-back"
+            >
+              Look back at the year in the kitchen
+            </Link>
+          </p>
         )}
       </div>
     </PageMain>

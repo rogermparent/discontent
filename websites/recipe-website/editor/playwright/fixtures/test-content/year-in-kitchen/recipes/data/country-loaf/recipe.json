@@ -1,0 +1,19 @@
+{
+  "name": "Country Loaf",
+  "date": 1763654402000,
+  "totalTime": 1440,
+  "source": {
+    "url": "https://dailycrumb.example/country-loaf",
+    "name": "The Daily Crumb"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

@@ -10,6 +10,7 @@ import type {
   ThemedSettings,
 } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { parseTimeZone } from "recipe-website-common/util/timeZone";
 
 /**
  * Recipe's owner settings.
@@ -90,6 +91,12 @@ export interface Settings extends ThemedSettings {
   myDays?: unknown;
   /** Optional owner footer note, shown in the footer colophon (PR 13). */
   footerNote?: string;
+  /**
+   * The owner's time zone (IANA, "America/New_York"): whose calendar the year
+   * pages count on. Absent: this machine's. Sent to mirrors, always
+   * (`siteSettings.ts`), since a mirror's container may run on UTC.
+   */
+  timeZone?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */
   contact?: ContactLinks;
   /**
@@ -111,6 +118,13 @@ export interface Settings extends ThemedSettings {
    * where exports are built — so it is never sent to a mirror.
    */
   shareInventoryOnExport?: boolean;
+  /**
+   * "Put the year pages on the public site" (the Export page): the next
+   * build has `/year/<year>`, a look back at each year. Off (absent) by
+   * default, and then only the signed-in editor has them. Per instance, as
+   * `shareInventoryOnExport` is.
+   */
+  shareYearOnExport?: boolean;
   /**
    * The published site's own address (Settings › Export › Site address),
    * baked into the next Build: a shared link's picture, the canonical links
@@ -172,6 +186,11 @@ export async function readSettings(): Promise<Settings> {
  */
 export async function readSettingsChecked(): Promise<Settings> {
   return readSettingsCheckedGeneric<Settings>();
+}
+
+/** The owner's time zone, or `undefined` for this machine's. */
+export async function readTimeZone(): Promise<string | undefined> {
+  return parseTimeZone((await readSettings()).timeZone);
 }
 
 export async function writeSettings(settings: Settings): Promise<void> {
