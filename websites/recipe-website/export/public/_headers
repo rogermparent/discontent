@@ -53,3 +53,8 @@
 # as the recipes they come from.
 /menu/drink/*
   Access-Control-Allow-Origin: *
+
+# "Send this recipe" in the editor asks from its own address whether a recipe
+# is here yet, before it offers a link to it.
+/recipe/*
+  Access-Control-Allow-Origin: *

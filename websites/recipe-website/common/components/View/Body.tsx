@@ -43,6 +43,8 @@ import {
 } from "../../util/nutritionBank";
 import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
+import { SendRecipe, type PublicSite } from "./SendRecipe";
+import { recipeShareText } from "../../util/shareText";
 
 /* An odd recipe makes no panel rather than a broken page or export build; said once per recipe. */
 const nutritionWarned = new Set<string>();
@@ -93,6 +95,7 @@ export function RecipeViewBody({
   jsonLd,
   goesWith,
   appearsIn,
+  publicSite,
 }: {
   recipe: Recipe;
   slug: string;
@@ -107,6 +110,8 @@ export function RecipeViewBody({
   photo?: ComponentProps<"img">;
   /** The recipe data for search engines. */
   jsonLd?: ReactNode;
+  /** Where a link sent to someone opens; none: the recipe goes as text. */
+  publicSite?: PublicSite;
   /** What to cook beside a main dish. */
   goesWith?: ReactNode;
   /** The plans this recipe is in. */
@@ -291,6 +296,22 @@ export function RecipeViewBody({
                             uses={stepLines}
                             notes={notes}
                             afterCooking={afterCooking}
+                          />
+                          <SendRecipe
+                            slug={slug}
+                            recipe={{
+                              name,
+                              description,
+                              recipeYield: recipe.recipeYield,
+                              times: recipeTimes,
+                              ingredients: ingredients ?? [],
+                              instructions: instructions ?? [],
+                              notes,
+                              source: recipe.source,
+                            }}
+                            about={recipeShareText(recipe)}
+                            photo={photo}
+                            site={publicSite}
                           />
                           <BookmarkButton
                             recipe={{ slug, date, name, image }}
