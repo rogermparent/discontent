@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { menuItem } from "../websites/recipe-website/common/components/AppShell/itemActions";
@@ -11,6 +12,9 @@ import {
  * 70i: which links the installed app's own menu takes from the browser, and
  * what it says they are. The menu itself is `link-menu.spec.ts`'s.
  */
+
+/** Bare anchors: what a page's `<Link>` leaves in the document. */
+const A = (props: ComponentProps<"a">) => <a {...props} />;
 
 describe("menuItem", () => {
   const kind = (path: string) => {
@@ -68,10 +72,10 @@ describe("the link menu's capture", () => {
   it("takes an in-app link's, and names a card by its heading", () => {
     const onMenu = start();
     render(
-      <a href="/recipe/naan">
+      <A href="/recipe/naan">
         <h3>Garlic naan</h3>
         <span>45 min</span>
-      </a>,
+      </A>,
     );
     expect(ask("45 min", { clientX: 12, clientY: 34 })).toBe(false);
     expect(onMenu).toHaveBeenCalledWith({
@@ -88,19 +92,19 @@ describe("the link menu's capture", () => {
     render(
       <>
         <p>Text</p>
-        <a href="https://other.example/x">Elsewhere</a>
-        <a href="/uploads/naan.jpg">Picture</a>
-        <a href="/recipe/naan" download>
+        <A href="https://other.example/x">Elsewhere</A>
+        <A href="/uploads/naan.jpg">Picture</A>
+        <A href="/recipe/naan" download>
           Download
-        </a>
-        <a href="#steps">Steps</a>
-        <a href="/recipe/naan">Naan</a>
+        </A>
+        <A href="#steps">Steps</A>
+        <A href="/recipe/naan">Naan</A>
         <div data-link-menu="">
-          <a href="/group/new">New group…</a>
+          <A href="/group/new">New group…</A>
         </div>
-        <a href="/recipe/dal" onContextMenu={(event) => event.preventDefault()}>
+        <A href="/recipe/dal" onContextMenu={(event) => event.preventDefault()}>
           Selects
-        </a>
+        </A>
       </>,
     );
     for (const name of [
@@ -127,7 +131,7 @@ describe("the link menu's capture", () => {
 
   it("does nothing in a browser tab", () => {
     const onMenu = start(false);
-    render(<a href="/recipe/naan">Naan</a>);
+    render(<A href="/recipe/naan">Naan</A>);
     expect(ask("Naan")).toBe(true);
     expect(onMenu).not.toHaveBeenCalled();
   });
@@ -147,7 +151,7 @@ describe("the link menu's capture", () => {
 
   it("a held link isn't dragged; a mouse still drags one", () => {
     start();
-    render(<a href="/recipe/naan">Naan</a>);
+    render(<A href="/recipe/naan">Naan</A>);
     const link = screen.getByText("Naan");
     const press = (pointerType: string) => {
       const event = new Event("pointerdown", { bubbles: true });

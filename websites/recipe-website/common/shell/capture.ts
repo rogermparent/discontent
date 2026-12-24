@@ -213,7 +213,10 @@ export function installLinkCapture(
     if (!anchor || !url) return;
     /* Marked text in it: the browser's menu has Copy. */
     const marked = target.getSelection();
-    if (marked && !marked.isCollapsed && marked.containsNode(anchor, true)) {
+    if (
+      marked?.type === "Range" &&
+      marked.getRangeAt(0).intersectsNode(anchor)
+    ) {
       return;
     }
     event.preventDefault();
