@@ -144,3 +144,9 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* 70c: the installed app is on its way back to the page you were on
+ * (`resumePrePaintScript`): the start page it opens at stays out of sight. */
+html[data-resuming] main {
+  visibility: hidden;
+}

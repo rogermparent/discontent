@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -59,7 +60,11 @@ export function AppShell({ session }: { session: string | null }) {
   const [switching, startSwitch] = useTransition();
 
   useEffect(() => {
-    appShell()?.setNavigate((url) => startSwitch(() => router.push(url)));
+    appShell()?.setNavigate((url, how) =>
+      startSwitch(() =>
+        how?.replace ? router.replace(url) : router.push(url),
+      ),
+    );
   }, [router]);
   useEffect(() => {
     if (!switching) appShell()?.arrived();
@@ -67,7 +72,9 @@ export function AppShell({ session }: { session: string | null }) {
   useEffect(() => {
     appShell()?.setSession(session);
   }, [session]);
-  useEffect(() => {
+  /* Before paint, and after Next has scrolled: this is rendered below the
+   * page. A page come back to is where it was from its first frame. */
+  useLayoutEffect(() => {
     appShell()?.located();
   }, [pathname, search]);
 
@@ -96,7 +103,7 @@ export function AppShell({ session }: { session: string | null }) {
     <div
       ref={corner}
       tabIndex={-1}
-      className="pointer-events-none fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-col items-start gap-2 outline-none sm:bottom-4 sm:left-4 print:hidden"
+      className="pointer-events-none fixed bottom-[calc(4.5rem+var(--timer-tray,0px)+env(safe-area-inset-bottom))] left-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-col items-start gap-2 outline-none sm:bottom-4 sm:left-4 print:hidden"
     >
       {/* Always there, so a screen reader hears it filled. */}
       <div role="status" data-testid="shell-notice">

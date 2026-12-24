@@ -19,8 +19,8 @@
  *    `image/` and `uploads/` — what the editor's Build does with symlinks
  *    under `export/public/`, which in the main checkout point at the real
  *    content and are left alone here.
- * 4. Serves `test-export/out` with `serve` (clean URLs, as Netlify's pretty
- *    URLs) on `PLAYWRIGHT_EXPORT_PORT` (default 3029), in the foreground.
+ * 4. Serves `test-export/out` with `serve` (clean URLs, as Cloudflare
+ *    Pages') on `PLAYWRIGHT_EXPORT_PORT` (default 3029), in the foreground.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {

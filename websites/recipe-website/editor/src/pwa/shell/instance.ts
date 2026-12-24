@@ -41,6 +41,8 @@ export type InstanceOptions = {
   close: () => void;
   /** Called when this window's role is known (and if it changes). */
   onRole?: (role: InstanceRole) => void;
+  /** Nobody took a second window's page: it stays open. */
+  onAlone?: () => void;
   /** How long a secondary waits for the ack before staying. */
   ackTimeoutMs?: number;
 };
@@ -134,6 +136,7 @@ export function claimInstance(options: InstanceOptions): () => void {
         return;
       }
       /* Nobody answered: stay, and take over when the lock frees. */
+      options.onAlone?.();
       void becomePrimary().catch(() => {});
     },
   );

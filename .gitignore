@@ -50,8 +50,9 @@ next-env.d.ts
 /blob-reports-demo-prod
 /playwright-report
 
-# Local Netlify folder
+# Local Netlify and wrangler (Cloudflare) folders
 .netlify
+.wrangler
 
 # Claude files
 .claude/*

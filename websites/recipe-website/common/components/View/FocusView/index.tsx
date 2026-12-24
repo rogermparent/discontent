@@ -26,6 +26,11 @@ import { COOK_VIEW_PARAM } from "../../../util/cookViewParam";
 import { DrinkSpecBar } from "../DrinkSpec";
 import { MultiplierInput } from "../Multiplier";
 import { Multiplyable } from "../Multiplier/Multiplyable";
+import {
+  HALF_DAY_MS,
+  useKeptState,
+  usePageKeeper,
+} from "../../../context/PageKeeper";
 import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { useScreenWakeLock } from "../WakeLock";
@@ -40,6 +45,7 @@ import {
 } from "../../../util/alternatives";
 import {
   readCookProgress,
+  keptCookStore,
   sessionStore,
   writeCookProgress,
   type CookLayout,
@@ -298,9 +304,14 @@ function FocusOverlay({
   );
   /* Ticks are kept per path, so a switch never reads one option's ticks
      as another's; without alternatives the key is the one it always was. */
+  const keeper = usePageKeeper();
+  const store = useMemo(
+    () => (keeper ? keptCookStore(keeper.window) : sessionStore()),
+    [keeper],
+  );
   const readSaved = (): CookProgress =>
     readCookProgress(
-      sessionStore(),
+      store,
       slug,
       {
         steps: steps.length,
@@ -311,10 +322,11 @@ function FocusOverlay({
     );
   const [kept, setKept] = useState(() => ({
     variant,
+    store,
     progress: readSaved(),
   }));
-  if (kept.variant !== variant) {
-    setKept({ variant, progress: readSaved() });
+  if (kept.variant !== variant || kept.store !== store) {
+    setKept({ variant, store, progress: readSaved() });
   }
   const progress = kept.progress;
   const setProgress = useCallback(
@@ -326,7 +338,7 @@ function FocusOverlay({
     [],
   );
   useEffect(() => {
-    writeCookProgress(sessionStore(), slug, kept.progress, kept.variant);
+    writeCookProgress(kept.store, slug, kept.progress, kept.variant);
   }, [slug, kept]);
 
   useEffect(() => {
@@ -760,6 +772,16 @@ export function FocusViewButton({
     () => false,
   );
   const open = opened ?? asked;
+  /* 70c: the installed app comes back to the cook view, for as long as its
+   * steps are kept. */
+  useKeptState(
+    "cook-view",
+    open || null,
+    (kept) => {
+      if (kept === true) setOpen(true);
+    },
+    { forMs: HALF_DAY_MS },
+  );
   const close = useCallback(() => {
     setOpen(false);
     if (!askedForCookView()) return;

@@ -250,8 +250,8 @@ Six findings, all fixed with tests on the same branch (the PR body lists them un
 
 - x01: B's pane at 1280 px and up; below that a row opens one-at-a-time. OK?
 - The ask lives in the left rail on the landing, the examples only on the empty list. OK?
-- A pick's photo is a letter tile. Should the run keep the page's image URL so the list can show it?
-- "Later" isn't remembered between visits. Should it be?
+- A pick's photo is a letter tile. Should the run keep the page's image URL so the list can show it? (Left out of 71h: the run itself has to keep it, so it goes with the next change to `controller/agent/`.)
+- "Later" isn't remembered between visits. Should it be? **Done in 71h:** kept in the browser (`src/curator/laterStore.ts`), by the run that held the change and its call; the next walk keeps those for last, the list says "for later", and a mark goes once its change is decided. The walk now tells two runs' calls of one id apart.
 - Replace a plan is decided in its run (Before/After); the list offers "Compare in its run" and Skip. OK?
 - Close calls a search set aside are listed under their line, not held, so not in the walk. OK?
 - 24 h default ticks: Done is the last day. Right window?
@@ -434,7 +434,7 @@ None numbered beyond the confirm questions; the review fixed: the ask routing on
 ### Roger to confirm
 
 - i2-01: a new chip "Get ready to cook" (not folded into Organize).
-- i2-02: one card per recipe with its own Save, no Save all.
+- i2-02: one card per recipe with its own Save, no Save all. **71h added Save all** for two or more held updates (56a's): each keeps its own check and commit, so a recipe changed since the run fails alone.
 - i2-03: Save is all or nothing per recipe (groups, uses and times together).
 - i2-04: on the waiting list, "Review in its run", not tickable.
 - i2-05: 2 steps or fewer that code can't read are one part with no model; 3 or more ask it.
