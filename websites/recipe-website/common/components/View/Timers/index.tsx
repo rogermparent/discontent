@@ -41,6 +41,7 @@ import {
   findStepTimes,
   formatCountdown,
 } from "../../../util/timeText";
+import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { useKeptState } from "../../../context/PageKeeper";
 import { useScreenWakeLock } from "../WakeLock";
 import { createTimerAlarm, type TimerAlarm } from "./alarm";
@@ -598,7 +599,7 @@ export function StepText({
       components={components}
       renderRule={timerRenderRule(step, timerKey)}
     >
-      {text}
+      {joinSplitNumbers(text)}
     </StyledMarkdown>
   );
 }

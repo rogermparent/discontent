@@ -15,6 +15,20 @@ tagged on both numbers).
   can number ("#10 can"), a hyphenated adjective ("15-ounce cans", but not as
   the line's first number) and a container size after a bare count
   ("1 (14 oz) can").
+- **`1-1/2` and `1,000` are one number (2026-12-24)**, stored as
+  `baseNumber="1 1/2"` and `"1000"` (`common/util/writtenNumbers.ts`). They
+  used to be tagged as two, so "1-1/2 cups" doubled to "2-1". Lines stored
+  that way are not rewritten: `joinSplitNumbers` joins the two tags wherever a
+  stored text is shown or read for its numbers. A range ("1-2", "1/4-1/2")
+  stays two.
+- **An "each" line scales how many, never the size of each (2026-12-24).** "4
+  chicken thighs, 6 oz each" doubles to 8 thighs, still 6 oz each; before, the
+  whole line stood still and nothing said so. Only the numbers in the clause
+  that says "each" are held back, and never the line's first amount. "Per
+  person" and "per serving" lines still don't scale at all. Lines stored
+  before carry no tag, so they need a pass: `pnpm recipes scaling-check --fixes
+fixes.json` lists them (and the split numbers) with the fix, and
+  `scaling-apply fixes.json` stores the ones you keep.
 - **A person can set any number by hand.** Each ingredient row's menu has
   "Scales with the recipe", a checkbox per number; under a row, "Stays the
   same when scaled" names the numbers that don't. Yield and steps already had
@@ -61,7 +75,7 @@ proposed}]}]}`: an ingredient line, the yield, or a step group's yield
   note's number, a price (`$0.94`), `365 brand`, `1-for-1` and a Celsius
   twin (`92°F/33C`). A line that opens with an amount shared out by "each"
   (`1/4 tsp each salt and pepper`) scales; a later "each" (`6 oz each`)
-  still leaves the line alone. Against the 11,179 stored ingredient lines,
+  left the line alone until 2026-12-24 (above). Against the 11,179 stored ingredient lines,
   103 read differently, each one a miss of the old rules. A "count into N
   pieces" total still does not scale (the review kept those as stored).
 

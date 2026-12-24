@@ -230,8 +230,9 @@ Real repo, read-only, 2026-10-07:
 - **parts** is `amount ÷ smallest oz amount` as a simple fraction ("2 2/3
   parts", "1 part"). The multiplier is ignored, and the scaler greys out with
   "parts don't scale".
-- **When the toggle shows.** It appears only when the recipe has an oz line,
-  and parts needs two. The choice is kept in `localStorage`
+- **When the toggle shows.** It appears only when the recipe is a drink (since
+  2026-12-24: 12 oz of ground beef is a weight) and has an oz line, and parts
+  needs two. The choice is kept in `localStorage`
   (`recipe-unit-mode`, try/catch), read after mount so the server HTML always
   says oz.
 - **Batching note.** When the multiplier is above 1 and `drink.method` is shake

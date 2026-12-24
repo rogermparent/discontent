@@ -19,6 +19,8 @@ import {
   linesFromText,
   remarkLine,
 } from "../websites/recipe-website/common/components/Form/Ingredients/ingredientRows";
+import { joinSplitNumbers } from "../websites/recipe-website/common/util/writtenNumbers";
+import { correctionsOf } from "../websites/recipe-website/editor/cli/commands/scalingCheck";
 
 const tag = (n: string) => `<Multiplyable baseNumber="${n}" />`;
 /* For short expectations only: a scaling number shown as `{2}`. */
@@ -135,10 +137,53 @@ describe("the automatic tags: the 1,324-line review's misses", () => {
     expect(auto("1 cup each of flour and sugar")).toBe(
       "{1} cup each of flour and sugar",
     );
-    /* A trailing "each" is per item, as before. */
-    expect(auto("4 chicken thighs, 6 oz each")).toBe(
-      "4 chicken thighs, 6 oz each",
-    );
+  });
+
+  it("scales how many, never the size of each", () => {
+    for (const [line, marked] of [
+      ["4 chicken thighs, 6 oz each", "{4} chicken thighs, 6 oz each"],
+      [
+        "4 to 6 thighs, 6 to 8 oz each, trimmed",
+        "{4} to {6} thighs, 6 to 8 oz each, trimmed",
+      ],
+      ["4 thighs about 6 oz each", "{4} thighs about 6 oz each"],
+      [
+        "2 (6 oz each) breasts, 1 cup stock",
+        "{2} (6 oz each) breasts, {1} cup stock",
+      ],
+      [
+        "8 chicken thighs, each cut in half",
+        "{8} chicken thighs, each cut in half",
+      ],
+      [
+        "1 red and 2 green peppers, each diced",
+        "{1} red and {2} green peppers, each diced",
+      ],
+      ["Salt and pepper, 1/4 tsp each", "Salt and pepper, {1/4} tsp each"],
+      ["2 peaches", "{2} peaches"],
+      /* One serving's, whatever the recipe makes. */
+      ["100 g pasta per person", "100 g pasta per person"],
+    ]) {
+      expect(auto(line), line).toBe(marked);
+    }
+  });
+
+  it("reads 1-1/2 and 1,000 as one number, and a range as two", () => {
+    for (const [line, marked] of [
+      ["1-1/2 cups flour", "{1 1/2} cups flour"],
+      ["1-½ cups flour", "{1 1/2} cups flour"],
+      ["1-1/2 to 2 cups stock", "{1 1/2} to {2} cups stock"],
+      ["1,000 g flour", "{1000} g flour"],
+      ["1,250.5 g flour", "{1250.5} g flour"],
+      ["1-2 cups stock", "{1}-{2} cups stock"],
+      ["1/4-1/2 cup sugar", "{1/4}-{1/2} cup sugar"],
+      ["1 1/2-2 cups stock", "{1 1/2}-{2} cups stock"],
+      ["2 lb beef, in 1-1/2-inch cubes", "{2} lb beef, in 1-1/2-inch cubes"],
+      ["1 to 1-1/2 inch piece ginger", "1 to 1-1/2 inch piece ginger"],
+      ["2 cups 1-1/2% milk", "{2} cups 1-1/2% milk"],
+    ]) {
+      expect(auto(line), line).toBe(marked);
+    }
   });
 });
 
@@ -297,5 +342,70 @@ describe("stored lines worth a look (scalingDoubts)", () => {
     expect(
       scalingDoubts({ recipeYield: `Serves ${tag("6")}`, ingredients: [] }),
     ).toEqual([]);
+  });
+
+  it("proposes the fix for a number stored as two, and an each line", () => {
+    const ingredients = [
+      { ingredient: `${tag("1")}-${tag("1/2")} cups flour` },
+      { ingredient: "8 thighs, each cut in half" },
+      { ingredient: `${tag("1")}-${tag("2")} cups stock` },
+      { ingredient: "100 g pasta per person" },
+    ];
+    const result = {
+      scanned: 1,
+      recipes: [
+        { slug: "pie", name: "Pie", doubts: scalingDoubts({ ingredients }) },
+      ],
+    };
+    expect(correctionsOf(result)).toEqual({
+      recipes: [
+        {
+          slug: "pie",
+          name: "Pie",
+          changes: [
+            {
+              field: "ingredients",
+              index: 0,
+              now: ingredients[0].ingredient,
+              proposed: `${tag("1 1/2")} cups flour`,
+            },
+            {
+              field: "ingredients",
+              index: 1,
+              now: ingredients[1].ingredient,
+              proposed: `${tag("8")} thighs, each cut in half`,
+            },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe("a number stored as two (joinSplitNumbers)", () => {
+  it("joins a hyphened mixed number and a thousand, never a range", () => {
+    expect(joinSplitNumbers(`${tag("1")}-${tag("1/2")} cups flour`)).toBe(
+      `${tag("1 1/2")} cups flour`,
+    );
+    expect(joinSplitNumbers(`${tag("1")},${tag("000")} g flour`)).toBe(
+      `${tag("1000")} g flour`,
+    );
+    for (const range of [
+      `${tag("1")}-${tag("2")} cups`,
+      `${tag("1/4")}-${tag("1/2")} cup`,
+      `${tag("1")} to ${tag("1/2")} cup`,
+      `${tag("1")}, ${tag("200")} g`,
+      "1-1/2 cups",
+    ]) {
+      expect(joinSplitNumbers(range)).toBe(range);
+    }
+  });
+
+  it("keeps the number scaling when its line is edited", () => {
+    const stored = `${tag("1")}-${tag("1/2")} cups flour`;
+    expect(shown(stored)).toBe("{1 1/2} cups flour");
+    expect(shown(remarkLine(stored, "1-1/2 cups bread flour"))).toBe(
+      "{1 1/2} cups bread flour",
+    );
   });
 });
