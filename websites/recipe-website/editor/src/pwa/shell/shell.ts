@@ -9,8 +9,12 @@
  *
  * One page is live (D1), so opening a page in front leaves the one you were
  * on. A page that may hold unsaved work is not left on another's account:
- * the new page waits in the list and a notice says so (until 70d keeps
- * drafts).
+ * the new page waits in the list and a notice says so. When it is the
+ * reader who goes elsewhere and the page holds typing, they are asked first
+ * (70e; until 70d keeps drafts).
+ *
+ * The pages are the window's tabs (70e): each has its own back and forward,
+ * can be closed and opened again, and the app's other windows' are listed.
  *
  * It resumes (70c, D2): the main window's pages, each with its scroll and
  * what it kept, are saved as they change and come back from the icon. What
@@ -18,8 +22,9 @@
  * Navigation API's state, which Next's own writes wipe.
  */
 
-import { installLinkCapture, isAppWindow } from "./capture";
+import { APP_WINDOW, installLinkCapture, isAppWindow } from "./capture";
 import { claimInstance, newId } from "./instance";
+import { tabKey } from "./keys";
 import { isOwnLaunch, onLaunches } from "./launch";
 import { navigationApi } from "./navigationApi";
 import {
@@ -28,13 +33,19 @@ import {
   closePage,
   livePlace,
   moved,
+  neighbour,
+  NO_PLACE,
   patchPlace,
   readKept,
   readPages,
+  reopenPage,
   retitle,
   samePath,
+  shutPage,
   startPages,
-  withPlaces,
+  stepOf,
+  withoutKeys,
+  type Going,
   type Kept,
   type OpenPage,
   type Pages,
@@ -49,6 +60,8 @@ import {
   writeSession,
   type SessionRecord,
 } from "./session";
+import { shareTabs, type OtherWindow, type Windows } from "./windows";
+import { watchWork, type Work } from "./work";
 
 export type ShellNotice = {
   /** `behind`: opened behind, as asked. `held`: kept behind for this page. */
@@ -60,6 +73,15 @@ export type ShellSnapshot = {
   pages: readonly OpenPage[];
   active: string;
   notice: ShellNotice | null;
+  /** What the live tab's Back and Forward show: an address or a title. */
+  back: string | null;
+  forward: string | null;
+  /** The tab closed last. */
+  closed: string | null;
+  /** The app's other windows, this person's. */
+  others: readonly OtherWindow[];
+  /** Leaving would drop typing: the reader is being asked. */
+  asking: boolean;
 };
 
 type Navigate = (url: string, how?: { replace: boolean }) => void;
@@ -80,6 +102,8 @@ export type ShellConfig = {
   skipPrefixes: string[];
   /** Where an address really leads (the share target's redirect). */
   resolve: (url: URL) => string;
+  /** What to call a page, from the title it has and its address. */
+  title: (title: string, url: string) => string;
   /** Whether leaving this page could lose work. */
   holdsWork: () => boolean;
   /** The app's router. */
@@ -97,7 +121,7 @@ type Stored = {
   window: string;
   lastLaunch: string | null;
   /** The page a switch was on its way to: the router may load it whole. */
-  going: string | null;
+  going: Going | null;
   /** The start page a resume is leaving; it goes on arrival. */
   leaving: string | null;
   /** This window's id: which saved session is its own. */
@@ -126,7 +150,22 @@ export type Shell = {
   /** The router has finished a switch, wherever it led. */
   arrived(): void;
   go(id: string): void;
+  /** The live tab's own page before (-1) or after (1). */
+  step(by: -1 | 1): void;
+  /** Closes a tab; the last one stays. */
   close(id: string): void;
+  /** Opens the tab closed last again. */
+  reopen(): void;
+  /** A new tab, on the start page. */
+  newTab(): void;
+  /** Another window's page, here too. */
+  openHere(url: string, title: string): void;
+  /** Moves a tab to a window of its own; the live one is copied. */
+  toWindow(id: string): void;
+  /** The tab list is being looked at. */
+  look(): void;
+  /** The answer when `asking`. */
+  answer(leave: boolean): void;
   dismiss(): void;
   /** Another window, on purpose: it keeps its own pages (D4a). */
   openWindow(url?: string): void;
@@ -153,10 +192,16 @@ export function createShell(
   let notice: ShellNotice | null = null;
   let session: string | null = null;
   let lastLaunch: string | null = null;
-  let going: string | null = null;
+  let going: Going | null = null;
   let navigate = config.navigate;
   let stop: (() => void) | null = null;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // 70e: the tabs
+  let work: Work | null = null;
+  let windows: Windows | null = null;
+  /** What waits for an answer: it leaves a page that holds typing. */
+  let question: (() => void) | null = null;
 
   // 70c: the saved session
   let windowId = newId();
@@ -197,12 +242,24 @@ export function createShell(
 
   const commit = (next: Pages) => {
     state = next;
+    const live = activePage(next);
+    const named = (by: -1 | 1) => {
+      const step = live && stepOf(live, by);
+      return step ? step.title || step.url : null;
+    };
+    const shut = next.closed.at(-1)?.page;
     snapshot = {
       pages: next.pages.filter((page) => page.id !== leaving),
       active: next.active,
       notice,
+      back: named(-1),
+      forward: named(1),
+      closed: shut ? shut.title || shut.url : null,
+      others: windows?.list(session) ?? [],
+      asking: question !== null,
     };
     save();
+    windows?.say();
     for (const listener of listeners) listener();
   };
   const save = () => {
@@ -231,7 +288,8 @@ export function createShell(
           by: windowId,
           savedAt: Date.now(),
           active: state.active,
-          pages: withPlaces(state),
+          pages: state.pages.map(withoutKeys),
+          closed: state.closed,
           wide,
         });
       }
@@ -332,29 +390,45 @@ export function createShell(
     return config.resolve(url);
   };
 
-  const go = (id: string) => {
-    const page = state?.pages.find((p) => p.id === id);
-    if (!state || !page || id === state.active) return;
+  /** Shows another tab, or another of the live tab's own pages. */
+  const shift = (to: Going) => {
+    const page = state?.pages.find((p) => p.id === to.id);
+    const url = page && (to.step ? stepOf(page, to.step) : page)?.url;
+    if (!state || !url || (to.id === state.active && !to.step)) return;
     tell(null);
-    if (page.url === here()) {
+    if (url === here()) {
       /* The same address: the router has nothing to do, but what is on
        * screen is the other page's. */
       going = null;
       state = moved(
         state,
-        { type: "replace", key: entryKey(), url: page.url },
-        id,
+        { type: "replace", key: entryKey(), url },
+        to,
         entryKeys(),
       );
+      if (to.close) state = shutPage(state, to.close);
       startOver();
       restoreScroll();
       commit(settleStart(state, "replace"));
       settleScroll();
       return;
     }
-    going = id;
+    keepScroll();
+    going = to;
     commit(state);
-    navigate(page.url, { replace: false });
+    /* A closed tab's entry becomes the next one's: Back is not to it. */
+    navigate(url, { replace: to.close !== undefined });
+  };
+
+  /**
+   * The reader leaves the live page: at once, or once they have said that
+   * its typing may go.
+   */
+  const leave = (then: () => void) => {
+    if (!state) return;
+    question = work?.held() ? then : null;
+    if (question) commit(state);
+    else then();
   };
 
   const open = (address: string, title: string, behind: boolean) => {
@@ -362,19 +436,20 @@ export function createShell(
     if (!state || !url || url === here()) return;
     const added = addPage(state, { id: newId(), url, title });
     if (added.page.id === state.active) return;
-    if (behind || config.holdsWork()) {
+    if (behind || config.holdsWork() || work?.held()) {
       tell({ kind: behind ? "behind" : "held", page: added.page });
       commit(added.state);
       return;
     }
     state = added.state;
-    go(added.page.id);
+    shift({ id: added.page.id });
   };
 
   /** The page shown mounts anew, from the place it has now. */
   const startOver = () => {
     mount = {};
     turn += 1;
+    work?.clear();
     if (keeper) keeper = { ...keeper, page: makePageKeeper() };
   };
 
@@ -395,19 +470,29 @@ export function createShell(
   ) => {
     if (!state) return;
     const url = here();
-    const target = state.pages.find((page) => page.id === going);
-    /* Next replaces the entry on a refresh too: that is not the switch. */
-    const arrived = type === "push" || target?.url === url;
     const before = activePage(state)?.url ?? url;
-    const next = moved(
+    const target = state.pages.find((page) => page.id === going?.id);
+    const asked = target && going?.step ? stepOf(target, going.step) : target;
+    /* Next replaces the entry on a refresh too: that is not the switch. */
+    const arrived =
+      type === "push" ||
+      asked?.url === url ||
+      (going?.close !== undefined && url !== before);
+    let next = moved(
       state,
       { type, key, url },
       arrived ? going : null,
       entryKeys(),
     );
+    if (arrived && going?.close) next = shutPage(next, going.close);
     if (arrived || type === "traverse") going = null;
     const switched = next.active !== state.active;
     if (switched) tell(null);
+    /* Another page: whatever was typed on the last has gone with it. */
+    if (switched || !samePath(before, url)) {
+      work?.clear();
+      question = null;
+    }
     /* The router keeps one page mounted across its addresses: another open
      * page there must not find this one's state in it. */
     const again = switched && samePath(before, url);
@@ -433,7 +518,7 @@ export function createShell(
 
   const readTitle = () => {
     if (!state || going) return;
-    const next = retitle(state, win.document.title);
+    const next = retitle(state, config.title(win.document.title, here()));
     if (next !== state) commit(next);
   };
 
@@ -444,7 +529,7 @@ export function createShell(
       state?.pages.find((p) => p.id === to.id) ??
       state?.pages.find((p) => p.url === to.url);
     if (!state || !page) return;
-    going = page.id;
+    going = { id: page.id };
     commit(state);
     navigate(page.url, { replace: true });
   };
@@ -468,6 +553,7 @@ export function createShell(
     const saved = record.pages.map((page) =>
       taken.has(page.id) ? { ...page, id: newId() } : page,
     );
+    const closed = [...(record.closed ?? []), ...state.closed];
     const same = saved.find((page) => page.url === live.url);
     const last =
       saved[record.pages.findIndex((page) => page.id === record.active)];
@@ -476,7 +562,7 @@ export function createShell(
     );
     if (icon && last && last.url !== live.url) {
       leaving = live.id;
-      state = { ...state, pages: [...saved, ...others, live] };
+      state = { ...state, pages: [...saved, ...others, live], closed };
       goBackTo(last);
       return;
     }
@@ -485,9 +571,17 @@ export function createShell(
     state = patchPlace(
       {
         ...state,
+        closed,
         pages: [
           ...saved.map((page) =>
-            page === same ? { ...live, title: live.title || page.title } : page,
+            page === same
+              ? {
+                  /* Its own back and forward, unless it has some here. */
+                  ...(live.back || live.forward ? {} : page),
+                  ...live,
+                  title: live.title || page.title,
+                }
+              : page,
           ),
           ...others,
           ...(same ? [] : [live]),
@@ -547,7 +641,13 @@ export function createShell(
     wide = {};
     if (!state || !page) return;
     tell(null);
-    commit({ ...state, pages: [page], places: {}, owners: {} });
+    question = null;
+    const { back: _back, forward: _forward, ...only } = page;
+    commit({
+      ...state,
+      pages: [{ ...only, place: NO_PLACE }],
+      closed: [],
+    });
   };
 
   /** Signed out: this window's part of what is forgotten. */
@@ -562,6 +662,60 @@ export function createShell(
     } catch {
       /* Nothing kept. */
     }
+  };
+
+  const go = (id: string) => {
+    if (state?.active === id) return;
+    leave(() => shift({ id }));
+  };
+
+  /** The live tab's own back and forward. */
+  const step = (by: -1 | 1) => {
+    leave(() => {
+      const page = state && activePage(state);
+      const to = page && stepOf(page, by);
+      if (!to) return;
+      const alive = entryKeys();
+      const key = to.keys?.findLast((one) => alive?.includes(one));
+      const push = () => shift({ id: page.id, step: by });
+      if (!key) {
+        push();
+        return;
+      }
+      const { committed, finished } = navigationApi()!.traverseTo(key);
+      finished.catch(() => undefined);
+      /* The entry went meanwhile. Anything else is another navigation. */
+      committed.catch((error: unknown) => {
+        if ((error as Error | null)?.name === "InvalidStateError") push();
+      });
+    });
+  };
+
+  const close = (id: string) => {
+    if (!state) return;
+    if (notice?.page.id === id) tell(null);
+    if (id !== state.active) {
+      commit(shutPage(state, id));
+      return;
+    }
+    const next = neighbour(
+      state.pages.filter((page) => page.id !== leaving),
+      id,
+    );
+    if (next) leave(() => shift({ id: next.id, close: id }));
+  };
+
+  /** A window of its own, on purpose: it keeps its own tabs (D4a). */
+  const openWindow = (url = here()) => {
+    /*
+     * A name of its own marks it (it lasts through reloads); `popup` asks
+     * for a window where the app could be given a browser tab.
+     */
+    win.open(
+      url,
+      `${windowPrefix}${newId()}`,
+      `popup,width=${win.outerWidth},height=${win.outerHeight}`,
+    );
   };
 
   /** `opening`: the document has just loaded, as opposed to moved here. */
@@ -589,17 +743,17 @@ export function createShell(
       wide = stored.wide;
       leaving = stored.leaving;
       let pages = stored.pages;
-      let beside: string | null = loadType === "navigate" ? stored.going : null;
+      let beside: Going | null = loadType === "navigate" ? stored.going : null;
       const last = activePage(pages);
       if (loadType === "reload" && leaving) {
         /* Reloaded on the way back to a page: still on the way. */
-        back = pages.pages.find((page) => page.id === stored.going);
+        back = pages.pages.find((page) => page.id === stored.going?.id);
       }
       if (!beside && outside && last?.url !== url) {
         /* Android: a shortcut or a share loads in the window (D2). */
         const added = addPage(pages, { id: newId(), url, title: "" });
         pages = added.state;
-        beside = added.page.id;
+        beside = { id: added.page.id };
         if (url === config.startUrl) {
           back = last;
           if (added.added) leaving = added.page.id;
@@ -624,12 +778,13 @@ export function createShell(
         ),
         back ? "replace" : "push",
       );
-      commit(next);
+      commit(beside?.close ? shutPage(next, beside.close) : next);
     } else {
       windowId = newId();
       wide = {};
       leaving = null;
-      commit(startPages(newId(), url, win.document.title, entryKey()));
+      const title = config.title(win.document.title, url);
+      commit(startPages(newId(), url, title, entryKey()));
     }
 
     /** What was saved is in place: pages may read and keep. */
@@ -663,6 +818,44 @@ export function createShell(
     };
 
     const stops: (() => void)[] = [];
+    win.document.documentElement.setAttribute(APP_WINDOW, "");
+    work = watchWork(win, config.holdsWork);
+    if ("BroadcastChannel" in win) {
+      windows = shareTabs(
+        win,
+        config.name,
+        () =>
+          state && {
+            owner: session,
+            active: state.active,
+            pages: (snapshot?.pages ?? []).map(({ id, url, title }) => ({
+              id,
+              url,
+              title,
+            })),
+          },
+        () => {
+          if (state) commit(state);
+        },
+      );
+    }
+    const mac = /mac/i.test(win.navigator.platform);
+    const onKey = (event: KeyboardEvent) => {
+      const key = tabKey(event, mac);
+      if (!key || !snapshot || question) return;
+      const { pages, active } = snapshot;
+      if (key === "close") {
+        event.preventDefault();
+        close(active);
+        return;
+      }
+      const page = key === "last" ? pages.at(-1) : pages[key.tab];
+      if (!page) return;
+      event.preventDefault();
+      go(page.id);
+    };
+    win.addEventListener("keydown", onKey);
+    stops.push(() => win.removeEventListener("keydown", onKey));
     const onScroll = () => {
       if (settling || release) return;
       scrolledTo = win.scrollY;
@@ -718,7 +911,8 @@ export function createShell(
           onHandoff: (page) => {
             /* The icon again: this window is already where you were. */
             if (page.launched && local(page.url) === config.startUrl) return;
-            open(page.url, page.title, false);
+            const url = local(page.url);
+            if (url) open(url, config.title(page.title, url), false);
           },
           close: () => win.close(),
         }),
@@ -786,6 +980,12 @@ export function createShell(
       saveTimer = undefined;
       release?.();
       release = null;
+      work?.stop();
+      work = null;
+      windows?.stop();
+      windows = null;
+      question = null;
+      win.document.documentElement.removeAttribute(APP_WINDOW);
       win.history.scrollRestoration = "auto";
       win.document.documentElement.removeAttribute(RESUMING);
       keeper = null;
@@ -859,7 +1059,7 @@ export function createShell(
       else if (back && back.by !== windowId) {
         resume(back, false);
         commit(state);
-      } else save();
+      } else commit(state);
     },
     addressed() {
       if (!state || navigationApi() || activePage(state)?.url === here()) {
@@ -881,11 +1081,11 @@ export function createShell(
     arrived() {
       if (!state || !going) return;
       /* It led back to the address already here: no page of its own. */
-      const id = going;
+      const { id } = going;
       if (leaving && here() !== config.startUrl) {
         /* The page to resume led elsewhere (a sign-in): that is it now. */
         const move = { type: "replace", key: entryKey(), url: here() } as const;
-        const next = moved(state, move, id, entryKeys());
+        const next = moved(state, move, { id }, entryKeys());
         going = null;
         commit(settleStart(next, "replace"));
       } else {
@@ -898,26 +1098,56 @@ export function createShell(
       readTitle();
     },
     go,
-    close(id) {
-      if (!state) return;
-      if (notice?.page.id === id) tell(null);
-      commit(closePage(state, id));
+    step,
+    close,
+    reopen() {
+      if (!state?.closed.length) return;
+      leave(() => {
+        const back = state && reopenPage(state, newId);
+        if (!back) return;
+        state = back.state;
+        shift({ id: back.page.id });
+      });
+    },
+    newTab() {
+      leave(() => {
+        if (!state) return;
+        const page = { id: newId(), url: config.startUrl, title: "" };
+        /* On purpose, so not the start page's tab that may be open. */
+        state = { ...state, pages: [...state.pages, page] };
+        shift({ id: page.id });
+      });
+    },
+    openHere(address, title) {
+      const url = local(address);
+      if (!url) return;
+      leave(() => {
+        if (!state) return;
+        const added = addPage(state, { id: newId(), url, title });
+        state = added.state;
+        shift({ id: added.page.id });
+      });
+    },
+    toWindow(id) {
+      const page = state?.pages.find((one) => one.id === id);
+      if (!state || !page) return;
+      openWindow(page.url);
+      if (id !== state.active) close(id);
+    },
+    look: () => windows?.ask(),
+    answer(yes) {
+      const then = question;
+      question = null;
+      if (!state || !then) return;
+      if (yes) work?.clear();
+      commit(state);
+      if (yes) then();
     },
     dismiss() {
       tell(null);
       if (state) commit(state);
     },
-    openWindow(url = here()) {
-      /*
-       * A name of its own marks it (it lasts through reloads); `popup` asks
-       * for a window where the app could be given a browser tab.
-       */
-      win.open(
-        url,
-        `${windowPrefix}${newId()}`,
-        `popup,width=${win.outerWidth},height=${win.outerHeight}`,
-      );
-    },
+    openWindow,
     forget() {
       forgetHere();
       try {

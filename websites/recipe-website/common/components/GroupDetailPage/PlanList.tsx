@@ -804,6 +804,8 @@ export function PlanList({
           <div
             className="flex flex-wrap items-center gap-2"
             data-testid="plan-save-bar"
+            /* 70e: the installed app asks before a tab switch drops them. */
+            data-holds-work
           >
             <span
               className="font-mono text-xs text-muted-foreground"

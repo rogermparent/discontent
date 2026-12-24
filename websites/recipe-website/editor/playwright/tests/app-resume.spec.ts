@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, signIn } from "../support/helpers";
-import { asApp, launch, shellReady } from "../support/appWindow";
+import { asApp, launch, shellReady, tab, tabs } from "../support/appWindow";
 import { expectHydrated } from "../support/hydration";
 
 /*
@@ -85,12 +85,12 @@ test("the icon brings back the pages, the one in front and its scroll", async ({
   let page = await open(context, `/recipe/${SLUG}`);
   await expectHydrated(cookButton(page));
   await masthead(page, "Drinks").click({ button: "middle" });
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await expect(tabs(page)).toHaveCount(2);
   await scrollTo(page, 700);
 
   page = await reopen(page);
   await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await expect(tabs(page)).toHaveCount(2);
   await expect.poll(() => scrollY(page)).toBe(700);
   /* The start page it opened at is no page of its own, nor in the way. */
   expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(2);
@@ -140,8 +140,7 @@ test("back, a switch and a reload each find their own scroll", async ({
 
   await follow(page, "/drinks", { shiftKey: true });
   await expect(page).toHaveURL(/\/drinks$/);
-  await page.getByTestId("open-pages").click();
-  await page.getByRole("button", { name: new RegExp(`^${NAME}`) }).click();
+  await tab(page, new RegExp(`^${NAME}`)).click();
   await expect(page).toHaveURL(new RegExp(`/recipe/${SLUG}$`));
   await expect.poll(() => scrollY(page)).toBe(600);
 });
@@ -154,14 +153,13 @@ test("a shortcut opens in front of the pages that were open", async ({
   await scrollTo(page, 500);
   page = await reopen(page, "/drinks");
   await expect(page).toHaveURL(/\/drinks$/);
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
-  await page.getByTestId("open-pages").click();
-  await page.getByRole("button", { name: new RegExp(`^${NAME}`) }).click();
+  await expect(tabs(page)).toHaveCount(2);
+  await tab(page, new RegExp(`^${NAME}`)).click();
   await expect.poll(() => scrollY(page)).toBe(500);
 
   /* An address already open is that page, not a second one. */
   page = await reopen(page, "/drinks");
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (2)");
+  await expect(tabs(page)).toHaveCount(2);
   await expect(page).toHaveURL(/\/drinks$/);
 });
 
@@ -331,14 +329,7 @@ test("two asks open at once are never each other's", async ({ context }) => {
   await withCurator(context, async (page) => {
     /* The first row is the home page they signed in on. */
     const goTo = async (row: 1 | 2) => {
-      await page.getByTestId("open-pages").click();
-      await page
-        .getByTestId("open-pages-list")
-        .getByRole("listitem")
-        .nth(row)
-        .getByRole("button")
-        .first()
-        .click();
+      await tabs(page).nth(row).getByRole("button").first().click();
     };
     await ask(page).fill("The first ask");
     /* The curator holds its place, so the second opens behind it. */
@@ -380,15 +371,15 @@ test("a sign-in that ran out keeps the session for the same person", async ({
   await shellReady(page);
   await masthead(page, "Drinks").click({ button: "middle" });
   /* Home, where they signed in, is the third. */
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+  await expect(tabs(page)).toHaveCount(3);
 
   await context.clearCookies();
   page = await reopen(page);
   await expect(page.locator("html")).not.toHaveAttribute("data-resuming");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(1);
   await signIn(page);
-  await expect(page.getByTestId("open-pages")).toHaveText("Open pages (3)");
+  await expect(tabs(page)).toHaveCount(3);
 });
 
 test("the shopping walkthrough comes back at its card", async ({ context }) => {
@@ -436,11 +427,11 @@ test("signing out leaves nothing to come back to", async ({ context }) => {
   await page.goto("/settings/account");
   await expect(page).toHaveURL(/\/settings\/account$/);
   await masthead(page, "Drinks").click({ button: "middle" });
-  await expect(page.getByTestId("open-pages")).toBeVisible();
+  await expect(tabs(page)).not.toHaveCount(1);
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByPlaceholder(/Search recipes or jump/).fill("sign out");
   await page.getByRole("option", { name: "Sign out" }).click();
-  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(1);
   await expect
     .poll(async () =>
       (await context.cookies()).some(({ name }) => /session_token/.test(name)),
@@ -448,7 +439,7 @@ test("signing out leaves nothing to come back to", async ({ context }) => {
     .toBe(false);
   page = await reopen(page);
   await page.waitForTimeout(1_000);
-  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(1);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     "/settings/account",
   );
@@ -464,7 +455,7 @@ test("signing out in a tab clears what the app would save", async ({
   await page.goto("/settings/account");
   await shellReady(page);
   await masthead(page, "Drinks").click({ button: "middle" });
-  await expect(page.getByTestId("open-pages")).toBeVisible();
+  await expect(tabs(page)).not.toHaveCount(1);
   const tab = await context.newPage();
   await tab.goto("/?tab");
   await expectHydrated(
@@ -473,7 +464,7 @@ test("signing out in a tab clears what the app would save", async ({
   await tab.keyboard.press("ControlOrMeta+k");
   await tab.getByPlaceholder(/Search recipes or jump/).fill("sign out");
   await tab.getByRole("option", { name: "Sign out" }).click();
-  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(1);
   await page.close({ runBeforeUnload: true });
   await tab.waitForTimeout(500);
   expect(
@@ -496,7 +487,7 @@ test("another window keeps to itself: the icon brings back the main one", async 
   await second.close({ runBeforeUnload: true });
   page = await reopen(page);
   await expect(page).toHaveURL(/\/drinks$/);
-  await expect(page.getByTestId("open-pages")).toHaveCount(0);
+  await expect(tabs(page)).toHaveCount(1);
 });
 
 test("in a browser tab nothing is kept", async ({ context }) => {

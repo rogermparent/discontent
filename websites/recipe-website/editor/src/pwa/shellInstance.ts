@@ -1,4 +1,6 @@
+import { getSiteConfig } from "recipe-website-common/config/site";
 import { mayHoldWork } from "./heldPages";
+import { pageTitle } from "./pageTitle";
 import { createShell, type Shell } from "./shell/shell";
 import { SHARE_TARGET_PATH, shareDestination } from "./shareTarget";
 
@@ -33,6 +35,7 @@ export function appShell(): Shell | null {
     startUrl: START_URL,
     skipPrefixes: ["/api/", "/uploads/", "/image/", "/_next/", "/icons/"],
     resolve: shellAddress,
+    title: (title, url) => pageTitle(title, url, getSiteConfig().title),
     holdsWork: () => mayHoldWork(location.pathname),
     navigate: (url) => location.assign(url),
     /* The worker's offline page is one copy for everyone. */

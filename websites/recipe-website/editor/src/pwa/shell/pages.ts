@@ -1,12 +1,16 @@
 /**
- * The window's open pages (70b) and their places (70c), framework-free and
- * pure.
+ * The window's tabs (70b, 70e) and their places (70c), framework-free and
+ * pure. A tab is an open page: what 70g calls a view.
  *
- * One page is live (D1): the active one. The others are remembered places:
- * an address, a title, the scroll and what the page itself kept. The browser
- * has one history list per window, so each of its entries belongs to the
- * page that made it, by the Navigation API's key: going back past a switch
- * goes back to the page that was there, where it was.
+ * One tab is live (D1): the active one. The others are remembered places:
+ * an address, a title, the scroll and what the page itself kept, with the
+ * steps behind and ahead of it, so each tab has its own back and forward.
+ *
+ * The browser has one history list per window, so each of its entries
+ * belongs to the tab's step that made it, by the Navigation API's key: going
+ * back past a switch goes back to the tab that was there, where it was. A
+ * step can have several entries (a tab left and come back to), or none (a
+ * new document, or entries a later link has replaced).
  */
 
 import type { NavigationType } from "./navigationApi";
@@ -17,31 +21,54 @@ export type Kept = Record<string, { value: unknown; until: number | null }>;
 /** Where a reader was: the scroll, and the page's own saved state. */
 export type Place = { y: number; kept: Kept };
 
-export type OpenPage = {
-  id: string;
+/** One page in a tab's own history. */
+export type Step = {
   /** Path, search and hash. */
   url: string;
   title: string;
-  /** Where it was when it was left; the live page's is in `places`. */
+  /** The browser's history entries that show it, oldest first. */
+  keys?: string[];
+  /** Where the reader was in it; where they are, in the live one. */
   place?: Place;
 };
 
+/** A tab: the step it is on, and those before and after it. */
+export type OpenPage = Step & {
+  id: string;
+  /** Oldest first: the last is what the tab's Back shows. */
+  back?: Step[];
+  /** The first is what the tab's Forward shows. */
+  forward?: Step[];
+};
+
+export type ClosedPage = {
+  page: OpenPage;
+  /** Where it was in the list. */
+  at: number;
+};
+
 export type Pages = {
-  v: 1;
+  v: 2;
   pages: OpenPage[];
   active: string;
-  /** The history entries' owners: entry key → page id. */
-  owners: Record<string, string>;
-  /** The history entries' places: entry key → place. */
-  places: Record<string, Place>;
-  /** The entry the window is on. */
-  at: string;
+  /** The tabs closed last, the latest last. */
+  closed: ClosedPage[];
+};
+
+/** Where a switch the shell asked the router for is going. */
+export type Going = {
+  id: string;
+  /** To the tab's own page before (-1) or after (1), not the one it is on. */
+  step?: -1 | 1;
+  /** The tab to close on arrival. */
+  close?: string;
 };
 
 export const NO_PLACE: Place = { y: 0, kept: {} };
 
-/** Without the Navigation API a page has one place, not one per entry. */
-const placeKey = (key: string | null, page: string) => key ?? `page:${page}`;
+/** A tab remembers this many steps back, and a window this many closed tabs. */
+const MAX_STEPS = 20;
+const MAX_CLOSED = 10;
 
 export function startPages(
   id: string,
@@ -50,12 +77,10 @@ export function startPages(
   key: string | null = null,
 ): Pages {
   return {
-    v: 1,
-    pages: [{ id, url, title }],
+    v: 2,
+    pages: [{ id, url, title, ...(key ? { keys: [key] } : {}) }],
     active: id,
-    owners: key ? { [key]: id } : {},
-    places: {},
-    at: placeKey(key, id),
+    closed: [],
   };
 }
 
@@ -65,14 +90,17 @@ export function activePage(state: Pages): OpenPage | undefined {
 
 /** The live page's place. */
 export function livePlace(state: Pages): Place {
-  return state.places[state.at] ?? NO_PLACE;
+  return activePage(state)?.place ?? NO_PLACE;
 }
 
 /** Changes the live page's place. */
 export function patchPlace(state: Pages, patch: Partial<Place>): Pages {
+  const place = { ...livePlace(state), ...patch };
   return {
     ...state,
-    places: { ...state.places, [state.at]: { ...livePlace(state), ...patch } },
+    pages: state.pages.map((page) =>
+      page.id === state.active ? { ...page, place } : page,
+    ),
   };
 }
 
@@ -93,10 +121,48 @@ export function addPage(
   };
 }
 
-/** Drops a page from the list; the live one stays. */
+/** Drops a page from the list for good; the live one stays. */
 export function closePage(state: Pages, id: string): Pages {
   if (id === state.active) return state;
   return { ...state, pages: state.pages.filter((page) => page.id !== id) };
+}
+
+/** Closes a tab as the reader does: it can be opened again. */
+export function shutPage(state: Pages, id: string): Pages {
+  const at = state.pages.findIndex((page) => page.id === id);
+  if (at < 0 || id === state.active) return state;
+  return {
+    ...closePage(state, id),
+    closed: [...state.closed, { page: withoutKeys(state.pages[at]), at }].slice(
+      -MAX_CLOSED,
+    ),
+  };
+}
+
+/** The tab closed last is back where it was, behind the live one. */
+export function reopenPage(
+  state: Pages,
+  newId: () => string,
+): { state: Pages; page: OpenPage } | null {
+  const last = state.closed.at(-1);
+  if (!last) return null;
+  const taken = state.pages.some((page) => page.id === last.page.id);
+  const page = taken ? { ...last.page, id: newId() } : last.page;
+  const pages = [...state.pages];
+  pages.splice(last.at, 0, page);
+  return {
+    state: { ...state, pages, closed: state.closed.slice(0, -1) },
+    page,
+  };
+}
+
+/** The tab to show once `id` is closed: the one after it, else before. */
+export function neighbour(
+  pages: readonly OpenPage[],
+  id: string,
+): OpenPage | undefined {
+  const at = pages.findIndex((page) => page.id === id);
+  return at < 0 ? undefined : (pages[at + 1] ?? pages[at - 1]);
 }
 
 export function retitle(state: Pages, title: string): Pages {
@@ -108,6 +174,58 @@ export function retitle(state: Pages, title: string): Pages {
   };
 }
 
+// --- a tab's own history ----------------------------------------------------
+
+/** What the tab's Back (-1) or Forward (1) shows, if anything. */
+export function stepOf(page: OpenPage, by: -1 | 1): Step | undefined {
+  return by < 0 ? page.back?.at(-1) : page.forward?.[0];
+}
+
+const stepsOf = ({ id: _id, back, forward, ...step }: OpenPage) => ({
+  steps: [...(back ?? []), step, ...(forward ?? [])] as Step[],
+  at: back?.length ?? 0,
+});
+
+/** The tab, on the step at `at`. */
+function onStep(id: string, steps: Step[], at: number): OpenPage {
+  const back = steps.slice(0, at);
+  const forward = steps.slice(at + 1);
+  return {
+    id,
+    ...steps[at],
+    ...(back.length ? { back } : {}),
+    ...(forward.length ? { forward } : {}),
+  };
+}
+
+function stepped(page: OpenPage, by: -1 | 1): OpenPage {
+  const { steps, at } = stepsOf(page);
+  return steps[at + by] ? onStep(page.id, steps, at + by) : page;
+}
+
+/** The tab on the step that has this history entry, if it is one of its. */
+function onKey(page: OpenPage, key: string): OpenPage | undefined {
+  const { steps } = stepsOf(page);
+  const at = steps.findIndex((step) => step.keys?.includes(key));
+  return at < 0 ? undefined : onStep(page.id, steps, at);
+}
+
+/** The tab with every step's entries changed. */
+function mapKeys(
+  page: OpenPage,
+  change: (keys: string[]) => string[],
+): OpenPage {
+  const { steps, at } = stepsOf(page);
+  const next = steps.map(({ keys, ...step }): Step => {
+    const left = keys ? change(keys) : [];
+    return left.length ? { ...step, keys: left } : step;
+  });
+  return onStep(page.id, next, at);
+}
+
+/** For a record another document reads: its history has no such entries. */
+export const withoutKeys = (page: OpenPage) => mapKeys(page, () => []);
+
 export type Move = {
   type: NavigationType;
   /** The entry's key; null where the browser has no Navigation API. */
@@ -118,92 +236,75 @@ export type Move = {
 };
 
 /**
- * The window's address changed. `going` is the page a switch asked for: the
- * push that follows is its. Back and forward return to an entry's owner
- * while that page is still open. `keys` are the entries that still exist.
+ * The window's address changed. `going` is the tab (or its step) a switch
+ * asked for: the push that follows is its. Back and forward return to the
+ * step an entry belongs to, while its tab is still open. Any other push is a
+ * new step in the live tab. `alive` are the entries that still exist.
  */
 export function moved(
   state: Pages,
   move: Move,
-  going: string | null,
-  keys: readonly string[] | null,
+  going: Going | null,
+  alive: readonly string[] | null,
 ): Pages {
-  const isOpen = (id: string | null | undefined): id is string =>
-    !!id && state.pages.some((page) => page.id === id);
-  let active = state.active;
-  if (move.type === "traverse") {
-    const owner = move.key ? state.owners[move.key] : undefined;
-    if (isOpen(owner)) active = owner;
-  } else if (isOpen(going)) {
-    active = going;
-  }
-  const switched = active !== state.active;
-  const left = livePlace(state);
   const from = activePage(state);
-  const to = state.pages.find((page) => page.id === active);
-  const at = placeKey(move.key, active);
+  if (!from) return state;
+  const { key, url } = move;
+
+  let to: OpenPage | undefined;
+  if (move.type === "traverse") {
+    for (const page of key ? state.pages : []) to ??= onKey(page, key!);
+  } else {
+    to = state.pages.find((page) => page.id === going?.id);
+    if (to && going?.step) to = stepped(to, going.step);
+  }
+  const known = to !== undefined;
+  if (!to) {
+    if (move.type === "push" || move.type === "traverse") {
+      const { steps, at } = stepsOf(from);
+      const back = steps.slice(0, at + 1).slice(-MAX_STEPS);
+      const title = samePath(from.url, url) ? from.title : "";
+      to = onStep(from.id, [...back, { url, title }], back.length);
+    } else to = from;
+  }
+  const switched = to.id !== from.id;
 
   /* The same page at another of its addresses is still mounted: what it
    * keeps goes with it, and only the scroll is the entry's own. */
   const stays =
     !switched &&
-    !!from &&
-    samePath(from.url, move.url) &&
+    samePath(from.url, url) &&
     (!move.loaded || move.type === "replace");
-  const known = move.type === "traverse" ? state.places[at] : undefined;
-  let place: Place;
-  if (switched) place = known ?? to?.place ?? NO_PLACE;
-  else if (stays) {
-    const y =
-      move.type === "traverse"
-        ? (known?.y ?? 0)
-        : move.type === "push"
-          ? 0
-          : left.y;
-    place = { y, kept: left.kept };
-  } else place = known ?? NO_PLACE;
+  const own = known || stays ? (to.place ?? NO_PLACE) : NO_PLACE;
+  const place = stays ? { ...own, kept: livePlace(state).kept } : own;
 
-  const owners: Record<string, string> = {};
-  const places: Record<string, Place> = {};
-  for (const [key, id] of Object.entries(state.owners)) {
-    if (!isOpen(id) || (keys && !keys.includes(key))) continue;
-    owners[key] = id;
-    const kept = state.places[key];
-    if (kept) places[key] = kept;
-  }
-  if (move.key) owners[move.key] = active;
-  places[at] = place;
+  /* A pushed or replaced entry is this step's now, whoever's it was. */
+  const keep = (keys: string[]) =>
+    keys.filter(
+      (one) =>
+        (!alive || alive.includes(one)) &&
+        (one !== key || move.type === "traverse"),
+    );
+  const at = mapKeys(to, keep);
+  const live: OpenPage = {
+    ...at,
+    url,
+    /* The old page's title, until the new one says its own. */
+    title: samePath(at.url, url) ? at.title : "",
+    place,
+  };
+  if (key && !live.keys?.includes(key)) live.keys = [...(live.keys ?? []), key];
   return {
     ...state,
-    active,
-    owners,
-    places,
-    at,
-    pages: state.pages.map((page) => {
-      if (switched && page === from) return { ...page, place: left };
-      if (page.id !== active) return page;
-      const { place: _was, ...live } = page;
-      return page.url === move.url
-        ? live
-        : {
-            ...live,
-            url: move.url,
-            /* The old page's title, until the new one says its own. */
-            title: samePath(page.url, move.url) ? page.title : "",
-          };
-    }),
+    active: live.id,
+    pages: state.pages.map((page) =>
+      page.id === live.id ? live : mapKeys(page, keep),
+    ),
   };
 }
 
 export function samePath(a: string, b: string): boolean {
   return a.split(/[?#]/)[0] === b.split(/[?#]/)[0];
-}
-
-/** Every page with its place, the live one's included: what a record saves. */
-export function withPlaces(state: Pages): OpenPage[] {
-  return state.pages.map((page) =>
-    page.id === state.active ? { ...page, place: livePlace(state) } : page,
-  );
 }
 
 // --- what is read back -------------------------------------------------------
@@ -231,49 +332,72 @@ function readPlace(value: unknown, now: number): Place {
   return { y, kept: readKept(value.kept, now) };
 }
 
+function readStep(value: unknown, now: number): Step | null {
+  if (
+    !isObject(value) ||
+    typeof value.title !== "string" ||
+    typeof value.url !== "string" ||
+    !value.url.startsWith("/") ||
+    value.url.startsWith("//")
+  ) {
+    return null;
+  }
+  const keys = Array.isArray(value.keys)
+    ? value.keys.filter((key): key is string => typeof key === "string")
+    : [];
+  return {
+    url: value.url,
+    title: value.title,
+    ...(keys.length ? { keys } : {}),
+    ...(value.place ? { place: readPlace(value.place, now) } : {}),
+  };
+}
+
+function readPage(value: unknown, now: number): OpenPage | null {
+  const step = readStep(value, now);
+  const { id, back, forward } = (value ?? {}) as Record<string, unknown>;
+  if (!step || typeof id !== "string") return null;
+  /* A step that is not one only shortens the tab's history. */
+  const steps = (list: unknown) =>
+    (Array.isArray(list) ? list : [])
+      .map((one) => readStep(one, now))
+      .filter((one) => one !== null);
+  const before = steps(back);
+  return onStep(id, [...before, step, ...steps(forward)], before.length);
+}
+
 /** A stored list of pages, or null when it is not one. */
 export function readOpenPages(value: unknown, now: number): OpenPage[] | null {
   if (!Array.isArray(value)) return null;
   const pages: OpenPage[] = [];
-  for (const page of value as Partial<OpenPage>[]) {
-    if (
-      typeof page?.id !== "string" ||
-      typeof page.title !== "string" ||
-      typeof page.url !== "string" ||
-      !page.url.startsWith("/") ||
-      page.url.startsWith("//")
-    ) {
-      return null;
-    }
-    pages.push({
-      id: page.id,
-      url: page.url,
-      title: page.title,
-      ...(page.place ? { place: readPlace(page.place, now) } : {}),
-    });
+  for (const one of value) {
+    const page = readPage(one, now);
+    if (!page) return null;
+    pages.push(page);
   }
   return pages;
+}
+
+/** The closed tabs a record has; whatever is not one is left out. */
+export function readClosed(value: unknown, now: number): ClosedPage[] {
+  return (Array.isArray(value) ? value : []).flatMap((one) => {
+    const page = isObject(one) ? readPage(one.page, now) : null;
+    if (!page) return [];
+    const { at } = one as { at?: unknown };
+    return [{ page, at: typeof at === "number" ? at : 0 }];
+  });
 }
 
 /** A stored record, or null when it is not one. */
 export function readPages(value: unknown, now = Date.now()): Pages | null {
   const state = value as Partial<Pages> | null;
-  if (!state || state.v !== 1) return null;
+  if (!state || state.v !== 2) return null;
   const pages = readOpenPages(state.pages, now);
   if (!pages?.some((page) => page.id === state.active)) return null;
-  const active = state.active as string;
-  const places: Record<string, Place> = {};
-  if (isObject(state.places)) {
-    for (const [key, place] of Object.entries(state.places)) {
-      places[key] = readPlace(place, now);
-    }
-  }
   return {
-    v: 1,
+    v: 2,
     pages,
-    active,
-    owners: state.owners ?? {},
-    places,
-    at: typeof state.at === "string" ? state.at : placeKey(null, active),
+    active: state.active as string,
+    closed: readClosed(state.closed, now),
   };
 }

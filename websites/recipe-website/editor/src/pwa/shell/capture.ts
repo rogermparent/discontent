@@ -167,13 +167,32 @@ function pick(event: MouseEvent): ClickLike {
   };
 }
 
+/** The app's own window's `display-mode`s. */
+const APP_MODES = [
+  "standalone",
+  "minimal-ui",
+  "window-controls-overlay",
+  "tabbed",
+];
+
+/** Set on `<html>` in the app's own window: the tab strip has its room. */
+export const APP_WINDOW = "data-app-window";
+
 /**
  * Whether this page is in an installed app's own window. `--app=` windows
  * and installed windows both match `standalone` (measured, 70a); a browser
  * tab matches `browser`. `tabbed` is ChromeOS's tabbed app mode.
  */
 export function isAppWindow(win: Window): boolean {
-  return ["standalone", "minimal-ui", "window-controls-overlay", "tabbed"].some(
+  return APP_MODES.some(
     (mode) => win.matchMedia(`(display-mode: ${mode})`).matches,
   );
+}
+
+/**
+ * Runs before the page paints, so the strip's room (`globals.css`) is there
+ * from the first frame and the page doesn't move as the shell starts.
+ */
+export function appWindowPrePaintScript(): string {
+  return `try{if(${JSON.stringify(APP_MODES)}.some(function(m){return matchMedia("(display-mode: "+m+")").matches}))document.documentElement.setAttribute("${APP_WINDOW}","")}catch(e){}`;
 }

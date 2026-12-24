@@ -98,7 +98,7 @@ async function SiteHeader({
   // sticky-header policy from theme.css, and a `sticky` utility beside it would
   // out-rank the components layer and silently pin this forever.
   return (
-    <header className="sticky-chrome top-0 z-40 h-[var(--header-height)] w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 print:hidden">
+    <header className="sticky-chrome top-0 z-40 h-[var(--masthead-height)] w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80 print:hidden">
       <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 md:justify-start sm:px-4 lg:gap-5">
         {/* Wordmark stays the page's h1 (kept from the old centered masthead so
             every index page still owns an h1), now left-aligned and inline with
@@ -318,6 +318,11 @@ export interface AppLayoutProps {
    * export never passes it.
    */
   ownerAction?: ReactNode;
+  /**
+   * Editor-only (70e): the installed app's Tabs button in the phone's bar.
+   * It renders nothing in a browser tab; the export never passes it.
+   */
+  phoneTabs?: ReactNode;
   /** Owner-only "Manage" column for the footer (editor app only). */
   footerNavItems?: ReactNode;
   /** Owner-configured footer note + contact links (shared plumbing, PR 13). */
@@ -355,6 +360,7 @@ export async function AppLayout({
   headerNavItems,
   liveStatus,
   ownerAction,
+  phoneTabs,
   footerNavItems,
   footer,
   theme,
@@ -426,7 +432,7 @@ export async function AppLayout({
           />
           {children}
           <SiteFooter ownerLinks={footerNavItems} footer={footer} />
-          <PhoneTabBar />
+          <PhoneTabBar tabs={phoneTabs} />
         </AppProviders>
       </body>
     </html>
