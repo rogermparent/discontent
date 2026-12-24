@@ -11,6 +11,8 @@ import {
 } from "@discontent/component-library/components/Form";
 import { ChipsInput } from "@discontent/component-library/components/Form/ChipsInput";
 import type { StaticImageProps } from "@discontent/next-static-image/src";
+import type { FormFields } from "@discontent/cms/forms/readFormFields";
+import { fieldList, fieldText } from "../useFieldsDraft";
 import { ImageInput } from "recipe-website-common/components/Form/Image";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import type { TermParentOption } from "recipe-website-common/controller/tagVocabulary";
@@ -18,6 +20,19 @@ import type {
   TermFormState,
   TermFormValues,
 } from "recipe-website-common/controller/termFormState";
+
+/** The fields as a draft or a refused save left them (70d). */
+export function termFromFields(fields: FormFields): TermFormValues {
+  return {
+    label: fieldText(fields, "label"),
+    slug: fieldText(fields, "slug"),
+    description: fieldText(fields, "description"),
+    parent: fieldText(fields, "parent"),
+    pinned: fieldList(fields, "pinned"),
+    aliases: fieldList(fields, "aliases"),
+    imageImportUrl: fieldText(fields, "imageImportUrl"),
+  };
+}
 
 /** What the form starts from: the record on disk, or the fold's label. */
 export interface TermFieldsInitial {

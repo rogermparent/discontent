@@ -59,6 +59,10 @@ describe("the export's manifest", () => {
     expect(m.theme_color).toBe(appColors(undefined).dark.chrome);
     expect(m.share_target).toBeUndefined();
     expect(m.shortcuts).toBeUndefined();
+    /* 70f: a launch comes to the open window, which keeps its page. */
+    expect(m.launch_handler).toEqual({
+      client_mode: ["focus-existing", "auto"],
+    });
     expect(m.icons?.map((icon) => `${icon.src} ${icon.purpose}`)).toEqual([
       "/icons/icon-192.png any",
       "/icons/icon-512.png any",

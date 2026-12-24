@@ -41,6 +41,7 @@ import {
   type AppliedGroups,
   type SourceGroups,
 } from "../../util/lineGroups";
+import { useDraftPart } from "./draftParts";
 import { useRecipeForm } from "./formContext";
 import { sectionAnchor } from "./sections";
 
@@ -133,6 +134,18 @@ export function GroupsMarkProvider({
         mark: update(current.key === resetKey ? current.mark : undefined),
       })),
     [resetKey],
+  );
+  /* 70d: a draft keeps the mark, and a list with its own copy starts again. */
+  useDraftPart(
+    "groups",
+    mark,
+    useCallback(
+      (kept: unknown) => {
+        setMark(() => kept as GroupsMark | undefined);
+        bump();
+      },
+      [setMark, bump],
+    ),
   );
   const value = useMemo(
     () => ({ mark, revision, bump, setMark, access, register }),
