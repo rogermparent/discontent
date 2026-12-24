@@ -31,6 +31,7 @@ import { fold } from "../components/SearchForm/queryLanguage";
 import { AISLE_LABELS, AISLES, aisleFor, isAisle, type Aisle } from "./aisles";
 import {
   addAmounts,
+  AS_NEEDED,
   formatAmount,
   isAsNeeded,
   parseAmount,
@@ -45,6 +46,7 @@ import {
   stripOrLabel,
   type Requirement,
 } from "./ingredientNames";
+import { bottlesFor, liquidKind, pouredAmount } from "./liquids";
 import {
   DEFAULT_STAPLES,
   parseInventoryItem,
@@ -361,7 +363,10 @@ export interface ShoppingRow {
    * reads "≈".
    */
   estimated?: boolean;
-  /** 50a: a layer's notes, shown under the row ("or make from ~4 pears"). */
+  /**
+   * Shown under the row: how many bottles its amount is ("2 bottles, 750 ml
+   * each", `liquids.ts`), then 50a's layer notes ("or make from ~4 pears").
+   */
   notes?: string[];
   /**
    * 50a (composed lists only): what changed the row since the items made
@@ -595,6 +600,31 @@ function sumOf(
   );
 }
 
+/**
+ * How many bottles a row's amount is, when every line of it is something sold
+ * by the bottle and could be read. `text` is a person's own amount for the
+ * row, read in place of the lines'.
+ */
+function bottleNote(
+  entries: Entry[],
+  amount: Amount,
+  text?: string,
+): string | undefined {
+  if (
+    entries.length === 0 ||
+    entries.some((entry) => liquidKind(entry.name.key) !== "bottle")
+  ) {
+    return undefined;
+  }
+  if (text !== undefined) {
+    const own = pouredAmount(parseAmount(text), entries[0].name.key);
+    return own ? bottlesFor(own) : undefined;
+  }
+  return entries.some((entry) => entry.amount === null)
+    ? undefined
+    : bottlesFor(amount);
+}
+
 /** A raw line under a merged name: as written, with its scale. */
 function rawLine(entry: Entry): string {
   const badge = scaleBadge(entry.item);
@@ -696,6 +726,7 @@ function buildRow(
       }
       const raw = entries.filter((entry) => entry.amount === null).map(rawLine);
       if (raw.length > 0) row.raw = raw;
+      let bottles = bottleNote(entries, total);
       const own = merge?.decision?.amount;
       if (own && row.merge) {
         /*
@@ -708,6 +739,7 @@ function buildRow(
           delete row.estimated;
           row.quantity = own.text;
           row.label = `${own.text} ${row.name}`;
+          bottles = bottleNote(entries, total, own.text);
         } else {
           row.merge.amountStale = true;
         }
@@ -717,6 +749,7 @@ function buildRow(
       if (row.partial && !row.merge?.amountEdited) {
         const unticked = entries.filter((entry) => !entry.item.checked);
         const left = sumOf(unticked, merge);
+        bottles = bottleNote(unticked, left.amount);
         if (left.amount.parts.length > 0) {
           const leftExtras = extrasOf(unticked);
           row.remaining = approx(
@@ -729,6 +762,7 @@ function buildRow(
           );
         }
       }
+      if (bottles) row.notes = [bottles];
     }
   }
 
@@ -934,9 +968,12 @@ function amountPlus(
   draft: Draft,
   add: string,
 ): { text: string; estimated: boolean } | undefined {
-  const extra = parseAmount(add);
+  const key = draft.entries.find((entry) => !entry.alternative)!.name.key;
+  const extra = pouredAmount(parseAmount(add), key);
   if (!extra || isAsNeeded(extra)) return undefined;
-  const own = draft.amount ? parseAmount(draft.amount.text) : null;
+  const own = draft.amount
+    ? pouredAmount(parseAmount(draft.amount.text), key)
+    : null;
   const base = own ? [own] : amountsOf(draft.entries, draft.merge);
   const summed = consolidateAmounts(
     [...base, extra],
@@ -1228,7 +1265,9 @@ function composeShoppingView(
       item,
       name,
       factor: factorOf(item),
-      amount: features.quantities ? parseAmount(item.text) : null,
+      amount: features.quantities
+        ? pouredAmount(parseAmount(item.text), name.key)
+        : null,
     };
     const decision = mergeOf.get(name.key);
     const baseKey = features.merge ? `name:${name.key}` : item.id;
@@ -1396,6 +1435,13 @@ function composeShoppingView(
       row.quantity = text;
       row.label = `${text} ${row.name}`;
       delete row.remaining;
+      const bottles = bottleNote(
+        entries.filter((entry) => !entry.alternative),
+        AS_NEEDED,
+        draft.amount.text,
+      );
+      if (bottles) row.notes = [bottles];
+      else delete row.notes;
       if (draft.amount.estimated) row.estimated = true;
       else delete row.estimated;
       if (row.merge) {
@@ -1427,7 +1473,9 @@ function composeShoppingView(
         row.storePinned = true;
       }
     }
-    if (draft.notes.length > 0) row.notes = [...draft.notes];
+    if (draft.notes.length > 0) {
+      row.notes = [...(row.notes ?? []), ...draft.notes];
+    }
     if (compose && draft.changes.length > 0) {
       row.changes = draft.changes.map((step) => ({ ...step }));
       row.asWritten = asWrittenOf(entries);
@@ -1582,7 +1630,7 @@ function rowLines(row: ShoppingRow): string[] {
     row.label,
     ...(row.raw ?? []).map((line) => `  · ${line}`),
     ...(row.alternatives ?? []).map((line) => `  · or ${line}`),
-    /* 50a: a layer's note reads under its row, as on the page. */
+    /* The bottles to buy and a layer's note read under the row, as on the page. */
     ...(row.notes ?? []).map((note) => `  · ${note}`),
   ];
 }

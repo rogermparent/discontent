@@ -808,24 +808,19 @@ async function processes(
 }
 
 /** The lane as it runs here: a node driver, and one child per chunk. */
-const STITCH = {
+const DRIVER = {
   pid: 20,
   comm: "node",
-  argv: [
-    "/usr/bin/node",
-    "/srv/tools/scripts/parakeet-stitch.mjs",
-    "--model",
-    "m",
-  ],
+  argv: ["/usr/bin/node", "/opt/asr/parakeet-driver.mjs", "--model", "m"],
 };
 
 describe("the lane's signature (63e review)", () => {
   it("a driver whose command line names parakeet is the lane, between its chunks too", async () => {
     await processes([
       { pid: 10, comm: "node", argv: ["node", "server.js"] },
-      STITCH,
+      DRIVER,
     ]);
-    expect(await laneState({})).toEqual({ running: "parakeet-stitch.mjs" });
+    expect(await laneState({})).toEqual({ running: "parakeet-driver.mjs" });
     /* The comm alone would have read this as idle. */
     expect(await runningLane(undefined, {})).toBeUndefined();
   });
@@ -833,26 +828,26 @@ describe("the lane's signature (63e review)", () => {
   it("the comm still matches; a paused lane is stopped, not running; a zombie is nothing", async () => {
     await processes([{ pid: 11, comm: "parakeet-cli" }]);
     expect(await laneState({})).toEqual({ running: "parakeet-cli" });
-    await processes([{ ...STITCH, state: "T" }]);
-    expect(await laneState({})).toEqual({ stopped: "parakeet-stitch.mjs" });
-    await processes([{ ...STITCH, state: "Z" }]);
+    await processes([{ ...DRIVER, state: "T" }]);
+    expect(await laneState({})).toEqual({ stopped: "parakeet-driver.mjs" });
+    await processes([{ ...DRIVER, state: "Z" }]);
     expect(await laneState({})).toEqual({});
   });
 
   it("RECIPE_GPU_BUSY_PROCESSES replaces it: a comm cut at 15 characters, or a command-line word", async () => {
     const env = {
-      RECIPE_GPU_BUSY_PROCESSES: "whisper-transcriber-live, diarize.py",
+      RECIPE_GPU_BUSY_PROCESSES: "whisper-server-long, diarize.py",
     };
-    await processes([STITCH, { pid: 30, comm: "whisper-transcr" }]);
+    await processes([DRIVER, { pid: 30, comm: "whisper-server-" }]);
     expect(await laneState(env)).toEqual({
-      running: "whisper-transcriber-live",
+      running: "whisper-server-long",
     });
     await processes([
       { pid: 31, comm: "python3", argv: ["python3", "/opt/x/diarize.py"] },
     ]);
     expect(await laneState(env)).toEqual({ running: "diarize.py" });
-    expect(await runningLane(async () => ["whisper-transcr"], env)).toBe(
-      "whisper-transcriber-live",
+    expect(await runningLane(async () => ["whisper-server-"], env)).toBe(
+      "whisper-server-long",
     );
   });
 
@@ -905,17 +900,17 @@ describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
 
   it("a lane refusal unloads what Ollama has loaded — ours, whichever job loaded it", async () => {
     await card(1_090_150_400 + 5_900_000_000);
-    await processes([STITCH]);
+    await processes([DRIVER]);
     const server = stubServers({ loaded: [RESIDENT] });
     const error = await ask().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GpuFullError);
-    expect((error as GpuFullError).fit.lane).toBe("parakeet-stitch.mjs");
+    expect((error as GpuFullError).fit.lane).toBe("parakeet-driver.mjs");
     expect(server.paths).toContain("unload qwen3.5:9b");
     expect(server.calls).toEqual([]);
   });
 
   it("an unload that does not take is said, in the log and the result", async () => {
-    await processes([STITCH]);
+    await processes([DRIVER]);
     stubServers({ loaded: [RESIDENT], unloadSticks: true });
     const { log, lines } = memoryJobLog();
     await chatJson({
@@ -939,7 +934,7 @@ describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
   });
 
   it("the tool-calling path (the curator's local loop) is refused the same way", async () => {
-    await processes([STITCH]);
+    await processes([DRIVER]);
     const server = stubServers({ loaded: [RESIDENT] });
     const { log } = memoryJobLog();
     const error = await chatTools({
@@ -952,7 +947,7 @@ describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
     }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GpuFullError);
     expect((error as Error).message).toMatch(
-      /^the transcription lane is running \(parakeet-stitch\.mjs\), so qwen3\.5:9b is not run beside it/,
+      /^the transcription lane is running \(parakeet-driver\.mjs\), so qwen3\.5:9b is not run beside it/,
     );
     expect(server.calls).toEqual([]);
     expect(server.paths).toContain("unload qwen3.5:9b");
@@ -976,10 +971,10 @@ describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
       ).toBeGreaterThan(2),
     );
     expect(server.paths.some((path) => path.startsWith("unload"))).toBe(false);
-    await processes([STITCH]);
+    await processes([DRIVER]);
     expect(await unloaded).toEqual({
       names: ["qwen3.5:9b"],
-      lane: "parakeet-stitch.mjs",
+      lane: "parakeet-driver.mjs",
     });
     /* Nothing loaded now: the next look ends the watch. */
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -989,7 +984,7 @@ describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
   });
 
   it("the watcher counts a paused lane too: it still holds its VRAM", async () => {
-    await processes([{ ...STITCH, state: "T" }]);
+    await processes([{ ...DRIVER, state: "T" }]);
     stubServers({ loaded: [RESIDENT] });
     const unloaded = await new Promise<string[]>((resolve) => {
       watchLoadedModels(LOCAL, {
@@ -1016,13 +1011,13 @@ describe("the lane starting after the look (63e review 2)", () => {
     await processes([]);
     const server = stubServers({
       onLoad: async () => {
-        await processes([STITCH]);
+        await processes([DRIVER]);
         return { size: SEEN_8192, size_vram: SEEN_8192 };
       },
     });
     const error = await ask().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GpuFullError);
-    expect((error as GpuFullError).fit.lane).toBe("parakeet-stitch.mjs");
+    expect((error as GpuFullError).fit.lane).toBe("parakeet-driver.mjs");
     expect(server.calls).toEqual([]);
     expect(server.paths).toContain("unload qwen3:8b");
   });
@@ -1037,7 +1032,7 @@ describe("the lane starting after the look (63e review 2)", () => {
     const chosen = await autoChosen();
     const asked = withChosenModel(chosen, () => ask());
     await vi.waitFor(() => expect(server.calls).toEqual(["local"]));
-    await processes([STITCH]);
+    await processes([DRIVER]);
     const { result, lines } = await asked;
     expect(result.api).toBe("anthropic");
     expect(server.calls).toEqual(["local", "claude"]);
@@ -1049,7 +1044,7 @@ describe("the lane starting after the look (63e review 2)", () => {
           line.phase === "end" &&
           line.data?.again === true,
       )?.data,
-    ).toMatchObject({ use: "claude", lane: "parakeet-stitch.mjs" });
+    ).toMatchObject({ use: "claude", lane: "parakeet-driver.mjs" });
   });
 
   it("during the call, Local: stopped with the reason", async () => {
@@ -1058,11 +1053,11 @@ describe("the lane starting after the look (63e review 2)", () => {
     const server = stubServers({ hang: "chat" });
     const asked = ask().catch((caught: unknown) => caught);
     await vi.waitFor(() => expect(server.calls).toEqual(["local"]));
-    await processes([STITCH]);
+    await processes([DRIVER]);
     const error = await asked;
     expect(error).toBeInstanceOf(GpuFullError);
     expect((error as Error).message).toBe(
-      "the transcription lane started (parakeet-stitch.mjs) while qwen3:8b was answering — the call was stopped and the model unloaded",
+      "the transcription lane started (parakeet-driver.mjs) while qwen3:8b was answering — the call was stopped and the model unloaded",
     );
   });
 

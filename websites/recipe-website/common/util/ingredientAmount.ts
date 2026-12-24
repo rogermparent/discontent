@@ -13,7 +13,8 @@
  *   that buys the low end runs short.
  * - US and metric **never** convert into each other: a recipe written in grams
  *   was weighed, and `120 g` turned into cups would be a guess. `oz` is a
- *   weight unless it says `fl oz`.
+ *   weight unless it says `fl oz`; for a liquid's name (`2 oz gin`) the
+ *   shopping list reads it as fluid (`pouredAmount`, `liquids.ts`).
  * - Containers (`can`, `clove`, `bunch`, …) are each their own unit. A size
  *   written with one (`1 (15-ounce) can`, `2 14.5oz cans`, `1 can (28 oz)`)
  *   describes the container, so the line is counted in cans of that size, and
@@ -66,6 +67,11 @@ export interface AmountPart {
   size?: AmountPart;
   /** How a can's food comes, when that is what's bought: `crushed`, `diced`. */
   form?: string;
+  /**
+   * A liquid measured in ounces (`pouredAmount`): written in `fl oz`, not in
+   * cups or spoons. Only on a US volume.
+   */
+  ounces?: true;
 }
 
 /**
@@ -785,6 +791,13 @@ export function unitSize(unit: string): number {
   return factor(unit);
 }
 
+/** A volume in millilitres; `undefined` for anything else. */
+export function millilitres(part: AmountPart): number | undefined {
+  return part.family === "us-volume" || part.family === "metric-volume"
+    ? baseQty(part) * METRIC_BASE[part.family]!
+    : undefined;
+}
+
 /**
  * The amounts together. Parts of one family add — in the smaller of their
  * two units, so nothing is rounded here — and parts of different families
@@ -792,6 +805,8 @@ export function unitSize(unit: string): number {
  * do packages of different sizes or forms: `1 can (28 oz) crushed` and `1 can
  * (14.5 oz) diced`. An
  * as-needed amount adds nothing: `1 tsp` and "salt to taste" is `1 tsp`.
+ * Poured ounces and cups of one liquid are written as the larger of the two
+ * was: 24 fl oz of gin and a tablespoon stay in ounces.
  */
 export function addAmounts(...amounts: Amount[]): Amount {
   const parts: AmountPart[] = [];
@@ -811,7 +826,15 @@ export function addAmounts(...amounts: Amount[]): Amount {
         (current.qty * factor(current.unit) + next.qty * factor(next.unit)) /
         factor(unit);
       const size = largerSize(current.size, next.size);
-      parts[index] = { ...current, unit, qty, ...(size ? { size } : {}) };
+      const { ounces } = baseQty(next) > baseQty(current) ? next : current;
+      const { ounces: _, ...rest } = current;
+      parts[index] = {
+        ...rest,
+        unit,
+        qty,
+        ...(size ? { size } : {}),
+        ...(ounces ? { ounces } : {}),
+      };
     }
   }
   return { parts };
@@ -952,6 +975,9 @@ function formatPart(part: AmountPart): string {
     ].join(" ");
   }
   const base = part.qty * factor(part.unit);
+  if (part.ounces && base / factor("fl oz") >= 1 / 8) {
+    return `${shown(base / factor("fl oz"), 1 / 8).text} fl oz`;
+  }
   for (const unit of ladder) {
     const exact = base / factor(unit);
     const { value, text } = shown(exact, unit === "tsp" ? 1 / 2 : 1 / 8);

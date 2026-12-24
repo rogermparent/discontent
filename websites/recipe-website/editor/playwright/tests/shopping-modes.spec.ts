@@ -340,6 +340,75 @@ test.describe("Shopping list: in the store @mobile", () => {
     );
   });
 
+  test("exports from the store view, through the phone's share sheet", async ({
+    page,
+  }) => {
+    /* What the share sheet is given; a desktop Chromium may have none. */
+    await page.addInitScript(() => {
+      const shared: ShareData[] = [];
+      Object.assign(window, { shared });
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: (data: ShareData) => {
+          shared.push(data);
+          return Promise.resolve();
+        },
+      });
+    });
+    await openWith(page, [PLAN], { features: { onHand: true } });
+    await page.getByLabel("10 eggs", { exact: true }).check();
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Export the list" });
+    const text = dialog.getByLabel("The list as text");
+
+    /* The ticked eggs and what is at home are out; the rest one per line. */
+    await expect(text).toHaveValue(/^6 onions\n1 lb potatoes\n/);
+    await expect(text).not.toHaveValue(/eggs|olive oil|salt/);
+    await dialog.getByLabel(/^Add what is probably at home \(2\)/).check();
+    await expect(text).toHaveValue(/olive oil/);
+
+    /* All of it fits the screen, its buttons included. */
+    const share = dialog.getByRole("button", { name: "Share", exact: true });
+    await expect(share).toBeInViewport({ ratio: 1 });
+    await dialog.getByLabel("To share").check();
+    await share.click();
+    const shared = await page.evaluate(
+      () => (window as unknown as { shared: ShareData[] }).shared,
+    );
+    expect(shared).toEqual([
+      { title: "Shopping list", text: await text.inputValue() },
+    ]);
+    expect(shared[0].text).toMatch(/^Shopping list\n\nProduce:\n- 6 onions\n/);
+  });
+
+  test("exports one store or all of them", async ({ page }) => {
+    await openWith(page, [PLAN], { features: { stores: true, onHand: true } });
+    /* The store menu gives Export its room: the page is no wider for it. */
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Export the list" });
+    const text = dialog.getByLabel("The list as text");
+    const lines = async () => (await text.inputValue()).split("\n").length;
+    const menu = dialog.getByLabel("Store", { exact: true });
+    await expect(menu).toHaveValue("all");
+    expect(await lines()).toBe(8);
+    await menu.selectOption({ index: 1 });
+    const count = Number(
+      /\((\d+)\)$/.exec(
+        (await menu.locator("option:checked").textContent()) ?? "",
+      )?.[1],
+    );
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(8);
+    await expect.poll(lines).toBe(count);
+  });
+
   test("Plan on the phone: what is on it, then Start shopping", async ({
     page,
   }) => {

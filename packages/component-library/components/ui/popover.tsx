@@ -4,11 +4,22 @@ import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 
 import { cn } from "@discontent/component-library/lib/utils";
+import { useOpenWithBack } from "@discontent/component-library/lib/useCloseOnBack";
 
 function Popover({
+  closeOnBack,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Root>) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />;
+}: React.ComponentProps<typeof PopoverPrimitive.Root> & {
+  /** False for suggestions under a field: Back is not about those. */
+  closeOnBack?: boolean;
+}) {
+  return (
+    <PopoverPrimitive.Root
+      data-slot="popover"
+      {...props}
+      {...useOpenWithBack(props, closeOnBack)}
+    />
+  );
 }
 
 function PopoverTrigger({

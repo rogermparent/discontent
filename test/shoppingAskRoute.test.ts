@@ -103,6 +103,21 @@ describe("POST /api/shopping/merges/ask", () => {
     expect(startSpec).not.toHaveBeenCalled();
   });
 
+  it("refuses a read token that names Claude, before anything is read (Db10)", async () => {
+    const token = await mint();
+    const ask = { task: "revise", id: "abc", note: "use grams" };
+    for (const body of [
+      { ...ask, claude: true },
+      { ...ask, model: "claude" },
+    ]) {
+      const response = await post(body, token);
+      expect(response.status, JSON.stringify(body)).toBe(403);
+      expect((await response.json()).error.code).toBe("forbidden");
+    }
+    expect(runSpec).not.toHaveBeenCalled();
+    expect(startSpec).not.toHaveBeenCalled();
+  });
+
   it("still validates a revise the same way: no note, or neither an id nor keys", async () => {
     const token = await mint();
     const noNote = await post({ task: "revise", id: "abc" }, token);

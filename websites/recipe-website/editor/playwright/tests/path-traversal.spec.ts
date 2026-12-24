@@ -48,6 +48,32 @@ test.describe("path traversal", () => {
     expect(response.status()).toBe(200);
   });
 
+  /* The same guard on a photo that is there; and what a second visit to a
+   * page asks, answered without the photo again. */
+  test("serves a photo once, then says it hasn't changed", async ({
+    request,
+    resetData,
+  }) => {
+    await resetData("two-pages");
+    const page = await (await request.get("/recipe/recipe-6")).text();
+    const [photo] = /\/image\/uploads\/recipe\/recipe-6\/[^" ]+\.webp/.exec(
+      page,
+    )!;
+    const first = await request.get(photo);
+    expect(first.status()).toBe(200);
+    expect(first.headers()).toMatchObject({
+      "content-type": "image/webp",
+      "cache-control": "no-cache",
+    });
+    expect((await first.body()).length).toBeGreaterThan(0);
+
+    const again = await request.get(photo, {
+      headers: { "If-None-Match": first.headers()["etag"] },
+    });
+    expect(again.status()).toBe(304);
+    expect((await again.body()).length).toBe(0);
+  });
+
   /*
    * 32-close. The four-segment recipe uploads route had no guard: both its
    * `slug` and its `filename` reached `join()` decoded, so either could walk

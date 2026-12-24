@@ -439,6 +439,16 @@ describe("61b review: scopes, the probe's signal, a control's start", () => {
         noClaude: true,
       }),
     ).toEqual({ task: "edit", choice: undefined, noClaude: true });
+    expect(
+      taskModelAsk({
+        kind: "shopping-merge",
+        task: "revise",
+        items: [],
+        features: {} as never,
+        merges: [],
+        noClaude: true,
+      }),
+    ).toEqual({ task: "shopping", choice: undefined, noClaude: true });
     expect(calls).toEqual([]);
   });
 

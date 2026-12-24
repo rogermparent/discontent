@@ -366,6 +366,33 @@ describe("updateRecipe", () => {
     ).toBe(false);
   });
 
+  it("keeps “the page has a video” until a video or another page (71b)", async () => {
+    const source = { name: "Stews", url: "https://example.com/stew" };
+    const marked = async () => (await readRecipeFile("stew")).pageVideo;
+    await createRecipe(ctx, {
+      name: "Stew",
+      source,
+      videoUrl: "https://example.com/stew.mp4",
+    });
+    await updateRecipe(ctx, "stew", { videoUrl: null, pageVideo: true });
+    expect((await readRecipeFile("stew")).video).toBeUndefined();
+    expect(await marked()).toBe(true);
+
+    await updateRecipe(ctx, "stew", { description: "Stewy.", source });
+    expect(await marked()).toBe(true);
+    await updateRecipe(ctx, "stew", {
+      source: { name: "Soups", url: "https://example.com/soup" },
+    });
+    expect(await marked()).toBeUndefined();
+
+    await updateRecipe(ctx, "stew", { pageVideo: true });
+    await updateRecipe(ctx, "stew", { videoUrl: "https://youtu.be/abc" });
+    expect(await marked()).toBeUndefined();
+    await updateRecipe(ctx, "stew", { videoUrl: null, pageVideo: true });
+    await updateRecipe(ctx, "stew", { pageVideo: null });
+    expect(await marked()).toBeUndefined();
+  });
+
   it("clears the image with imageImportUrl: null and with clearImage (26a)", async () => {
     stubWeb("", {
       "https://example.com/a.png": { type: "image/png" },
@@ -2808,6 +2835,10 @@ const ALLOWED: RegExp[] = [
    * CLI-safe by construction (its T5/D8 note) — `readAllIds` and
    * `readContentFile` over configs already on this list, no `unstable_cache`. */
   /^recipe-website-common\/controller\/data\/readGroupSearchCorpus$/,
+  /* The steps and notes reader joined at 71a, when `/search/text` began to
+   * serve what the deep search already read here: `readContentFileOrNull`
+   * over the recipe config, both already on this list, no `unstable_cache`. */
+  /^recipe-website-common\/controller\/data\/readRecipeTexts$/,
   /* `flattenMarkdown` joined at 35c, so a shopping-list line reads as the
    * index's line does: `markdown-to-jsx`'s compiler over a string, already
    * run by every index build the CLI does — no Next API. */
@@ -2919,8 +2950,12 @@ describe("D8 import boundary", () => {
         if (!statement.includes("recipe-website-common/controller/data/read")) {
           continue;
         }
-        /* The one Node-safe value module under `data/` (30a, allow-list above). */
-        if (statement.includes("controller/data/readGroupSearchCorpus")) {
+        /* The Node-safe value modules under `data/` (30a, 71a; allow-list above). */
+        if (
+          /controller\/data\/(readGroupSearchCorpus|readRecipeTexts)"/.test(
+            statement,
+          )
+        ) {
           continue;
         }
         if (!/\bimport\s+type\b/.test(statement)) {

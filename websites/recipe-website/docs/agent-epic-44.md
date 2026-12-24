@@ -1236,8 +1236,8 @@ rate, GPU share) and transcript are in the jobs dir:
   trimming behind it. **Question for the measurement (VRAM):** qwen3:8b
   listed 7.2 GB at 12,288 and already spilled 10% to the CPU beside the
   desktop (40a, 39-Ta6); 16,384 adds roughly another 0.5–1 GB of KV cache,
-  so on the 8.5 GB RX 6600 — shared with the transcription job (~8 GB when
-  it runs) — expect a larger CPU share and a slower turn. qwen3:14b (9.3 GB
+  so on the 8.5 GB RX 6600 — shared with speech-to-text runs (~8 GB when
+  one runs) — expect a larger CPU share and a slower turn. qwen3:14b (9.3 GB
   at its default) does not fit the card at any step: it runs partly on the
   CPU whatever the context. **A reload mid-run:** with
   `RECIPE_AGENT_NUM_CTX=16384`, an import a tool starts that runs the local

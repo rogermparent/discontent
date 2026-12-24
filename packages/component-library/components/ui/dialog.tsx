@@ -1,9 +1,15 @@
+"use client";
+
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import { cn } from "@discontent/component-library/lib/utils";
+import { useOpenWithBack } from "@discontent/component-library/lib/useCloseOnBack";
 
-const DialogRoot = DialogPrimitive.Root;
+/** Back on a phone closes it, here and in the other overlays of `ui/`. */
+function DialogRoot(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  return <DialogPrimitive.Root {...props} {...useOpenWithBack(props)} />;
+}
 
 const DialogTrigger = DialogPrimitive.Trigger;
 

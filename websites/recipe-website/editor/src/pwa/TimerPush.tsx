@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
   TimerEventsContext,
+  type HeardTimer,
   type TimerEvents,
 } from "recipe-website-common/components/View/Timers";
 import {
   timerKey,
+  timerOnPage,
   type KitchenTimer,
 } from "recipe-website-common/util/kitchenTimers";
 import {
@@ -15,6 +17,12 @@ import {
   currentSubscription,
   scheduleTimerPush,
 } from "./pushClient";
+import {
+  closeTimerNotifications,
+  heardTimer,
+  readHeardTimers,
+  timerTag,
+} from "./timerNotifications";
 
 /**
  * 69n: kitchen timers that ring from another app. Around every page of a
@@ -29,6 +37,12 @@ import {
  * front whether it still holds a timer ("timer-ringing?") before it shows
  * one: the window's own alarm rings then, whichever page it is on (70c), so
  * nothing is doubled.
+ *
+ * Unless this device rings once, the editor alerts again and again until the
+ * timer is stopped, on the page or on the notification. A stop on the page
+ * takes the push back and closes the notification; one on the notification
+ * ("timer-heard", or kept by the worker while the page was away) quiets the
+ * page.
  */
 export function TimerPush({
   children,
@@ -39,9 +53,29 @@ export function TimerPush({
   testSeam?: boolean;
 }) {
   allowPushTestSeam(testSeam);
-  const attached = useRef(new Set<() => readonly KitchenTimer[]>());
+  const attached = useRef(
+    new Map<() => readonly KitchenTimer[], (heard: HeardTimer) => void>(),
+  );
   /* One call at a time, in order: a quick start-then-pause never lands reversed. */
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+
+  /* In front (again), or timers just brought back: what was answered
+     meanwhile, and the page's own alarm in place of the notifications of
+     the timers it holds. */
+  const settle = useCallback(async () => {
+    if (document.visibilityState !== "visible") return;
+    for (const heard of await readHeardTimers()) {
+      attached.current.forEach((tell) => tell(heard));
+    }
+    const held = new Set(
+      [...attached.current.keys()].flatMap((timers) =>
+        timers().map((timer) =>
+          timerTag(timer.page ?? window.location.pathname, timerOnPage(timer)),
+        ),
+      ),
+    );
+    if (held.size > 0) await closeTimerNotifications((tag) => held.has(tag));
+  }, []);
 
   const events = useMemo<TimerEvents>(() => {
     const lookup = (): Promise<string | undefined> =>
@@ -58,7 +92,7 @@ export function TimerPush({
         : pathname;
     };
     return {
-      started({ id, label, endsAt, recipe, page }) {
+      started({ id, label, endsAt, recipe, page, run, keepRinging }) {
         const url = pageOf(page);
         inTurn((found) =>
           scheduleTimerPush(found, {
@@ -66,23 +100,29 @@ export function TimerPush({
             url,
             label,
             ...(recipe ? { recipe } : {}),
+            run,
+            keepRinging,
             /* From now, as the call goes: the editor's clock sets the end. */
             remainingMs: Math.max(0, endsAt - Date.now()),
           }),
         );
       },
-      stopped(id, page) {
+      stopped(id, page, run) {
         const url = pageOf(page);
-        inTurn((found) => cancelTimerPush(found, { timer: id, url }));
+        inTurn((found) =>
+          cancelTimerPush(found, { timer: id, url, ...(run ? { run } : {}) }),
+        );
+        void closeTimerNotifications((tag) => tag === timerTag(url, id));
       },
-      attach(timers) {
-        attached.current.add(timers);
+      attach(timers, heard) {
+        attached.current.set(timers, heard);
+        void settle();
         return () => {
           attached.current.delete(timers);
         };
       },
     };
-  }, []);
+  }, [settle]);
 
   /* The worker asks whether a timer in front still rings here. */
   useEffect(() => {
@@ -92,6 +132,11 @@ export function TimerPush({
     const onMessage = (event: MessageEvent) => {
       const data = event.data as
         { type?: string; timer?: unknown; url?: unknown } | undefined;
+      if (data?.type === "timer-heard") {
+        const heard = heardTimer(data);
+        if (heard) attached.current.forEach((tell) => tell(heard));
+        return;
+      }
       if (data?.type !== "timer-ringing?") return;
       const port = event.ports?.[0];
       if (!port) return;
@@ -105,7 +150,7 @@ export function TimerPush({
       }
       const key =
         page && typeof data.timer === "string" && timerKey(page, data.timer);
-      const ringing = [...attached.current].some((timers) =>
+      const ringing = [...attached.current.keys()].some((timers) =>
         timers().some(
           (timer) =>
             timer.id === key &&
@@ -117,6 +162,12 @@ export function TimerPush({
     container.addEventListener("message", onMessage);
     return () => container.removeEventListener("message", onMessage);
   }, []);
+
+  useEffect(() => {
+    const onShow = () => void settle();
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [settle]);
 
   return (
     <TimerEventsContext.Provider value={events}>

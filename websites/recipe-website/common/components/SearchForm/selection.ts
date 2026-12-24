@@ -1,6 +1,6 @@
 /**
  * `/search`'s Select mode (65j): the rules under the selection — the URL hash
- * it lives in, what survives a narrower search, the order a new group takes,
+ * it lives in, what a new search leaves in it, the order a new group takes,
  * and the name a new group is offered. Pure, so a test can pin them; the
  * component (`SearchSelect.tsx`) only wires them to the page.
  */
@@ -73,23 +73,39 @@ export function addSlugs(
 }
 
 /**
- * The picks a changed search still shows (a Narrow chip, a new word): those
- * among `shown` stay, the rest go. The same array back when nothing went, so
- * a state setter can skip the render.
+ * The picks that are still recipes. A new search keeps every pick (71d), so
+ * a set can be gathered over several; only one whose recipe is gone from the
+ * corpus (deleted, renamed, or a hand-made hash) is dropped. The same array
+ * back when nothing went, so a state setter can skip the render.
  */
-export function keepShown(
+export function keepExisting(
   slugs: string[],
-  shown: ReadonlySet<string>,
+  corpus: ReadonlySet<string>,
 ): string[] {
-  const kept = slugs.filter((slug) => shown.has(slug));
+  const kept = slugs.filter((slug) => corpus.has(slug));
   return kept.length === slugs.length ? slugs : kept;
+}
+
+/** How many picks the results don't show ("5 selected · 2 not in this search"). */
+export function hiddenCount(
+  slugs: readonly string[],
+  results: readonly string[],
+): number {
+  const shown = new Set(results);
+  return slugs.filter((slug) => !shown.has(slug)).length;
+}
+
+/** A term page's **Select** (71d): the same query on `/search`, Select on. */
+export function selectHref(searchHref: string): string {
+  return `${searchHref}${formatSelectHash({ active: true, slugs: [] })}`;
 }
 
 /**
  * The order a new group's items take: "in the order shown". The cards on the
  * page first, top to bottom (`onPage`, which bands may order differently from
  * the ranking), then any pick not on the page — one past the reveal — in the
- * results' own order (`results`), then anything else in the order picked.
+ * results' own order (`results`), then the picks of earlier searches, in the
+ * order picked.
  */
 export function orderPicks(
   slugs: readonly string[],

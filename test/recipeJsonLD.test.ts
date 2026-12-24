@@ -2,7 +2,7 @@
 // lists it always had, plus the description, yield, ISO-8601 times, video and
 // — for a drink — its category and method.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -18,7 +18,9 @@ import {
   parseDurationToMinutes,
 } from "recipe-website-common/util/isoDuration";
 
-const ROOT = "http://localhost:3000";
+const ROOT = "https://recipes.example.com";
+beforeEach(() => vi.stubEnv("ROOT_URL", ROOT));
+afterEach(() => vi.unstubAllEnvs());
 
 describe("minutesToDuration", () => {
   it("writes hours and minutes, dropping a zero part", () => {
@@ -51,6 +53,43 @@ describe("buildRecipeJsonLD", () => {
     ingredients: [{ ingredient: "1 onion" }],
     instructions: [{ text: "Simmer." }],
   };
+
+  it("never guesses an address: without one, paths stay the page's own", () => {
+    vi.stubEnv("ROOT_URL", "");
+    expect(buildRecipeJsonLD(stew, "/img/stew.jpg").image).toBe(
+      "/img/stew.jpg",
+    );
+  });
+
+  it("carries the day, the source's author and the page's own label", () => {
+    const jsonLD = buildRecipeJsonLD(
+      {
+        ...stew,
+        date: Date.UTC(2026, 9, 14, 12),
+        source: { url: "https://example.com/stew", author: "A. Cook" },
+        nutrition: {
+          source: "page",
+          servingSize: "1 bowl",
+          perServing: { kcal: 320, fat: 12.5, sodium: 640, fiber: 0.5 },
+          lessThan: { fiber: true },
+          readAt: 0,
+        },
+      },
+      undefined,
+    );
+    expect(jsonLD).toMatchObject({
+      datePublished: "2026-10-14",
+      author: { "@type": "Person", name: "A. Cook" },
+      nutrition: {
+        "@type": "NutritionInformation",
+        servingSize: "1 bowl",
+        calories: "320 calories",
+        fatContent: "12.5 g",
+        sodiumContent: "640 mg",
+        fiberContent: "<1 g",
+      },
+    });
+  });
 
   it("carries the description, yield and ISO-8601 times", () => {
     const jsonLD = buildRecipeJsonLD(stew, "/img/stew.jpg");

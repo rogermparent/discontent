@@ -1,5 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
-import { WCAG_TAGS } from "../support/a11y";
+import { expectNoViolations } from "../support/a11y";
 import { test, expect, type Page } from "../support/test";
 import {
   narrowRow,
@@ -20,11 +19,6 @@ const band = (page: Page, kind: "drinks" | "food") =>
   page.getByRole("region", { name: kind === "drinks" ? "Drinks" : "Food" });
 const cardNames = (scope: ReturnType<Page["getByRole"]>) =>
   scope.getByRole("listitem").getByRole("heading");
-
-const axeClean = async (page: Page) => {
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations).toEqual([]);
-};
 
 /**
  * 43s — `/search` B, "Sorted by what it is". `drinks-bar` is the fixture with
@@ -70,7 +64,7 @@ test.describe("Search — sorted by what it is", () => {
     await expect(field(page)).toHaveValue("syrup tag:drink");
     await expect(grid(page)).toHaveCount(5);
     await expect(page.getByRole("region", { name: "Food" })).toHaveCount(0);
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   test("the Narrow column counts inside the results, and its rows are the query", async ({
@@ -188,7 +182,7 @@ test.describe("Search — sorted by what it is", () => {
     await expect(bands.nth(1)).toHaveAccessibleName("Christmas");
     await expect(bands.nth(1)).toContainText("1 · in 68 days");
     await expect(page.getByRole("region", { name: "Any time" })).toHaveCount(0);
-    await axeClean(page);
+    await expectNoViolations(page);
   });
 
   test("a search that finds nothing says what it looked through, and where to go", async ({
@@ -211,7 +205,7 @@ test.describe("Search — sorted by what it is", () => {
     await expect(
       empty.getByRole("link", { name: /^Holidays 2 terms$/ }),
     ).toHaveAttribute("href", "/tags/holidays");
-    await axeClean(page);
+    await expectNoViolations(page);
 
     await empty.getByRole("button", { name: "Clear search" }).click();
     await expect(field(page)).toHaveValue("");
@@ -367,7 +361,7 @@ test.describe("Search — the Narrow sheet @mobile", () => {
     await expect(page.getByTestId("narrow")).toHaveCount(1);
     await sheet.getByRole("button", { name: /^Vodka \d+$/ }).click();
     await expect(field(page)).toHaveValue("tag:vodka");
-    await axeClean(page);
+    await expectNoViolations(page);
 
     /* Closing hands focus back to the button that opened it. */
     await page.keyboard.press("Escape");

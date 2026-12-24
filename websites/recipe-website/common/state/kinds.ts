@@ -28,13 +28,52 @@ export const recipeScale = defineState<RecipeScale>({
   },
 });
 
-/** The cook view's step, ticks and layout in the installed app (D5), as
- * `cookProgress.ts` writes them. */
-export const cookView = defineState<string>({
-  name: "cook-view",
+/**
+ * The scale a recipe opens at, as typed: what was set on it, unless the
+ * link's own (`?scale=`) stands. Undefined is as written.
+ */
+export function openingScale(
+  kept: RecipeScale | undefined,
+  link: string | null,
+): string | undefined {
+  return kept && (link === null || kept.over === link)
+    ? kept.input
+    : (link ?? undefined);
+}
+
+export type CookLayout = "step" | "list";
+
+/** How far a cook has got, by recipe and path (`View/Ticks/cookProgress.ts`). */
+export interface CookProgress {
+  /** The steps done and the lines gathered, by their words (`tickKeys`). */
+  done: string[];
+  gathered: string[];
+  /** The cook view's step, once it has been moved, and its layout. */
+  step?: number;
+  layout?: CookLayout;
+}
+
+const words = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((each): each is string => typeof each === "string")
+    : [];
+
+/** The ticks on a recipe's page and in its cook view, one set: 12 hours, as
+ * its scale (D5). */
+export const cookProgress = defineState<CookProgress>({
+  name: "cook-progress",
   forMs: HALF_DAY_MS,
   personal: true,
-  read: (value) => (typeof value === "string" ? value : undefined),
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { done, gathered, step, layout } = value as Partial<CookProgress>;
+    return {
+      done: words(done),
+      gathered: words(gathered),
+      ...(Number.isInteger(step) && step! >= 0 ? { step } : {}),
+      ...(layout === "step" || layout === "list" ? { layout } : {}),
+    };
+  },
 });
 
 /** "Show grams" on every recipe (51f): this device's. */
@@ -108,6 +147,63 @@ export const dinnerPlan = defineState<DinnerPlan>({
         }
       : undefined;
   },
+});
+
+/** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
+ * so a renamed or deleted drink is found out when it is next shown. */
+export interface DrinkMenuDraft {
+  title: string;
+  also: string;
+  drinks: string[];
+}
+
+export const drinkMenu = defineState<DrinkMenuDraft>({
+  name: "drink-menu",
+  personal: true,
+  read(value) {
+    const { title, also, drinks } = (value ?? {}) as Partial<DrinkMenuDraft>;
+    return typeof title === "string" &&
+      typeof also === "string" &&
+      Array.isArray(drinks) &&
+      drinks.every((slug) => typeof slug === "string")
+      ? { title, also, drinks }
+      : undefined;
+  },
+});
+
+/** The round being made (`/drinks/round`). */
+export interface DrinkRoundState {
+  items: { slug: string; count: number }[];
+  /** Pouring it, not still choosing. */
+  pouring: boolean;
+  /** Ticks, by what was ticked. */
+  done: string[];
+}
+
+/** 12 hours, as the cook view's ticks: last party's round is over. */
+export const drinkRound = defineState<DrinkRoundState>({
+  name: "drink-round",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    const { items, pouring, done } = (value ?? {}) as Partial<DrinkRoundState>;
+    return Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.slug === "string" && Number.isInteger(item.count),
+      ) &&
+      typeof pouring === "boolean" &&
+      Array.isArray(done)
+      ? { items, pouring, done }
+      : undefined;
+  },
+});
+
+/** Where guests open the public site, when this device was told otherwise
+ * than Settings › Export › Site address (a mirror has no such setting). */
+export const publicAddress = defineState<string>({
+  name: "public-address",
+  read: (value) => (typeof value === "string" ? value : undefined),
 });
 
 /** A form's unsaved work (70d), as `draftKeeper.ts` writes it. */

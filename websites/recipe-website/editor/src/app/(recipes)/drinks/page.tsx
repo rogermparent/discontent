@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { DrinksPage } from "recipe-website-common/components/DrinksPage";
 import { readDrinksPage } from "recipe-website-common/controller/data/readDrinksPage";
 import { secondaryInventory } from "recipe-website-common/controller/secondaryInventory";
+import { PartyLinks } from "@/drinkMenu/PartyLinks";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 
 export const metadata = { title: "Drinks" };
@@ -30,5 +31,11 @@ export default async function Drinks() {
           (house) => house && { kind: "house" as const, items: house.items },
         ),
   ]);
-  return <DrinksPage data={data} second={second} />;
+  return (
+    <DrinksPage
+      data={data}
+      second={second}
+      forGuests={signedIn && <PartyLinks />}
+    />
+  );
 }

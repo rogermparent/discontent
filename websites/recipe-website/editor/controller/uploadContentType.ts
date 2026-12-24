@@ -31,8 +31,26 @@ export function uploadContentType(filename: string): string | undefined {
   return TYPES[extension];
 }
 
-/** Headers for `new NextResponse(stream, …)`: empty when the type is unknown. */
+/** A document of its own origin, with no scripts and nothing loaded. */
+export const UPLOAD_DOCUMENT_POLICY =
+  "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+/**
+ * Headers for `new NextResponse(stream, …)`: no type when it is unknown.
+ *
+ * A file opened at its own address is on the editor's origin, with the
+ * owner's session. A photo or a video is only that, once `nosniff` stops a
+ * browser guessing otherwise; an SVG is a document that can carry a script,
+ * and so may a file with no type here be, so those are sandboxed too. None of
+ * it changes a picture shown on a page.
+ */
 export function uploadHeaders(filename: string): HeadersInit {
   const type = uploadContentType(filename);
-  return type ? { "content-type": type } : {};
+  return {
+    ...(type ? { "content-type": type } : {}),
+    "x-content-type-options": "nosniff",
+    ...(!type || type === "image/svg+xml"
+      ? { "content-security-policy": UPLOAD_DOCUMENT_POLICY }
+      : {}),
+  };
 }
