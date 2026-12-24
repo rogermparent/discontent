@@ -147,6 +147,10 @@ export interface SwapFood {
   /** Fresh or dried only, for a name that is both. */
   form?: "fresh" | "dried";
   per: readonly string[];
+  /** Past this many the dish is made of it, and nothing stands in: a frittata. */
+  most?: number;
+  /** Lines it is another thing in: "6 hard-boiled eggs". */
+  not?: RegExp;
   /** What most kitchens keep: its button is the sign alone, no words. */
   everyday?: true;
   has?: readonly Allergen[];
@@ -397,6 +401,8 @@ export const SWAP_TABLE: readonly SwapGroup[] = [
         plural: "eggs",
         names: ["egg"],
         per: ["1"],
+        most: 3,
+        not: /\b(?:boiled|poached|fried|scrambled|wash)\b/i,
         everyday: true,
         has: ["egg"],
         swaps: [

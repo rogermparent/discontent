@@ -104,7 +104,10 @@ export function swapFoodOf(line: string): SwapFood | undefined {
     FOODS.get(alternatives[0].words.join(" ")) ??
     FOODS.get(withoutCanned(alternatives[0]).words.join(" "));
   const form = formOf(readableLine(line));
-  return foods?.find((food) => !food.form || food.form === form);
+  return foods?.find(
+    (food) =>
+      (!food.form || food.form === form) && !food.not?.test(readableLine(line)),
+  );
 }
 
 // --- how much --------------------------------------------------------------
@@ -126,7 +129,9 @@ const CUP_ML = 236.588;
  */
 function singlePart(text: string, name = ""): AmountPart | undefined {
   const parts = pouredAmount(parseAmount(text), name)?.parts ?? [];
-  return parts.length === 1 ? parts[0] : undefined;
+  return parts.length === 1 && parts[0].qty > 0 && Number.isFinite(parts[0].qty)
+    ? parts[0]
+    : undefined;
 }
 
 /** A part in millilitres; a weight by the food's own density. */
@@ -344,6 +349,7 @@ export function swapsForLine(line: string): LineSwaps | undefined {
   const food = swapFoodOf(line);
   if (!food) return undefined;
   const part = singlePart(line, wordsOf(food.name));
+  if (food.most && part && part.qty > food.most) return undefined;
   /* "2 eggs", but never "1 lemon juice" for the juice of a lemon. */
   const known = part && (isMeasure(part) || timesOf(part, food) || food.plural);
   const name =

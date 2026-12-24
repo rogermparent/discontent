@@ -14,7 +14,8 @@ then run `pnpm exec vitest run test/swaps.test.ts -u`.
   in the cook view for 12 hours, on that device. The recipe, its nutrition and
   the shopping list don't change.
 - A drink has no swaps: the table wasn't written for one.
-- A line that offers its own choice (butter or oil) has none either.
+- A line that offers its own choice (butter or oil) has none either, nor do
+  four eggs or more, or boiled ones: those are the dish.
 
 ## Milk, butter, cheese and eggs
 

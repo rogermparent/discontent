@@ -163,6 +163,7 @@ describe("a line's swaps", () => {
       "The same amount of Pecorino Romano",
     );
     expect(swapsForLine("juice of 1 lemon")!.what).toBe("lemon juice");
+    expect(swapsForLine("1/0 cup butter")!.what).toBe("butter");
   });
 
   it("tells fresh from dried", () => {
@@ -177,6 +178,8 @@ describe("a line's swaps", () => {
       "1 cup peanut butter",
       "1 cup butter lettuce",
       "4 egg yolks",
+      "2 hard-boiled eggs, chopped",
+      "6 eggs",
       "1 tsp garlic salt",
       "butter or oil",
       "1 cup buttermilk (or whole milk)",
@@ -291,7 +294,8 @@ function markdown(): string {
     "  in the cook view for 12 hours, on that device. The recipe, its nutrition and",
     "  the shopping list don't change.",
     "- A drink has no swaps: the table wasn't written for one.",
-    "- A line that offers its own choice (butter or oil) has none either.",
+    "- A line that offers its own choice (butter or oil) has none either, nor do",
+    "  four eggs or more, or boiled ones: those are the dish.",
   ];
   for (const { title, foods: group } of SWAP_TABLE) {
     lines.push("", `## ${title}`);
