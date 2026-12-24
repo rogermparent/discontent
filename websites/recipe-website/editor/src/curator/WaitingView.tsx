@@ -149,12 +149,14 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
   const paneHeadingId = useId();
   const paneErrorId = useId();
   const [tab, setTab] = useState<Tab>(initialTab);
+  /* Rows go by `heldKey`: a call's own id repeats from run to run, so one
+   * run's tick or skip would take another's row with it. */
   /* Ticks the person changed; the rest follow `tickedByDefault`. */
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [picked, setPicked] = useState<string>();
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [barError, setBarError] = useState<string>();
-  const [paneError, setPaneError] = useState<{ call: string; error: string }>();
+  const [paneError, setPaneError] = useState<{ held: string; error: string }>();
   const [walk, setWalk] = useState<{ open: boolean; at?: string }>({
     open: false,
   });
@@ -174,7 +176,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
     () =>
       lines.flatMap((line) =>
         line.items
-          .filter((item) => !sending.has(item.call.id))
+          .filter((item) => !sending.has(heldKey(item)))
           .map((item) => ({ line, item })),
       ),
     [lines, sending],
@@ -184,7 +186,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
   const readAt = waiting?.at ?? 0;
   const isTicked = (line: WaitingLine, item: WaitingItem) =>
     tickable(line, item) &&
-    (ticks.get(item.call.id) ?? tickedByDefault(line, item, readAt));
+    (ticks.get(heldKey(item)) ?? tickedByDefault(line, item, readAt));
   const ticked = rows.filter(({ line, item }) => isTicked(line, item));
   /* The pane: the picked row — kept, disabled, while it is being sent and
    * until the read that drops it (65e review: a second click on a card
@@ -192,7 +194,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
   const current =
     lines
       .flatMap((line) => line.items.map((item) => ({ line, item })))
-      .find(({ item }) => item.call.id === picked) ??
+      .find(({ item }) => heldKey(item) === picked) ??
     (wide && sending.size === 0 ? rows[0] : undefined);
 
   /* A sent row leaves the list once the next read has it decided: each
@@ -202,7 +204,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
     setSeenWaiting(waiting);
     if (waiting && sending.size > 0) {
       const still = new Set(
-        waiting.lines.flatMap((line) => line.items.map((item) => item.call.id)),
+        waiting.lines.flatMap((line) => line.items.map(heldKey)),
       );
       const left = [...sending].filter((id) => still.has(id));
       if (left.length !== sending.size) setSending(new Set(left));
@@ -215,7 +217,12 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
    * ask, or nothing when every run took its own.
    */
   const send = async (
-    decisions: { run: string; ask: string; decisions: WaitingDecision[] }[],
+    decisions: {
+      run: string;
+      ask: string;
+      item: WaitingItem;
+      decisions: WaitingDecision[];
+    }[],
   ): Promise<string | undefined> => {
     const byRun = new Map<string, WaitingDecision[]>();
     const asks = new Map<string, string>();
@@ -223,16 +230,14 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
       byRun.set(each.run, [...(byRun.get(each.run) ?? []), ...each.decisions]);
       if (!asks.has(each.run)) asks.set(each.run, each.ask);
     }
-    const ids = decisions.flatMap((each) =>
-      each.decisions.map((decision) => decision.call),
-    );
-    setSending((before) => new Set([...before, ...ids]));
+    const keys = decisions.map((each) => heldKey(each.item));
+    setSending((before) => new Set([...before, ...keys]));
     const refused = await decide(byRun);
     if (refused.size === 0) return undefined;
     const back = new Set(
-      [...refused.keys()].flatMap((run) =>
-        (byRun.get(run) ?? []).map((decision) => decision.call),
-      ),
+      decisions
+        .filter((each) => refused.has(each.run))
+        .map((each) => heldKey(each.item)),
     );
     setSending((before) => new Set([...before].filter((id) => !back.has(id))));
     return [...refused]
@@ -246,6 +251,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
       ticked.map(({ line, item }) => ({
         run: line.run,
         ask: line.ask,
+        item,
         decisions: apply ? [applyDecision(item)] : skipDecisions(item),
       })),
     );
@@ -257,7 +263,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
     if (isField(event.target) || rows.length === 0) return;
     const key = event.key.toLowerCase();
     const at = rows.findIndex(
-      ({ item }) => item.call.id === current?.item.call.id,
+      ({ item }) => current && heldKey(item) === heldKey(current.item),
     );
     if (key === "j" || key === "k") {
       event.preventDefault();
@@ -266,19 +272,19 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
           Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))
         ];
       if (next) {
-        setPicked(next.item.call.id);
-        document.getElementById(`waiting-row-${next.item.call.id}`)?.focus();
+        setPicked(heldKey(next.item));
+        document.getElementById(`waiting-row-${heldKey(next.item)}`)?.focus();
       }
     } else if (key === "x") {
       /* The row whose checkbox has focus, or else the picked row. */
       const focused =
         event.target instanceof HTMLElement
-          ? event.target.closest<HTMLElement>("[data-call]")?.dataset.call
+          ? event.target.closest<HTMLElement>("[data-held]")?.dataset.held
           : undefined;
-      const row = rows.find(({ item }) => item.call.id === focused) ?? current;
+      const row = rows.find(({ item }) => heldKey(item) === focused) ?? current;
       if (!row || !tickable(row.line, row.item)) return;
       event.preventDefault();
-      const id = row.item.call.id;
+      const id = heldKey(row.item);
       setTicks((before) =>
         new Map(before).set(id, !isTicked(row.line, row.item)),
       );
@@ -286,7 +292,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
   };
 
   const open = (item: WaitingItem) => {
-    if (wide) setPicked(item.call.id);
+    if (wide) setPicked(heldKey(item));
     else openWalk(heldKey(item));
   };
 
@@ -357,6 +363,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
               {
                 run: entry.run,
                 ask: entry.ask,
+                item: entry.item,
                 decisions: [
                   {
                     call: entry.item.call.id,
@@ -391,7 +398,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
           >
             {lines.map((line) => {
               const shown = line.items.filter(
-                (item) => !sending.has(item.call.id),
+                (item) => !sending.has(heldKey(item)),
               );
               if (shown.length === 0) return null;
               return (
@@ -399,7 +406,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
                   key={line.key}
                   line={line}
                   items={shown}
-                  picked={current?.item.call.id}
+                  picked={current && heldKey(current.item)}
                   isTicked={isTicked}
                   onTick={(id, value) =>
                     setTicks((before) => new Map(before).set(id, value))
@@ -411,6 +418,7 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
                       {
                         run: line.run,
                         ask: line.ask,
+                        item,
                         decisions: skipDecisions(item),
                       },
                     ]).then((refused) => {
@@ -463,24 +471,25 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
               data-testid="curator-waiting-pane"
             >
               <DecisionCard
-                key={current.item.call.id}
+                key={heldKey(current.item)}
                 line={current.line}
                 item={current.item}
                 size="pane"
                 headingId={paneHeadingId}
                 busy={sending.size > 0}
-                {...(paneError?.call === current.item.call.id
+                {...(paneError?.held === heldKey(current.item)
                   ? { error: paneError.error, errorId: paneErrorId }
                   : {})}
                 onDecide={(decisions) => {
                   if (sending.size > 0) return;
-                  const id = current.item.call.id;
+                  const held = heldKey(current.item);
                   setPaneError(undefined);
                   /* Held on this card until the read that drops it. */
-                  setPicked(id);
+                  setPicked(held);
                   const { run, ask } = current.line;
-                  void send([{ run, ask, decisions }]).then((refused) => {
-                    if (refused) setPaneError({ call: id, error: refused });
+                  const { item } = current;
+                  void send([{ run, ask, item, decisions }]).then((refused) => {
+                    if (refused) setPaneError({ held, error: refused });
                   });
                 }}
               />
@@ -568,7 +577,7 @@ function LineGroup({
       )}
       <ul className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
         {items.map((item) => {
-          const id = item.call.id;
+          const id = heldKey(item);
           const can = tickable(line, item);
           const chip = rowChip(line, item);
           const selected = picked === id;
@@ -576,7 +585,8 @@ function LineGroup({
             <li
               key={id}
               data-testid="curator-waiting-row"
-              data-call={id}
+              data-call={item.call.id}
+              data-held={id}
               data-kind={item.kind}
               className={cn(
                 "flex min-w-0 items-center gap-3 border-t border-border px-3 py-2.5 first:border-t-0",
@@ -595,7 +605,7 @@ function LineGroup({
                 <span aria-hidden className="size-6 shrink-0" />
               )}
               <ReviewThumb
-                slug={item.plan?.items[0]?.slug ?? id}
+                slug={item.plan?.items[0]?.slug ?? item.call.id}
                 name={item.name}
                 className="hidden sm:block"
               />
@@ -760,7 +770,7 @@ function DoneList({
           const call = entry.item.call;
           return (
             <li
-              key={`${entry.run}-${call.id}`}
+              key={`${entry.run}-${heldKey(entry.item)}`}
               data-testid="curator-done-row"
               data-state={call.state}
               className="flex min-w-0 flex-col gap-0.5 border-t border-border px-3 py-2.5 first:border-t-0"
