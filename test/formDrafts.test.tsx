@@ -200,7 +200,7 @@ describe("a recipe's edit page", () => {
     expect(field("description")).toHaveValue("Thick and smoky.");
 
     /* Left there, it is over the newer version now. */
-    type("cookTime", "30");
+    type("recipeYield", "4 bowls");
     await open({ ...SOUP, description: "Thick and smoky." }, "v2");
     expect(screen.queryByTestId("changed-since-opened")).toBeNull();
     expect(field("name")).toHaveValue("Smoky Bean Soup");
@@ -343,8 +343,11 @@ describe("a plan's edit page", () => {
 });
 
 describe("a new term", () => {
-  const open = (parent?: string) =>
-    visit(<NewTermForm parentOptions={[]} parent={parent} />);
+  const open = (parent?: string) => {
+    /* Which draft a page had is remembered by its address. */
+    history.replaceState(null, "", parent ? `/?parent=${parent}` : "/");
+    return visit(<NewTermForm parentOptions={[]} parent={parent} />);
+  };
 
   it("comes back, after a refusal too, and a link with a parent starts empty", async () => {
     actions.createTermFromForm.mockResolvedValue({

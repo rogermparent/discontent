@@ -80,10 +80,16 @@ export function withoutBlankRows(values: GroupMergeValues): GroupMergeValues {
   };
 }
 
+/** Nothing in it at all: "Add recipe" was pressed, and that is all. */
+const untouched = (item: GroupItem) => Object.values(item).every((one) => !one);
+
 export function sameGroupForm(
   a: GroupMergeValues,
   b: GroupMergeValues,
 ): boolean {
-  const [x, y] = [withoutBlankRows(a), withoutBlankRows(b)];
+  const [x, y] = [a, b].map((values) => ({
+    ...values,
+    items: values.items.filter((item) => !untouched(item)),
+  }));
   return GROUP_MERGE_FIELDS.every(({ key }) => sameEditValue(x[key], y[key]));
 }
