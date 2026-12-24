@@ -28,7 +28,9 @@ import {
   parseIngredientList,
   stripMarkup,
   stripOrLabel,
+  toName,
 } from "./ingredientNames";
+import { pouredAmount } from "./liquids";
 import type { ShoppingSubRecipe } from "./shoppingTypes";
 import {
   hasChoices,
@@ -291,7 +293,12 @@ export function subRecipeLink(markdown: string): SubRecipeLink | null {
   if (amount.parts.length === 0) {
     return { slug, factor: new Fraction(1), text };
   }
-  return { slug, factor: new Fraction(1), called: amount, text };
+  return {
+    slug,
+    factor: new Fraction(1),
+    called: pouredAmount(amount, nameKey(toName(linkText))),
+    text,
+  };
 }
 
 /**

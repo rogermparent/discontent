@@ -523,6 +523,10 @@ export function importedToInput(
     ...(imported.videoImportUrl
       ? { videoImportUrl: imported.videoImportUrl }
       : {}),
+    /* 71b: the page has a video this doesn't embed. */
+    ...(imported.pageVideo && !imported.videoImportUrl
+      ? { pageVideo: true }
+      : {}),
   };
   return parseInput(RecipeInputSchema, noneForNull(raw));
 }

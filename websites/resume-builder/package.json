@@ -4,9 +4,9 @@
   "private": true,
   "scripts": {
     "build": "next build --webpack",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1",
     "start:test": "TEST_MODE=true next start --port 3010",
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "dev:test": "TEST_MODE=true next dev --port 3010",
     "lint": "next lint",
     "e2e-dev": "playwright test --project=e2e",

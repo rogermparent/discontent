@@ -1,5 +1,6 @@
+# No `run-name`: GitHub then reports the run under that name instead of the
+# workflow's, and the ship runner waits for a run named `Checks` (groupChecks).
 name: Checks
-run-name: Checks ${{ github.ref }}
 on:
   push:
     # Where the ship runner puts a group of PRs together, one merge at a time;

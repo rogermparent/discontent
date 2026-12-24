@@ -23,7 +23,7 @@ export const PUSH_KIND_LABELS: Record<
 > = {
   timers: {
     label: "Timers",
-    hint: "A kitchen timer you start on this device rings here when it's done, even with the app in the background.",
+    hint: "A kitchen timer you start on this device rings here when it's done, even with the app in the background, until you stop it.",
   },
   imports: {
     label: "Imports",

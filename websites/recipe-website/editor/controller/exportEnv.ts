@@ -1,7 +1,7 @@
 /**
  * The environment the editor's export build runs with: the owner's settings,
  * baked into the static site at build time (PR 2b `SITE_THEME`, PR 13
- * `SITE_FOOTER_NOTE` / `SITE_CONTACT`, U6 `SITE_HOUSE_INVENTORY`). The
+ * `SITE_FOOTER_NOTE` / `SITE_CONTACT`, U6 `SITE_HOUSE_INVENTORY`, `ROOT_URL`). The
  * export layout and pages read these through `common/config/site.ts` and
  * `common/controller/secondaryInventory.ts`; absent, each falls back to its
  * built-in default.
@@ -13,12 +13,15 @@
  */
 import type { Theme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { SITE_ADDRESS_ENV } from "recipe-website-common/config/siteAddress";
 import { HOUSE_INVENTORY_ENV } from "recipe-website-common/controller/secondaryInventory";
 
 export interface ExportEnvSettings {
   theme?: Theme;
   footerNote?: string;
   contact?: ContactLinks;
+  /** The public site's own address, for shared links and the sitemap. */
+  siteAddress?: string;
   /** U6: share the operator's saved inventory on the export (off by default). */
   shareInventoryOnExport?: boolean;
 }
@@ -30,6 +33,7 @@ export async function exportBuildEnv(
   const env: Record<string, string> = {};
   if (settings.theme) env.SITE_THEME = JSON.stringify(settings.theme);
   if (settings.footerNote) env.SITE_FOOTER_NOTE = settings.footerNote;
+  if (settings.siteAddress) env[SITE_ADDRESS_ENV] = settings.siteAddress;
   if (settings.contact) env.SITE_CONTACT = JSON.stringify(settings.contact);
   /*
    * Always set, so off is off: the build inherits the editor's environment

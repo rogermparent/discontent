@@ -100,7 +100,7 @@ describe("subRecipeLink", () => {
     );
     expect(link?.factor.toFraction()).toBe("1");
     expect(link?.called).toEqual({
-      parts: [{ qty: 0.75, unit: "oz", family: "us-weight" }],
+      parts: [{ qty: 0.75, unit: "fl oz", family: "us-volume", ounces: true }],
     });
     expect(
       subRecipeLink("1/2 cup (140g) [lemon curd](/recipe/lemon-curd), homemade")
@@ -206,9 +206,9 @@ describe("expandRecipeLines", () => {
       { text: "1/2 cup sugar", factor: "1", for: ["simple-syrup"] },
       { text: "1/2 cup water", factor: "1", for: ["simple-syrup"] },
     ]);
-    /* At ×2 the drink calls for 1½ oz. */
+    /* At ×2 the drink calls for 1½ oz, poured. */
     expect(lines[2].for).toEqual([
-      { slug: "simple-syrup", name: "Simple Syrup", called: "1½ oz" },
+      { slug: "simple-syrup", name: "Simple Syrup", called: "1½ fl oz" },
     ]);
     /* The sub-recipe's own line numbers. */
     expect(lines.map((line) => line.line)).toEqual([0, 1, 0, 1]);

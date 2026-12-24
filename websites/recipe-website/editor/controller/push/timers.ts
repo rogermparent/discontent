@@ -14,12 +14,19 @@
  * (`Promise.allSettled`), outside the queue of changes: a slow push service
  * never holds up a pause or the next timer.
  *
+ * With `keepRinging` (the page's default) a due timer stays in the schedule
+ * and goes out again every `RING_EVERY_MS` until the page or the phone's
+ * notification takes it back, `RING_MS` at most. The service worker alerts
+ * again in between (`public/sw-push.js`); these pushes are what still wakes a
+ * locked phone.
+ *
  * `TimerClock` takes its file, clock and sender as arguments, so the tests
  * run it without a real push or a real wait; the editor's one clock is
  * `timerClock()`, started from `src/instrumentation.ts`.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { RING_MS } from "recipe-website-common/util/kitchenTimers";
 import type { PushMessage, SendResult } from "./send";
 import {
   deviceByEndpoint,
@@ -32,6 +39,8 @@ import {
 
 /** A timer that rings later than this after its end is dropped, unsent. */
 export const LATE_MS = 10 * 60 * 1000;
+/** A ringing timer goes out again this often. */
+export const RING_EVERY_MS = 30 * 1000;
 /** No timer ends further out than this (a day's braise, with room). */
 export const TIMER_MAX_MS = 48 * 60 * 60 * 1000;
 /** At most this many timers wait per device. */
@@ -50,7 +59,13 @@ export interface ScheduledTimer {
   label: string;
   /** The recipe's name, when the page said. */
   recipe?: string;
+  /** Which run of the timer, as the page named it. */
+  run?: string;
+  /** Alert until it is stopped, not once. */
+  keepRinging?: boolean;
   endsAt: number;
+  /** It has rung: when it does again. */
+  againAt?: number;
 }
 
 /** A timer as the editor schedules it: the end by its own clock. */
@@ -59,6 +74,8 @@ export interface TimerRequest {
   url: string;
   label: string;
   recipe?: string;
+  run?: string;
+  keepRinging?: boolean;
   endsAt: number;
 }
 
@@ -78,17 +95,24 @@ function sameTimer(
   );
 }
 
+/** When a timer next goes out. */
+function dueAt(timer: ScheduledTimer): number {
+  return timer.againAt ?? timer.endsAt;
+}
+
 /** A URL's path alone: `/recipe/x?cook=1` and `/recipe/x` are one page. */
 function pagePath(url: string): string {
   return url.split(/[?#]/)[0];
 }
 
-/** "Timer done: Step 5 · 25 minutes" — and how late, when it is. */
+/** "Timer done: Step 5 · 25 minutes" — and how long ago, when it is. */
 export function timerMessage(timer: ScheduledTimer, now: number): PushMessage {
   const late = now - timer.endsAt;
   const lateWords =
     late >= 60_000
-      ? `${Math.round(late / 60_000)} min late: the editor was restarting.`
+      ? timer.againAt !== undefined
+        ? `${Math.floor(late / 60_000)} min ago`
+        : `${Math.round(late / 60_000)} min late: the editor was restarting.`
       : undefined;
   return {
     kind: "timers",
@@ -97,6 +121,8 @@ export function timerMessage(timer: ScheduledTimer, now: number): PushMessage {
     url: timer.url,
     tag: `timer:${pagePath(timer.url)}:${timer.timer}`,
     timer: timer.timer,
+    ...(timer.run ? { run: timer.run } : {}),
+    ...(timer.keepRinging ? { keepRinging: true } : {}),
   };
 }
 
@@ -217,6 +243,8 @@ export class TimerClock {
           url: request.url,
           label: request.label,
           ...(request.recipe ? { recipe: request.recipe } : {}),
+          ...(request.run ? { run: request.run } : {}),
+          ...(request.keepRinging ? { keepRinging: true } : {}),
           endsAt: request.endsAt,
         };
         const others = timers.filter((timer) => !sameTimer(timer, entry));
@@ -236,12 +264,22 @@ export class TimerClock {
     return { scheduled: true };
   }
 
-  /** Take a timer back: paused, cancelled, cleared. True when one was there. */
-  cancel(device: string, timer: string, url: string): Promise<boolean> {
+  /**
+   * Take a timer back: paused, cancelled, cleared, stopped. With `run`, only
+   * that run of it. True when one was there.
+   */
+  cancel(
+    device: string,
+    timer: string,
+    url: string,
+    run?: string,
+  ): Promise<boolean> {
     return this.inTurn(async () => {
       const cancelled = await this.change((timers) => {
         const kept = timers.filter(
-          (entry) => !sameTimer(entry, { device, timer, url }),
+          (entry) =>
+            !sameTimer(entry, { device, timer, url }) ||
+            (run !== undefined && entry.run !== undefined && entry.run !== run),
         );
         return kept.length === timers.length
           ? { result: false }
@@ -254,7 +292,7 @@ export class TimerClock {
 
   /**
    * Take what is due out of the schedule (and every timer of a device no
-   * longer stored), arm the clock for the next, and answer what to send:
+   * longer stored), putting back one that keeps ringing for its next time, arm the clock for the next, and answer what to send:
    * due, its device's Timers on, and not over `LATE_MS` late.
    */
   private async takeDue(): Promise<DueTimer[]> {
@@ -264,12 +302,20 @@ export class TimerClock {
     const now = this.now();
     const due = await this.change((timers) => {
       const known = timers.filter((timer) => devices.has(timer.device));
-      const ending = known.filter((timer) => timer.endsAt <= now);
+      const ending = known.filter((timer) => dueAt(timer) <= now);
       if (ending.length === 0 && known.length === timers.length) {
         return { result: [] as ScheduledTimer[] };
       }
       return {
-        timers: known.filter((timer) => timer.endsAt > now),
+        timers: known.flatMap((timer): ScheduledTimer[] => {
+          if (dueAt(timer) > now) return [timer];
+          const againAt = now + RING_EVERY_MS;
+          return timer.keepRinging &&
+            devices.get(timer.device)?.kinds.timers &&
+            againAt - timer.endsAt < RING_MS
+            ? [{ ...timer, againAt }]
+            : [];
+        }),
         result: ending,
       };
     });
@@ -298,7 +344,7 @@ export class TimerClock {
     if (this.handle !== undefined) this.clearTimer(this.handle);
     this.handle = undefined;
     if (this.timers.length === 0) return;
-    const soonest = Math.min(...this.timers.map((timer) => timer.endsAt));
+    const soonest = Math.min(...this.timers.map(dueAt));
     const wait = Math.min(Math.max(0, soonest - this.now()), ARM_MAX_MS);
     this.handle = this.setTimer(() => {
       this.handle = undefined;
@@ -324,7 +370,9 @@ function isScheduledTimer(value: unknown): value is ScheduledTimer {
     typeof timer.url === "string" &&
     typeof timer.label === "string" &&
     typeof timer.endsAt === "number" &&
-    (timer.recipe === undefined || typeof timer.recipe === "string")
+    (timer.recipe === undefined || typeof timer.recipe === "string") &&
+    (timer.run === undefined || typeof timer.run === "string") &&
+    (timer.againAt === undefined || typeof timer.againAt === "number")
   );
 }
 
@@ -338,10 +386,8 @@ export function parseTimerRequest(
   now: number = Date.now(),
 ): TimerRequest | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { timer, url, label, recipe, remainingMs } = value as Record<
-    string,
-    unknown
-  >;
+  const { timer, url, label, recipe, run, keepRinging, remainingMs } =
+    value as Record<string, unknown>;
   if (typeof timer !== "string" || !/^[\w.:-]{1,80}$/.test(timer)) {
     return undefined;
   }
@@ -363,6 +409,13 @@ export function parseTimerRequest(
     return undefined;
   }
   if (
+    (run !== undefined &&
+      (typeof run !== "string" || !/^[\w.:-]{1,40}$/.test(run))) ||
+    (keepRinging !== undefined && typeof keepRinging !== "boolean")
+  ) {
+    return undefined;
+  }
+  if (
     typeof remainingMs !== "number" ||
     !Number.isFinite(remainingMs) ||
     remainingMs < 0 ||
@@ -375,6 +428,8 @@ export function parseTimerRequest(
     url,
     label,
     ...(recipe ? { recipe } : {}),
+    ...(run ? { run } : {}),
+    ...(keepRinging ? { keepRinging } : {}),
     endsAt: now + Math.round(remainingMs),
   };
 }

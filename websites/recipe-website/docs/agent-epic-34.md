@@ -1266,8 +1266,8 @@ the checklist's update/deploy they list 41 and 25.
   Fixed in 35p (35-D10): the assign now refuses an unknown slug
   (`unknown_recipe`) unless `--force`, and a forced one exits 1.
 - **Assigns took 12–64 s each** (3–5 s in the rehearsal) — the machine's
-  load average was ~30 from another project's builds; the commit path left
-  nothing behind (`git status` 0.26 s, nothing pending).
+  load average was ~30 from other builds; the commit path left nothing
+  behind (`git status` 0.26 s, nothing pending).
 - The CLI's `--notify` got a 401 from the workstation: the CLI never loaded
   `editor/.env`, so it sent no `RECIPE_API_TOKEN` at all (the variable name
   was right — Next loads that file for the editor, nothing loaded it for

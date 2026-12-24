@@ -33,6 +33,8 @@ export { CONTENT_VERSION_HEADER };
 export const CONTENT_QUERIES: Readonly<Record<string, readonly string[]>> = {
   recipes: ["recipes"],
   "recipe-ingredients": ["recipes"],
+  /* 71a: the steps and notes, once a search has asked for them. */
+  "recipe-text": ["recipes"],
   groups: ["recipes", "groups"],
   terms: ["recipes", "groups", "tag-terms"],
   "term-descriptions": ["tag-terms"],

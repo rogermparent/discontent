@@ -94,6 +94,8 @@ for (const [dir, name] of BUILDS) {
       NODE_ENV: "production",
       CONTENT_DIRECTORY: content,
       RECIPE_BUILD_STAMP: stamp,
+      /* The address `share.spec.ts` expects in the pages. */
+      ROOT_URL: "https://recipes.example.com",
       /*
        * Inside the package (a distDir outside it breaks the CSS imports'
        * resolution), and never `out/`; moved out at once.

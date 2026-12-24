@@ -6,7 +6,7 @@ A Next.js utility that solves a gap in the static export workflow: Next.js canno
 
 1. At render time, `getStaticImageProps` receives the source image path and an output directory.
 2. It enqueues resizes at each responsive width, converting each variant to WebP with a configurable quality.
-3. Resized files are written to the local output directory (cached by modification time so they are only regenerated when the source changes).
+3. Resized files are written to the local output directory, upright and never enlarged. Each one's modification time is set from its source's, so it is made again only when the source changes or `MAKER_VERSION` (`src/resizeImage.ts`) is raised.
 4. It returns the standard Next.js `getImageProps` result with the loader pointing at the generated files — no changes needed at the call site compared to using the built-in Next.js image optimization.
 
 ## API
@@ -30,6 +30,10 @@ const { props } = await getStaticImageProps(
 ```
 
 Returns `StaticImageProps` containing `props` ready to spread onto a `<img>` element.
+
+### `getShareImage({ srcPath, localOutputDirectory, src })`
+
+From `src/shareImage`: the one picture a shared link shows (Open Graph), a JPEG of 1200×630, upright, cropped to fit and never enlarged. Written beside the photo's WebP variants and remade when the photo changes. Returns its site-relative `src`, `width` and `height`.
 
 ### `getPureStaticImageProps(imageProps)` / `pureLoader`
 
