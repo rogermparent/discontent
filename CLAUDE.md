@@ -727,7 +727,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`/search/text`, `textMatch.ts` shared with the curator's deep search); 71b,
   `recipes check-up-apply <file>` (a reviewed list of missing servings, times
   and tags; a dry run unless `--apply`) and `pageVideo`, "the page has a
-  video" beside a recipe's source; the phases proposed after it.
+  video" beside a recipe's source; 71d, "Re-read tags" on the recipe page and
+  in `/search`'s Select (`retag`'s reading, ticked by a person, one commit),
+  picks kept across searches, Select on tag pages; the phases proposed after
+  it.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

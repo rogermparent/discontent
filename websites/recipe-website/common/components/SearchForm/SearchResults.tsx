@@ -47,7 +47,7 @@ import {
   type SearchSelectCard,
 } from "./searchSelectContext";
 import type { SelectToGroup } from "./SearchSelect";
-import { groupNameFromQuery, keepShown, toggleSlug } from "./selection";
+import { groupNameFromQuery, keepExisting, toggleSlug } from "./selection";
 
 /* The bar and its dialog load when Select is first turned on (65j). */
 const SelectBar = lazy(() =>
@@ -134,7 +134,7 @@ export function SearchResultsPage({
   const [narrowOpen, setNarrowOpen] = useState(false);
   const owner = useIsOwner();
   const selectable = !!select && owner;
-  const [selection, setSelection] = useSelectionState(selectable);
+  const [selection, setSelection] = useSelectionState(selectable, query);
 
   const counts = useMemo(
     () => countFacets(model, sortedRecipes ?? []),
@@ -182,20 +182,19 @@ export function SearchResultsPage({
   });
 
   /*
-   * 65j: a changed search (a Narrow chip, new words) keeps the picks it still
-   * shows; the rest go. Only once the results are in, so a selection read
-   * from the hash isn't pruned against a corpus still loading.
+   * 71d: a changed search keeps every pick, so a set can be gathered over
+   * several; the bar says how many it doesn't show. Only a pick that is no
+   * recipe any more goes, once the corpus is in to tell.
    */
-  const ready =
-    !!sortedRecipes && !isSearching && !text.loading && status === "success";
+  const corpusReady = status === "success" && allRecipes.length > 0;
   useEffect(() => {
-    if (!selectable || !ready || !sortedRecipes) return;
-    const shown = new Set(sortedRecipes.map((recipe) => recipe.slug));
+    if (!selectable || !corpusReady) return;
+    const corpus = new Set(allRecipes.map((recipe) => recipe.slug));
     setSelection((current) => {
-      const slugs = keepShown(current.slugs, shown);
+      const slugs = keepExisting(current.slugs, corpus);
       return slugs === current.slugs ? current : { ...current, slugs };
     });
-  }, [selectable, ready, sortedRecipes, setSelection]);
+  }, [selectable, corpusReady, allRecipes, setSelection]);
 
   const selectCard = useMemo((): SearchSelectCard | undefined => {
     if (!selectable) return undefined;
@@ -468,13 +467,9 @@ export function SearchResultsPage({
               ).filter(Boolean)
             }
             results={(sortedRecipes ?? []).map((recipe) => recipe.slug)}
+            settled={!!sortedRecipes && !isSearching && !text.loading}
             names={
-              new Map(
-                (sortedRecipes ?? []).map((recipe) => [
-                  recipe.slug,
-                  recipe.name,
-                ]),
-              )
+              new Map(allRecipes.map((recipe) => [recipe.slug, recipe.name]))
             }
             defaultName={groupNameFromQuery(
               parsedQuery.text,
