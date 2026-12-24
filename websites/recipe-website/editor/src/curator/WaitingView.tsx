@@ -32,6 +32,7 @@ import {
   tickable,
   tickedByDefault,
 } from "./DecisionCard";
+import { heldKey, useLater } from "./laterStore";
 import { OneAtATime } from "./OneAtATime";
 import { runStateWords } from "./RecentRuns";
 import { queuedWords } from "./ResultCards";
@@ -284,9 +285,9 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
     }
   };
 
-  const open = (id: string) => {
-    if (wide) setPicked(id);
-    else openWalk(id);
+  const open = (item: WaitingItem) => {
+    if (wide) setPicked(item.call.id);
+    else openWalk(heldKey(item));
   };
 
   const pending = waiting?.pending ?? 0;
@@ -525,11 +526,13 @@ function LineGroup({
   picked?: string;
   isTicked: (line: WaitingLine, item: WaitingItem) => boolean;
   onTick: (id: string, value: boolean) => void;
-  onOpen: (id: string) => void;
+  onOpen: (item: WaitingItem) => void;
   onPick: (id: string) => void;
   onSkip: (item: WaitingItem) => void;
 }) {
   const groupId = useId();
+  /* 71h: what One at a time put off, now or on an earlier visit. */
+  const later = useLater();
   return (
     <section
       aria-labelledby={groupId}
@@ -600,7 +603,7 @@ function LineGroup({
                 <button
                   type="button"
                   id={`waiting-row-${id}`}
-                  onClick={() => onOpen(id)}
+                  onClick={() => onOpen(item)}
                   onFocus={() => onPick(id)}
                   aria-current={selected ? "true" : undefined}
                   className="min-h-6 self-start text-left font-display text-base font-semibold underline-offset-2 hover:underline [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -618,6 +621,7 @@ function LineGroup({
                       {chip}
                     </span>
                   )}
+                  {later.has(heldKey(item)) && <span>for later</span>}
                   {item.meets?.length ? (
                     <span>meets “{item.meets.join("”, “")}”</span>
                   ) : null}
