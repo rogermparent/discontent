@@ -53,12 +53,7 @@ const eslintConfig = defineConfig([
     // A spec's own axe scan reads colours mid-fade and fails for no reason;
     // `expectNoViolations` waits for the page to be still.
     files: ["websites/*/editor/playwright/**/*.ts"],
-    ignores: [
-      "**/playwright/support/a11y.ts",
-      // #112 has these two open; they move over once it lands.
-      "**/playwright/tests/search-select.spec.ts",
-      "**/playwright/tests/reread-tags.spec.ts",
-    ],
+    ignores: ["**/playwright/support/a11y.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
