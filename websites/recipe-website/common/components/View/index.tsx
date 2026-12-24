@@ -70,13 +70,18 @@ function safeNutritionPanel(
 
 export async function RecipeView({
   recipe,
+  tagActions,
   slug,
   ingredientActions,
-  tagActions,
   gramsBank,
   nutritionBank,
 }: {
   recipe?: Recipe;
+  /**
+   * 71d: the editor's "Re-read tags", at the end of the tags. A recipe with
+   * no tags shows none: from nothing, a re-read could only add `quick`.
+   */
+  tagActions?: ReactNode;
   slug: string;
   /**
    * 51f: the gram bank's entries (`readGramsBankEntries`), for "Show grams"
@@ -96,11 +101,6 @@ export async function RecipeView({
    * rendered inside `MultiplierProvider`. Only the editor passes them.
    */
   ingredientActions?: ReactNode;
-  /**
-   * 71d: the editor's "Re-read tags", at the end of the tags. A recipe with
-   * no tags shows none: from nothing, a re-read could only add `quick`.
-   */
-  tagActions?: ReactNode;
 }) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
