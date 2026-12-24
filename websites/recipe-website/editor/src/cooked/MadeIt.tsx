@@ -7,6 +7,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { Label } from "@discontent/component-library/components/ui/label";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
+import { useCloseOnBack } from "@discontent/component-library/lib/useCloseOnBack";
 import {
   changeCooked,
   forgetCooked,
@@ -44,8 +45,8 @@ function useFocusBack(open: boolean) {
 
 /**
  * The day and the note, for a new entry or one being changed. A save that
- * fails leaves both as typed and says why. Escape closes this form alone, not
- * the cook view it may stand in.
+ * fails leaves both as typed and says why. Escape, or Back on a phone, closes
+ * this form alone, not the cook view it may stand in.
  */
 function CookedForm({
   start,
@@ -69,6 +70,10 @@ function CookedForm({
      phone's keyboard before the reader asked for it. */
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => form.current?.focus(), []);
+  const leave = () => {
+    if (!busy) onClose();
+  };
+  useCloseOnBack(true, leave);
 
   const run = async (write: () => Promise<CookedResult>, said: string) => {
     if (busy) return;
@@ -102,7 +107,9 @@ function CookedForm({
         if (event.key !== "Escape") return;
         /* The cook view listens on the document, where React does too. */
         event.nativeEvent.stopImmediatePropagation();
-        if (!busy) onClose();
+        /* And the browser would make it a Back. */
+        event.preventDefault();
+        leave();
       }}
     >
       <div className="flex flex-col gap-1">

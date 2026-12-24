@@ -2,6 +2,7 @@ import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 import { expectNoViolations } from "../support/a11y";
+import { pressPhoneBack } from "../support/phoneBack";
 
 /*
  * 71f: "Made it" on the recipe page and at the end of the cook view. The log
@@ -89,6 +90,11 @@ test.describe("Made it (71f)", () => {
     await view.getByLabel("Note for next time (optional)").fill("Double it.");
     /* Escape leaves the form, not the cook view. */
     await page.keyboard.press("Escape");
+    await expect(view.getByTestId("made-it-form")).toHaveCount(0);
+    await expect(view).toBeVisible();
+    /* So does Back on a phone. */
+    await view.getByRole("button", { name: "Made it", exact: true }).click();
+    await pressPhoneBack(page);
     await expect(view.getByTestId("made-it-form")).toHaveCount(0);
     await expect(view).toBeVisible();
 
