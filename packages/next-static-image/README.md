@@ -31,6 +31,10 @@ const { props } = await getStaticImageProps(
 
 Returns `StaticImageProps` containing `props` ready to spread onto a `<img>` element.
 
+### `getShareImage({ srcPath, localOutputDirectory, src })`
+
+From `src/shareImage`: the one picture a shared link shows (Open Graph), a JPEG of 1200×630, upright, cropped to fit and never enlarged. Written beside the photo's WebP variants and remade when the photo changes. Returns its site-relative `src`, `width` and `height`.
+
 ### `getPureStaticImageProps(imageProps)` / `pureLoader`
 
 For cases where transformation is skipped (e.g. during development or for already-optimized images). `pureLoader` is a Next.js-compatible image loader that constructs responsive URLs without running `sharp`.

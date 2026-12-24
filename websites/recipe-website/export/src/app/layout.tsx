@@ -7,6 +7,11 @@ import {
   getSiteTheme,
   getSiteFooter,
 } from "recipe-website-common/config/site";
+import { requireUsableSiteAddress } from "recipe-website-common/config/siteAddress";
+import {
+  publicSiteDescription,
+  siteShareMetadata,
+} from "recipe-website-common/controller/data/readShareMetadata";
 import { ThemeColorSync } from "recipe-website-common/components/AppLayout/ThemeColorSync";
 import { appColors, themeColorMeta } from "../pwa/themeColor";
 import { exportDefaultMode, exportTheme } from "../pwa/exportTheme";
@@ -18,11 +23,16 @@ import { SHELL_NAME, START_URL } from "../pwa/shellInstance";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { resumePrePaintScript } from "recipe-website-common/shell/session";
 
-const { title, description } = getSiteConfig();
+const { title } = getSiteConfig();
+
+/* A localhost address stops the build here, not after it is published. */
+if (process.env.NODE_ENV === "production") requireUsableSiteAddress();
 
 export const metadata: Metadata = {
   title,
-  description,
+  description: publicSiteDescription(),
+  /* What a shared link shows, on every page that says nothing of its own. */
+  ...siteShareMetadata(),
   /* 66d: iOS's "Add to Home Screen" title; Android reads the manifest. */
   appleWebApp: { capable: true, title: appNames().shortName },
 };

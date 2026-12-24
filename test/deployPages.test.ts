@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  bakedAddress,
   checkAccount,
   checkBuild,
   createArgs,
@@ -98,6 +99,31 @@ describe("checkBuild", () => {
     expect(problems).toHaveLength(2);
     expect(problems[0]).toMatch(/^uploads\/clip\.mp4 is/);
     expect(problems[1]).toMatch(/^2 files/);
+  });
+});
+
+describe("the address in a build's pages", () => {
+  it("refuses one on this machine, naming a page", () => {
+    put("index.html");
+    put("recipe/pie.html", '"image":"http://localhost:3000/image/pie.webp"');
+    put("recipe/soup.html", "http://[::1]:3000/x http://localhost.example.com");
+    put("recipe/stew.html", "http://localhost.example.com");
+    const { problems } = checkBuild(out);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(
+      /^recipe\/(pie|soup)\.html and 1 more has an address on this machine/,
+    );
+  });
+
+  it("passes the site's own, and reads it back", () => {
+    put(
+      "index.html",
+      '<link rel="canonical" href="https://recipes.example.com/"/>',
+    );
+    expect(checkBuild(out).problems).toEqual([]);
+    expect(bakedAddress(out)).toBe("https://recipes.example.com/");
+    put("index.html", "<title>Recipes</title>");
+    expect(bakedAddress(out)).toBeUndefined();
   });
 });
 
