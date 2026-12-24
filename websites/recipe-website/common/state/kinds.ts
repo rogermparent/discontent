@@ -86,6 +86,35 @@ export const showGrams = defineState<boolean>({
   },
 });
 
+/** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
+ * so a renamed or deleted drink is found out when it is next shown. */
+export interface DrinkMenuDraft {
+  title: string;
+  also: string;
+  drinks: string[];
+}
+
+export const drinkMenu = defineState<DrinkMenuDraft>({
+  name: "drink-menu",
+  personal: true,
+  read(value) {
+    const { title, also, drinks } = (value ?? {}) as Partial<DrinkMenuDraft>;
+    return typeof title === "string" &&
+      typeof also === "string" &&
+      Array.isArray(drinks) &&
+      drinks.every((slug) => typeof slug === "string")
+      ? { title, also, drinks }
+      : undefined;
+  },
+});
+
+/** Where guests open the public site, when this device was told otherwise
+ * than Settings › Export › Site address (a mirror has no such setting). */
+export const publicAddress = defineState<string>({
+  name: "public-address",
+  read: (value) => (typeof value === "string" ? value : undefined),
+});
+
 /** A form's unsaved work (70d), as `draftKeeper.ts` writes it. */
 export interface Draft {
   /** When it was last typed in. */
