@@ -199,7 +199,7 @@ function isChanges(outcome: IntentOutcome): outcome is ChangesOutcome {
 /** 54c: the held call a change's card saves, by its id in the conversation. */
 function changeCallFor(
   review: CuratorReview | undefined,
-  change: HeldChange,
+  change: Pick<HeldChange, "call">,
 ): CuratorReviewCall | undefined {
   return review?.calls.find((call) => call.id === change.call);
 }
@@ -1675,7 +1675,7 @@ function ChangeCard({
  * `alternativeTo` is also in the batch is left for its row to decide.
  */
 export function saveAllCalls(
-  changes: readonly HeldChange[],
+  changes: readonly Pick<HeldChange, "call">[],
   review: CuratorReview | undefined,
 ): string[] {
   const pending = changes.flatMap((change) => {
@@ -1709,7 +1709,7 @@ export function saveAllCalls(
  */
 function useSaveAll(
   id: string,
-  changes: readonly HeldChange[],
+  changes: readonly Pick<HeldChange, "call">[],
   review: CuratorReview | undefined,
   cardReview: CardReview,
 ) {
@@ -2149,6 +2149,7 @@ function ReadyResult({
   held,
   model,
   live,
+  inPart = false,
 }: {
   id: string;
   outcome: ReadyOutcome;
@@ -2157,8 +2158,19 @@ function ReadyResult({
   held: Held;
   model: string;
   live: boolean;
+  /** 56b: one part of a compound ask's. */
+  inPart?: boolean;
 }) {
   const changing = outcome.recipes.filter((recipe) => !recipe.already);
+  /* 71h (65 i2-02): two or more held updates have 56a's "Save all" too.
+   * Each is still its own check and commit: one whose recipe changed since
+   * the run fails alone, and its card says so. */
+  const updates = outcome.recipes.flatMap(({ call }) =>
+    call ? [{ call }] : [],
+  );
+  const all = useSaveAll(id, updates, review, cardReview);
+  const several = updates.length >= 2 && held === "held";
+  const rowReview = several ? all.rowReview : cardReview;
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="curator-ready">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -2183,13 +2195,14 @@ function ReadyResult({
               id={id}
               recipe={recipe}
               {...(review ? { review } : {})}
-              cardReview={cardReview}
+              cardReview={rowReview}
               held={held}
               live={live}
             />
           ))}
         </ul>
       )}
+      {several && <SaveAll all={all} live={live} inPart={inPart} />}
     </div>
   );
 }
@@ -2266,6 +2279,7 @@ function OneResult({
           held={held}
           model={model}
           live={live}
+          inPart={inPart}
         />
       ) : isReplaceOutcome(outcome) ? (
         /* 56c: "replace my X plan with …": Before/After, two choices. */
