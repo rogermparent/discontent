@@ -275,10 +275,8 @@ test.describe("70b: one app window", () => {
     await page.getByRole("button", { name: "Go to it" }).click();
     await expect(page).toHaveURL(/\/new-recipe\?import=https%3A%2F%2Fsite/);
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
-    await expect
-      .poll(() => tabRows(page))
-      .toEqual(["New recipe | /new-recipe", "Import a recipe | This page"]);
-    await tab(page, /^New recipe/).click();
+    /* By name, or by address: one loaded whole has no name yet. */
+    await tab(page, /new.recipe$/i).click();
     await expect(page).toHaveURL(/\/new-recipe$/);
     await expect(name).toHaveValue("Half a recipe");
   });

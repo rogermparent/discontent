@@ -840,6 +840,11 @@ leaving the page, a tab switch, a reload, or the app closed.
   signed in at each write, not once.
 - **A rename moves the item**: an edit form also looks under the recipe's
   former slugs.
+- **A form is left after the address has changed**, so what it writes last
+  goes by the address it opened at (`useDraftMemory`).
+- Seen on the way, and left to 70e: a tab whose page was loaded whole is
+  called by its address ("/new-recipe") until the page's head changes. The
+  shell reads the title when the router moves, and that was before it began.
 
 ### To check by hand, once deployed
 
