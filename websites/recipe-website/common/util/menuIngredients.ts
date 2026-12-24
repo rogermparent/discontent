@@ -167,29 +167,40 @@ export function menuDrinkName({
 
 const sameName = (name: string) => name.toLocaleLowerCase("en");
 
-export function menuIngredients(
+/**
+ * A drink's lines as it is served, headings left out: `kept` is false for a
+ * garnish, ice, water or anything optional.
+ */
+export function menuLines(
   recipe: Pick<Recipe, "ingredients" | "instructions">,
-): string[] {
+): { text: string; kept: boolean }[] {
   /* A recipe with alternatives is served its default way. */
   const lines = recipeOnPath(recipe).ingredients ?? [];
   const texts = lines.map((line) => line.ingredient);
   const headings = lines.flatMap((line, index) =>
     line.type === "heading" ? [index] : [],
   );
-  const kept = new Map<number, boolean>();
+  const kept = new Set<number>();
   for (const { line, optional, staple } of parseIngredientList(
     texts,
     headings,
   )) {
-    kept.set(line, (kept.get(line) ?? false) || (!optional && !staple));
+    if (!optional && !staple) kept.add(line);
   }
+  return texts.flatMap((text, index) =>
+    headings.includes(index) || detectHeading(text)
+      ? []
+      : [{ text, kept: kept.has(index) }],
+  );
+}
+
+export function menuIngredients(
+  recipe: Pick<Recipe, "ingredients" | "instructions">,
+): string[] {
   const names = new Map<string, string>();
-  texts.forEach((text, index) => {
-    if (!kept.get(index) || detectHeading(text)) return;
-    const name = menuIngredientName(text);
-    if (name && !names.has(sameName(name))) {
-      names.set(sameName(name), name);
-    }
-  });
+  for (const { text, kept } of menuLines(recipe)) {
+    const name = kept ? menuIngredientName(text) : "";
+    if (name && !names.has(sameName(name))) names.set(sameName(name), name);
+  }
   return [...names.values()];
 }

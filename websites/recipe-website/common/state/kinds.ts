@@ -86,6 +86,21 @@ export const showGrams = defineState<boolean>({
   },
 });
 
+/**
+ * What of a plan's make-ahead work has been started, by plan slug
+ * (`PrepTask.key`, which carries the day it is eaten): the plan page's and the
+ * homepage's ticks are the same ones. A month outlasts any plan's run-up.
+ */
+export const planStarted = defineState<string[]>({
+  name: "plan-started",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read: (value) =>
+    Array.isArray(value) && value.every((key) => typeof key === "string")
+      ? value
+      : undefined,
+});
+
 /** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
  * so a renamed or deleted drink is found out when it is next shown. */
 export interface DrinkMenuDraft {
@@ -104,6 +119,34 @@ export const drinkMenu = defineState<DrinkMenuDraft>({
       Array.isArray(drinks) &&
       drinks.every((slug) => typeof slug === "string")
       ? { title, also, drinks }
+      : undefined;
+  },
+});
+
+/** The round being made (`/drinks/round`). */
+export interface DrinkRoundState {
+  items: { slug: string; count: number }[];
+  /** Pouring it, not still choosing. */
+  pouring: boolean;
+  /** Ticks, by what was ticked. */
+  done: string[];
+}
+
+/** 12 hours, as the cook view's ticks: last party's round is over. */
+export const drinkRound = defineState<DrinkRoundState>({
+  name: "drink-round",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    const { items, pouring, done } = (value ?? {}) as Partial<DrinkRoundState>;
+    return Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.slug === "string" && Number.isInteger(item.count),
+      ) &&
+      typeof pouring === "boolean" &&
+      Array.isArray(done)
+      ? { items, pouring, done }
       : undefined;
   },
 });

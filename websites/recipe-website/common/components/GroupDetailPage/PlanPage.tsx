@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { hasRunSheet } from "../../util/planSheet";
 import { isLeftoverRow } from "../../util/planDayItems";
+import { StartToday } from "../PlanPrep";
 import { CookList } from "./CookList";
 import { PlanDays } from "./PlanDays";
 import { PlanHead } from "./PlanHead";
@@ -15,6 +16,7 @@ import {
   usePlanShelf,
 } from "./PlanRail";
 import { usePlanMode } from "./planState";
+import { usePlanPrep } from "./planPrepState";
 import { RunSheet } from "./RunSheet";
 import type { PlanPageProps } from "./types";
 
@@ -41,6 +43,7 @@ export function PlanPage({
   editor,
   second,
   serverMode,
+  serverDay,
   shoppingPanel,
 }: PlanPageProps) {
   /* 58e1: in a plan by day, the run sheet and Cook go through the cooks
@@ -57,6 +60,7 @@ export function PlanPage({
   const [mode, setMode] = usePlanMode(serverMode, sheet);
   const shelf = usePlanShelf(data.slug, second);
   const makeAhead = useMakeAhead(data.rows);
+  const prep = usePlanPrep(data, serverDay);
   return (
     <div
       className="flex flex-col gap-6 pt-4 pb-8 sm:pt-7 sm:pb-12"
@@ -71,6 +75,7 @@ export function PlanPage({
         sheet={sheet}
         editor={editor}
       />
+      <StartToday tasks={prep.due} className="max-w-xl" />
       {mode === "plan" ? (
         <div className="flex flex-wrap items-start gap-8">
           {/* 58e1: a plan by day leads with its days, a whole line. */}
@@ -95,7 +100,12 @@ export function PlanPage({
               shoppingPanel
             )}
             <ShelfPanel slug={data.slug} makeable={shelf} />
-            <MakeAheadPanel summary={makeAhead} />
+            <MakeAheadPanel
+              slug={data.slug}
+              summary={makeAhead}
+              prep={prep}
+              canEdit={Boolean(editor)}
+            />
           </aside>
         </div>
       ) : mode === "sheet" ? (
@@ -115,6 +125,7 @@ export function PlanPage({
             editor={editor}
             shelf={shelf}
             makeAhead={makeAhead}
+            prep={prep}
           />
         </div>
       )}
