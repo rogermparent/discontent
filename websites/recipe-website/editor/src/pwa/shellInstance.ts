@@ -1,5 +1,9 @@
+import {
+  offlinePageShown,
+  tabTitle,
+} from "recipe-website-common/components/AppShell/pageTitle";
+import { appShell, defineShell } from "recipe-website-common/shell/appShell";
 import { mayHoldWork } from "./heldPages";
-import { createShell, type Shell } from "./shell/shell";
 import { SHARE_TARGET_PATH, shareDestination } from "./shareTarget";
 
 /** Names the shell's lock, channel and records. */
@@ -23,21 +27,16 @@ export function shellAddress(url: URL): string {
   return url.pathname + url.search + url.hash;
 }
 
-let shell: Shell | null = null;
+defineShell(() => ({
+  name: SHELL_NAME,
+  startUrl: START_URL,
+  skipPrefixes: ["/api/", "/uploads/", "/image/", "/_next/", "/icons/"],
+  resolve: shellAddress,
+  title: tabTitle,
+  holdsWork: () => mayHoldWork(location.pathname),
+  navigate: (url) => location.assign(url),
+  /* The worker's offline page is one copy for everyone. */
+  sessionUnknown: offlinePageShown,
+}));
 
-/** The document's one shell (70b), or null on the server. */
-export function appShell(): Shell | null {
-  if (typeof window === "undefined") return null;
-  shell ??= createShell(window, {
-    name: SHELL_NAME,
-    startUrl: START_URL,
-    skipPrefixes: ["/api/", "/uploads/", "/image/", "/_next/", "/icons/"],
-    resolve: shellAddress,
-    holdsWork: () => mayHoldWork(location.pathname),
-    navigate: (url) => location.assign(url),
-    /* The worker's offline page is one copy for everyone. */
-    sessionUnknown: () =>
-      document.querySelector('[data-testid="offline-page"]') !== null,
-  });
-  return shell;
-}
+export { appShell };

@@ -727,6 +727,29 @@ export async function updateGroup(
   } = {},
 ): Promise<GroupWriteResult> {
   const patch = parseInput(GroupPatchSchema, rawPatch);
+  await requireGroup(ctx, currentSlug);
+  /* The picture first (the network, never under the lock), then the read, the
+   * patch and the write in one lock scope, as `setItems`: a patch laid over
+   * the record as it was before the wait would put back the items, tags or
+   * links another write had just changed. */
+  const imageFile = patch.imageImportUrl
+    ? await fetchImageFilePaced(patch.imageImportUrl)
+    : undefined;
+  return withWriteLock(
+    ctx.contentDirectory,
+    `update group ${currentSlug}`,
+    () =>
+      updateGroupLocked(ctx, currentSlug, patch, imageFile, reuseFormerSlug),
+  );
+}
+
+async function updateGroupLocked(
+  ctx: CurationContext,
+  currentSlug: string,
+  patch: z.infer<typeof GroupPatchSchema>,
+  imageFile: File | undefined,
+  reuseFormerSlug: boolean | undefined,
+): Promise<GroupWriteResult> {
   const current = await requireGroup(ctx, currentSlug);
 
   const slug = keepOrProposeSlug(patch.slug, currentSlug);
@@ -769,9 +792,6 @@ export async function updateGroup(
     else delete data.tags;
   }
 
-  const imageFile = patch.imageImportUrl
-    ? await fetchImageFilePaced(patch.imageImportUrl)
-    : undefined;
   const imageWarning =
     imageFile &&
     largeImageWarning(imageFile.size, patch.imageImportUrl ?? undefined);
@@ -1028,6 +1048,19 @@ export async function removeItem(
   slug: string,
   ref: GroupItemRef,
   options: { variation?: { picks?: Record<string, string> | string } } = {},
+): Promise<GroupWriteResult> {
+  /* Read and write in one lock scope, as `setItems`: two dishes taken off at
+   * once would otherwise each put the other back. */
+  return withWriteLock(ctx.contentDirectory, `remove from group ${slug}`, () =>
+    removeItemLocked(ctx, slug, ref, options),
+  );
+}
+
+async function removeItemLocked(
+  ctx: CurationContext,
+  slug: string,
+  ref: GroupItemRef,
+  options: { variation?: { picks?: Record<string, string> | string } },
 ): Promise<GroupWriteResult> {
   const current = await requireGroup(ctx, slug);
   const wanted = options.variation?.picks;

@@ -2,16 +2,16 @@
 
 import React, {
   ReactNode,
-  Reducer,
   Suspense,
-  useEffect,
-  useReducer,
-  useRef,
+  useLayoutEffect,
+  useMemo,
+  useState,
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Fraction from "fraction.js";
 import { parseScale } from "../../../util/scale";
-import { HALF_DAY_MS, useKeptState } from "../../../context/PageKeeper";
+import { recipeScale } from "../../../state/kinds";
+import { useAppState } from "../../../state/useAppState";
 
 interface MultiplierState {
   multiplier?: Fraction;
@@ -22,27 +22,21 @@ const MultiplierContext = React.createContext<
   [MultiplierState, React.Dispatch<string>] | undefined
 >(undefined);
 
-const multiplierInputReducer: Reducer<MultiplierState, string> = (
-  state,
-  input,
-) => {
-  if (input === state.input) {
-    return state;
-  }
-  if (!input || input === "1") {
-    return { multiplier: undefined, input };
-  }
+/** Typed text as a multiplier: undefined is 1×, null no number (yet). */
+function readMultiplier(
+  input: string | undefined,
+): Fraction | undefined | null {
+  if (!input || input === "1") return undefined;
   try {
-    const multiplier = new Fraction(input);
-    return { multiplier, input };
+    return new Fraction(input);
   } catch {
-    return state;
+    return null;
   }
-};
+}
 
 /**
- * Seeds the multiplier from `?scale=` (epic 32, D4) — the link a meal-plan
- * row with a `scale` makes, and a public one anybody may share.
+ * Reads `?scale=` (epic 32, D4) — the link a meal-plan row with a `scale`
+ * makes, and a public one anybody may share.
  *
  * Client-side, after hydration: the static export has no request to read a
  * query from, so the page is built at 1× and this moves it once the browser
@@ -51,35 +45,11 @@ const multiplierInputReducer: Reducer<MultiplierState, string> = (
  * renders nothing — the recipe around it still prerenders whole (the MakePage
  * pattern, scoped down to the one hook). A value `parseScale` refuses (zero, a
  * negative, junk) is ignored, and the page stays at 1×.
- *
- * It runs when the query changes, not on every render, so whatever the reader
- * types or clicks afterwards wins — kept by the installed app (70c), it
- * wins over the link again when the page is back.
  */
-function ScaleFromSearchParams({
-  input,
-  setMultiplier,
-}: {
-  input?: string;
-  setMultiplier: React.Dispatch<string>;
-}) {
-  const scale = useSearchParams().get("scale");
-  /** The link's scale that what was kept stands in for. */
-  const replaced = useRef<string | null>(null);
-  useKeptState(
-    "scale",
-    input === undefined || input === scale?.trim() ? null : input,
-    (kept) => {
-      if (typeof kept !== "string" || !parseScale(kept)) return;
-      replaced.current = scale;
-      setMultiplier(kept);
-    },
-    { forMs: HALF_DAY_MS },
-  );
-  useEffect(() => {
-    if (scale !== null && replaced.current === scale) return;
-    if (scale !== null && parseScale(scale)) setMultiplier(scale.trim());
-  }, [scale, setMultiplier]);
+function ScaleLink({ onLink }: { onLink: (scale: string | null) => void }) {
+  const param = useSearchParams().get("scale");
+  const link = param !== null && parseScale(param) ? param.trim() : null;
+  useLayoutEffect(() => onLink(link), [link, onLink]);
   return null;
 }
 
@@ -90,26 +60,42 @@ function ScaleFromSearchParams({
  */
 const DrinkBaseContext = React.createContext<number | undefined>(undefined);
 
+/**
+ * The recipe's scale. What the reader sets is the app's stored state
+ * (`state/kinds.ts`, `recipeScale`), so it is there however the recipe is
+ * opened again; a link's own scale stands until the reader changes it.
+ */
 export function MultiplierProvider({
   children,
+  slug,
   drinkBase,
 }: {
   children: ReactNode;
+  slug: string;
   drinkBase?: number;
 }) {
-  const [multiplierState, setMultiplier] = useReducer(
-    multiplierInputReducer,
-    {},
+  const [link, setLink] = useState<string | null>(null);
+  const [kept, keep] = useAppState(recipeScale, slug);
+  const input =
+    kept && (link === null || kept.over === link)
+      ? kept.input
+      : (link ?? undefined);
+
+  const value = useMemo<[MultiplierState, React.Dispatch<string>]>(
+    () => [
+      { input, multiplier: readMultiplier(input) ?? undefined },
+      (typed) => {
+        if (readMultiplier(typed) !== null) keep({ input: typed, over: link });
+      },
+    ],
+    [input, keep, link],
   );
 
   return (
-    <MultiplierContext.Provider value={[multiplierState, setMultiplier]}>
+    <MultiplierContext.Provider value={value}>
       <DrinkBaseContext.Provider value={drinkBase}>
         <Suspense fallback={null}>
-          <ScaleFromSearchParams
-            input={multiplierState.input}
-            setMultiplier={setMultiplier}
-          />
+          <ScaleLink onLink={setLink} />
         </Suspense>
         {children}
       </DrinkBaseContext.Provider>

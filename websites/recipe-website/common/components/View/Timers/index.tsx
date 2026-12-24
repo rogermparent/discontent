@@ -43,9 +43,9 @@ import { useKeptState } from "../../../context/PageKeeper";
  *
  * `TimersProvider` sits around the whole recipe view, so a timer started on
  * the page is the same timer in the cook view, and it outlives the cook view
- * opening and closing, scrolling, and the scaler. In the editor the timers
- * are not the page's at all (70c): `KitchenTimers`, above every page, holds
- * them, so they run on wherever the reader goes, its tray in sight on each,
+ * opening and closing, scrolling, and the scaler. In both apps the timers
+ * are not the page's at all (70c, 70f): `KitchenTimers`, above every page,
+ * holds them, so they run on wherever the reader goes, its tray in sight,
  * and the installed app brings them back; `TimersProvider` then only says
  * which recipe a timer is started from. State is
  * `util/kitchenTimers` (end times, not counted intervals); the provider adds
@@ -114,7 +114,7 @@ interface TimersValue {
 }
 
 const TimersContext = createContext<TimersValue | undefined>(undefined);
-/** 70c: the timers above every page; absent (the export), a page has its own. */
+/** 70c: the timers above every page; absent, a page has its own. */
 const KitchenContext = createContext<TimersValue | undefined>(undefined);
 
 /** The page's timers, or `undefined` outside a recipe view. */
@@ -596,8 +596,8 @@ export function TimerAnnouncer() {
  * countdown, pause or resume, and cancel; a finished timer says "Done" and
  * offers to clear. `floating` pins it to the viewport's bottom corner on the
  * page, above the phone's tab bar, so it stays in sight while the reader
- * scrolls; `inline` is the cook view's, at the top of its screen. In the
- * editor the floating one is `KitchenTimers`', over every page, and a
+ * scrolls; `inline` is the cook view's, at the top of its screen. In both
+ * apps the floating one is `KitchenTimers`', over every page, and a
  * recipe's own is not drawn. A timer from another recipe names it.
  */
 export function TimerTray(props: {

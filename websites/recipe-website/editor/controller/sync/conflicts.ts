@@ -16,6 +16,8 @@ import {
 export interface SideView {
   /** ISO: the side's last commit that touched the file, if found. */
   at?: string;
+  /** This side deleted the file, so keeping this side deletes it. */
+  deleted?: boolean;
   changes: { field: string; label: string; words: string }[];
 }
 
@@ -81,8 +83,13 @@ export async function readConflictChoices(
         lastTouched(git, "MERGE_HEAD", path),
       ]);
       const plan = planConflict(base, ours, theirs);
-      const side = (changes: typeof plan.ours, at?: string): SideView => ({
+      const side = (
+        text: string | undefined,
+        changes: typeof plan.ours,
+        at?: string,
+      ): SideView => ({
         at,
+        ...(text === undefined ? { deleted: true } : {}),
         changes: changes.map((change) => ({
           field: change.field,
           label: fieldLabel(change.field),
@@ -94,8 +101,8 @@ export async function readConflictChoices(
         label,
         name: nameIn(ours) ?? nameIn(theirs),
         mergeable: plan.mergeable,
-        ours: side(plan.ours, oursAt),
-        theirs: side(plan.theirs, theirsAt),
+        ours: side(ours, plan.ours, oursAt),
+        theirs: side(theirs, plan.theirs, theirsAt),
         clashes: plan.clashes.map((clash) => ({
           field: clash.field,
           label: fieldLabel(clash.field),

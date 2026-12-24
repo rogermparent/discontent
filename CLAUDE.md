@@ -709,7 +709,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
     grams and nutrition);
   - then one window (70b), resume (70c), drafts in a store other views
     read (70d), tabs (70e), the export site (70f), views and layouts with
-    presets and a view bus (70g) and kiosk mode (70h).
+    presets and a view bus (70g) and kiosk mode (70h);
+  - since 70f both apps share one shell: `common/shell/` (framework-free) and
+    `common/components/AppShell/`, which each app sets up in its
+    `src/pwa/shellInstance.ts` and imports through its `src/pwa/shell.ts`.
 
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
@@ -732,6 +735,12 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/app-state.md` — the app's stored state
+  (`common/state/`): what a person has set or half done, by what it is about
+  (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
+  it counts, what sign-out clears, and what is still to move there (picks,
+  settings). Add a kind there rather than another `localStorage` key; a new
+  form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.

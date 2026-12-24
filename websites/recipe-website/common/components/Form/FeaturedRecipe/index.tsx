@@ -15,7 +15,23 @@ import {
 import { RecipeSelectInput } from "recipe-website-common/components/Form/inputs/RecipeSelect";
 import { GroupSelectInput } from "recipe-website-common/components/Form/inputs/GroupSelect";
 import { FeaturedRecipe } from "recipe-website-common/controller/types";
+import type { FormFields } from "@discontent/cms/forms/readFormFields";
+import { fieldDate, fieldText } from "../useFieldsDraft";
 import { useCurrentTimezone } from "@discontent/cms/hooks/useCurrentTimezone";
+
+/** The fields as a draft or a refused save left them (70d). */
+export function featureFromFields(
+  fields: FormFields,
+): Partial<FeaturedRecipe> & { slug?: string } {
+  return {
+    recipe: fieldText(fields, "recipe"),
+    group: fieldText(fields, "group"),
+    term: fieldText(fields, "term"),
+    note: fieldText(fields, "note"),
+    date: fieldDate(fields, "date"),
+    slug: fieldText(fields, "slug"),
+  };
+}
 
 /** What a feature can point at (22g/24c). Exactly one, decided by the toggle. */
 type FeatureTarget = "recipe" | "group" | "term";
@@ -39,7 +55,8 @@ export default function FeaturedRecipeFields({
    * for the same reason: it needs no migration of what is already on disk.
    */
   const [target, setTarget] = useState<FeatureTarget>(
-    term ? "term" : group ? "group" : "recipe",
+    /* A draft may have its side chosen and nothing named yet. */
+    term !== undefined ? "term" : group !== undefined ? "group" : "recipe",
   );
   /*
    * A new feature's slug is a ULID the action makes (epic 34, D9) — random,
