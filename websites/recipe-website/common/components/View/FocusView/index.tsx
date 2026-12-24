@@ -784,8 +784,9 @@ export function FocusViewButton({
       </Button>
       {open && (
         /* Focus starts on Close, stays in the view and goes back to where it
-           was. Out of the row's flow, as the view itself is. */
-        <FocusScope loop trapped className="fixed outline-none">
+           was. Out of the row's flow, and `absolute`: `fixed` would hold the
+           view's own z-index in, under the page's bars. */
+        <FocusScope loop trapped className="absolute outline-none">
           <FocusOverlay
             {...props}
             label={label}
