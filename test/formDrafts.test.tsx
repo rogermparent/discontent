@@ -403,9 +403,9 @@ describe("a new recipe", () => {
 
   it("keeps a link typed in Start from", async () => {
     await open("/new-recipe");
-    type("importMode", "https://site.example/dal");
+    type("import", "https://site.example/dal");
     await open("/new-recipe");
-    expect(field("importMode")).toHaveValue("https://site.example/dal");
+    expect(field("import")).toHaveValue("https://site.example/dal");
   });
 });
 
