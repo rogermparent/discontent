@@ -1,5 +1,6 @@
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { resolveWithin } from "@discontent/cms/fs/resolveWithin";
+import { uploadHeaders } from "@discontent/cms/fs/uploadHeaders";
 import { projectContentConfig } from "@discontent/projects-collection/controller/projectContentConfig";
 import { ReadStream } from "fs";
 import { open } from "fs/promises";
@@ -49,7 +50,7 @@ export async function GET(
     const stream = ReadStream.toWeb(
       handle.createReadStream(),
     ) as ReadableStream;
-    return new NextResponse(stream);
+    return new NextResponse(stream, { headers: uploadHeaders(filename) });
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();
