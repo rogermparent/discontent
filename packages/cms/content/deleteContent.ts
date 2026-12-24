@@ -70,21 +70,19 @@ async function deleteContentLocked<TData, TIndexValue, TKey extends Key>(
 
   /*
    * 0. Read the item while it still exists, so the dependent pass can tell
-   *    which borrowed values are leaving. Gated, so a content type nothing
-   *    borrows from pays no extra read.
+   *    which borrowed values are leaving, and the index entry it is filed
+   *    under goes with it (the caller's `indexKey` is an older one when
+   *    something moved the item's date since the caller read it).
    */
-  let previousData: TData | undefined;
-  if (borrowedFieldsOf(config as ContentTypeConfig).length > 0) {
-    try {
-      previousData = await readContentFromFilesystem<TData>(
-        config as ContentTypeConfig<TData>,
-        slug,
-        contentDirectory,
-      );
-    } catch {
-      previousData = undefined;
-    }
-  }
+  const stored = await readContentFromFilesystem<TData>(
+    config as ContentTypeConfig<TData>,
+    slug,
+    contentDirectory,
+  ).catch(() => undefined);
+  const previousData =
+    borrowedFieldsOf(config as ContentTypeConfig).length > 0
+      ? stored
+      : undefined;
 
   // 1. Delete from filesystem (including uploads)
   const deletedPaths = await deleteContentFromFilesystem(
@@ -99,6 +97,7 @@ async function deleteContentLocked<TData, TIndexValue, TKey extends Key>(
     contentDirectory,
   );
   await removeFromIndex(db, indexKey);
+  if (stored) await removeFromIndex(db, config.buildIndexKey(slug, stored));
 
   // 3. Update pagination indexes. No `entry`, which is how phase 1 says
   //    "remove this item".

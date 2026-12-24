@@ -8,9 +8,9 @@ import {
   type ReactNode,
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { PageKeeperContext } from "recipe-website-common/context/PageKeeper";
-import { KitchenTimers } from "recipe-website-common/components/View/Timers";
-import { appShell } from "./shellInstance";
+import { PageKeeperContext } from "../../context/PageKeeper";
+import { KitchenTimers } from "../View/Timers";
+import { appShell } from "../../shell/appShell";
 
 const subscribe = (listener: () => void) =>
   appShell()?.subscribe(listener) ?? (() => undefined);

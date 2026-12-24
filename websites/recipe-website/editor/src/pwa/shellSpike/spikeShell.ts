@@ -14,13 +14,16 @@
  * - `scroll=browser` leaves scroll to the browser and Next (the baseline).
  */
 
-import { navigationApi } from "../shell/navigationApi";
+import { navigationApi } from "recipe-website-common/shell/navigationApi";
 import {
   installLinkCapture,
   isAppWindow,
   type OpenIntent,
-} from "../shell/capture";
-import { claimInstance, type InstanceRole } from "../shell/instance";
+} from "recipe-website-common/shell/capture";
+import {
+  claimInstance,
+  type InstanceRole,
+} from "recipe-website-common/shell/instance";
 import {
   applyEntryChange,
   emptyStack,

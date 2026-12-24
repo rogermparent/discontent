@@ -45,8 +45,8 @@ import {
   type ShownPath,
 } from "../../../util/alternatives";
 import {
+  appCookStore,
   readCookProgress,
-  keptCookStore,
   sessionStore,
   writeCookProgress,
   type CookLayout,
@@ -305,11 +305,8 @@ function FocusOverlay({
   );
   /* Ticks are kept per path, so a switch never reads one option's ticks
      as another's; without alternatives the key is the one it always was. */
-  const keeper = usePageKeeper();
-  const store = useMemo(
-    () => (keeper ? keptCookStore(keeper.window) : sessionStore()),
-    [keeper],
-  );
+  const inApp = usePageKeeper() !== null;
+  const store = useMemo(() => (inApp ? appCookStore : sessionStore()), [inApp]);
   const readSaved = (): CookProgress =>
     readCookProgress(
       store,

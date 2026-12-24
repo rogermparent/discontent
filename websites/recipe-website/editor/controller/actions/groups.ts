@@ -193,6 +193,18 @@ const groupEditorConfig: EditorContentConfig<
     return [currentDate, currentSlug];
   },
 
+  /* What was typed, for a save refused over a newer version: the form's
+   * inputs start over after any answer, so it mounts again with these. */
+  extractFormData: ({ name, kind, description, date, slug, tags, items }) => ({
+    name,
+    kind,
+    description,
+    date: date || undefined,
+    slug,
+    tags,
+    items,
+  }),
+
   /* Slug refs: a tag no term has yet gets its record in the same commit. */
   alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
 };

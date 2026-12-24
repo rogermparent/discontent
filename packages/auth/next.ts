@@ -285,11 +285,47 @@ export function createNextAuthHelpers({
     return getAuth().storage.revokeUserSession(owner.user.id, sessionId);
   }
 
+  /**
+   * End every other sign-in of the owner on this editor (71h): what a
+   * changed password does, since whoever knew the old one may be on one of
+   * them. This browser stays signed in. Answers how many ended.
+   */
+  async function signOutOtherSessions(): Promise<number> {
+    const owner = await auth();
+    if (!owner) return 0;
+    const { storage } = getAuth();
+    let ended = 0;
+    for (const { id } of await storage.listUserSessions(owner.user.id)) {
+      if (id === owner.session.id) continue;
+      if (await storage.revokeUserSession(owner.user.id, id)) ended += 1;
+    }
+    return ended;
+  }
+
+  /**
+   * Asked before the owner's current password is checked again (71h): a try
+   * counts with the account's sign-in tries (De5), so a browser left signed
+   * in is no way round that limit. The words to answer with when there have
+   * been too many, else `null`.
+   */
+  async function currentPasswordRefusal(email: string): Promise<string | null> {
+    const wait = await checkSignInLimits(getAuth(), email);
+    return wait === null ? null : tooManyAttempts(wait);
+  }
+
+  /** The current password was right: the account's count starts again. */
+  async function currentPasswordAccepted(email: string): Promise<void> {
+    await clearAccountLimit(getAuth(), email);
+  }
+
   return {
     auth,
     redirectToLogin,
     listOwnSessions,
     signOutSession,
+    signOutOtherSessions,
+    currentPasswordRefusal,
+    currentPasswordAccepted,
     signInWithPassword,
     startSignIn,
     signOut,

@@ -117,20 +117,44 @@ were renamed away from, so an old URL can still find them
   with `slugConflict` plus `formerSlugOf`, and their overwrite actions (or a
   `reuseFormerSlug=1` form field) confirm it.
 
+## Saves over a newer version
+
+A form saves its whole item, so one left open while the item changed
+elsewhere would write the old values back. The check that stops it:
+
+- `contentVersion(data)` (`content/contentVersion.ts`) names what a stored
+  item says: a hash of its JSON, whatever the key order. The edit page hands
+  it to the form, which posts it back as `BASE_VERSION_FIELD`.
+- `updateContent({ expectVersion })` compares it with the stored item inside
+  the write's lock, before anything is written, and throws
+  `ContentChangedError` (with the stored item) or `ContentGoneError`. A form
+  opened before a rename is matched through the item's former slugs.
+- The generic form actions answer those as `state.changed` (`slug`, `version`,
+  `record`) or `state.gone`, with `state.formData` to fill the form again. A
+  form that posts no version is saved unchecked, as before.
+- A caller that patches an item (reads it, changes a part, writes it back)
+  reads it inside `withWriteLock`, so nothing lands between the two.
+
+The recipe site's forms then compare three versions, the one opened, the one
+typed and the one stored: `common/util/threeWayMerge.ts` takes what one side
+changed, joins what both changed where it can and asks about the rest, and
+`ChangedSinceOpened` shows it. The merge only fills the form; the person still
+presses Save, now over the newer version.
+
 ## Sub-modules
 
 ### `content/`
 
 Core CRUD operations and indexing.
 
-| Export                      | Description                                                                                                                       |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `createContent(options)`    | Creates a new content item on the filesystem and writes its index entry. Throws `SlugConflictError` if the slug is already taken. |
-| `updateContent(options)`    | Updates an existing content item. Handles slug renames, index key changes, and optional upload processing.                        |
-| `deleteContent(options)`    | Deletes a content item from the filesystem and removes its index entry.                                                           |
-| `readContentFile(options)`  | Reads and returns the data file for a single content item by slug.                                                                |
-| `readContentIndex(options)` | Reads paginated entries from the LMDB index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.       |
-| `rebuildIndex(options)`     | Scans all data files and rebuilds the LMDB index from scratch.                                                                    |
+| Export                      | Description                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createContent(options)`    | Creates a new content item on the filesystem and writes its index entry. Throws `SlugConflictError` if the slug is already taken.                                   |
+| `updateContent(options)`    | Updates an existing content item. Handles slug renames, index key changes, and optional upload processing. `expectVersion` refuses to write over any other version. |
+| `deleteContent(options)`    | Deletes a content item from the filesystem and removes its index entry.                                                                                             |
+| `readContentFile(options)`  | Reads and returns the data file for a single content item by slug.                                                                                                  |
+| `readContentIndex(options)` | Reads paginated entries from the LMDB index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                         |
+| `rebuildIndex(options)`     | Scans all data files and rebuilds the LMDB index from scratch.                                                                                                      |
 
 All mutation functions accept an optional `author` and `commitMessage` to record a git commit after the change.
 

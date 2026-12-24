@@ -57,6 +57,7 @@ const PAGES = {
     "/export",
     "/settings",
     "/settings/account",
+    "/settings/account/password",
     "/settings/conversions",
     "/settings/maintenance",
     "/settings/my-days",
