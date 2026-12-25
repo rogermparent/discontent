@@ -13,14 +13,16 @@
  * is one place to change it. A dish to make again, or to change, was made: a
  * row not ticked off is logged by the save, on the day it was eaten.
  *
- * A save is one write-lock scope and one commit. A recipe's rename rewrites
- * the answers in its own commit (`repointLookBacks`); a plan's is followed
- * through its former slugs, and the next save moves the file.
+ * A save is one write-lock scope and one commit, merged into what was saved
+ * since its form was opened (`saveLookBack`). A recipe's rename rewrites the
+ * answers in its own commit (`repointLookBacks`), and a plan's moves them
+ * (`followPlanRename`).
  */
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
+import type { RenameContext } from "@discontent/cms/content/types";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
 import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
@@ -44,7 +46,9 @@ import { rowDays } from "recipe-website-common/util/planCalendar";
 import {
   LOOK_BACK_AMOUNTS,
   LOOK_BACK_ANSWERS,
+  lookBackOf,
   lookBackRows,
+  planLastDay,
   type LookBackDish,
   type PlanLookBack,
 } from "recipe-website-common/util/planLookBack";
@@ -59,6 +63,7 @@ import {
   cookedFile,
   cookedRecipe,
   readCookedLog,
+  repointCookedPlan,
   repointRow,
   serializeCooked,
   type CookedFileChange,
@@ -82,6 +87,13 @@ const StoredSchema = z.object({
   dishes: z.array(DishSchema),
 });
 
+/** What the form was opened on, a dish at a time. */
+const WasSchema = z.strictObject({
+  answer: z.enum(LOOK_BACK_ANSWERS).optional(),
+  amount: z.enum(LOOK_BACK_AMOUNTS).optional(),
+  note: CookedNoteSchema.optional(),
+});
+
 export const LookBackSchema = z.strictObject({
   plan: z.string().min(1),
   /** The day it is answered, by the cook's calendar. */
@@ -89,7 +101,10 @@ export const LookBackSchema = z.strictObject({
   dishes: z
     .array(
       DishSchema.omit({ recipe: true })
-        .extend({ note: CookedNoteSchema.optional() })
+        .extend({
+          note: CookedNoteSchema.optional(),
+          was: WasSchema.optional(),
+        })
         .strict(),
     )
     .min(1, "Answer for at least one dish."),
@@ -166,13 +181,40 @@ async function holidayRuleOf(
   return planHoliday(tags, tree)?.rule;
 }
 
-/** The note already in the log, then the one typed now; one said twice, once. */
+/** The note already in the log, then the one typed now; one that already
+ * holds the other, once. */
 function bothNotes(said = "", typed = ""): string {
-  if (!said || !typed || said === typed) return said || typed;
+  if (!said || !typed) return said || typed;
+  if (`\n${said}\n`.includes(`\n${typed}\n`)) return said;
+  if (`\n${typed}\n`.includes(`\n${said}\n`)) return typed;
   return `${said}\n${typed}`;
 }
 
-/** Save a plan's answers. */
+/** The note a save leaves: as typed where the form was opened on the one in
+ * the log, else the log's, with what was typed since under it. */
+function mergedNote(
+  said: string | undefined,
+  typed: string | undefined,
+  seen: string | undefined,
+): string {
+  if (typed === undefined || typed === (seen ?? "")) return said ?? "";
+  return (said ?? "") === (seen ?? "") ? typed : bothNotes(said, typed);
+}
+
+type Answer = Pick<LookBackDish, "answer" | "amount">;
+
+/** An amount is a change's alone. */
+const answerOf = ({ answer, amount }: Answer): Answer => ({
+  answer,
+  ...(answer === "change" && amount ? { amount } : {}),
+});
+
+/**
+ * Save a plan's answers. The form may be days old: a tab left open, a draft,
+ * another phone. So it says what it was opened on (`was`), and what has been
+ * saved since stands wherever the form didn't change it: a dish's answer, a
+ * dish it says nothing of, a note.
+ */
 export async function saveLookBack(
   ctx: CurationContext,
   raw: unknown,
@@ -193,30 +235,42 @@ export async function saveLookBack(
     const items = group.items ?? [];
     const rule = await holidayRuleOf(ctx, group.tags);
     const rows = new Map(lookBackRows(items).map((each) => [each.row, each]));
-    const days = rowDays(
-      { date: group.date, ...(rule ? { rule } : {}) },
-      items,
-    );
+    const when = { date: group.date, ...(rule ? { rule } : {}) };
+    const days = rowDays(when, items);
     const plans = [plan, ...(group.formerSlugs ?? [])];
     const log = await readCookedLog(ctx);
     const lastTick = log.find((entry) => plans.includes(entry.plan ?? ""));
 
+    const stored = lookBackOf(
+      await readLookBacks(ctx),
+      { slug: plan, formerSlugs: group.formerSlugs },
+      planLastDay(when, items),
+    );
+
     const changes: CookedFileChange[] = [];
     const taken = new Set<string>();
-    const dishes: LookBackDish[] = [];
-    for (const { row, answer, amount, note } of given) {
+    const answers = new Map(stored?.dishes.map((dish) => [dish.row, dish]));
+    for (const { row, note, was, ...sent } of given) {
       const asked = rows.get(row);
       if (!asked) {
         throw new ValidationError("The plan changed. Reload to see it.");
       }
       const { recipe, index } = asked;
-      dishes.push({
-        row,
-        recipe,
-        answer,
-        ...(answer === "change" && amount ? { amount } : {}),
-      });
-      if (answer === "skip") continue;
+      const kept = answers.get(row);
+      const { answer, amount } = answerOf(sent);
+      /* A note typed now is of a dish that was made, whatever is saved. */
+      const noted = note !== undefined && note !== (was?.note ?? "");
+      const untouched =
+        was?.answer === answer &&
+        (answer !== "change" || was.amount === amount);
+      const dish: LookBackDish =
+        untouched &&
+        kept?.recipe === recipe &&
+        !(noted && kept.answer === "skip")
+          ? kept
+          : { row, recipe, answer, ...(amount ? { amount } : {}) };
+      answers.set(row, dish);
+      if (dish.answer === "skip") continue;
 
       const day = days[index] ?? lastTick?.date ?? at;
       const date = day > at ? at : day;
@@ -233,7 +287,7 @@ export async function saveLookBack(
           (entry) =>
             entry.date === date &&
             !entry.plan &&
-            bothNotes(entry.note, note).length <= COOKED_NOTE_MAX,
+            mergedNote(entry.note, note, was?.note).length <= COOKED_NOTE_MAX,
         );
       const { note: said, ...entry }: CookedEntry = loose ?? {
         id: ulid().toLowerCase(),
@@ -242,9 +296,12 @@ export async function saveLookBack(
         date,
       };
       taken.add(entry.id);
-      /* The form shows a ticked row's note, so what it says is the note, an
-       * emptied one included. It never showed the other's: both are kept. */
-      const words = ticked ? note : bothNotes(said, note);
+      const words = mergedNote(said, note, was?.note);
+      if (words.length > COOKED_NOTE_MAX) {
+        throw new ValidationError(
+          `${entry.name} has a newer note, and the two are too long to keep as one. Shorten yours.`,
+        );
+      }
       const before = loose ? serializeCooked(loose) : null;
       /* An answer is the cook saying it was made, no longer only a tick. */
       const after = serializeCooked({
@@ -258,7 +315,12 @@ export async function saveLookBack(
       }
     }
 
-    const lookBack: PlanLookBack = { plan, at, dishes };
+    const place = (row: string) => rows.get(row)?.index ?? items.length;
+    const lookBack: PlanLookBack = {
+      plan,
+      at: stored && stored.at > at ? stored.at : at,
+      dishes: [...answers.values()].sort((a, b) => place(a.row) - place(b.row)),
+    };
     for (const name of plans) {
       const file = lookBackFile(name);
       const before = await readText(ctx.contentDirectory, file);
@@ -339,4 +401,30 @@ export async function repointLookBacks(
     );
   }
   return written;
+}
+
+/**
+ * A plan rename's follow-through: its answers and its ticks go by the new
+ * name, so a plan made later at the old one starts with neither. Inside the
+ * rename's own write (`onRename`), so it neither locks nor commits.
+ */
+export async function followPlanRename({
+  contentDirectory,
+  previousSlug,
+  slug,
+  warn,
+}: RenameContext): Promise<string[]> {
+  const written = await repointCookedPlan(
+    contentDirectory,
+    previousSlug,
+    slug,
+    warn,
+  );
+  const from = lookBackFile(previousSlug);
+  const answers = await readText(contentDirectory, from);
+  if (answers === null) return written;
+  const to = lookBackFile(slug);
+  await writeFileAtomic(path.join(contentDirectory, to), answers);
+  await rm(path.join(contentDirectory, from));
+  return [...written, to, from];
 }

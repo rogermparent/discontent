@@ -61,7 +61,7 @@ import {
   UnknownRecipeError,
   ValidationError,
 } from "./errors";
-import { forgetLookBack } from "./lookBack";
+import { followPlanRename, forgetLookBack } from "./lookBack";
 import { unfeatureTarget } from "./featured";
 import { withoutDanglingFrom } from "recipe-website-common/util/planDayItems";
 import {
@@ -827,6 +827,7 @@ async function updateGroupLocked(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Update group: ${slug}`,
+    onRename: followPlanRename,
     ...(seat.alongside ? { alongside: seat.alongside } : {}),
     ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),
