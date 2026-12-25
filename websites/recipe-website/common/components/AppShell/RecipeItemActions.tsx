@@ -14,7 +14,7 @@ import { cookingNow } from "../../state/kinds";
 import { parseBookmarks } from "../../util/bookmarkRefresh";
 import { COOK_VIEW_PARAM } from "../../util/cookViewParam";
 import { cookHref, dishPage, dishQuery } from "../CookingNow/cookingNow";
-import { recipesCorpusQuery } from "../SearchForm/SearchContext";
+import { recipesCorpusQuery } from "../SearchForm/searchCorpus";
 import {
   useRegisterItemActions,
   type ItemAction,
