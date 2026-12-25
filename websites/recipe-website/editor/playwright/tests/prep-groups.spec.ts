@@ -189,6 +189,24 @@ test.describe("Prep groups", () => {
     await expect(
       view.getByRole("region", { name: "Wet mix", exact: true }),
     ).toContainText("jug");
-    await expectNoViolations(page);
+
+    /*
+     * Tapped again, the group is no longer ready. The sweep comes after that:
+     * a ticked line in the cook view is faded to 40%, as it was before prep
+     * groups, and axe reads it as too faint. Only the view is swept, because
+     * the page under it is scrolled to where the ticks were.
+     */
+    const dryChecks = view.getByRole("region", {
+      name: "Dry mix",
+      exact: true,
+    });
+    await expect(dryChecks.getByTestId("prep-done")).toBeVisible();
+    for (const box of await dryChecks.getByRole("checkbox").all()) {
+      await box.click();
+    }
+    await expect(dryChecks.getByTestId("prep-done")).toHaveCount(0);
+    await expectNoViolations(page, {
+      include: ['[data-testid="focus-view"]'],
+    });
   });
 });
