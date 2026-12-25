@@ -1,8 +1,8 @@
-import type { Key } from "lmdb";
+import type { IndexOp, Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { withWriteLock } from "../git/writeLock";
-import { getContentDatabase, removeFromIndex, writeToIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import {
   getUploadInfo,
   processUploadChanges,
@@ -248,25 +248,27 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   const refs = await resolveReferences({ config, data, resolver });
   const newIndexKey = config.buildIndexKey(slug, data);
   const indexValue = config.buildIndexValue(data, refs);
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
   /*
    * The entries this item leaves: the one the caller read it under, and the
    * one the stored item is filed under, which is another when something moved
    * its date in between. (Stringified to compare: keys are arrays.)
+   * They leave in the batch that writes the new one, so no reader finds the
+   * item twice, or not at all.
    */
+  const moves: IndexOp[] = [];
   for (const oldKey of [
     currentIndexKey,
     ...(stored ? [config.buildIndexKey(currentSlug, stored)] : []),
   ]) {
     if (JSON.stringify(newIndexKey) !== JSON.stringify(oldKey)) {
-      await removeFromIndex(db, oldKey);
+      moves.push({ remove: oldKey });
     }
   }
 
-  await writeToIndex(db, newIndexKey, indexValue);
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    ...moves,
+    { put: newIndexKey, value: indexValue },
+  ]);
 
   // 4b. A reused former slug comes off the item that held it.
   const released = releaseFrom

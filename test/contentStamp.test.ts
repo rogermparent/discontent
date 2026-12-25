@@ -78,20 +78,20 @@ describe("the content stamp (67r)", () => {
   });
 
   it("reads an empty content directory without creating an index", async () => {
-    const empty = stamp();
+    const empty = await stamp();
     expect(empty).toMatch(
       /^recipes:[0-9a-f]{12},featured-recipes:[0-9a-f]{12},pages:[0-9a-f]{12},groups:[0-9a-f]{12},tag-terms:[0-9a-f]{12}$/,
     );
-    expect(stamp()).toBe(empty);
+    expect(await stamp()).toBe(empty);
     /* F30: a reader never materialises an environment. */
     expect(
       formatContentStamps(
-        readContentStamps(recipeContentTypes, contentDirectory),
+        await readContentStamps(recipeContentTypes, contentDirectory),
       ),
     ).toBe(empty);
     /* The browser reads the header form back. */
     expect(parseContentStamps(empty)).toEqual(
-      currentContentStamps(contentDirectory),
+      await currentContentStamps(contentDirectory),
     );
     expect(await pathExists(join(contentDirectory, "recipes/index"))).toBe(
       false,
@@ -99,36 +99,36 @@ describe("the content stamp (67r)", () => {
   });
 
   it("moves on a create, an update, a rename and a delete — and not on a read", async () => {
-    const seen = new Set<string>([stamp()]);
-    const moved = (label: string) => {
-      const now = stamp();
+    const seen = new Set<string>([await stamp()]);
+    const moved = async (label: string) => {
+      const now = await stamp();
       expect(seen.has(now), `${label} moved the stamp`).toBe(false);
       seen.add(now);
       return now;
     };
 
     await createRecipe(ctx, { name: "Monkey Bread", tags: ["bread"] });
-    const created = moved("create");
+    const created = await moved("create");
     /* Reads leave it alone. */
     await getRecipe(ctx, "monkey-bread");
     await listRecipes(ctx);
-    expect(stamp()).toBe(created);
+    expect(await stamp()).toBe(created);
 
     await updateRecipe(ctx, "monkey-bread", { description: "Pull apart." });
-    moved("update");
+    await moved("update");
 
     await updateRecipe(ctx, "monkey-bread", { slug: "pull-apart-bread" });
-    moved("rename");
+    await moved("rename");
 
     await deleteRecipe(ctx, "pull-apart-bread");
-    moved("delete");
+    await moved("delete");
   });
 
   it("moves on a group write, a term write and a reindex", async () => {
     await createRecipe(ctx, { name: "Pain de Mie" });
-    const seen = new Set<string>([stamp()]);
-    const moved = (label: string) => {
-      const now = stamp();
+    const seen = new Set<string>([await stamp()]);
+    const moved = async (label: string) => {
+      const now = await stamp();
       expect(seen.has(now), `${label} moved the stamp`).toBe(false);
       seen.add(now);
     };
@@ -138,33 +138,33 @@ describe("the content stamp (67r)", () => {
       kind: "meal-plan",
       items: ["pain-de-mie"],
     });
-    moved("group create");
+    await moved("group create");
 
     await groups.updateGroup(ctx, "weekend-bakes", { name: "Weekend Loaves" });
-    moved("group update");
+    await moved("group update");
 
     await createTerm(ctx, { label: "Breads" });
-    moved("term create");
+    await moved("term create");
 
     await reindex(ctx);
-    moved("reindex");
+    await moved("reindex");
   });
 
   it("moves only the written type's stamp: a group write leaves recipes alone", async () => {
     await createRecipe(ctx, { name: "Pain de Mie" });
-    const before = currentContentStamps(contentDirectory);
+    const before = await currentContentStamps(contentDirectory);
     await groups.createGroup(ctx, {
       name: "Weekend Bakes",
       kind: "meal-plan",
       items: ["pain-de-mie"],
     });
-    const after = currentContentStamps(contentDirectory);
+    const after = await currentContentStamps(contentDirectory);
     expect(after.groups).not.toBe(before.groups);
     expect(after.recipes).toBe(before.recipes);
     expect(after["tag-terms"]).toBe(before["tag-terms"]);
 
     await createTerm(ctx, { label: "Breads" });
-    const termed = currentContentStamps(contentDirectory);
+    const termed = await currentContentStamps(contentDirectory);
     expect(termed["tag-terms"]).not.toBe(after["tag-terms"]);
     expect(termed.recipes).toBe(after.recipes);
   });
@@ -178,7 +178,7 @@ describe("the content stamp (67r)", () => {
       const data = join(contentDirectory, "recipes/index/data.mdb");
       await chmod(data, 0o000);
       try {
-        expect(() => stamp()).toThrow();
+        await expect(stamp()).rejects.toThrow();
       } finally {
         await chmod(data, 0o644);
       }
@@ -187,7 +187,7 @@ describe("the content stamp (67r)", () => {
 
   it("moves when another process writes the same index (the CLI, a sync)", async () => {
     await createRecipe(ctx, { name: "Small Loaf" });
-    const before = stamp();
+    const before = await stamp();
     /* A child process stands in for the CLI or MCP server writing beside a
      * running editor: LMDB's meta page is shared, so no reopen is needed. */
     const lmdb = createRequire(
@@ -199,6 +199,6 @@ describe("the content stamp (67r)", () => {
        const db = open({ path: ${JSON.stringify(join(contentDirectory, "recipes/index"))} });
        db.put(["67r", "stand-in"], { name: "x" }).then(() => db.close());`,
     ]);
-    expect(stamp()).not.toBe(before);
+    expect(await stamp()).not.toBe(before);
   });
 });

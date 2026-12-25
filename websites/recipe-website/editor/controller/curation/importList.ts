@@ -44,8 +44,7 @@
  * request to the site, so it is not paced; it does make the call longer
  * (~4–45 s an item on qwen3:8b).
  */
-import { getIndexDirectory } from "@discontent/cms/content/database";
-import { environmentExists } from "@discontent/cms/lmdb/environmentCache";
+import { contentSpace, indexesOf } from "@discontent/cms/store/indexes";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { hostnameLabel } from "recipe-website-common/util/hostnameLabel";
 import { isYouTubeHost } from "recipe-website-common/util/videoUrl";
@@ -208,10 +207,8 @@ export const MISSING_INDEX_WARNING =
  * which looks like "you have none"). 51b's plans stop on it rather than
  * propose what you may already have.
  */
-export function recipeIndexExists(ctx: CurationContext): boolean {
-  return environmentExists(
-    getIndexDirectory(recipeContentConfig, ctx.contentDirectory),
-  );
+export function recipeIndexExists(ctx: CurationContext): Promise<boolean> {
+  return indexesOf(ctx.contentDirectory).has(contentSpace(recipeContentConfig));
 }
 
 /**
@@ -220,9 +217,8 @@ export function recipeIndexExists(ctx: CurationContext): boolean {
  *
  * The recipe index carries each recipe's source *host* (27d) but not its URL,
  * so only the recipes from the hosts in question are read whole. An unbuilt
- * index reads as empty (F30) — `readContentIndex` checks
- * `environmentExists` and answers nothing — which is indistinguishable from
- * "none of these are here" unless it is said (epic 34's 34e: a scratch clone
+ * index reads as empty (F30), which is indistinguishable from "none of these
+ * are here" unless it is said (epic 34's 34e: a scratch clone
  * without a reindex marked nothing `existing`).
  */
 export async function existingBySource(
@@ -230,7 +226,7 @@ export async function existingBySource(
   urls: string[],
 ): Promise<{ found: Map<string, string>; warnings: string[] }> {
   const found = new Map<string, string>();
-  if (!recipeIndexExists(ctx)) {
+  if (!(await recipeIndexExists(ctx))) {
     return { found, warnings: [MISSING_INDEX_WARNING] };
   }
   /* Every YouTube host is one (46b): a `youtu.be` link finds the recipe

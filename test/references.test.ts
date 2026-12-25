@@ -14,7 +14,7 @@ import { mkdtemp, outputJson, pathExists, readJson, rm } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Key } from "lmdb";
+import type { Key } from "@discontent/cms/store/types";
 
 import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
