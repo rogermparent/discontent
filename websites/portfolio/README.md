@@ -140,9 +140,12 @@ does not:
    first successful Build recreated it.
 
 3. **Bakes the owner's settings** — theme, posture, title, description, statement,
-   contact links — into the build's environment. The export app has no settings
-   store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT` and the
-   `NEXT_PUBLIC_SITE_*` vars at build time.
+   contact links, site address — into the build's environment. The export app
+   has no settings store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT`,
+   `ROOT_URL` and the `NEXT_PUBLIC_SITE_*` vars at build time.
+
+**Settings → Export → Deploy** publishes the last finished build to Cloudflare
+Pages, live. It needs setting up once: [docs/deploy.md](docs/deploy.md).
 
 ## Theming
 

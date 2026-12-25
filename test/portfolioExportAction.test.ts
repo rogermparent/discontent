@@ -3,23 +3,30 @@
 // The portfolio editor's Export page Build (`exportAction.ts`): a server
 // action is a public POST, so it checks the session before the symlinks and
 // the full reindex, as the recipe editor's does (`exportAction.test.ts`).
+// Deploy leaves that check to `runCommand`, which every command goes through.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth, redirectToLogin } from "./stub_auth.js";
 
 const mocks = vi.hoisted(() => ({
   rebuildIndex: vi.fn(async () => {}),
+  ensureDir: vi.fn(async () => {}),
   ensureSymlink: vi.fn(async () => {}),
   remove: vi.fn(async (_path: string) => {}),
+  readSettings: vi.fn(async () => ({
+    siteAddress: "https://folio.example.com",
+    intro: "Hello, I'm [me](/about).",
+  })),
   runCommand: vi.fn(async () => "started"),
 }));
 
 vi.mock("fs-extra", () => ({
+  ensureDir: mocks.ensureDir,
   ensureSymlink: mocks.ensureSymlink,
   remove: mocks.remove,
 }));
-vi.mock("../websites/portfolio/editor/src/settings", () => ({
-  readSettings: async () => ({}),
+vi.mock("../websites/portfolio/editor/src/settings/index", () => ({
+  readSettings: mocks.readSettings,
 }));
 vi.mock("@discontent/cms/content/rebuildIndex", () => ({
   rebuildIndex: mocks.rebuildIndex,
@@ -39,7 +46,7 @@ vi.mock("@discontent/pages-collection/controller/pageContentConfig", () => ({
   pageContentConfig: {},
 }));
 
-const { buildExport } =
+const { buildExport, deployExport } =
   await import("../websites/portfolio/editor/src/app/(editor)/(settings)/export/exportAction");
 
 beforeEach(() => {
@@ -73,5 +80,26 @@ describe("the portfolio's buildExport", () => {
     expect(mocks.remove.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.runCommand.mock.invocationCallOrder[0],
     );
+  });
+
+  it("makes the linked folders first, and builds with the settings", async () => {
+    auth.mockResolvedValue({ user: { email: "a@example.com" } });
+    expect(await buildExport()).toBe("started");
+    const made = mocks.ensureDir.mock.calls.map(([folder]) => folder);
+    const linked = mocks.ensureSymlink.mock.calls.map(([folder]) => folder);
+    expect(made).toHaveLength(2);
+    expect(linked).toEqual(made);
+    expect(mocks.runCommand).toHaveBeenCalledWith("build", {
+      ROOT_URL: "https://folio.example.com",
+      SITE_INTRO: "Hello, I'm [me](/about).",
+    });
+  });
+});
+
+describe("the portfolio's deployExport", () => {
+  it("runs the deploy script and nothing its caller names", async () => {
+    const send = deployExport as (...args: unknown[]) => Promise<unknown>;
+    expect(await send("rm", { PATH: "/tmp" })).toBe("started");
+    expect(mocks.runCommand).toHaveBeenCalledWith("deploy");
   });
 });
