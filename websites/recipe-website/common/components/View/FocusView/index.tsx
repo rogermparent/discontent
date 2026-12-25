@@ -499,7 +499,7 @@ function FocusOverlay({
       aria-label={`${label}: ${name}`}
       data-testid="focus-view"
       data-layout={layout}
-      className="fixed inset-0 z-50 overflow-y-auto bg-background text-foreground print:hidden"
+      className="fixed inset-0 top-[var(--title-bar-height,0px)] z-50 overflow-y-auto bg-background text-foreground print:hidden"
     >
       <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-4 px-4 pt-6">
         <div className="flex flex-row items-start justify-between gap-4">

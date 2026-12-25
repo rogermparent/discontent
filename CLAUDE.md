@@ -763,6 +763,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/overnight.md` — the installed editor's kept
   copies brought up to date with the app closed: what it refreshes, where the
   browser allows it, and that it never sends anything.
+- `websites/recipe-website/docs/title-bar.md` — the installed app's tabs in the
+  window's title bar, on a computer: who turns it on, `--title-bar-height`, and
+  what covers the whole window starting under it.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

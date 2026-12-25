@@ -173,7 +173,8 @@ function Strip({ shell }: { shell: ShellSnapshot }) {
  * 70e: the installed app's tabs, under the masthead from `sm` up (D7 gives
  * the phone a sheet instead). The element is always there and shown by
  * `shell.css` in the app's own window only, so its room is kept from the
- * first paint; the tabs come with the shell.
+ * first paint; the tabs come with the shell. Where the browser has given the
+ * app its title bar, that is where it is (`docs/title-bar.md`).
  */
 export function TabStrip() {
   const shell = useShell();
