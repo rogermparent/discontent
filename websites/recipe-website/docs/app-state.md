@@ -47,6 +47,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `cooking-now`    | –           | 12 hours   | yes      | new: the dishes on the go in the cook view (`docs/cooking-now.md`)     |
 | `plan-started`   | plan        | 31 days    | yes      | new: what of a plan's make-ahead work is started, on the plan and Home |
 | `dinner-clock`   | plan~meal   | 31 days    | yes      | new: "Eat at": the time, each dish's own, and the steps started        |
+| `look-back`      | plan        | 31 days    | yes      | new: "How did it go?" answers not saved yet, or "Not now"              |
 | `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again                  |
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                       |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`)        |

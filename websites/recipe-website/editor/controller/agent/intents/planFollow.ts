@@ -72,6 +72,7 @@ import {
   niceDiets,
   pageNotes,
   planKindWishes,
+  recentLast,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
   unweighedNiceWords,
@@ -83,6 +84,7 @@ import { planItemKeys } from "./planDiff";
 import { newPlanName, rowsNow } from "./planReplace";
 import type { IntentRun } from "./runner";
 import { readAllRecipeRows } from "../../curation/recipes";
+import { markRecent, readRecentDishes } from "../../curation/recentDishes";
 import { rawObject } from "./lists";
 
 import {
@@ -499,8 +501,10 @@ function cellCandidates(
       )
       .sort(
         (a, b) =>
+          recentLast(a, b) ||
           (askSeed(`${seed}${a.slug}`) % 1000) -
-            (askSeed(`${seed}${b.slug}`) % 1000) || (a.slug < b.slug ? -1 : 1),
+            (askSeed(`${seed}${b.slug}`) % 1000) ||
+          (a.slug < b.slug ? -1 : 1),
       )
       .slice(0, PLAN_DAYS_JUDGE_MAX);
     out.push(...list.map((dish) => dish.slug));
@@ -760,16 +764,29 @@ export async function runPlanFollowUp(
 
   /* The pool: the kept meals' dishes whatever their tags. */
   const rows = await readAllRecipeRows(run.ctx);
-  const pool3 = await daysPool(run, {
-    components: basis.components.map((each) => ({
-      slug: each.slug,
-      names: each.names,
-    })),
-    found: [],
-    keep: [...new Set(pins.flatMap(pinSlugs))],
-    rows,
-    desserts: basis.desserts,
-  });
+  const [pool3, lately] = await Promise.all([
+    daysPool(run, {
+      components: basis.components.map((each) => ({
+        slug: each.slug,
+        names: each.names,
+      })),
+      found: [],
+      keep: [...new Set(pins.flatMap(pinSlugs))],
+      rows,
+      desserts: basis.desserts,
+    }),
+    /* 72a: what was had lately — not this plan's own dishes. */
+    readRecentDishes(run.ctx, {
+      start: basis.start,
+      days: shape.days,
+      leaveOut: follow.saved ? [follow.saved.slug] : [],
+    }),
+  ]);
+  const candidates = markRecent(
+    pool3.pool,
+    lately.recent,
+    new Map(rows.map((row) => [row.slug, row.name])),
+  );
   const seed = askSeed(`${basis.ask}\n${run.prompt}`);
 
   /* A new must diet judges the kept dishes: one it rules out is planned
@@ -794,7 +811,7 @@ export async function runPlanFollowUp(
   }
   const pool = await dietPool(
     run,
-    pool3.pool,
+    candidates,
     dietWishes(active, shape),
     seed,
     new Set([
@@ -951,6 +968,7 @@ export async function runPlanFollowUp(
     assumed: [
       ...heads,
       ...pool3.warnings,
+      ...lately.warnings,
       ...unweighedNiceWords(wishes),
       ...(plan.kindNotes ?? []),
       ...pageNotes(plan, pool),

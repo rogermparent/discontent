@@ -1,8 +1,9 @@
 # Made it — the cooked log (71f)
 
-Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. The
-planner does not read it yet: that is a later phase, because it touches the
-curator.
+Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. Since
+72a a plan's ticks are in it, and the planner reads it. Since 72b a finished
+plan asks how it went, and since 72c the log has a page of its own, with
+photos.
 
 ## What it does
 
@@ -15,6 +16,105 @@ curator.
   at the end of "All steps".
 - **Offline:** a kept copy of a page shows the log as it was; the button is
   off with a reason, as every other write there is. Nothing is queued.
+
+## On a meal plan (72a)
+
+- **A tick is an entry.** Signed in, ticking a recipe made on a plan (Cook
+  mode, or the run sheet) logs it for today, with the plan and the row
+  (`plan`, `row` in the file). So the ticks are the same on every device. A
+  dish logged the same day from its own page and ticked off is one entry.
+- **Unticking** takes out the entry the tick made (`ticked` in the file). One
+  you logged from the recipe's page, changed or left a note on stays in the
+  log and only leaves the plan. It is about the dish on the row now: one the
+  row held before a swap keeps its entry. "Start over" clears the plan's ticks
+  and keeps the whole log.
+- **Still in the browser only:** a sub-plan's own row, leftovers (eaten, not
+  cooked), a guest's ticks, the export's, and "dough mixed". A tick the editor
+  can't take (offline, busy) stays in the browser and the page says so. Ticks
+  made before 72a stay where they are and aren't logged.
+- **"Next time: …"** shows under each dish with a note, in Plan and Cook.
+
+- **A deleted plan** lets go of its entries, which stay in the log, so a new
+  plan at its address opens with nothing ticked. A known limit: give another
+  plan a renamed plan's old address, and ticks made before the rename show
+  there instead.
+
+## How did it go? (72b)
+
+- **The questions** are on the plan's own page from the day after it was eaten,
+  for 30 days, signed in: each dish **Again**, **Change** (too much, too
+  little) or **Skip**, with a note. A holiday's plan has them open; any other
+  plan offers them. "Not now" puts them off on that device, and **More › How
+  did it go?** opens them at any time. The homepage asks too, for two weeks
+  after a holiday with a plan.
+- **When a plan is over:** its last day (whole days, day labels, the date set
+  on it), else its holiday's, else the last day a dish was ticked off it.
+- **The notes go in this log**, as the dish's "Next time: …", so the recipe's
+  page and the next plan show them. A dish to make again or to change was
+  made: a row not ticked off is logged by the save, on the day it was eaten,
+  and the form says how many. One you logged that day from the recipe's page
+  is that cooking: its note is kept, with the new one under it. A ticked dish answered so is your own entry
+  from then on: unticking it later keeps it in the log.
+- **The answers** are `<content>/cooked/plans/<plan>.json`:
+  `{ "at": "YYYY-MM-DD", "dishes": [{ "row", "recipe", "answer", "amount"? }] }`,
+  one file a plan and one commit a save, notes included. A recipe's rename
+  rewrites them; a plan's is followed through its former slugs. A plan moved
+  to another year is asked about again. A deleted plan's answers go with it;
+  the notes stay in the log.
+- **Never public.** A plan's rows and description are on the public site, so
+  no answer or note is written on the plan.
+- **The next plan** is `/group/new?from=<plan>&year=<year>`: the same rows with
+  their labels, notes, picks and scales, less the dishes skipped (and their
+  leftovers), too much at half the scale and too little at one and a half. It
+  takes the holiday's day in that year. Nothing is saved until the form is.
+  The homepage offers it beside "Start a 2027 plan" when the holiday has no
+  plan that year, with what changes once the last one was looked back on.
+- Answers not saved yet are kept in the browser (`look-back`, `app-state.md`).
+
+## The kitchen diary (72c)
+
+- **`/made`**, signed in only: the log a month at a time, newest first. How
+  much was cooked, the month's own photos (six), then each dish with its day,
+  how many times it had been made by then, and its note. Older and newer
+  months are a press away. It opens from search (⌘K) and "Everything
+  you've made" under a recipe's log.
+- **A photo** goes with an entry wherever one is written or edited: the recipe
+  page, the end of the cook view, and the pencil in the diary. A press opens
+  it whole. A dish without one shows the recipe's own picture.
+- **What is kept:** two WebP files in `<content>/cooked/photos/`, at most
+  1600 px and a 320 px square, turned upright and encoded again, so the place
+  and phone written in a photo are gone. The entry names it: `"photo":
+"<ulid>.webp"`. A new photo is a new name. The files are written and deleted
+  in the entry's commit; git's history keeps a deleted one, as it does a note.
+- **Never public.** `/made/photo/<name>` answers only the signed-in cook, and
+  a guest gets a 404. The photos never go through the site's image transforms:
+  `transformed-images/` is on the public site. The public site's own suite
+  (`playwright/export/private.spec.ts`) builds it from content that has a
+  diary and reads every file for it.
+- Unticking a dish off a plan keeps an entry with a photo, as one with a note.
+- An editor from before this reads an entry with a photo but drops the photo
+  if it rewrites that entry: update both machines together.
+
+## The planner (72a)
+
+A dish cooked in the three weeks before a plan, or on a saved meal plan in
+that time or on the days being planned, is left out while others fit
+(`curation/recentDishes.ts`). It is a cost (`RECENT_COST`, `planDays.ts`), not
+a ban: a day's must target, "fish twice", a dish you name and a meal a
+follow-up keeps all win, and the answer says what was left out and what is
+back. It fades with age, and planned counts for less than cooked. Another
+recipe of the same dish counts too. Breakfasts, snacks and a holiday's menu
+repeat freely.
+
+The same ask asked again is another week: the seed takes the run's id. The
+"no model" picker and a plan of a few dinners read the same list. The log goes
+into the run's answer only, never into the saved plan.
+
+Measured on a copy of 1,093 recipes, five weeks running, twice: "5 dinners
+for 2" repeated 4 of 30 mains within three weeks without it and none with it;
+seven dinners with "fish twice" 12 of 48, then none; lunches and dinners at
+2,000 kcal and 120 g protein 25 of 63, then 11 of 64, where the protein must
+keeps bringing the same dishes back. No plan came back short.
 
 ## Where it is kept
 
@@ -38,16 +138,24 @@ curator.
 ## Code
 
 - `editor/controller/curation/cooked.ts`: reads and writes. `readCookedLog` is
-  the whole log, newest first: what the planner would read.
+  the whole log, newest first. `tickCooked` and `untickCooked` are a plan's.
 - `editor/controller/actions/cooked.ts`: the page's server actions.
 - `editor/src/cooked/MadeIt.tsx`: the button, form and list, handed to
   `RecipeView` as `cookedLog` and `afterCooking`. The export passes neither.
 - `common/util/cookedEntry.ts`: the entry's type and words.
+- `editor/controller/curation/lookBack.ts` reads and writes a plan's answers;
+  `common/util/planLookBack.ts` says when to ask and works out the next plan;
+  `editor/src/lookBack/LookBack.tsx` is the form, handed to the plan page as
+  `lookBack`.
+- `editor/controller/curation/cookedPhoto.ts` makes a photo's files;
+  `editor/src/cooked/KitchenDiary.tsx` is the diary, `CookedForm.tsx` the form
+  every page shares.
+- `usePlanTicks` (`GroupDetailPage/planState.ts`): the plan page's ticks. The
+  plan page is the export's too, so it knows only the shapes in
+  `common/util/planCooked.ts`, and the export hands it none.
 
 ## Not done
 
-- The planner skipping what was just eaten.
-- A page of everything cooked, and marking a dish made from a meal plan.
 - The CLI, the HTTP API and the MCP tools: no seat reads or writes the log.
 - Logging while offline.
 
@@ -58,3 +166,12 @@ curator.
 - m02 the newest note stays up until a newer one replaces it, however many
   times the dish was made since.
 - m03 the button is in the cook view only after the last step.
+- m04 a tick off a plan is logged for the day it is ticked, not the plan's day.
+- m05 three weeks away, planned or cooked.
+- m06 "Start over" keeps the log.
+- m07 "Too much" starts the next plan at half, "Too little" at one and a half.
+- m08 answering Again or Change logs a dish that was never ticked off.
+- m09 a week's plan offers the questions; only a holiday's opens them.
+- m10 the diary shows one month at a time.
+- m11 a dish with no photo of yours shows the recipe's picture in the list, and
+  only yours are in the squares on top.

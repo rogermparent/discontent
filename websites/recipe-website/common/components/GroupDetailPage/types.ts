@@ -5,6 +5,7 @@ import type { ShoppingListSummary } from "../../util/shoppingLists";
 import type { SecondList } from "../MakePage/InventoryPanel";
 import type { PlanPageData } from "../../util/planPage";
 import type { PlanDocket } from "../../util/planSheet";
+import type { CookedBefore, LoggedTick } from "../../util/planCooked";
 import type { PlanMode } from "./planState";
 
 /** A write's answer, as the page's server actions give it. */
@@ -22,6 +23,22 @@ export interface PlanShoppingSummary {
   docket?: PlanDocket;
   /** 50d: the list these lines are on — the plan's own, else the main list. */
   list?: { id: string; name: string; main?: true };
+}
+
+/**
+ * The cook's own log on a plan (72a): a recipe row ticked made is an entry in
+ * it, so the ticks are the same on every device and the planner knows what
+ * was eaten. The signed-in editor's only; a guest's and the export's ticks
+ * stay in their browser.
+ */
+export interface PlanCooked {
+  /** Each recipe on the plan made before: when, and the note for next time. */
+  before: Record<string, CookedBefore>;
+  /** The rows ticked in the log, by plan: this one and its sub-plans. */
+  ticks: Record<string, LoggedTick[]>;
+  tick: (tick: LoggedTick, date: string) => Promise<PlanWriteResult>;
+  /** Without a tick: every one of the plan ("Start over"). */
+  untick: (tick?: LoggedTick) => Promise<PlanWriteResult>;
 }
 
 /**
@@ -65,6 +82,10 @@ export interface PlanEditor {
   makeShoppingList?: () => Promise<
     { ok: true; list: string } | { error: string }
   >;
+  /** 72a: the cooked log. Absent when it could not be read. */
+  cooked?: PlanCooked;
+  /** 72b: "How did it go?" in the More menu: its address, once it can be asked. */
+  lookBackHref?: string;
 }
 
 /** The page's server-rendered pieces, handed to the client page. */
@@ -73,6 +94,8 @@ export interface PlanSlots {
   description?: ReactNode;
   /** The plan's own picture, rendered. */
   media?: ReactNode;
+  /** 72b: "How did it go?", the signed-in editor's only. */
+  lookBack?: ReactNode;
   /** "Appears in": the plans this one is part of. */
   appearsIn?: ReactNode;
   /** Each recipe's picture by slug, rendered on the server (both apps). */

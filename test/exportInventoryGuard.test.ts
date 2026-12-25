@@ -127,7 +127,7 @@ describe("the export never carries the saved inventory (U6)", () => {
   /* 71f: "Made it" and its notes are the cook's own. */
   it("reaches nothing that reads the cooked log", () => {
     const readers = files.filter((file) =>
-      /readCooked|COOKED_DIRECTORY|util\/cookedEntry|curation\/cooked/.test(
+      /readCooked|COOKED_DIRECTORY|util\/cookedEntry|curation\/cooked|readLookBacks|LOOK_BACK_DIRECTORY|curation\/lookBack|cookedPhoto|cooked\/photos/.test(
         code(file),
       ),
     );
@@ -136,6 +136,25 @@ describe("the export never carries the saved inventory (U6)", () => {
     const page = "export/src/app/(recipes)/recipe/[slug]/page.tsx";
     expect(files.map(rel)).toContain(page);
     expect(code(join(site, page))).not.toMatch(/cookedLog|afterCooking/);
+    /* 72a: the plan page takes it only with the editor's writes. */
+    const plan = "export/src/app/(recipes)/group/[slug]/page.tsx";
+    expect(files.map(rel)).toContain(plan);
+    expect(code(join(site, plan))).not.toMatch(/editor=|cooked|lookBack/i);
+    /* 72b: so do the homepage's "How did it go?" and next year's plan. */
+    const home = "export/src/app/(recipes)/page.tsx";
+    expect(files.map(rel)).toContain(home);
+    expect(code(join(site, home))).not.toMatch(/editor|lookBacks/);
+  });
+
+  /* 72c: the diary's page and photos are the editor's; `private.spec.ts`
+   * reads the built site for them. */
+  it("has no kitchen diary", () => {
+    expect(existsSync(join(exportSrc, "app/(recipes)/made"))).toBe(false);
+    /* A photo is never a site image: those are on the public site. */
+    const photo = code(join(editor, "controller/curation/cookedPhoto.ts"));
+    expect(photo).not.toMatch(/transformed-images|next-static-image|uploads/);
+    const page = code(join(editor, "src/cooked/CookedPhoto.tsx"));
+    expect(page).not.toMatch(/StaticImage|RecipeImage|\/image\//);
   });
 
   it("does not depend on the editor package", () => {

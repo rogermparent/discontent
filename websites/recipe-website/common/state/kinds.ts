@@ -4,6 +4,7 @@
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
 import type { PartyPlan } from "../util/partyAmounts";
+import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -106,6 +107,29 @@ export const planStarted = defineState<string[]>({
     Array.isArray(value) && value.every((key) => typeof key === "string")
       ? value
       : undefined,
+});
+
+/** "How did it go?" on a finished plan (`planLookBack.ts`), not saved yet. */
+export interface LookBackDraft {
+  /** "Not now": this device stops asking about it. */
+  later?: true;
+  /** By row (`tickKeys`). */
+  answers?: Record<string, DishAnswer>;
+}
+
+/** By plan slug, for as long as a plan's page asks. */
+export const lookBackDraft = defineState<LookBackDraft>({
+  name: "look-back",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { later, answers } = value as Partial<LookBackDraft>;
+    return {
+      ...(later === true ? { later } : {}),
+      ...(typeof answers === "object" && answers !== null ? { answers } : {}),
+    };
+  },
 });
 
 /** A meal on the clock ("Eat at", `dinnerClock.ts`). */

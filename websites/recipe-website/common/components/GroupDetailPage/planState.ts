@@ -1,8 +1,24 @@
 "use client";
 
-import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { madeStorageKey, parseTicks } from "../../util/planPage";
+import {
+  useCallback,
+  useMemo,
+  useOptimistic,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
+import { dayKey, localDay } from "../../util/holidays";
+import type { LoggedTick } from "../../util/planCooked";
+import { isLeftoverRow } from "../../util/planDayItems";
+import {
+  madeStorageKey,
+  parseTicks,
+  tickKeys,
+  type PlanRowView,
+} from "../../util/planPage";
 import { mixedStorageKey } from "../../util/planSheet";
+import type { PlanCooked } from "./types";
 
 /*
  * The plan page's per-browser state (43p1, D5), each a per-viewer
@@ -201,12 +217,161 @@ export function useMixedTicks(slug: string) {
   return useTicks(mixedStorageKey(slug));
 }
 
-/** Another plan's made count, read-only (a sub-plan row's "2 of 6 made"). */
-export function useMadeCount(slug: string): number {
+const NOTHING_LOGGED: LoggedTick[] = [];
+
+const UNREACHABLE = "Couldn't reach the editor.";
+
+/** What a tick that was not simply saved says. */
+export interface TickNotice {
+  text: string;
+  /** Something did not work. */
+  failed: boolean;
+}
+
+/**
+ * The plan's made ticks (72a). For the signed-in cook a recipe row's tick is
+ * an entry in the cooked log, so it shows on every device and the planner
+ * reads it; a tick the log could not take stays in this browser and says so.
+ * A sub-plan's row, leftovers (eaten, not cooked), a guest's and the
+ * export's stay in the browser, as they were.
+ *
+ * A log entry is this row's only while the row still holds the recipe that
+ * was cooked: a cook row keeps its key when its dish is swapped.
+ */
+export function usePlanTicks(
+  slug: string,
+  rows: readonly PlanRowView[],
+  cooked?: PlanCooked,
+): {
+  made: ReadonlySet<string>;
+  toggle: (key: string) => void;
+  clear: () => void;
+  notice?: TickNotice;
+} {
+  const local = useMadeTicks(slug);
+  const recipes = useMemo(() => {
+    const items = rows.map((row) => row.item);
+    const keys = tickKeys(items);
+    return new Map(
+      rows.flatMap((row, index) =>
+        row.recipe && !isLeftoverRow(row.item, items)
+          ? [[keys[index], row.recipe.slug] as const]
+          : [],
+      ),
+    );
+  }, [rows]);
+  const stored = cooked?.ticks[slug] ?? NOTHING_LOGGED;
+  const logged = useMemo(
+    () =>
+      new Set(
+        stored
+          .filter(({ row, recipe }) => recipes.get(row) === recipe)
+          .map(({ row }) => row),
+      ),
+    [stored, recipes],
+  );
+  const [shown, show] = useOptimistic(
+    logged as ReadonlySet<string>,
+    (now, { row, on }: { row?: string; on: boolean }) => {
+      if (row === undefined) return new Set<string>();
+      const next = new Set(now);
+      if (on) next.add(row);
+      else next.delete(row);
+      return next;
+    },
+  );
+  const [, startTransition] = useTransition();
+  const [notice, setNotice] = useState<TickNotice>();
+  const made = useMemo(
+    () => new Set([...shown, ...local.made]),
+    [shown, local.made],
+  );
+
+  const write = (
+    change: { row?: string; on: boolean },
+    run: () => ReturnType<PlanCooked["tick"]>,
+    settled: (error?: string) => TickNotice | undefined,
+  ) => {
+    setNotice(undefined);
+    startTransition(async () => {
+      show(change);
+      const answer = await run().catch(() => ({ error: UNREACHABLE }));
+      setNotice(settled("error" in answer ? answer.error : undefined));
+    });
+  };
+
+  const toggle = (key: string) => {
+    const recipe = recipes.get(key);
+    if (!cooked || recipe === undefined) {
+      local.toggle(key);
+      return;
+    }
+    if (shown.has(key)) {
+      if (local.made.has(key)) local.toggle(key);
+      write(
+        { row: key, on: false },
+        () => cooked.untick({ recipe, row: key }),
+        (error) =>
+          error
+            ? { text: `${error} It is still ticked.`, failed: true }
+            : undefined,
+      );
+      return;
+    }
+    if (local.made.has(key)) {
+      setNotice(undefined);
+      local.toggle(key);
+      return;
+    }
+    write(
+      { row: key, on: true },
+      () => cooked.tick({ recipe, row: key }, dayKey(localDay(new Date()))),
+      (error) => {
+        if (!error) return undefined;
+        local.toggle(key);
+        return {
+          text: `${error} The tick is on this device only, not in your Made it log.`,
+          failed: true,
+        };
+      },
+    );
+  };
+
+  const clear = () => {
+    local.clear();
+    setNotice(undefined);
+    if (!cooked || shown.size === 0) return;
+    write(
+      { on: false },
+      () => cooked.untick(),
+      (error) =>
+        error
+          ? { text: `${error} The ticks are as they were.`, failed: true }
+          : {
+              text: "Starting over. What you made is still in your Made it log.",
+              failed: false,
+            },
+    );
+  };
+
+  return { made, toggle, clear, ...(notice ? { notice } : {}) };
+}
+
+/**
+ * Another plan's made count, read-only (a sub-plan row's "2 of 6 made"):
+ * this browser's ticks and, signed in, the log's (72a).
+ */
+export function useMadeCount(
+  slug: string,
+  logged: readonly LoggedTick[] = NOTHING_LOGGED,
+): number {
   const raw = useSyncExternalStore(
     subscribe,
     () => read(madeStorageKey(slug)),
     () => null,
   );
-  return raw === null ? 0 : parseTicks(raw).length;
+  return new Set([
+    ...(raw === null ? NO_TICKS : parseTicks(raw)),
+    ...logged.map(({ row }) => row),
+  ]).size;
 }

@@ -55,6 +55,8 @@ export interface GroupDetailPageProps {
   serverDay?: string;
   /** 66d2: the export's Shopping list panel (`PlanSlots.shoppingPanel`). */
   shoppingPanel?: ReactNode;
+  /** 72b: the editor's "How did it go?" (`PlanSlots.lookBack`). */
+  lookBack?: ReactNode;
 }
 
 /**
@@ -77,6 +79,7 @@ export default async function GroupDetailPage({
   mode,
   serverDay,
   shoppingPanel,
+  lookBack,
 }: GroupDetailPageProps) {
   const data = await readPlanPage(group, slug, items);
   const images: Record<string, ReactNode> = {};
@@ -118,6 +121,7 @@ export default async function GroupDetailPage({
           editor={editor}
           second={second}
           shoppingPanel={shoppingPanel}
+          lookBack={lookBack}
           serverDay={serverDay}
           serverMode={
             mode === "cook" || mode === "plan" || mode === "sheet"

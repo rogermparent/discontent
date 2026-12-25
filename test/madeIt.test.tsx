@@ -82,10 +82,11 @@ describe("the recipe page", () => {
     fireEvent.change(note(), { target: { value: "Longer rest" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved")).toBeVisible();
-    expect(actions.logCooked).toHaveBeenCalledExactlyOnceWith("pie", {
-      date: localDay(),
-      note: "Longer rest",
-    });
+    expect(actions.logCooked).toHaveBeenCalledExactlyOnceWith(
+      "pie",
+      { date: localDay(), note: "Longer rest" },
+      undefined,
+    );
     /* The focus moves back in an effect, a moment after the word is shown. */
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Made it" })).toHaveFocus(),
@@ -114,10 +115,12 @@ describe("the recipe page", () => {
     fireEvent.change(note(), { target: { value: "No salt" } });
     fireEvent.click(within(row).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(actions.changeCooked).toHaveBeenCalledWith("pie", "a", {
-        date: "2026-11-01",
-        note: "No salt",
-      }),
+      expect(actions.changeCooked).toHaveBeenCalledWith(
+        "pie",
+        "a",
+        { date: "2026-11-01", note: "No salt" },
+        undefined,
+      ),
     );
     fireEvent.click(await within(row).findByText("Edit"));
     fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
