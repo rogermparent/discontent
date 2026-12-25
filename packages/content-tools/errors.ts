@@ -1,8 +1,9 @@
 /**
- * How the command line and the MCP server say that something didn't work.
+ * How a site's command line and MCP server say that something didn't work.
  *
  * One vocabulary for both: `{error: {code, message, …}}`. A message never
- * carries what a resume holds, only its slug and the names of fields.
+ * carries what an item holds, only its slug and the names of fields: what a
+ * tool answers leaves this machine.
  */
 import {
   ContentChangedError,
@@ -14,11 +15,11 @@ import { MergeInProgressError } from "@discontent/cms/git/commit";
 import { RepositoryBusyError } from "@discontent/cms/git/writeLock";
 import { ZodError } from "zod";
 
-export type ResumeErrorCode =
+export type ToolErrorCode =
   /** Input the schema refuses; `issues` names each field. */
   | "validation"
   | "not_found"
-  /** Another resume is already at that slug. */
+  /** Another item is already at that slug. */
   | "slug_conflict"
   /** It was edited since the version the caller read. Read it again. */
   | "changed"
@@ -31,34 +32,34 @@ export type ResumeErrorCode =
   | "usage"
   | "internal";
 
-export interface ResumeErrorObject {
+export interface ToolErrorObject {
   error: {
-    code: ResumeErrorCode;
+    code: ToolErrorCode;
     message: string;
     slug?: string;
     issues?: { path: string; message: string }[];
   };
 }
 
-export class ResumeError extends Error {
+export class ToolError extends Error {
   constructor(
-    readonly code: ResumeErrorCode,
+    readonly code: ToolErrorCode,
     message: string,
-    readonly details: Omit<ResumeErrorObject["error"], "code" | "message"> = {},
+    readonly details: Omit<ToolErrorObject["error"], "code" | "message"> = {},
   ) {
     super(message);
-    this.name = "ResumeError";
+    this.name = "ToolError";
   }
 }
 
-export function toErrorObject(error: unknown): ResumeErrorObject {
+export function toErrorObject(error: unknown): ToolErrorObject {
   const answer = (
-    code: ResumeErrorCode,
+    code: ToolErrorCode,
     message: string,
-    details: ResumeError["details"] = {},
+    details: ToolError["details"] = {},
   ) => ({ error: { code, message, ...details } });
 
-  if (error instanceof ResumeError) {
+  if (error instanceof ToolError) {
     return answer(error.code, error.message, error.details);
   }
   if (error instanceof ZodError) {
@@ -76,18 +77,18 @@ export function toErrorObject(error: unknown): ResumeErrorObject {
   if (error instanceof SlugConflictError) {
     return answer(
       "slug_conflict",
-      `Nothing was saved: another resume is already at "${error.slug}".`,
+      `Nothing was saved: something is already at "${error.slug}".`,
       { slug: error.slug },
     );
   }
   if (error instanceof ContentChangedError) {
-    /* Never `error.current`: it is the whole resume, contact details included. */
+    /* Never `error.current`: it is the whole item, withheld fields included. */
     return answer("changed", `${error.message} Read it again first.`, {
       slug: error.slug,
     });
   }
   if (error instanceof ContentGoneError || error instanceof InvalidSlugError) {
-    return answer("not_found", `There is no resume at "${error.slug}".`, {
+    return answer("not_found", `There is nothing at "${error.slug}".`, {
       slug: error.slug,
     });
   }
@@ -98,8 +99,8 @@ export function toErrorObject(error: unknown): ResumeErrorObject {
     return answer("dirty_tree", `Nothing was saved. ${error.message}`);
   }
   if (error instanceof SyntaxError) {
-    /* The parser's message quotes the file, which may be the phone number. */
-    return answer("internal", "That resume's file isn't valid JSON.");
+    /* The parser's message quotes the file it was reading. */
+    return answer("internal", "The stored file isn't valid JSON.");
   }
   return answer(
     "internal",

@@ -12,6 +12,7 @@
     "recipes": "cd websites/recipe-website/editor && ./node_modules/.bin/tsx ./cli/index.ts",
     "mcp": "pnpm --filter recipe-editor mcp",
     "resumes": "cd websites/resume-builder && ./node_modules/.bin/tsx ./src/cli/index.ts",
+    "portfolio": "cd websites/portfolio/editor && ./node_modules/.bin/tsx ./cli/index.ts",
     "deploy:pi": "bash scripts/deploy-pi.sh",
     "workstation": "bash scripts/workstation-editor.sh",
     "lint:diff": "lint-staged",

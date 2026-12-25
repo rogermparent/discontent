@@ -5,38 +5,14 @@
  * command, every tool's input schema and the checks below come from here. A
  * field added to `Resume` (`../types.ts`) without a line here is a type error
  * (`fieldsCoverResume`), and until it has one the tools leave it out of what
- * they read back (`readable` in `resumes.ts`: unknown means withheld).
+ * they read back.
  *
  * Strict on purpose: a misspelled field is refused by name instead of being
  * stored where no page shows it.
  */
+import { line, link, list, text } from "@discontent/content-tools/fields";
 import { z } from "zod";
 import type { Resume } from "../types";
-
-/** Far past any real resume, and short of filling a disk by mistake. */
-const MAX_LINE = 500;
-const MAX_TEXT = 20_000;
-const MAX_ITEMS = 200;
-
-const line = () => z.string().max(MAX_LINE);
-const text = () => z.string().max(MAX_TEXT);
-
-/** Schemes that run or open something instead of going to a page. */
-const UNSAFE_SCHEME = /^(?:javascript|data|vbscript|file|blob|about):/i;
-
-/**
- * An address that ends up in an `href`. A bare domain is fine; a scheme that
- * runs code is not, and neither is a control character, which browsers skip
- * when they read a scheme (`java\nscript:`).
- */
-const link = () =>
-  line()
-    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
-      message: "A link can't hold line breaks or control characters.",
-    })
-    .refine((value) => !UNSAFE_SCHEME.test(value.trim()), {
-      message: "A link has to be a web address.",
-    });
 
 /**
  * Markdown that prints as words. The page renders HTML and pictures too, and
@@ -71,7 +47,7 @@ const ExperienceSchema = z.strictObject({
 
 const ProjectSchema = z.strictObject({
   name: line().optional(),
-  url: z.array(link()).max(MAX_ITEMS).optional(),
+  url: list(link()).optional(),
   description: prose().optional(),
   ...dates,
 });
@@ -95,10 +71,10 @@ const optional = {
   github: link(),
   linkedin: link(),
   website: link(),
-  skills: z.array(line().trim().min(1)).max(MAX_ITEMS),
-  education: z.array(EducationSchema).max(MAX_ITEMS),
-  experience: z.array(ExperienceSchema).max(MAX_ITEMS),
-  projects: z.array(ProjectSchema).max(MAX_ITEMS),
+  skills: list(line().trim().min(1)),
+  education: list(EducationSchema),
+  experience: list(ExperienceSchema),
+  projects: list(ProjectSchema),
 };
 
 /** `date` is the app's: when the resume was made, and its place in the list. */
@@ -146,5 +122,3 @@ export const ResumeCopySchema = z.strictObject({
   ...optionalShape(clearable),
 });
 export type ResumeCopy = z.infer<typeof ResumeCopySchema>;
-
-export const SlugSchema = z.string().min(1).max(200);
