@@ -130,9 +130,21 @@ test.describe("Ready by", () => {
     await expect(section(page)).toHaveCount(0);
   });
 
-  test("fits a narrow phone", async ({ page }) => {
+  test("fits a narrow phone, between the times and the ingredients", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await open(page, "ready-buns", at(26, 20));
+    const box = (await section(page).boundingBox())!;
+    const total = (await page
+      .getByText("Total", { exact: true })
+      .first()
+      .boundingBox())!;
+    const ingredients = (await page
+      .getByRole("heading", { level: 2, name: "Ingredients" })
+      .boundingBox())!;
+    expect(box.y).toBeGreaterThan(total.y + total.height);
+    expect(box.y + box.height).toBeLessThan(ingredients.y);
     await section(page).getByLabel("Ready at").fill("08:00");
     await expect(list(page)).toBeVisible();
     const over = await page.evaluate(
