@@ -226,6 +226,8 @@ export class OutboxSync {
   private reprobeTimer: ReturnType<typeof setTimeout> | undefined;
   private attempts = 0;
   private attached = false;
+  /** The page went away: a probe or a send still out has no one to tell. */
+  private gone = false;
   private hold: boolean;
   private sending = false;
   private retrying = false;
@@ -285,6 +287,7 @@ export class OutboxSync {
    */
   async attach(): Promise<void> {
     this.attached = true;
+    this.gone = false;
     await this.replayJournal();
     await this.reread();
     await this.expire();
@@ -334,6 +337,7 @@ export class OutboxSync {
     this.clearReprobe();
     this.flushNow();
     this.attached = false;
+    this.gone = true;
   }
 
   /**
@@ -974,6 +978,6 @@ export class OutboxSync {
   }
 
   private emit(): void {
-    this.options.onChange(this.snapshot());
+    if (!this.gone) this.options.onChange(this.snapshot());
   }
 }
