@@ -127,6 +127,7 @@ export default async function RecipePage({
         <RecipeView
           recipe={recipe}
           slug={slug}
+          owner={signedIn}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
           tagActions={

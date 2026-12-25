@@ -91,6 +91,7 @@ export function RecipeViewBody({
   tagLabels,
   photo,
   jsonLd,
+  goesWith,
   appearsIn,
 }: {
   recipe: Recipe;
@@ -106,6 +107,8 @@ export function RecipeViewBody({
   photo?: ComponentProps<"img">;
   /** The recipe data for search engines. */
   jsonLd?: ReactNode;
+  /** What to cook beside a main dish. */
+  goesWith?: ReactNode;
   /** The plans this recipe is in. */
   appearsIn?: ReactNode;
   /**
@@ -410,6 +413,7 @@ export function RecipeViewBody({
                 than part of it, and because it is the one block here that
                 reads a *different* content type's derived state (22b/D4). */}
                     <div className="recipe-area-appears min-w-0">
+                      {goesWith}
                       {appearsIn}
                     </div>
                   </div>
