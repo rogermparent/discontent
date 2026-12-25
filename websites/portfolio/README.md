@@ -9,16 +9,45 @@ above the index, no stat tiles and no gradient. Typing in the index filters rows
 in place — no results page, no modal, no route change.
 
 Because the same content should be able to serve a designer, a developer and a
-job-seeker, the index has three **postures**:
+job-seeker, the index has four **postures**:
 
-| Posture    | Shape                                                            |
-| ---------- | ---------------------------------------------------------------- |
-| **Index**  | A catalog of works, newest first, on a year rail. The default.   |
-| **Studio** | Plates lead as a grid. Image-forward.                            |
-| **Résumé** | Statement, roles, and a compact works list. Credentials-forward. |
+| Posture     | Shape                                                            |
+| ----------- | ---------------------------------------------------------------- |
+| **Index**   | A catalog of works, newest first, on a year rail. The default.   |
+| **Studio**  | Plates lead as a grid. Image-forward.                            |
+| **Résumé**  | Statement, roles, and a compact works list. Credentials-forward. |
+| **History** | You first, then the featured works in the order they happened.   |
 
 Same components, same corpus, same search — a different order and weight. Pick
 one under **Settings → Site details**; it is baked into the static build.
+
+**History** is the exception to "no hero above the index", for a portfolio whose
+projects explain each other. It opens with the title, the statement and the
+**Introduction** (Markdown, in the same settings card), then runs the works
+marked Featured oldest to newest, all the same size, and says once which tags
+they share. The rest are listed below.
+
+### A small editor inside a case study
+
+A line of its own reading `<TryIt />` in a project's content puts a small working
+editor there. A visitor changes a sample recipe and watches the file, its history
+and the page follow, then swaps the recipe for a résumé or for the page they are
+on. Everything happens in their browser (`common/components/TryIt/`): it calls
+nothing and changes nothing on the site, and what they typed is gone when the tab
+closes. The address and rename rules are the engine's own functions, not a copy.
+
+A picture line whose file is a video is a clip:
+`![What it shows](/uploads/project/<slug>/uploads/import.mp4)`, with `import.jpg`
+beside it as its still, and `import-dark.mp4` and `import-dark.jpg` for the dark
+theme if there are any. It plays once, silently, when it comes into view, and
+waits for the reader who has asked for less motion or less data. Until the video
+is there the page shows the still, and without a still it shows nothing, so a page
+can be written before its clips are made
+(`packages/projects-collection/components/View/Clip.tsx`).
+
+Keep a clip to a megabyte or two: it is fetched whole before it plays. Cloudflare
+Pages answers a request for part of a file with all of it, and Safari can refuse to
+play a video served that way, so the player doesn't leave the asking to Safari.
 
 ## Sub-packages
 
@@ -111,9 +140,12 @@ does not:
    first successful Build recreated it.
 
 3. **Bakes the owner's settings** — theme, posture, title, description, statement,
-   contact links — into the build's environment. The export app has no settings
-   store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT` and the
-   `NEXT_PUBLIC_SITE_*` vars at build time.
+   contact links, site address — into the build's environment. The export app
+   has no settings store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT`,
+   `ROOT_URL` and the `NEXT_PUBLIC_SITE_*` vars at build time.
+
+**Settings → Export → Deploy** publishes the last finished build to Cloudflare
+Pages, live. It needs setting up once: [docs/deploy.md](docs/deploy.md).
 
 ## Theming
 
