@@ -161,6 +161,34 @@ test("in the installed app, its scroll comes back with it", async ({
   await expect.poll(() => scrolled(page)).toBe(60);
 });
 
+test("from a search and back to it, whose cards the browser draws", async ({
+  page,
+}) => {
+  await page.goto("/search?q=%22Recipe%206%22");
+  const found = page
+    .locator(`a[href="${PHOTO}"]`)
+    .filter({ has: page.locator("img") })
+    .first();
+  await expectHydrated(found);
+  await expect
+    .poll(() =>
+      found
+        .locator("img")
+        .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await found.dispatchEvent("click", { bubbles: true, cancelable: true });
+  await expect(page).toHaveURL(new RegExp(`${PHOTO}$`));
+  await expect.poll(async () => (await moves(page)).length).toBe(1);
+  await expect(layer(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/search\?q=/);
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  const [opening, closing] = await moves(page);
+  expect(closing).toMatchObject({ into: "card", path: "/search" });
+  expectSameBox(closing.to, opening.from);
+});
+
 test("a photo that is slow to load holds nothing up", async ({ page }) => {
   await openList(page);
   const shown = await card(page)
