@@ -215,6 +215,9 @@ export const RULES = [
         // changes waiting — and only a spec that says "shopping" makes any.
         /^websites\/recipe-website\/editor\/public\/sw-shopping\.js$/,
         /^websites\/recipe-website\/editor\/src\/pwa\/SignOutGuard\.tsx$/,
+        // The count on the phone's bottom bar, for an owner who put Shopping
+        // there: only a spec that says so (and "shopping") does.
+        /^websites\/recipe-website\/editor\/src\/shopping\/ShoppingCount\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/layout\.tsx$/,
         /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/shopping\//,
         /^websites\/recipe-website\/editor\/src\/app\/api\/shopping\//,
@@ -270,10 +273,18 @@ export const RULES = [
     importedFrom: [
       /^websites\/recipe-website\/export\//,
       /^websites\/recipe-website\/common\/components\/MakePage\/(index|MakeSuggestions)\.tsx$/,
-      /^websites\/recipe-website\/common\/components\/(DrinksPage|HolidaysPage)\//,
+      // `LibraryPages/`: both apps' pages drawn from the library (72a).
+      /^websites\/recipe-website\/common\/components\/(DrinksPage|HolidaysPage|LibraryPages)\//,
       /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/(make|drinks|holidays)\//,
       /^websites\/recipe-website\/editor\/src\/(away|app\/away)\//,
     ],
+  },
+  {
+    // The lines told after an update: a file a pull request, so none of them
+    // may cost it the whole suite. No spec goes by their words.
+    name: "the What's new lines",
+    match: /^websites\/recipe-website\/whats-new\/[^/]+\.txt$/,
+    specs: ["tests/whats-new.spec.ts"],
   },
   {
     // The shard cut's recorded times: which shard runs a spec, not what

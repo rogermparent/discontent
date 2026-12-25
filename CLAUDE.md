@@ -740,6 +740,13 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   a gone editor from a slow one in about two seconds. The public site is only
   read: no cookies, no scripts of it. A new page field is published only when
   named in `library.ts`.
+- `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
+  and Done shopping asks whether what was bought goes on the shelf (what's on
+  hand): what is offered, both lists it goes on, and how it waits offline in the
+  shopping outbox.
+- `websites/recipe-website/docs/shopping-live.md` — one list open on two phones:
+  the app's one event stream (`/api/shopping/events`), which says a version and
+  never the list, and the rules that keep a tick from coming back undone.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -748,15 +755,34 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/public-site-offline.md` — the public site on a
+  weak signal or none: a kept page after 4 seconds, always with its age and an
+  offer of the newer one, every recipe kept for the installed app or from
+  Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
+- `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
+  pages picked on each device (Settings › Bottom bar, or the phone's menu), and
+  the number of things left to buy on Shopping.
+- `websites/recipe-website/docs/way-back.md` — the screens for a wrong address, a
+  page that crashes and the whole app crashing, in both apps (one component,
+  `common/components/WayBack/`), and `/test-crash` to see them.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
-  see) and `/drinks/round`, several drinks made at once.
+  see), `/drinks/round`, several drinks made at once, and `/drinks/party`,
+  people and hours as bottles, limes and ice on the shopping list.
+- `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
+  main dish: which recipes it can offer, where each reason comes from (plans,
+  cuisine, a shared ingredient, a free oven), and why it asks no model.
+- `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
+  the public site, offered only once that site has the recipe and never the
+  editor's own address, or the whole recipe as text at the amounts on screen.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/whats-new.md` — what the app tells after an
+  update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.
@@ -821,6 +847,10 @@ label for `ship-failed` (add `ship` again to retry the same commit).
 gate itself is a change to `.ship-runner.json`, which takes effect only once
 it is on main. A workflow renamed in `.github/workflows` must be renamed in
 `groupChecks` too: a group waits for every workflow named there.
+
+A PR's title is what the app tells its owner after the update, so write it for
+the person using the app. `websites/recipe-website/whats-new/README.md` says how
+to say it better, or say nothing.
 
 ## Worktrees
 

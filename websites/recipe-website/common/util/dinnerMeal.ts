@@ -5,6 +5,7 @@
  *
  * Pure, and safe in the browser.
  */
+import type { GroupItem } from "../controller/types";
 import type { ClockDish } from "./dinnerClock";
 import type { ClockRecipe } from "./dinnerSteps";
 import { rowDays } from "./planCalendar";
@@ -40,6 +41,21 @@ export interface Meal {
   }>;
 }
 
+/** What a row says of when it is eaten: its day, and the meal of that day. */
+function whenOf(item: GroupItem): { when: string; slot: string } {
+  const label = readLabel(item.label ?? "");
+  return {
+    slot: item.meal ?? (label.day ? label.rest : ""),
+    when: typeof item.day === "number" ? `day ${item.day}` : (label.day ?? ""),
+  };
+}
+
+const keyOf = ({ when, slot }: ReturnType<typeof whenOf>) =>
+  [when, slot].filter(Boolean).join(" ").toLowerCase();
+
+/** Rows with the same key are eaten together; empty where the plan is one meal. */
+export const mealKey = (item: GroupItem): string => keyOf(whenOf(item));
+
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -65,11 +81,8 @@ export function planMeals(
   rows.forEach((row, index) => {
     if (row.missing) return;
     const { item, recipe, group } = row;
-    const label = readLabel(item.label ?? "");
-    const slot = item.meal ?? (label.day ? label.rest : "");
-    const when =
-      typeof item.day === "number" ? `day ${item.day}` : (label.day ?? "");
-    const key = [when, slot].filter(Boolean).join(" ").toLowerCase();
+    const { when, slot } = whenOf(item);
+    const key = keyOf({ when, slot });
     let meal = meals.get(key);
     if (!meal) {
       const day = days[index];

@@ -14,6 +14,7 @@ const AREAS = [
   "Export",
   "Tools",
   "Account & devices",
+  "Bottom bar",
 ];
 
 test.describe("Settings navigation", () => {

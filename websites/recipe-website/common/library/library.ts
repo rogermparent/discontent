@@ -55,6 +55,8 @@ export interface LibraryAbout {
   recipes: number;
   /** The widths this site has each photo at; none: ask for any. */
   photoWidths?: number[];
+  /** What `/library/all` weighs on the way, compressed (the public site's). */
+  bytes?: number;
 }
 
 /** Where the library a page shows came from. */

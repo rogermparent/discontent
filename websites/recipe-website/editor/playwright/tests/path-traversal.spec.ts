@@ -100,4 +100,34 @@ test.describe("path traversal", () => {
       expect(response.status(), path).toBe(404);
     }
   });
+
+  /* A video player skips by asking for the part it needs. The real server is
+   * asked here because it, too, can drop a part's status or headers. */
+  test("sends a part of an upload when asked for one", async ({
+    request,
+    resetData,
+  }) => {
+    await resetData("two-pages");
+    for (const upload of [
+      "/uploads/recipe/recipe-6/uploads/recipe-6-test-image.png",
+      "/uploads/url-import-image.png",
+    ]) {
+      const whole = await request.get(upload);
+      expect(whole.headers()["accept-ranges"], upload).toBe("bytes");
+      const bytes = await whole.body();
+
+      const part = await request.get(upload, {
+        headers: { Range: "bytes=1-3" },
+      });
+      expect(part.status(), upload).toBe(206);
+      expect(part.headers()["content-range"]).toBe(`bytes 1-3/${bytes.length}`);
+      expect(part.headers()["content-type"]).toBe("image/png");
+      expect((await part.body()).equals(bytes.subarray(1, 4))).toBe(true);
+
+      const past = await request.get(upload, {
+        headers: { Range: `bytes=${bytes.length}-` },
+      });
+      expect(past.status(), upload).toBe(416);
+    }
+  });
 });

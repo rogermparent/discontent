@@ -1,30 +1,9 @@
 "use client";
-import Fraction from "fraction.js";
+import type { ReactNode } from "react";
 import { useMultiplier } from "../Provider";
-import { useMemo, type ReactNode } from "react";
 import { useUnits } from "../../Units";
-import {
-  formatOunces,
-  formatParts,
-  ouncesToMl,
-} from "../../../../util/barUnits";
+import { scaledAmount } from "../../../../util/scaledAmount";
 import { withCapturedLine } from "./capturedLine";
-
-function getFraction(quantity: string | number | undefined) {
-  if (quantity) {
-    try {
-      return new Fraction(quantity);
-    } catch {
-      console.error(`Given quantity ${quantity} couldn't be parsed!`);
-    }
-  }
-  return undefined;
-}
-
-enum MultiplyableInputTypes {
-  DECIMAL,
-  FRACTION,
-}
 
 /**
  * An amount that scales with the multiplier.
@@ -47,37 +26,10 @@ export function Multiplyable({
   unit?: string;
   children?: ReactNode;
 }) {
-  const fraction = useMemo(() => getFraction(baseNumber), [baseNumber]);
-  const inputType =
-    typeof baseNumber === "string" && baseNumber.includes(".")
-      ? MultiplyableInputTypes.DECIMAL
-      : MultiplyableInputTypes.FRACTION;
   const [{ multiplier }] = useMultiplier();
   const { mode, base } = useUnits();
-
-  if (unit === "oz" && fraction) {
-    if (mode === "parts" && base) {
-      return withCapturedLine(formatParts(fraction, base), children);
-    }
-    if (mode === "ml") {
-      return withCapturedLine(
-        <>{ouncesToMl(multiplier ? multiplier.mul(fraction) : fraction)} ml</>,
-        children,
-      );
-    }
-  }
-
-  const displayNumber =
-    fraction && multiplier && multiplier.mul(fraction).simplify(0.01);
-  const shown = displayNumber
-    ? inputType === MultiplyableInputTypes.FRACTION
-      ? formatOunces(displayNumber)
-      : displayNumber.round(3).toString()
-    : baseNumber;
-
-  /* oz mode: today's number, with the unit `markOunces` moved in beside it. */
   return withCapturedLine(
-    unit === "oz" && fraction ? `${shown} oz` : shown,
+    scaledAmount(baseNumber, unit, { multiplier, mode, base }),
     children,
   );
 }

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { expectHydrated } from "../support/hydration";
+import { stubWakeLock } from "../support/wakeLock";
 import { waitForWorker } from "./support";
 
 /**
@@ -28,6 +29,15 @@ async function addLine(page: Page, text: string) {
 }
 
 test.describe("Shopping lists in the browser (66d2)", () => {
+  test("the screen can be kept on while shopping", async ({ page }) => {
+    await stubWakeLock(page);
+    await openShopping(page);
+    const keep = page.getByRole("button", { name: "Keep screen on" });
+    await expect(keep).toHaveAttribute("aria-pressed", "false");
+    await keep.click();
+    await expect(keep).toHaveAttribute("data-held", "true");
+  });
+
   test("a recipe added from its page: merged, ticked, and kept over a reload", async ({
     page,
   }) => {

@@ -25,6 +25,11 @@ import {
   allRecipeFormerSlugs,
   currentRecipeSlug,
 } from "recipe-website-common/controller/data/readFormerSlugs";
+import {
+  RECIPE_VERSION_META,
+  recipeVersion,
+} from "recipe-website-common/library/library";
+import { siteAddress } from "recipe-website-common/config/siteAddress";
 import { AddRecipeToBrowserList } from "../../../../shopping/AddButtons";
 import { shoppingSourcesFor } from "../../../../shopping/sources";
 import {
@@ -50,7 +55,12 @@ export async function generateMetadata({
     }
     notFound();
   }
-  return recipeShareMetadata(slug, recipe);
+  return {
+    ...(await recipeShareMetadata(slug, recipe)),
+    /* Which version of the recipe this page is, for the worker to compare a
+     * kept copy with the book's (`public/sw.js`). */
+    other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
+  };
 }
 
 export default async function Recipe({
@@ -81,6 +91,7 @@ export default async function Recipe({
         <RecipeView
           recipe={recipe}
           slug={slug}
+          publicSite={{ address: siteAddress(), here: true }}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
           ingredientActions={

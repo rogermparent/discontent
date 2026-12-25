@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -58,7 +59,17 @@ describe("the export's manifest", () => {
     expect(m.background_color).toBe("#15120f");
     expect(m.theme_color).toBe(appColors(undefined).dark.chrome);
     expect(m.share_target).toBeUndefined();
-    expect(m.shortcuts).toBeUndefined();
+    /* Pages every visitor's worker keeps, so each opens with no signal. */
+    expect(m.shortcuts?.map((shortcut) => shortcut.url)).toEqual([
+      "/search",
+      "/bookmarks",
+      "/shopping",
+    ]);
+    for (const { icons } of m.shortcuts ?? []) {
+      for (const { src } of icons ?? []) {
+        expect(existsSync(path.join(SITE, "export", "public", src))).toBe(true);
+      }
+    }
     /* 70f: a launch comes to the open window, which keeps its page. */
     expect(m.launch_handler).toEqual({
       client_mode: ["focus-existing", "auto"],
@@ -154,7 +165,13 @@ describe("the Ledger icons (64a2) in both apps", () => {
       path.join(SITE, "editor", "scripts", "generate-pwa-icons.ts"),
       "utf8",
     );
-    for (const file of EXPORT_SHARED) expect(script).toContain(`"${file}"`);
+    for (const file of EXPORT_SHARED) {
+      /* A shortcut's name comes from its glyph's. */
+      const written = file
+        .replace("shortcut-shopping-", "shortcut-${name}-")
+        .replace("-96.png", "-${SHORTCUT_PX}.png");
+      expect(script).toContain(file === written ? `"${file}"` : written);
+    }
   });
 
   it.each(EXPORT_SHARED)(

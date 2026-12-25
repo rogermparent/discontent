@@ -32,7 +32,11 @@ function finishedTime(srcMtime: Date): Date {
   return new Date(srcMtime.getTime() - MAKER_VERSION * 1000);
 }
 
-async function isFinished(path: string, srcMtime: Date): Promise<boolean> {
+/** Whether a copy is there and was made from this photo as it is now. */
+export async function isFinished(
+  path: string,
+  srcMtime: Date,
+): Promise<boolean> {
   try {
     const { mtimeMs } = await stat(path);
     /* A file system may keep the time a hair off what it was given. */
