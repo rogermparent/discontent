@@ -821,6 +821,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
+  recipe page: what to use instead of an ingredient, how much, and what it does
+  to a bake or brings in. Written from `common/util/swapTable.ts` by
+  `test/swaps.test.ts` (`-u`): change the table, never the page.
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.
