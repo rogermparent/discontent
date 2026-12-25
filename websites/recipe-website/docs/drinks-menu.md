@@ -1,8 +1,8 @@
-# The guests' drinks menu, and a round
+# The guests' drinks menu, a round, and a party's amounts
 
 > **Durable doc**: how `/drinks/menu` (the editor) and `/menu` (the public
-> site) fit together, what must be live before a party, and `/drinks/round`,
-> which makes several drinks at once.
+> site) fit together, what must be live before a party, `/drinks/round`, which
+> makes several drinks at once, and `/drinks/party`, which says what to buy.
 
 The host picks the night's drinks in the editor and gets a QR code. Guests scan
 it and get the menu on their own phones: each drink's name, photo, what's in it
@@ -92,3 +92,35 @@ editor's alone, so it needs no publishing.
 `common/util/round.ts` does the counting, in the browser;
 `common/util/roundDrink.ts` is a recipe as a round needs it, read once by
 `common/controller/data/readDrinkRound.ts`; the screens are in `editor/src/drinkRound/`.
+
+## A party's amounts
+
+**Drinks › Work out what to buy** (`/drinks/party`, signed in): people, how many
+of them aren't drinking alcohol, and hours, as a buying list that goes onto the
+shopping list in one add. The editor's alone.
+
+- **The rule**: two drinks each in the first hour and one each hour after
+  (Food52; America's Test Kitchen's "guests × (hours + 1)" is the same), 2 lb of
+  ice a person (the top of Reddy Ice's one to two). The page names and links
+  them, and every amount can be changed (`PARTY_RULES`, `RULE_SOURCES`). An
+  ounce of juice to a lime (`OUNCES_IN_ONE`, the round's), eight pieces to a
+  fruit and 4 oz of mixer "to top" are our own.
+- **Two pots**: drinks with alcohol are shared among those who drink it, and
+  zero-proof ones among those who don't. Within each, drinks share evenly; a
+  typed count stands and the rest make up the difference.
+- **What's served** is his own drinks, or wine, sparkling wine, beer, spirits
+  and mixers, and soft drinks, which need no recipe (`houseDrinks`).
+- **The list** is whole bottles (750 ml), liters of mixer, and fruit counted
+  from the juice and the garnishes. Other things are in the recipe's measure.
+  Water is left out, and ice is counted by the person, not from the recipes.
+- **A linked syrup** is bought as its ingredients, in whole batches, when its
+  yield says how much it makes ("about 1 cup"). When it doesn't, the list names
+  the syrup and the ounces needed.
+- **A pitcher** with no count of glasses is taken at 5 oz a glass, and its row
+  says so.
+- The lines are plain text ("3 bottles gin"), so the list merges them with a
+  recipe's own. Adding twice adds twice, as any add does.
+
+`common/util/partyDrink.ts` reads a recipe on the server;
+`common/util/partyAmounts.ts` counts in the browser, and keeps the party there
+for a month (`drinkParty`). The screens are in `editor/src/drinkParty/`.

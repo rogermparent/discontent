@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GlassWater, QrCode } from "lucide-react";
+import { GlassWater, QrCode, ShoppingCart } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 
 /** On `/drinks`, for the signed-in host: what there is for a party. */
@@ -22,6 +22,12 @@ export function PartyLinks() {
         <Link href="/drinks/round">
           <GlassWater aria-hidden />
           Mix a round
+        </Link>
+      </Button>
+      <Button asChild variant="outline">
+        <Link href="/drinks/party">
+          <ShoppingCart aria-hidden />
+          Work out what to buy
         </Link>
       </Button>
     </section>

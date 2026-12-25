@@ -467,3 +467,73 @@ export function AddRecipeToList({
     </div>
   );
 }
+
+/**
+ * Lines worked out on a page ("3 bottles gin") onto a shopping list: the
+ * party page's button. An add of its own, so the recipe's keeps its scale.
+ */
+export function AddLinesToList({
+  items,
+  label,
+  add,
+  lists,
+  createList,
+}: {
+  items: string[];
+  label: string;
+  add: AddToList;
+  lists?: ShoppingListSummary[];
+  createList?: CreateList;
+}) {
+  const router = useRouter();
+  const [said, setSaid] = useState<{ message: string; list: string }>();
+  const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState("");
+  const { chosen, setPicked, ordered } = useListChoice(lists);
+  const target = targetOf(chosen, newName, lists, createList);
+  const send = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const answer = await addAndSay(add, { items }, target);
+      setSaid(answer);
+      if (answer.ok) {
+        setPicked(undefined);
+        setNewName("");
+      }
+      if (answer.created) router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          className="min-h-11"
+          disabled={busy || !target || items.length === 0}
+          onClick={send}
+        >
+          <ShoppingCart aria-hidden className="size-4" />
+          {label}
+        </Button>
+        {lists && lists.length > 1 && (
+          <ListPicker
+            ordered={ordered}
+            chosen={chosen}
+            pick={setPicked}
+            newName={newName}
+            setNewName={setNewName}
+            canCreate={Boolean(createList)}
+            touch
+          />
+        )}
+      </div>
+      <AddResult
+        message={said?.message}
+        list={said?.list ?? MAIN_SHOPPING_LIST}
+      />
+    </div>
+  );
+}
