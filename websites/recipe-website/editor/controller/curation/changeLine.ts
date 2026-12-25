@@ -7,6 +7,7 @@
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { updateContent } from "@discontent/cms/content/updateContent";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
+import type { AlongsideHook } from "@discontent/cms/content/types";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
   Recipe,
@@ -16,6 +17,7 @@ import type {
 import {
   changeLine,
   LINE_TEXT_MAX,
+  type LineChange,
   type LineProblem,
 } from "recipe-website-common/util/changeLine";
 import { z } from "zod";
@@ -73,8 +75,29 @@ export async function writeLineChange(
 async function writeLocked(
   ctx: CurationContext,
   slug: string,
-  change: z.infer<typeof LineChangeSchema>,
+  change: LineChange,
 ): Promise<LineWritten | "changed"> {
+  const written = await writeLinesLocked(
+    ctx,
+    slug,
+    [change],
+    `Change ${change.place.part === "step" ? "a step" : "an ingredient"}: ${slug}`,
+  );
+  return written === "changed" ? written : written[0];
+}
+
+/**
+ * Several lines as one commit, or none of them. Inside the caller's write
+ * lock. `alongside`: another record to write in that commit; with nothing to
+ * change in the recipe it is not run.
+ */
+export async function writeLinesLocked(
+  ctx: CurationContext,
+  slug: string,
+  changes: readonly LineChange[],
+  commitMessage: string,
+  alongside?: AlongsideHook<Recipe>,
+): Promise<LineWritten[] | "changed"> {
   const current = await readContentFileOrNull<
     Recipe,
     RecipeEntryValue,
@@ -85,23 +108,30 @@ async function writeLocked(
     contentDirectory: ctx.contentDirectory,
   });
   if (!current) throw new NotFoundError(`No recipe at slug "${slug}"`, slug);
-  const answer = changeLine(current, change);
-  if (!answer.ok) {
-    if (answer.problem === "changed") return "changed";
-    throw new ValidationError(PROBLEMS[answer.problem]);
+  let data = current;
+  const written: LineWritten[] = [];
+  for (const change of changes) {
+    const answer = changeLine(data, change);
+    if (!answer.ok) {
+      if (answer.problem === "changed") return "changed";
+      throw new ValidationError(PROBLEMS[answer.problem]);
+    }
+    const { ok: _ok, recipe, ...line } = answer;
+    void _ok;
+    data = recipe;
+    written.push({ slug, ...line });
   }
-  const { ok: _ok, recipe, ...written } = answer;
-  void _ok;
-  if (answer.same) return { slug, ...written };
+  if (written.every(({ same }) => same)) return written;
   const result = await updateContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
     slug,
     currentSlug: slug,
     currentIndexKey: [current.date, slug],
-    data: recipe,
+    data,
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
-    commitMessage: `Change ${change.place.part === "step" ? "a step" : "an ingredient"}: ${slug}`,
+    commitMessage,
+    ...(alongside ? { alongside } : {}),
     ...batchOptions(ctx),
   });
   collectBatch(ctx, result);
@@ -111,5 +141,5 @@ async function writeLocked(
     result,
     slug,
   });
-  return { slug, ...written };
+  return written;
 }

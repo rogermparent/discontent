@@ -125,6 +125,7 @@ const StoredEntrySchema = z.object({
   ticked: z.literal(true).optional().catch(undefined),
   /* A name that is none is no photo; the entry stands. */
   photo: z.string().regex(COOKED_PHOTO).optional().catch(undefined),
+  applied: z.string().refine(isCookedDay).optional().catch(undefined),
 });
 
 /** An entry's file, relative to the content directory. */
@@ -146,6 +147,7 @@ export function serializeCooked({
   row,
   ticked,
   photo,
+  applied,
 }: CookedEntry): string {
   const stored = {
     recipe,
@@ -154,6 +156,8 @@ export function serializeCooked({
     ...(note ? { note } : {}),
     ...(plan && row ? { plan, row, ...(ticked ? { ticked } : {}) } : {}),
     ...(photo ? { photo } : {}),
+    /* It is about the note, so it goes with it. */
+    ...(note && applied ? { applied } : {}),
   };
   return `${JSON.stringify(stored, null, 2)}\n`;
 }
@@ -516,7 +520,8 @@ export async function releaseDeletedPlan(
   );
 }
 
-async function existing(
+/** The entry, or a `NotFoundError`. Inside the caller's write lock. */
+export async function existingCooked(
   ctx: CurationContext,
   id: string,
 ): Promise<CookedEntry> {
@@ -542,7 +547,7 @@ export async function updateCooked(
   const input = parseInput(CookedUpdateSchema, raw);
   return withWriteLock(ctx.contentDirectory, "cooked: update", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
-    const current = await existing(ctx, id);
+    const { applied, ...current } = await existingCooked(ctx, id);
     const { note: _note, photo: had, ...rest } = current;
     void _note;
     const has = photo === undefined ? had : photo?.name;
@@ -556,8 +561,13 @@ export async function updateCooked(
       date: input.date ?? current.date,
       ...(note ? { note } : {}),
       ...(has ? { photo: has } : {}),
+      /* Other words are a new wish. */
+      ...(applied && note === current.note ? { applied } : {}),
     };
-    const before = serializeCooked(current);
+    const before = serializeCooked({
+      ...current,
+      ...(applied ? { applied } : {}),
+    });
     const after = serializeCooked(next);
     if (before !== after) {
       await commitEntry(
@@ -582,7 +592,7 @@ export async function removeCooked(
 ): Promise<CookedEntry> {
   return withWriteLock(ctx.contentDirectory, "cooked: remove", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
-    const entry = await existing(ctx, id);
+    const entry = await existingCooked(ctx, id);
     await commitEntry(
       ctx,
       id,

@@ -14,12 +14,15 @@ import {
   cookedDayText,
   cookedSummary,
   localDay,
+  newestNoted,
   type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
+import type { NoteWish } from "recipe-website-common/util/noteChanges";
 import { OfflineGate } from "@/pwa/OfflineGate";
 import { useOffline } from "@/pwa/offlineState";
 import { CookedForm, useFocusBack } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
+import { NextTime } from "./NextTime";
 
 /** The button, its form, and the word it leaves. */
 function MadeItButton({
@@ -106,6 +109,11 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
                 {entry.note}
               </p>
             )}
+            {entry.applied && (
+              <p className="text-sm text-muted-foreground">
+                Done with on {cookedDayText(entry.applied)}
+              </p>
+            )}
           </div>
           {!offline && (
             <Button
@@ -134,12 +142,15 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
 export function CookedLog({
   recipe,
   entries,
+  wishes,
 }: {
   recipe: string;
   entries: CookedEntry[];
+  /** What the newest note asks of the recipe (`noteChanges.ts`). */
+  wishes?: NoteWish[];
 }) {
   const summary = cookedSummary(entries);
-  const noted = entries.find((entry) => entry.note);
+  const noted = newestNoted(entries);
   return (
     <section
       aria-label="Made it"
@@ -148,12 +159,12 @@ export function CookedLog({
     >
       {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
       {noted && (
-        <p
-          className="whitespace-pre-line break-words border-l-2 border-primary pl-3"
-          data-testid="next-time"
-        >
-          <b className="font-semibold">Next time:</b> {noted.note}
-        </p>
+        <NextTime
+          key={noted.id}
+          recipe={recipe}
+          entry={noted}
+          wishes={wishes ?? []}
+        />
       )}
       <OfflineGate reason="Offline: logging what you made needs the editor.">
         <MadeItButton recipe={recipe} />

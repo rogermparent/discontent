@@ -26,6 +26,7 @@ import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSe
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
+import { readCooked } from "recipe-editor/controller/curation/cooked";
 
 export const dynamic = "force-dynamic";
 
@@ -99,6 +100,17 @@ export default async function Recipe({
     ? await readGramsBank(curationContextFor(email)).catch(gramsBankOrSeed)
     : [];
   const gramsModel = editModelFor(undefined, models);
+  /* "Open the edit page with this note": a Made it note, by its entry. */
+  const note =
+    email && typeof search.note === "string"
+      ? (
+          await readCooked(
+            curationContextFor(email),
+            slug,
+            recipe.formerSlugs,
+          ).catch(() => [])
+        ).find(({ id }) => id === search.note)?.note
+      : undefined;
   return (
     <PageMain>
       {/* 43e1: the form draws its own frame — heading, rail and sections. */}
@@ -120,6 +132,7 @@ export default async function Recipe({
             : `No model is set up in this editor, so none can be asked (${llmUnconfiguredMessage()}).`
         }
         initialFillJob={fillSource ? fillJob : undefined}
+        {...(note ? { initialRequest: note } : {})}
         editModels={{
           ...(models.local ? { local: readerLabel(models.local) } : {}),
           ...(models.claude ? { claude: readerLabel(models.claude) } : {}),

@@ -44,6 +44,8 @@ import {
   recipeVersion,
 } from "recipe-website-common/library/library";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
+import { newestNoted } from "recipe-website-common/util/cookedEntry";
+import { readNoteChanges } from "recipe-website-common/util/noteChanges";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 
 export const dynamic = "force-dynamic";
@@ -112,6 +114,10 @@ export default async function RecipePage({
         recipe.formerSlugs,
       ).catch(() => undefined)
     : undefined;
+  /* What the note up for next time asks of the recipe, line by line. */
+  const noted = cooked && newestNoted(cooked);
+  const wishes =
+    noted && !noted.applied ? readNoteChanges(noted.note, recipe) : undefined;
 
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
@@ -159,7 +165,9 @@ export default async function RecipePage({
           }
           {...(cooked
             ? {
-                cookedLog: <CookedLog recipe={slug} entries={cooked} />,
+                cookedLog: (
+                  <CookedLog recipe={slug} entries={cooked} wishes={wishes} />
+                ),
                 afterCooking: <MadeItAfterCooking recipe={slug} />,
               }
             : {})}

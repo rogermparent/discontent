@@ -31,6 +31,11 @@ export interface CookedEntry {
   ticked?: true;
   /** The cook's photo of it (72c): a file's name under `cooked/photos/`. */
   photo?: string;
+  /**
+   * The day the note was put into the recipe, or said to be: it is no longer
+   * for next time. Changing the note takes it off.
+   */
+  applied?: string;
 }
 
 /** A photo's name: a lowercase ULID, so a new photo is a new address. */
@@ -88,6 +93,15 @@ export function cookedSummary(
     : `Made ${entries.length} times, last on ${day}`;
 }
 
+/** The newest entry with a note, newest first: applied, it asks no more. */
+export function newestNoted<T extends Pick<CookedEntry, "note">>(
+  entries: readonly T[],
+): (T & { note: string }) | undefined {
+  return entries.find((entry): entry is T & { note: string } =>
+    Boolean(entry.note),
+  );
+}
+
 /**
  * `cookedBefore` for `slugs`, from the whole log, newest first. A dish never
  * made has no key.
@@ -98,14 +112,18 @@ export function cookedBefore(
 ): Record<string, CookedBefore> {
   const wanted = new Set(slugs);
   const found: Record<string, CookedBefore> = {};
-  for (const { recipe, date, note } of log) {
+  /* The newest note is the one that counts, in the recipe by now or not. */
+  const noted = new Set<string>();
+  for (const { recipe, date, note: said, applied } of log) {
     if (!wanted.has(recipe)) continue;
+    const note = said && !applied && !noted.has(recipe) ? said : undefined;
+    if (said) noted.add(recipe);
     const before = found[recipe];
     if (!before)
       found[recipe] = { last: date, times: 1, ...(note ? { note } : {}) };
     else {
       before.times += 1;
-      if (note && !before.note) before.note = note;
+      if (note) before.note = note;
     }
   }
   return found;
