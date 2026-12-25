@@ -279,6 +279,13 @@ export const RULES = [
     ],
   },
   {
+    // The lines told after an update: a file a pull request, so none of them
+    // may cost it the whole suite. No spec goes by their words.
+    name: "the What's new lines",
+    match: /^websites\/recipe-website\/whats-new\/[^/]+\.txt$/,
+    specs: ["tests/whats-new.spec.ts"],
+  },
+  {
     // The shard cut's recorded times: which shard runs a spec, not what
     // it does.
     name: "the shard timings",

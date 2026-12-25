@@ -328,3 +328,21 @@ export const shoppingLeft = defineState<ShoppingLeft>({
       : undefined;
   },
 });
+
+/** Which of the app's changes this device was told (`whatsNew/whatsNew.ts`). */
+export interface NewsSeen {
+  /** The changes' ids, newest first. */
+  seen: string[];
+  /** When the list was last read (ms); null: before this device kept count. */
+  at: number | null;
+}
+
+export const newsSeen = defineState<NewsSeen>({
+  name: "news-seen",
+  read(value) {
+    const { seen, at } = (value ?? {}) as Partial<NewsSeen>;
+    return Array.isArray(seen) && (at === null || typeof at === "number")
+      ? { seen: words(seen), at }
+      : undefined;
+  },
+});
