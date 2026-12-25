@@ -217,21 +217,18 @@ export interface PaletteDialogProps {
 }
 
 /**
- * Names this file, and all it needs, in the HTML of the page that draws it
- * (`PaletteFiles`, `loadPalette.ts`). Nothing to see.
- */
-export function NoPalette() {
-  return null;
-}
-
-/**
  * ⌘K's dialog, with a search of its own: loaded on the first use by the
- * opener (`index.tsx`), and mounted only while it is open.
+ * opener (`index.tsx`), and mounted only while it is open. With no props it
+ * draws nothing: that is `PaletteFiles` (`loadPalette.ts`), which is there
+ * for the files its page then names.
  */
-export function PaletteDialog(props: PaletteDialogProps) {
+export default function PaletteDialog(
+  props: PaletteDialogProps | Record<string, never>,
+) {
+  if (!("onReady" in props)) return null;
   return (
     <SearchProvider>
-      <Palette {...props} />
+      <Palette {...(props as PaletteDialogProps)} />
     </SearchProvider>
   );
 }

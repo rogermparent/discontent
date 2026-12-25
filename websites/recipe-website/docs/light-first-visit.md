@@ -33,8 +33,9 @@ and the pages people land on, and fails when one reaches the search.
 A service worker keeps the script files a kept page's HTML names, and no page
 names the palette's. So both apps' `/offline`, which each worker keeps as it
 installs, draws `PaletteFiles`: nothing to see, but its HTML lists those files.
-Keep that line, and keep both `import()`s in `loadPalette.ts` together: two
-modules importing the dialog can get two different sets of files.
+Keep that line, and keep `loadPalette.ts` to its one `import()` of the dialog:
+a second one gets a first file of its own, which `/offline` then doesn't name.
+`pwa.spec.ts` (the export's) opens ⌘K offline and catches it.
 
 The editor's worker compares its kept search documents with the ones pages
 read. No page reads them by loading any more, so the page reads them a few

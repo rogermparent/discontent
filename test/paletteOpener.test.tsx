@@ -15,7 +15,7 @@ import {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "../websites/recipe-website/common/components/CommandPalette";
-import { PaletteDialog } from "../websites/recipe-website/common/components/CommandPalette/PaletteDialog";
+import PaletteDialog from "../websites/recipe-website/common/components/CommandPalette/PaletteDialog";
 import { PaletteTrigger } from "../websites/recipe-website/common/components/CommandPalette/PaletteTrigger";
 import { getQueryClient } from "../websites/recipe-website/common/context/QueryClientContext";
 
@@ -174,6 +174,23 @@ describe("opening the palette the first time", () => {
     await screen.findByRole("option", row);
     expect(built()).toEqual(first);
     expect(asked).toHaveLength(4);
+  });
+
+  it("opens on this tab's last search, a typo's closest word shown", async () => {
+    sessionStorage.setItem("search-query", "lentl");
+    openerPage();
+    act(() => void pressK());
+    await act(async () => file.arrive());
+    const input = await field();
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveValue("lentl");
+    /* Selected, as it always was: typing replaces it. */
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 5]);
+    await screen.findByRole(
+      "option",
+      { name: /Lentil Soup/ },
+      { timeout: 5_000 },
+    );
   });
 
   it("opens empty when nothing was typed, and closes with the shortcut", async () => {
