@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "os";
 import { join } from "path";
 import { simpleGit, type SimpleGit } from "simple-git";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
@@ -66,6 +66,10 @@ import {
   readShoppingItems,
 } from "../websites/recipe-website/editor/controller/curation/shopping";
 import { changesOnlyUnindexed } from "../websites/recipe-website/editor/controller/curation/unindexed";
+
+/* Each test makes a repository and a dozen commits: over the default 5 s on
+ * a machine running the whole suite. */
+vi.setConfig({ testTimeout: 30_000 });
 
 let contentDirectory: string;
 let git: SimpleGit;
