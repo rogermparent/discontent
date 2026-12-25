@@ -2418,19 +2418,11 @@ export async function runPlanDays(
   return holdDaysPlan(run, outcome, items, plan.cooks.length, read.days);
 }
 
-/** The saved plan's own line for its nights out, which have no row. */
-export function outDescription(days: Pick<PlanDaysOutcome, "days">): {
-  description?: string;
-} {
-  const out = days.days.flatMap((day) =>
-    (day.out ?? []).map((meal) => `${day.weekday} ${meal}`),
-  );
-  return out.length > 0
-    ? { description: `Eating out: ${out.join(", ")}.` }
-    : {};
-}
-
-/** One held `group_create` of a days plan (step 5), and the answer. */
+/**
+ * One held `group_create` of a days plan (step 5), and the answer. A night
+ * out is said in the answer and on the run's card only: a saved plan is
+ * published with its date, and would tell everyone when no one is home.
+ */
 export async function holdDaysPlan(
   run: IntentRun,
   outcome: PlanOutcome & { days: PlanDaysOutcome },
@@ -2470,7 +2462,6 @@ export async function holdDaysPlan(
         slug: outcome.slug,
         kind: "meal-plan",
         date: outcome.date,
-        ...outDescription(outcome.days),
         items,
       },
     },

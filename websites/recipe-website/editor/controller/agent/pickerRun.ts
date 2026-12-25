@@ -142,8 +142,6 @@ interface UsualPicks {
   result: SuggestResult;
   dinners: PickedDinner[];
   nights: PlanUsualReport[];
-  /** The nights out, for the saved plan's own line. */
-  description?: string;
 }
 
 /** A leftovers night eats a dinner cooked at most this many days before. */
@@ -216,7 +214,6 @@ export function pickUsualWeek(
       continue;
     }
     const twice = new Set(again.values());
-    const out = days.filter((day) => on.get(day)?.is === "out");
     return {
       result,
       dinners: cooking.flatMap((day) => {
@@ -258,11 +255,6 @@ export function pickUsualWeek(
                     : "None of your dinners fits it.",
             };
       }),
-      ...(out.length > 0
-        ? {
-            description: `Eating out: ${out.map((day) => `${weekday(day)} dinner`).join(", ")}.`,
-          }
-        : {}),
     };
   }
 }
@@ -427,10 +419,7 @@ async function pickAndHold(
     `Holding the plan “${name}” with ${items.length} dinner${items.length === 1 ? "" : "s"}, picked from your recipes.`,
   );
   const created = await run.tool("group_create", {
-    group: {
-      ...planGroupInput(outcome, items),
-      ...(usual?.description ? { description: usual.description } : {}),
-    },
+    group: planGroupInput(outcome, items),
   });
   outcome.proposed = !created.isError;
   const text = planAnswer(

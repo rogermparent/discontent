@@ -182,6 +182,15 @@ async function ask(
   };
 }
 
+/** A saved plan is published with its date: it must never say who is out. */
+const saysOut = (group: Record<string, unknown> | undefined) => {
+  expect(group).toBeDefined();
+  return (
+    "description" in group! ||
+    /eating|\bout\b|usual/i.test(JSON.stringify(group))
+  );
+};
+
 const on = (items: Record<string, unknown>[], day: number) =>
   items.filter((item) => item.day === day && item.meal === "dinner");
 
@@ -205,7 +214,7 @@ describe("a plan run on your usual week", () => {
       weekday: "Sat",
       out: ["dinner"],
     });
-    expect(group).toMatchObject({ description: "Eating out: Sat dinner." });
+    expect(saysOut(group)).toBe(false);
     expect(result.text).toContain("**Your usual week:**");
     expect(result.text).toContain("- Tue, tacos: Street Tacos.");
     expect(result.text).toContain("- Sat, eating out: nothing to cook.");
@@ -254,10 +263,14 @@ describe("a plan run on your usual week", () => {
   it("keeps the week through a follow-up", async () => {
     await seed();
     const first = await ask("Plan my week: just dinners, for 2", USUAL);
-    const { result, plan, items } = await ask("swap Monday's dinner", USUAL, {
-      continues: first.job,
-      intent: "auto",
-    });
+    const { result, plan, group, items } = await ask(
+      "swap Monday's dinner",
+      USUAL,
+      {
+        continues: first.job,
+        intent: "auto",
+      },
+    );
     expect(result.stopReason).toBe("done");
     expect(items.filter((item) => item.recipe === "cheese-pizza")).toHaveLength(
       1,
@@ -265,6 +278,7 @@ describe("a plan run on your usual week", () => {
     expect(on(items, 1)[0].recipe).not.toBe(on(first.items, 1)[0].recipe);
     expect(on(items, 6)).toEqual([]);
     expect(on(items, 2)[0].recipe).toBe("street-tacos");
+    expect(saysOut(group)).toBe(false);
     expect(plan.days!.usual!.map((night) => night.how)).toEqual([
       "met",
       "met",
@@ -339,7 +353,7 @@ describe("the picker, with no model, on your usual week", () => {
       expect(items.filter((item) => item.note === "4 servings")).toHaveLength(
         again ? 1 : 0,
       );
-      expect(group).toMatchObject({ description: "Eating out: Sat dinner." });
+      expect(saysOut(group)).toBe(false);
       expect(result.text).toContain("- Fri, fish: Salmon Dinner.");
     }
   });

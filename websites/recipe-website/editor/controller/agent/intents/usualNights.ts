@@ -34,8 +34,21 @@ export interface UsualAsk {
   days: Partial<Record<UsualDay, "aside" | "out" | "leftovers">>;
 }
 
+/** "Not my usual", "ignore the usual week": to its clause's end. */
 const IGNORE =
-  /\b(?:ignore|ignoring|forget|skip|skipping|drop|without|not|except|instead of)\b[^.;:!?\n]{0,24}\busual(?: (?:week|nights?|days|dinners?|plan))?(?: (?:this|next) (?:week|time))?\s*(?:$|[.;:,!?\n]|\band\b|\bbut\b)/;
+  /\b(?:ignore|ignoring|forget|skip|skipping|drop|without|not|don'?t|except|instead of)\s+(?:(?:about|to|follow|following|use|using|do|doing|have|having|want|plan|keep|for)\s+){0,3}(?:my|our|the)\s+usual(?:\s+(?:week|nights?|days|dinners?|plan))?(?:\s+(?:this|next)\s+(?:week|time))?\s*(?:$|[.;:,!?\n]|\band\b|\bbut\b)/g;
+/** "Don't forget my usual week" asks for it. */
+const KEEP =
+  /\b(?:don'?t|do not|never|without|not)\s+(?:(?:to|you|please|ever)\s+)?$/;
+/** "Don't follow my usual week" is not that. */
+const DROPS = /^(?:ignore|ignoring|forget|skip|skipping|drop)\b/;
+
+function ignoresUsual(text: string): boolean {
+  return [...text.matchAll(IGNORE)].some(
+    (match) => !(DROPS.test(match[0]) && KEEP.test(text.slice(0, match.index))),
+  );
+}
+
 /* Never "sun-dried tomatoes" or "sat fat". */
 const DAY =
   "(?:sun(?![- ]dried)|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?! fat)(?:ur)?)(?:days?)?(?:'s)?";
@@ -49,11 +62,15 @@ const SPAN = new RegExp(
 const OTHER_MEAL = /\b(?:breakfasts?|brunch(?:es)?|lunch(?:es)?|snacks?)\b/;
 const DINNER = /\b(?:dinners?|suppers?)\b/;
 
+/** "Plan dinner for Tuesday" names a night and says nothing of it. */
+const ONLY_PLANS =
+  /\b(?:plan|make|give|get|me|us|we|i|need|want|please|can|could|you|a|the|my|our|some|just|only|with|dinners?|suppers?|meals?|people|\d{1,2}|two|three|four|five|six|seven)\b/g;
+
 /** What an ask says of the usual week (see the module note). */
 export function readUsualAsk(ask: string): UsualAsk {
   const text = fold(ask).replace(/[’‘]/g, "'").replace(/[–—]/g, "-");
-  const out: UsualAsk = { none: IGNORE.test(text), days: {} };
-  let before: "aside" | "out" | "leftovers" = "aside";
+  const out: UsualAsk = { none: ignoresUsual(text), days: {} };
+  let before: "aside" | "out" | "leftovers" | undefined;
   for (const raw of text.split(/[.;:!?\n,]+|\s+(?:and|but|then)\s+/)) {
     const clause = raw.replace(SPAN, " ").trim();
     const days = clause.match(DAY_RE) ?? [];
@@ -68,8 +85,14 @@ export function readUsualAsk(ask: string): UsualAsk {
     /* "Eating out Friday and Saturday": Saturday says what Friday did. */
     if (rest) {
       const night = readUsualNight(rest);
-      before = night && night.is !== "dish" ? night.is : "aside";
+      before =
+        night && night.is !== "dish"
+          ? night.is
+          : rest.replace(ONLY_PLANS, " ").trim()
+            ? "aside"
+            : undefined;
     }
+    if (!before) continue;
     for (const day of days) out.days[usualDayOf(day)] = before;
   }
   return out;

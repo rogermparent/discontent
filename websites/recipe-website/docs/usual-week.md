@@ -55,8 +55,9 @@ refuses a field it doesn't know: an older editor would drop all of My days.
   it eats.
 
 The answer and the plan card list each night: met, eaten out, set aside for what
-you asked, or not this time and why. A saved plan's description names the nights
-out, which have no row.
+you asked, or not this time and why. The saved plan
+never says a night is out: a plan is published with its date, and it would tell
+everyone when no one is home. Nor does its name, a note or a label.
 
 ## Tests
 

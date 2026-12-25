@@ -438,6 +438,13 @@ describe("what an ask says of the week", () => {
       "Plan 7 dinners starting Monday, for 2",
       "plan Monday to Sunday with fish twice",
       "my usual week, please",
+      "Plan my week, and don't forget my usual week",
+      "Plan my week and do not skip my usual nights",
+      "Plan my week, not more expensive than usual",
+      "Plan my week, but not as heavy as my usual",
+      "Plan my week without the usual heavy sauces",
+      "Plan dinner for Tuesday",
+      "Plan 3 dinners for 2 for Tuesday, Friday and Saturday",
       "Plan my week, I skip lunch on Friday",
       "plan my week with sun-dried tomatoes and under 20 g sat fat on every day",
     ]) {
@@ -451,6 +458,9 @@ describe("what an ask says of the week", () => {
       "Plan my week, ignore my usual week",
       "plan my week without my usual nights",
       "Plan my week. Not my usual this time.",
+      "Plan my week, don't follow my usual week",
+      "Plan my week, forget about the usual nights",
+      "Plan my week, something new instead of our usual",
     ]) {
       expect(on(ask), ask).toEqual([]);
     }
