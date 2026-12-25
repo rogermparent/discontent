@@ -15,13 +15,9 @@ export default async function rebuildResumeIndex() {
    * edit an adoption needs.
    *
    * **`revalidatePath("/")` stays, and it is not the redundancy the recipe seat
-   * dropped.** Recipe could drop its path call because every reader on `/` had
-   * been given a tag; resume has the opposite shape. `getResumes` calls
-   * `readContentIndex` directly, with no `unstable_cache` around it, so the
-   * homepage's staleness lives in the Full Route Cache rather than the Data
-   * Cache and no tag reaches it. Removing this line would leave the operator
-   * pressing "Rebuild" and seeing the old list — the exact failure the button
-   * exists to repair. It goes when the reads become tagged, not before.
+   * dropped.** Resume's lists are read on every visit, with no tag on them, so
+   * nothing on the server is stale after a rebuild. The copy of the homepage
+   * the browser's router holds is, and this is what drops it.
    */
   revalidateDerivedState([resumeContentConfig]);
   revalidatePath("/");

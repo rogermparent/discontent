@@ -257,6 +257,9 @@ export function LookBack({
   }
 
   const answers = { ...stored, ...draft?.answers };
+  /** What a row was opened on: before its draft, however old, or as shown. */
+  const was = (row: string): DishAnswer =>
+    draft?.answers?.[row] ? (draft.was?.[row] ?? {}) : (stored[row] ?? {});
   const given = rows.flatMap(({ row, logged }) => {
     const { answer, amount, note } = answers[row] ?? {};
     if (!answer) return [];
@@ -267,6 +270,7 @@ export function LookBack({
         logged,
         ...(answer === "change" && amount ? { amount } : {}),
         ...(answer !== "skip" ? { note: note ?? "" } : {}),
+        was: was(row),
       },
     ];
   });
@@ -310,7 +314,10 @@ export function LookBack({
             name={name}
             answer={answers[row] ?? {}}
             onChange={(answer) =>
-              setDraft({ answers: { ...draft?.answers, [row]: answer } })
+              setDraft({
+                answers: { ...draft?.answers, [row]: answer },
+                was: { ...draft?.was, [row]: was(row) },
+              })
             }
           />
         ))}
