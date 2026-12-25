@@ -76,7 +76,7 @@ export async function updateSettings(
     next.contactLinks = links.length > 0 ? links : undefined;
   }
 
-  for (const key of ["title", "description", "statement"] as const) {
+  for (const key of ["title", "description", "statement", "intro"] as const) {
     if (formData.has(key)) {
       const value = formData.get(key);
       next[key] =

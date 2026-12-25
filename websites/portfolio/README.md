@@ -11,23 +11,30 @@ in place — no results page, no modal, no route change.
 Because the same content should be able to serve a designer, a developer and a
 job-seeker, the index has four **postures**:
 
-| Posture    | Shape                                                            |
-| ---------- | ---------------------------------------------------------------- |
-| **Index**  | A catalog of works, newest first, on a year rail. The default.   |
-| **Studio** | Plates lead as a grid. Image-forward.                            |
-| **Résumé** | Statement, roles, and a compact works list. Credentials-forward. |
-| **Try it** | A small working editor to use first, then the works list.        |
+| Posture     | Shape                                                            |
+| ----------- | ---------------------------------------------------------------- |
+| **Index**   | A catalog of works, newest first, on a year rail. The default.   |
+| **Studio**  | Plates lead as a grid. Image-forward.                            |
+| **Résumé**  | Statement, roles, and a compact works list. Credentials-forward. |
+| **History** | You first, then the featured works in the order they happened.   |
 
 Same components, same corpus, same search — a different order and weight. Pick
 one under **Settings → Site details**; it is baked into the static build.
 
-**Try it** is the exception to "no hero above the index", for a portfolio about
-making things people edit. A visitor changes a sample recipe and watches the
-file, its history and the page follow, then swaps the recipe for a résumé or for
-the first of the works listed below. Everything happens in their browser
-(`common/components/TryIt/`): it calls nothing and changes nothing on the site,
-and what they typed is gone when the tab closes. The address and rename rules are
-the engine's own functions, not a copy.
+**History** is the exception to "no hero above the index", for a portfolio whose
+projects explain each other. It opens with the title, the statement and the
+**Introduction** (Markdown, in the same settings card), then runs the works
+marked Featured oldest to newest, all the same size, and says once which tags
+they share. The rest are listed below.
+
+### A small editor inside a case study
+
+A line of its own reading `<TryIt />` in a project's content puts a small working
+editor there. A visitor changes a sample recipe and watches the file, its history
+and the page follow, then swaps the recipe for a résumé or for the page they are
+on. Everything happens in their browser (`common/components/TryIt/`): it calls
+nothing and changes nothing on the site, and what they typed is gone when the tab
+closes. The address and rename rules are the engine's own functions, not a copy.
 
 ## Sub-packages
 

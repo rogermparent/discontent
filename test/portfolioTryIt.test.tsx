@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ProjectIndexEntry } from "@discontent/projects-collection/controller/data/readIndex";
+import type { Project } from "@discontent/projects-collection/controller/types";
 import { TryIt } from "../websites/portfolio/common/components/TryIt";
 import {
   canPutBack,
@@ -27,30 +27,21 @@ import { samplesFor } from "../websites/portfolio/common/components/TryIt/sample
 import { scaleIngredient } from "../websites/portfolio/common/components/TryIt/scale";
 
 /*
- * The portfolio's Try it posture: a small working editor on the home page. Its
+ * The small working editor a portfolio's case study can hold. Its
  * claims are about the engine (a rename keeps the address, a move leaves the old
  * one behind, history only grows), so they are checked here as claims.
  */
 
-const PROJECTS = [
-  {
-    slug: "a-side-thing",
-    name: "A side thing",
-    date: Date.UTC(2026, 1, 1),
-    summary: "Newest, and not the lead.",
-  },
-  {
-    slug: "the-lead",
-    name: "The lead",
-    date: Date.UTC(2025, 1, 1),
-    summary: "What it is.",
-    role: "Design & build",
-    tags: ["next.js", "cms"],
-    featured: true,
-  },
-] as ProjectIndexEntry[];
+const PROJECT: Project = {
+  name: "The lead",
+  date: Date.UTC(2025, 1, 1),
+  summary: "What it is.",
+  content: "Prose.",
+  role: "Design & build",
+  tags: ["next.js", "cms"],
+};
 
-const samples = samplesFor(PROJECTS);
+const samples = samplesFor("the-lead", PROJECT);
 const start = initialState(samples);
 
 /** The last two saves, as "What your last save touched" reads them. */
@@ -209,7 +200,7 @@ describe("the file", () => {
 });
 
 describe("the samples", () => {
-  it("takes the portfolio's from its first featured work", () => {
+  it("takes the project's from the page it is on", () => {
     expect(samples.project[1]).toEqual({
       slug: "the-lead",
       values: {
@@ -221,9 +212,13 @@ describe("the samples", () => {
     });
   });
 
-  it("falls back to the newest, then to a made-up one", () => {
-    expect(samplesFor([PROJECTS[0]]).project[1].slug).toBe("a-side-thing");
-    expect(samplesFor([]).project[1].slug).toBe("a-first-project");
+  it("opens a bare project too", () => {
+    const [first, second] = samplesFor("bare", {
+      name: "Bare",
+      date: 0,
+      content: "",
+    }).project;
+    expect(second).toEqual(first);
   });
 });
 
@@ -241,7 +236,7 @@ describe("what the tab remembers", () => {
     ["another kind", JSON.stringify({ ...start, kind: "novel" })],
     [
       "another build's samples",
-      JSON.stringify(initialState(samplesFor([PROJECTS[0]]))),
+      JSON.stringify(initialState(samplesFor("another-page", PROJECT))),
     ],
     [
       "a field that is not text",
@@ -265,13 +260,7 @@ describe("the page", () => {
   const pane = (id: string) => within(screen.getByTestId(id));
 
   it("follows an edit, a save and a put back", () => {
-    render(<TryIt statement="Go on, change something." samples={samples} />);
-    expect(
-      screen.getByRole("heading", {
-        level: 1,
-        name: "Go on, change something.",
-      }),
-    ).toBeTruthy();
+    render(<TryIt samples={samples} />);
     expect(screen.getByRole("status").textContent).toContain("Saved.");
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -312,11 +301,9 @@ describe("the page", () => {
     expect(screen.getByRole("status").textContent).toContain("Saved.");
   });
 
-  it("swaps the recipe for the site's own work and back", () => {
+  it("swaps the recipe for the page it is on and back", () => {
     render(<TryIt samples={samples} />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Edit: This portfolio" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit: This page" }));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
       "The lead",
     );

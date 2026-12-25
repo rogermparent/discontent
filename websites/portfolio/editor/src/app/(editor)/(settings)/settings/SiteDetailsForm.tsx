@@ -48,6 +48,16 @@ export function SiteDetailsForm({ settings }: { settings: Settings }) {
             id="settings-statement"
             defaultValue={settings.statement}
           />
+          <TextAreaInput
+            label="Introduction"
+            name="intro"
+            id="settings-intro"
+            defaultValue={settings.intro}
+          />
+          <p className="text-sm text-muted-foreground">
+            Who you are and what you’ve done, in Markdown. The History posture
+            opens with it.
+          </p>
         </div>
       </SettingsCard>
 

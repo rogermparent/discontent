@@ -1,6 +1,7 @@
 import { Project } from "../../controller/types";
 import { getProjectUploadUrl } from "../../controller/uploadUrl";
 
+import { Fragment, type ReactNode } from "react";
 import Markdown from "@discontent/component-library/components/Markdown";
 
 /**
@@ -37,9 +38,23 @@ function MetaItem({ label, children }: { label: string; children: string }) {
   );
 }
 
+/**
+ * The case study cut at its embeds: `[prose, name, prose, …]`. An embed is a
+ * line of its own reading `<Name />`, for a name the site offers. It is placed
+ * between two blocks of prose rather than inside one, so the prose's styles
+ * never reach into it.
+ */
+export function splitEmbeds(content: string, names: string[]): string[] {
+  if (names.length === 0) return [content];
+  return content.split(
+    new RegExp(`^<(${names.join("|")})[ \\t]*/>[ \\t]*\\r?$`, "m"),
+  );
+}
+
 export const ProjectView = ({
   project,
   slug,
+  embeds = {},
 }: {
   project?: Project;
   /**
@@ -48,6 +63,8 @@ export const ProjectView = ({
    * image is skipped rather than rendered broken.
    */
   slug?: string;
+  /** Live pieces a case study can hold, by the name it writes: `<Name />`. */
+  embeds?: Record<string, ReactNode>;
 }) => {
   if (!project) {
     throw new Error("Project data not found!");
@@ -150,7 +167,13 @@ export const ProjectView = ({
 
       {content && (
         <div className="mt-8 border-t border-border pt-8">
-          <Markdown>{content}</Markdown>
+          {splitEmbeds(content, Object.keys(embeds)).map((part, index) =>
+            index % 2 === 1 ? (
+              <Fragment key={index}>{embeds[part]}</Fragment>
+            ) : (
+              part.trim() && <Markdown key={index}>{part}</Markdown>
+            ),
+          )}
         </div>
       )}
 

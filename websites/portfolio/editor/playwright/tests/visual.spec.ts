@@ -49,6 +49,12 @@ test.describe("Visual baselines @visual", () => {
     await snapshotPage(page, "case-study.png");
   });
 
+  test("the small editor in a case study", async ({ page, resetData }) => {
+    await resetData("projects");
+    await page.goto("/project/recipe-website");
+    await snapshotLocator(page.getByTestId("try-it"), "try-it.png");
+  });
+
   test("the masthead", async ({ page, resetData }) => {
     await resetData("projects");
     await page.goto("/");
@@ -91,14 +97,18 @@ test.describe("Visual baselines @visual", () => {
 });
 
 test.describe("Visual baselines — postures @visual", () => {
-  for (const posture of ["index", "studio", "resume", "try"] as const) {
+  for (const posture of ["index", "studio", "resume", "history"] as const) {
     test(`the ${posture} posture`, async ({
       page,
       resetData,
       writeSettings,
     }) => {
       await resetData("projects");
-      await writeSettings({ posture });
+      await writeSettings({
+        posture,
+        // Only History shows it.
+        intro: "I build [things](/about) that people edit.\n\nThen more.",
+      });
       await page.goto("/");
       await expect(page.locator("main")).toHaveAttribute(
         "data-posture",

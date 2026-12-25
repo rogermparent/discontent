@@ -37,7 +37,7 @@ export function IndexRow({
 }: {
   project: ProjectIndexEntry;
   query: string;
-  /** The Index posture swaps its plate on this; Try it has none. */
+  /** The Index posture swaps its plate on this; History has none. */
   onFocus?: () => void;
 }) {
   return (

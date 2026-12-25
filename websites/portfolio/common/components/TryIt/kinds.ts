@@ -1,5 +1,5 @@
 /*
- * What the home page's editor can edit: three kinds of content, each with its
+ * What the small editor can edit: three kinds of content, each with its
  * own fields, its own file and its own page.
  *
  * This is the demonstration's whole point, so it is shaped like the engine's
@@ -198,23 +198,6 @@ export const RESUME_SAMPLE: Sample = [
   {
     slug: "pastry-chef-corner-bakery",
     values: { ...RESUME_VALUES, skills: "laminated dough, bread, chocolate" },
-  },
-];
-
-/** Used only when the site has no work of its own to open with. */
-export const PROJECT_SAMPLE: Sample = [
-  {
-    slug: "a-first-project",
-    values: { name: "A first project", summary: "", role: "", tags: "" },
-  },
-  {
-    slug: "a-first-project",
-    values: {
-      name: "A first project",
-      summary: "What it is, in a line or two.",
-      role: "Design & build",
-      tags: "sample",
-    },
   },
 ];
 

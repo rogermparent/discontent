@@ -68,7 +68,7 @@ export const PORTFOLIO_PRESETS: Preset[] = [
     },
   },
   {
-    // For the Try it posture, whose panes are titled in the accent.
+    // For the History posture, which opens on a field of the accent.
     key: "worktop",
     label: "Worktop",
     theme: {

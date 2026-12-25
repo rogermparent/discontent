@@ -17,6 +17,11 @@ export interface SiteConfig {
    * Deliberately not a "hero": the works are the hero.
    */
   statement?: string;
+  /**
+   * Who the owner is and what they have done, in Markdown. The History posture
+   * opens with it; the others don't show it.
+   */
+  intro?: string;
 }
 
 const DEFAULT_TITLE = "Portfolio";
@@ -28,6 +33,7 @@ export function getSiteConfig(): SiteConfig {
     description:
       process.env.NEXT_PUBLIC_SITE_DESCRIPTION || DEFAULT_DESCRIPTION,
     statement: process.env.NEXT_PUBLIC_SITE_STATEMENT || undefined,
+    intro: process.env.SITE_INTRO || undefined,
   };
 }
 
@@ -46,9 +52,9 @@ export function getSiteTheme(): Theme {
 }
 
 /** The layout postures. Baked into the export via `SITE_LAYOUT`. */
-export type Posture = "index" | "studio" | "resume" | "try";
+export type Posture = "index" | "studio" | "resume" | "history";
 
-const POSTURES: Posture[] = ["index", "studio", "resume", "try"];
+const POSTURES: Posture[] = ["index", "studio", "resume", "history"];
 
 /** Labeled posture menu, so the picker and the validator cannot drift apart. */
 export const POSTURE_OPTIONS: {
@@ -72,9 +78,9 @@ export const POSTURE_OPTIONS: {
     hint: "Statement, roles and a compact works list. Credentials-forward.",
   },
   {
-    value: "try",
-    label: "Try it",
-    hint: "Opens on a small working editor that visitors can use. The work follows.",
+    value: "history",
+    label: "History",
+    hint: "Opens with you, then your featured works in the order they happened.",
   },
 ];
 

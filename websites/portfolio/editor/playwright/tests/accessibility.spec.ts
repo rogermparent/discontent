@@ -28,7 +28,7 @@ import {
  */
 
 const MODES: Mode[] = ["light", "dark"];
-const POSTURES: Posture[] = ["index", "studio", "resume", "try"];
+const POSTURES: Posture[] = ["index", "studio", "resume", "history"];
 
 test.describe("Accessibility (axe)", () => {
   test("the index has no WCAG2AA violations", async ({ page, resetData }) => {
@@ -53,6 +53,16 @@ test.describe("Accessibility (axe)", () => {
   }) => {
     await resetData("projects");
     await page.goto("/project/content-engine");
+    await expectNoViolations(page);
+  });
+
+  test("a case study with the small editor has no WCAG2AA violations", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("projects");
+    await page.goto("/project/recipe-website");
+    await expect(page.getByTestId("try-it")).toBeVisible();
     await expectNoViolations(page);
   });
 

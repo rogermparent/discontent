@@ -33,6 +33,8 @@ export interface Settings extends ThemedSettings {
   posture?: Posture;
   /** The statement above the index — two lines at most. */
   statement?: string;
+  /** Who the owner is, in Markdown. The History posture opens with it. */
+  intro?: string;
   /** The wordmark. */
   title?: string;
   description?: string;

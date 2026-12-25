@@ -8,7 +8,7 @@ import { scaleIngredient } from "./scale";
  * The page each kind of content makes: the reader's side of the demonstration.
  *
  * No headings in here. These are pictures of other pages, and an <h1> inside
- * the home page's own outline would claim to be a section of it.
+ * the case study's own outline would claim to be a section of it.
  */
 
 const SCALES = [

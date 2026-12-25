@@ -2,19 +2,17 @@ import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
 
 /*
- * The Try it posture: a small working editor on the home page.
+ * The small working editor a case study can hold (`<TryIt />` in its content).
  *
  * What it saves, touches and puts back is unit-tested
  * (`test/portfolioTryIt.test.tsx`). These are the parts that need a browser:
- * that it works on the served page, that a change survives opening a case study,
- * and that it asks the server for nothing.
+ * that it works on the served page, that a change survives leaving and coming
+ * back, and that it asks the server for nothing.
  */
-test.describe("Try it posture", () => {
-  test.beforeEach(async ({ page, resetData, writeSettings }) => {
+test.describe("The small editor in a case study", () => {
+  test.beforeEach(async ({ page, resetData }) => {
     await resetData("projects");
-    await writeSettings({ posture: "try", statement: "Go on, change it." });
-    await page.goto("/");
-    await expect(page.locator("main")).toHaveAttribute("data-posture", "try");
+    await page.goto("/project/recipe-website");
     await expectHydrated(
       page.getByRole("button", { name: "Save", exact: true }),
     );
@@ -23,10 +21,6 @@ test.describe("Try it posture", () => {
   test("an edit reaches the page, the file and the history", async ({
     page,
   }) => {
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Go on, change it." }),
-    ).toBeVisible();
-
     const writes: string[] = [];
     page.on("request", (request) => {
       if (request.method() !== "GET") writes.push(request.url());
@@ -46,9 +40,9 @@ test.describe("Try it posture", () => {
     const history = page.getByTestId("try-history").getByRole("listitem");
     await expect(history).toHaveCount(3);
 
-    // Kept while the reader looks at the work, and gone on Start over.
-    await page.getByTestId("project-index").getByRole("link").first().click();
-    await expect(page).toHaveURL(/\/project\//);
+    // Kept while the reader looks elsewhere, and gone on Start over.
+    await page.getByRole("banner").getByRole("link", { name: "Work" }).click();
+    await expect(page.getByTestId("project-index")).toBeVisible();
     await page.goBack();
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue(
       "Raspberry linzers",
@@ -60,19 +54,12 @@ test.describe("Try it posture", () => {
     expect(writes).toEqual([]);
   });
 
-  test("the recipe swaps for the site's own work", async ({ page }) => {
-    await page.getByRole("button", { name: "Edit: This portfolio" }).click();
+  test("the recipe swaps for the page it is on", async ({ page }) => {
+    await page.getByRole("button", { name: "Edit: This page" }).click();
     await expect(page.getByTestId("try-file")).toContainText(
-      /projects\/data\/[a-z-]+\/project\.json/,
+      "projects/data/recipe-website/project.json",
     );
     await expect(page.getByLabel("Role", { exact: true })).toBeInViewport();
-  });
-
-  test("the works list still filters below it", async ({ page }) => {
-    await page.getByLabel("Filter works").fill("recipe");
-    await expect(
-      page.getByTestId("project-index").getByRole("link"),
-    ).toHaveCount(1);
   });
 
   test("nothing runs off a phone's screen @mobile", async ({ page }) => {

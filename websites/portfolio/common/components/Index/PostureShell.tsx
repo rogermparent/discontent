@@ -1,16 +1,17 @@
 "use client";
 
 import { Input } from "@discontent/component-library/components/ui/input";
+import type { ReactNode } from "react";
 import type { Posture } from "../../config/site";
 import { useIndexSearch } from "./SearchContext";
 import { IndexPosture } from "./index";
 import { ResumePosture, StudioPosture } from "./postures";
-import { TryPosture } from "./try";
+import { HistoryPosture } from "./history";
 
 /**
  * Picks a posture and owns everything they all share: the page frame, the
- * count line, and the filter field. Try it puts those two further down, over
- * its list of work, because its first screen is something to use.
+ * count line, and the filter field. History puts those two further down, over
+ * its works, because it opens with the owner.
  *
  * The filter lives here rather than inside each posture on purpose — the search
  * surface is the same promise in all of them, and duplicating the control is how
@@ -19,10 +20,14 @@ import { TryPosture } from "./try";
  */
 export function PostureShell({
   posture,
+  title,
   statement,
+  intro,
 }: {
   posture: Posture;
+  title: string;
   statement?: string;
+  intro?: ReactNode;
 }) {
   const { query, setQuery, all, results } = useIndexSearch();
 
@@ -54,10 +59,15 @@ export function PostureShell({
     </div>
   );
 
-  if (posture === "try") {
+  if (posture === "history") {
     return (
       <main data-posture={posture} className="w-full grow">
-        <TryPosture statement={statement} controls={controls} />
+        <HistoryPosture
+          title={title}
+          statement={statement}
+          intro={intro}
+          controls={controls}
+        />
       </main>
     );
   }

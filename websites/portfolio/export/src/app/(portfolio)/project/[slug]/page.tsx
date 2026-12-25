@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { getProjectBySlug } from "@discontent/projects-collection/controller/data/read";
 import { readAllProjectIds } from "@discontent/projects-collection/controller/data/readAllProjectIds";
 import { ProjectView } from "@discontent/projects-collection/components/View";
+import { TryIt } from "portfolio-website-common/components/TryIt";
+import { samplesFor } from "portfolio-website-common/components/TryIt/samples";
 
 /**
  * A work's case study, statically rendered.
@@ -53,7 +55,11 @@ export default async function ProjectPage({
 
   return (
     <main className="mx-auto w-full max-w-3xl grow px-4 py-12 sm:px-6 sm:py-16">
-      <ProjectView project={project} slug={slug} />
+      <ProjectView
+        project={project}
+        slug={slug}
+        embeds={{ TryIt: <TryIt samples={samplesFor(slug, project)} /> }}
+      />
     </main>
   );
 }

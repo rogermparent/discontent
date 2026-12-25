@@ -80,7 +80,7 @@ export async function buildExport() {
    */
   await remove(resolve(exportDirectory, ".next", "cache", "fetch-cache"));
 
-  const { theme, posture, title, description, statement, contactLinks } =
+  const { theme, posture, title, description, statement, intro, contactLinks } =
     await readSettings();
   const extraEnv: Record<string, string> = {};
   if (theme) extraEnv.SITE_THEME = JSON.stringify(theme);
@@ -88,6 +88,7 @@ export async function buildExport() {
   if (title) extraEnv.NEXT_PUBLIC_SITE_TITLE = title;
   if (description) extraEnv.NEXT_PUBLIC_SITE_DESCRIPTION = description;
   if (statement) extraEnv.NEXT_PUBLIC_SITE_STATEMENT = statement;
+  if (intro) extraEnv.SITE_INTRO = intro;
   if (contactLinks?.length)
     extraEnv.SITE_CONTACT = JSON.stringify(contactLinks);
 

@@ -12,7 +12,7 @@ import { highlightMatch } from "./highlight";
  * what lets one template serve a developer, a designer and a job-seeker without
  * anyone forking it, which was the whole "audience: all of them" decision.
  *
- * `Index` (the default) lives in ./index.tsx, and `Try it` in ./try.tsx.
+ * `Index` (the default) lives in ./index.tsx, and `History` in ./history.tsx.
  */
 
 function yearOf(date: number): string {
