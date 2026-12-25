@@ -48,6 +48,8 @@ export interface Settings extends ThemedSettings {
    * come back.
    */
   contactLinks?: ContactLink[];
+  /** Where visitors open the published site. Baked into the export. */
+  siteAddress?: string;
 }
 
 // `ContactLink` was declared here *and* in `common/config/site.ts`,

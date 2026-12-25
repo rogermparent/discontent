@@ -3,6 +3,7 @@
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { parseTheme } from "@discontent/component-library/theming";
+import { readSiteAddress } from "@discontent/publish/siteAddress";
 import type { NamedPreset } from "@discontent/component-library/theming";
 import { isPosture } from "portfolio-website-common/config/site";
 import { auth } from "@/auth";
@@ -74,6 +75,19 @@ export async function updateSettings(
       }
     }
     next.contactLinks = links.length > 0 ? links : undefined;
+  }
+
+  if (formData.has("siteAddress")) {
+    const typed = formData.get("siteAddress");
+    if (typeof typed === "string" && typed.trim()) {
+      const reading = readSiteAddress(typed);
+      if (reading.problem !== undefined) {
+        return { message: reading.problem, success: false };
+      }
+      next.siteAddress = reading.address;
+    } else {
+      next.siteAddress = undefined;
+    }
   }
 
   for (const key of ["title", "description", "statement"] as const) {
