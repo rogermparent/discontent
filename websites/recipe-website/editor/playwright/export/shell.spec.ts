@@ -91,6 +91,23 @@ test.describe("The installed app's shell on the export (70f)", () => {
     await expect(soup(page)).toBeVisible();
   });
 
+  test("a plan's recipe opens beside it", async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await asApp(context);
+    await page.goto("/group/weeknight-dinners");
+    await shellReady(page);
+    await strip(page).getByRole("button", { name: "Side by side" }).click();
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /Onion Soup/ })
+      .first()
+      .click();
+    await expect(soup(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/group\/weeknight-dinners$/);
+    await expectPageFits(page, "a plan with a recipe beside it");
+    await expectNoViolations(page);
+  });
+
   test("a page that sends the reader on is no step of the tab's", async ({
     page,
     context,

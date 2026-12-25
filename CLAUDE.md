@@ -766,6 +766,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/title-bar.md` — the installed app's tabs in the
   window's title bar, on a computer: who turns it on, `--title-bar-height`, and
   what covers the whole window starting under it.
+- `websites/recipe-website/docs/side-by-side.md` — a meal plan and a recipe in one
+  window: which links open beside, what the page beside is drawn from, and what a
+  component needs to be right in half a window (`usePageAddress()`, widths that are
+  the pane's).
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed

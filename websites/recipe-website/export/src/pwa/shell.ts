@@ -5,5 +5,5 @@ import "./shellInstance";
 
 export { AppShell } from "recipe-website-common/components/AppShell/AppShell";
 export { PhoneTabs } from "recipe-website-common/components/AppShell/PhoneTabs";
-export { ShellProvider } from "recipe-website-common/components/AppShell/ShellProvider";
+export { AppShellProvider as ShellProvider } from "./AppShellProvider";
 export { TabStrip } from "recipe-website-common/components/AppShell/TabStrip";

@@ -253,7 +253,7 @@ test.describe("70e: the tab strip", () => {
     context,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await open(context, page, "/recipe/recipe-6");
+    await open(context, page, "/recipe/first-recipe");
     await link(page, "Drinks").click({ button: "middle" });
     await expect(tabs(page)).toHaveCount(2);
     const give = (given: boolean) =>

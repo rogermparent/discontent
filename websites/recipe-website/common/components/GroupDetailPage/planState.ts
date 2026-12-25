@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { usePageAddress, type PageAddress } from "../../context/PageAddress";
 import { madeStorageKey, parseTicks } from "../../util/planPage";
 import { mixedStorageKey } from "../../util/planSheet";
 
@@ -75,9 +76,9 @@ export function isPlanMode(value: unknown): value is PlanMode {
 }
 
 /** `?mode=` in the address: the /groups list's Plan and Cook buttons. */
-function urlMode(): PlanMode | undefined {
+function urlMode(address: PageAddress): PlanMode | undefined {
   try {
-    const value = new URLSearchParams(window.location.search).get("mode");
+    const value = address.read().searchParams.get("mode");
     return isPlanMode(value) ? value : undefined;
   } catch {
     return undefined;
@@ -96,8 +97,8 @@ let viewportDefault: PlanMode | undefined;
  * chose last, then the viewport's job — planning on a wide screen, cooking
  * on a phone.
  */
-function readMode(): PlanMode {
-  const fromUrl = urlMode();
+function readMode(address: PageAddress): PlanMode {
+  const fromUrl = urlMode(address);
   if (fromUrl) return fromUrl;
   const stored = read(MODE_KEY);
   if (isPlanMode(stored)) return stored;
@@ -126,28 +127,32 @@ export function usePlanMode(
   serverMode?: PlanMode,
   sheet = false,
 ): [PlanMode, (mode: PlanMode) => void] {
+  const address = usePageAddress();
   const fit = useCallback(
     (mode: PlanMode): PlanMode => (mode === "sheet" && !sheet ? "plan" : mode),
     [sheet],
   );
   const mode = useSyncExternalStore(
     subscribe,
-    () => fit(readMode()),
+    () => fit(readMode(address)),
     () => fit(serverMode ?? "plan"),
   );
-  const setMode = useCallback((next: PlanMode) => {
-    /* A link's `?mode=` would outrank the choice: say the new one there. */
-    if (urlMode()) {
-      try {
-        const url = new URL(window.location.href);
-        url.searchParams.set("mode", next);
-        window.history.replaceState(window.history.state, "", url);
-      } catch {
-        /* The stored choice still lands below. */
+  const setMode = useCallback(
+    (next: PlanMode) => {
+      /* A link's `?mode=` would outrank the choice: say the new one there. */
+      if (urlMode(address)) {
+        try {
+          const url = address.read();
+          url.searchParams.set("mode", next);
+          address.replace(url);
+        } catch {
+          /* The stored choice still lands below. */
+        }
       }
-    }
-    write(MODE_KEY, next);
-  }, []);
+      write(MODE_KEY, next);
+    },
+    [address],
+  );
   return [mode, setMode];
 }
 

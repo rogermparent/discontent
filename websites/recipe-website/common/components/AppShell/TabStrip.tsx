@@ -5,6 +5,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChevronDownIcon,
+  Columns2Icon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
@@ -16,7 +17,9 @@ import {
 } from "@discontent/component-library/components/ui/popover";
 import type { ShellSnapshot } from "../../shell/shell";
 import { appShell } from "../../shell/appShell";
+import { NOTHING_YET } from "../../shell/beside";
 import { TabList } from "./TabList";
+import { closeBeside, openBeside, useSideBySide } from "./useBeside";
 import { tabName, useShell } from "./useShell";
 
 const ICON_BUTTON =
@@ -50,6 +53,7 @@ function StripButton({
 function Strip({ shell }: { shell: ShellSnapshot }) {
   const { pages, active, back, forward } = shell;
   const [listOpen, setListOpen] = useState(false);
+  const pair = useSideBySide();
   const row = useRef<HTMLUListElement>(null);
 
   /* The live tab in view. Not `scrollIntoView`: it would scroll the page to
@@ -140,6 +144,28 @@ function Strip({ shell }: { shell: ShellSnapshot }) {
       <StripButton label="New tab" onClick={() => appShell()?.newTab()}>
         <PlusIcon aria-hidden="true" className="size-4" />
       </StripButton>
+      {pair ? (
+        <button
+          type="button"
+          data-beside-toggle
+          aria-label="Side by side"
+          title={
+            pair.front === "plan"
+              ? "Side by side with a recipe"
+              : "Side by side with a plan"
+          }
+          aria-pressed={pair.beside !== null}
+          className={cn(
+            ICON_BUTTON,
+            "ml-auto aria-pressed:bg-accent aria-pressed:text-accent-foreground",
+          )}
+          onClick={() =>
+            pair.beside === null ? openBeside(NOTHING_YET) : closeBeside()
+          }
+        >
+          <Columns2Icon aria-hidden="true" className="size-4" />
+        </button>
+      ) : null}
       <Popover
         open={listOpen}
         onOpenChange={(open) => {
@@ -152,7 +178,7 @@ function Strip({ shell }: { shell: ShellSnapshot }) {
             type="button"
             aria-label="All tabs"
             title="All tabs"
-            className={cn(ICON_BUTTON, "ml-auto")}
+            className={cn(ICON_BUTTON, !pair && "ml-auto")}
           >
             <ChevronDownIcon aria-hidden="true" className="size-4" />
           </button>
