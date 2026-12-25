@@ -17,6 +17,7 @@ import {
   CalendarDays,
   Bell,
   PanelBottom,
+  Smartphone,
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { EditorRole } from "recipe-website-common/config/role";
@@ -94,6 +95,12 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         name: "Bottom bar",
         href: "/settings/bottom-bar",
         icon: PanelBottom,
+      },
+      /* What the app keeps here for when the editor is out of reach. */
+      {
+        name: "On this device",
+        href: "/settings/this-device",
+        icon: Smartphone,
       },
       /* 69n: push notifications on this device. */
       {

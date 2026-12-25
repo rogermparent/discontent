@@ -76,6 +76,7 @@ import {
 import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
 import { CookedLog, MadeItAfterCooking } from "../cooked/MadeIt";
 import { OutboxView } from "../outbox/OutboxView";
+import { TakeWithMe } from "../taken/TakeWithMe";
 import { groupChoicesFrom } from "./groupChoices";
 import type { AwayPage } from "./pages";
 import { AwayPhoto, useRecipePhoto } from "./photos";
@@ -281,6 +282,7 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
           appearsIn={
             <AppearsInList groups={groupAppearsIn(library, found.slug)} />
           }
+          takeAway={owner ? <TakeWithMe slug={found.slug} /> : undefined}
           shoppingPanel={
             owner ? (
               <section
