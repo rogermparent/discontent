@@ -15,7 +15,9 @@
  * so the newest count replaces the last; this stands in for the app icon's
  * badge (65h), which Chrome for Android ignores.
  *
- * Every device with the kind on gets it: the editor is one owner's.
+ * Every device with the kind on gets it: the editor is one owner's. Each
+ * carries what has been seen since (`seen.ts`), so one opened on the phone
+ * leaves the tablet too. One recipe's import shows its photo.
  */
 import { conversationHeld } from "../agent/curator";
 import { readReviewFile } from "../agent/reviewStore";
@@ -25,6 +27,7 @@ import type { JobMeta } from "../jobs/store";
 import { pushEnabled } from "./config";
 import type { PushKind } from "./kinds";
 import { sendPush, type PushMessage } from "./send";
+import { CURATOR_TAG, seenAlerts } from "./seen";
 import { devicesFor } from "./store";
 
 /** The job kinds that import recipes and alert when they end. */
@@ -204,8 +207,29 @@ export async function curatorAlert(
         ? `${waiting === 1 ? "1 change" : `${waiting} changes`} from “${clip(prompt, NAME_MAX)}”`
         : undefined,
     url: "/curator",
-    tag: "curator-waiting",
+    tag: CURATOR_TAG,
   };
+}
+
+/**
+ * An imported recipe's photo at a phone's width, as its page asks for it
+ * (`/image/uploads/recipe/…`); undefined without one.
+ */
+async function recipePhoto(slug: string): Promise<string | undefined> {
+  try {
+    const { getRecipeBySlug } =
+      await import("recipe-website-common/controller/data/read");
+    const { image } = await getRecipeBySlug({ slug });
+    if (!image) return undefined;
+    const { pureLoader } =
+      await import("@discontent/next-static-image/src/Pure");
+    return pureLoader({
+      src: `/uploads/recipe/${slug}/uploads/${image}`,
+      width: 640,
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 async function alertFor(
@@ -230,7 +254,17 @@ export async function alertJobEnded(dir: string, meta: JobMeta): Promise<void> {
     if (!alert) return;
     const devices = await devicesFor(alert.kind);
     if (devices.length === 0) return;
-    await sendPush(devices, alert.message);
+    const { url } = alert.message;
+    const image = url.startsWith("/recipe/")
+      ? await recipePhoto(decodeURIComponent(url.slice("/recipe/".length)))
+      : undefined;
+    const seen = await seenAlerts(dir);
+    await sendPush(devices, {
+      ...alert.message,
+      ...(image ? { image } : {}),
+      at: Date.now(),
+      ...(seen.length > 0 ? { seen } : {}),
+    });
   } catch (error) {
     console.warn(
       `[push] no alert for job ${meta.id}: ${error instanceof Error ? error.message : String(error)}`,
