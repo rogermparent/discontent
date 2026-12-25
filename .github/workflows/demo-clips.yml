@@ -10,10 +10,6 @@ on:
       theme:
         description: "Themes, comma-separated"
         default: "light,dark"
-  # TEMPORARY, while the clips are being made.
-  push:
-    branches: [claude/project-thread-tppktr]
-    paths: ["demos/**", ".github/workflows/demo-clips.yml"]
 
 permissions:
   contents: read
@@ -60,20 +56,9 @@ jobs:
 
       - name: Record
         env:
-          ONLY: ${{ inputs.only || 'import,post,build,publish' }}
-          THEME: ${{ inputs.theme || 'light,dark' }}
+          ONLY: ${{ inputs.only }}
+          THEME: ${{ inputs.theme }}
         run: pnpm --filter discontent-demo-clips record --only "$ONLY" --theme "$THEME"
-
-      # TEMPORARY, while the clips are being made.
-      - name: Print the clips
-        if: always()
-        working-directory: demos/clips
-        run: |
-          for file in out/*; do
-            echo "@@FILE $(basename "$file")"
-            base64 -w 8000 "$file"
-            echo "@@END"
-          done
 
       - name: Upload the clips
         if: always()
