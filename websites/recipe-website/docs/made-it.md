@@ -66,7 +66,7 @@ photos.
 - **`/made`**, signed in only: the log a month at a time, newest first. How
   much was cooked, the month's own photos (six), then each dish with its day,
   how many times it had been made by then, and its note. Older and newer
-  months are a press away. It opens from the footer, ⌘K, and "Everything
+  months are a press away. It opens from search (⌘K) and "Everything
   you've made" under a recipe's log.
 - **A photo** goes with an entry wherever one is written or edited: the recipe
   page, the end of the cook view, and the pencil in the diary. A press opens

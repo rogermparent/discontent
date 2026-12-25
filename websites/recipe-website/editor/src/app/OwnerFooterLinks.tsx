@@ -22,9 +22,6 @@ const curatorLinks = [
   { name: "Suggestions", href: "/curator?build=plan" },
 ];
 
-/** 72c: signed in only, like its page. */
-const diaryLink = { name: "Kitchen diary", href: "/made" };
-
 /**
  * The editor-only "Manage" footer column: owner destinations plus the Sign
  * In/Out control. Passed to AppLayout as `footerNavItems`, so the export
@@ -37,13 +34,12 @@ export async function OwnerFooterLinks() {
   /* 44d: the curator, beside New Recipe — signed in, when its page exists
    * (`curatorSetup`, `/curator`'s own rule since 65f's review: a Claude key
    * beside no local model sets up Ask but not the curator). */
-  const links = session
-    ? manageLinks.flatMap((item) =>
-        item.href === "/new-recipe"
-          ? [item, ...(curatorSetup() ? curatorLinks : []), diaryLink]
-          : [item],
-      )
-    : manageLinks;
+  const links =
+    session && curatorSetup()
+      ? manageLinks.flatMap((item) =>
+          item.href === "/new-recipe" ? [item, ...curatorLinks] : [item],
+        )
+      : manageLinks;
   const linkClass = cn(
     buttonVariants({ variant: "link" }),
     "h-auto justify-start p-0",
