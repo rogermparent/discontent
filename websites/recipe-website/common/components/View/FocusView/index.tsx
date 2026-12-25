@@ -3,14 +3,21 @@
 import React, {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { FocusScope } from "@radix-ui/react-focus-scope";
-import { AlarmClockPlus, ArrowLeft, ArrowRight } from "lucide-react";
+import {
+  AlarmClockPlus,
+  ArrowLeft,
+  ArrowRight,
+  PictureInPicture2,
+} from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
@@ -384,6 +391,98 @@ function IngredientChecklist({
   );
 }
 
+/**
+ * The step on screen, in the small window: read, and moved with the same Back
+ * and Done. The buttons stay focusable at either end, as the view's do.
+ */
+function SmallStep({
+  name,
+  step,
+  number,
+  of,
+  text,
+  lines,
+  done,
+  onBack,
+  onDone,
+}: {
+  name: string;
+  step: FlatStep;
+  number: number;
+  of: number;
+  text: string;
+  /** The ingredient lines it uses, as the view shows them. */
+  lines: string[];
+  done: boolean;
+  onBack?: () => void;
+  onDone?: () => void;
+}) {
+  return (
+    <section
+      aria-label={name}
+      data-testid="small-step"
+      className="flex flex-col gap-2"
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="min-w-0 truncate font-semibold">{name}</h1>
+        <p
+          aria-live="polite"
+          className="shrink-0 font-mono text-xs text-muted-foreground"
+        >
+          Step {number} of {of}
+        </p>
+      </div>
+      <div className={cn("text-lg leading-normal", done && DONE)}>
+        {step.name && <p className="font-semibold">{step.name}</p>}
+        <StepText
+          text={text}
+          step={number}
+          timerKey={step.timerKey}
+          components={markdownComponents}
+        />
+      </div>
+      {lines.length > 0 && (
+        <ul
+          aria-label="For this step"
+          className="border-t border-border pt-2 text-sm text-muted-foreground"
+        >
+          {lines.map((line, index) => (
+            <li key={index}>
+              <StyledMarkdown components={markdownComponents}>
+                {markOunces(line)}
+              </StyledMarkdown>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={!onBack || undefined}
+          onClick={onBack}
+        >
+          <ArrowLeft aria-hidden="true" />
+          Back
+        </Button>
+        <Button
+          type="button"
+          className="h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={!onDone || undefined}
+          onClick={onDone}
+        >
+          {!onDone
+            ? "Last step done"
+            : number === of
+              ? "Done, last step"
+              : "Done"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function FocusOverlay({
   name,
   slug,
@@ -395,12 +494,21 @@ function FocusOverlay({
   afterCooking,
   label,
   defaultLayout,
-  onClose,
+  onClose: onLeave,
 }: FocusViewProps & {
   label: string;
   defaultLayout: CookLayout;
   onClose: () => void;
 }) {
+  const kitchen = useTimers();
+  /* The window on top of other work: with the view closed and no timer
+     going there is nothing left in it to look at. */
+  const small = kitchen?.small;
+  const onClose = () => {
+    if (!kitchen?.timers.length) small?.close();
+    onLeave();
+  };
+  const onEscape = useEffectEvent(onClose);
   const stepRef = useRef<HTMLElement>(null);
   /* Set by Done: once the next step renders, focus moves to it. */
   const focusStep = useRef(false);
@@ -427,7 +535,7 @@ function FocusOverlay({
       /* Prevented: a pop-up over the view has taken it. */
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      onClose();
+      onEscape();
     };
     document.addEventListener("keydown", onKey);
     /* The page underneath should not scroll behind the overlay. */
@@ -437,7 +545,7 @@ function FocusOverlay({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onClose]);
+  }, []);
 
   const { done, current } = cookPlace(progress, steps);
   const gathered = ticked(progress.gathered, lineTicks);
@@ -448,7 +556,6 @@ function FocusOverlay({
   const last = current === steps.length - 1;
   const next = steps[current + 1];
   /* The other dishes on the go, and the timers their row already shows. */
-  const kitchen = useTimers();
   const timers = kitchen?.timers ?? [];
   const now = kitchen?.now ?? 0;
   const onChips = useTimersOnChips(slug, timers, now);
@@ -489,6 +596,10 @@ function FocusOverlay({
   const finish = () => {
     if (!canFinish) return;
     if (!last) focusStep.current = true;
+    moveOn();
+  };
+  const moveOn = () => {
+    if (!canFinish) return;
     changeProgress(about, (kept) => ({
       ...(done.has(current) ? kept : toggled(kept, "done", step.tick)),
       step: last ? current : current + 1,
@@ -595,6 +706,20 @@ function FocusOverlay({
                   <AlarmClockPlus aria-hidden="true" className="size-5" />
                 </Button>
               )}
+              {small?.supported && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  /* A phone has none, whatever its browser says. */
+                  className="size-11 p-0 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:hidden"
+                  aria-label="Small window on top"
+                  aria-pressed={small.window !== null}
+                  title="Keep this step and your timers in a small window on top of your other work"
+                  onClick={small.window ? small.close : small.open}
+                >
+                  <PictureInPicture2 aria-hidden="true" className="size-5" />
+                </Button>
+              )}
               <div
                 role="group"
                 aria-label="Layout"
@@ -649,6 +774,23 @@ function FocusOverlay({
             )}
           </div>
         )}
+
+        {small?.slot &&
+          step &&
+          createPortal(
+            <SmallStep
+              name={name}
+              step={step}
+              number={current + 1}
+              of={steps.length}
+              text={fillStep(step.text)}
+              lines={stepLines.map((index) => pathLines[index].ingredient)}
+              done={done.has(current)}
+              onBack={canGoBack ? back : undefined}
+              onDone={canFinish ? moveOn : undefined}
+            />,
+            small.slot,
+          )}
 
         {/* Inside the modal, where a screen reader still hears it. */}
         <TimerAnnouncer />

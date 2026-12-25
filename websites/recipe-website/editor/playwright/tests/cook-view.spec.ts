@@ -483,6 +483,83 @@ test("a cancelled timer comes back with Undo", async ({
   await expect(page.getByTestId("timer-cancelled")).toHaveCount(0);
 });
 
+test.describe("The small window on top", () => {
+  /*
+   * A plain pop-up stands in for the browser's own (Document
+   * Picture-in-Picture), which the test browser can't be asked for: what is
+   * drawn in it, and that its buttons are the page's, is the same.
+   */
+  test.beforeEach(async ({ page, resetData, request, createApiToken }) => {
+    await resetData("two-pages");
+    await writePie(request, await createApiToken());
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "documentPictureInPicture", {
+        configurable: true,
+        value: {
+          requestWindow: async (size: { width: number; height: number }) =>
+            window.open(
+              "",
+              "",
+              `popup,width=${size.width},height=${size.height}`,
+            ),
+        },
+      });
+    });
+  });
+
+  for (const mode of ["light", "dark"] as const) {
+    test(`has the step and the timers, in ${mode} mode`, async ({
+      page,
+    }, testInfo) => {
+      await page.emulateMedia({ colorScheme: mode });
+      await page.goto(`/recipe/${SLUG}`);
+      await expectMode(page, mode);
+      const view = await openCookView(page);
+      const toggle = view.getByRole("button", { name: "Small window on top" });
+      const opening = page.waitForEvent("popup");
+      await toggle.click();
+      const small = await opening;
+      await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+      const step = small.getByTestId("small-step");
+      await expect(step).toContainText("Step 1 of 4");
+      await expect(step).toContainText("1/2 teaspoon salt");
+      await small
+        .getByRole("button", { name: "Start timer: 30 minutes" })
+        .click();
+      await expect(small.getByRole("timer")).toHaveText(/^(30:00|29:\d\d)$/);
+      await expect(view.getByRole("timer")).toBeVisible();
+      await small.getByRole("button", { name: "Done", exact: true }).click();
+      await expect(view.getByTestId("cook-progress")).toHaveText("Step 2 of 4");
+      await expect(step).toContainText("Step 2 of 4");
+
+      /* The page's own styles and colours. */
+      const paint = (of: Page) =>
+        of.evaluate(() => {
+          const { backgroundColor, color, fontFamily } = getComputedStyle(
+            document.body,
+          );
+          return { backgroundColor, color, fontFamily };
+        });
+      expect(await paint(small)).toEqual(await paint(page));
+      await expectNoViolations(small);
+      await testInfo.attach(`small-window-${mode}`, {
+        body: await small.screenshot(),
+        contentType: "image/png",
+      });
+
+      /* The timer stays in it when the cook view closes. */
+      await view.getByRole("button", { name: "Close cook view" }).click();
+      await expect(step).toHaveCount(0);
+      await expect(small.getByRole("timer")).toBeVisible();
+      const closed = small.waitForEvent("close");
+      await openCookView(page);
+      await toggle.click();
+      await closed;
+    });
+  }
+});
+
 test.describe("Cook view accessibility (42c2)", () => {
   test.beforeEach(async ({ resetData, request, createApiToken }) => {
     await resetData("two-pages");
@@ -588,6 +665,10 @@ test.describe("Cook view on a phone @mobile", () => {
         cover!.y + cover!.height + 4,
       ),
     ).toBe("Start timer: 25 minutes");
+    /* No computer to keep a window on top of. */
+    await expect(
+      view.getByRole("button", { name: "Small window on top" }),
+    ).toBeHidden();
     /* The Back/Done bar is on screen at the bottom. */
     await expect(
       view.getByRole("navigation", { name: "Steps" }),

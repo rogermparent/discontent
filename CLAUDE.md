@@ -787,7 +787,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   cuisine, a shared ingredient, a free oven), and why it asks no model.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen.
+  editor's own address, or the whole recipe as text at the amounts on screen;
+  and Print, which says the size on the paper.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
@@ -802,7 +803,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
 - `websites/recipe-website/docs/cook-screen.md` — cooking from the screen: a
   finished step stays readable, 44px touch areas (`touch-tall`), Clear ticks and
-  a cancelled timer with Undo.
+  a cancelled timer with Undo, and the small window that stays on top on a
+  computer.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.

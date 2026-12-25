@@ -19,7 +19,8 @@ import {
 } from "recipe-website-common/components/View/Timers";
 
 /*
- * A timer cancelled by mistake comes back with Undo.
+ * A timer cancelled by mistake comes back with Undo, and the small window on
+ * top of other work (`Timers/SmallWindow.tsx`).
  */
 
 vi.mock("next/navigation", () => ({
@@ -77,6 +78,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  delete (window as { documentPictureInPicture?: unknown })
+    .documentPictureInPicture;
+  document.querySelectorAll("iframe").forEach((frame) => frame.remove());
 });
 
 describe("a cancelled timer", () => {
@@ -155,5 +159,85 @@ describe("a cancelled timer", () => {
     expect(screen.getAllByTestId("timer-cancelled")).toHaveLength(1);
     fireEvent.click(view.getByRole("button", { name: /^Undo, / }));
     expect(view.getByRole("timer").textContent).toBe("50:00");
+  });
+});
+
+describe("the small window", () => {
+  function pictureInPicture() {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const small = frame.contentWindow! as Window & typeof globalThis;
+    const ticks = vi.fn(window.setInterval);
+    Object.assign(small, {
+      setInterval: ticks,
+      clearInterval: window.clearInterval,
+      close: () => small.dispatchEvent(new Event("pagehide")),
+    });
+    const requestWindow = vi.fn(async () => small);
+    Object.assign(window, { documentPictureInPicture: { requestWindow } });
+    return { small, ticks, requestWindow };
+  }
+  const openIt = () =>
+    act(async () => {
+      press("Small window on top");
+      await Promise.resolve();
+    });
+
+  it("isn't offered where the browser has none", () => {
+    kitchen();
+    press("Cook view");
+    expect(
+      screen.queryByRole("button", { name: "Small window on top" }),
+    ).toBeNull();
+  });
+
+  it("has the step and the timers, and its buttons are the page's", async () => {
+    const { small, ticks } = pictureInPicture();
+    document.documentElement.classList.add("dark");
+    kitchen();
+    press("Cook view");
+    await openIt();
+    const inside = within(small.document.body);
+    expect(small.document.documentElement.className).toBe("dark");
+    expect(inside.getByTestId("small-step").textContent).toContain(
+      "Step 1 of 2",
+    );
+    expect(
+      inside.getByRole("list", { name: "For this step" }).textContent,
+    ).toBe("3 cups flour");
+    expect(inside.getByText("No timers running.")).toBeTruthy();
+
+    fireEvent.click(inside.getByRole("button", { name: "Done" }));
+    expect(screen.getByTestId("cook-progress").textContent).toBe("Step 2 of 2");
+    fireEvent.click(
+      inside.getByRole("button", { name: "Start timer: 20 minutes" }),
+    );
+    /* On its own clock: the hidden page's is slowed. */
+    expect(ticks).toHaveBeenCalled();
+    wait(60_000);
+    expect(inside.getByRole("timer").textContent).toBe("19:00");
+
+    document.documentElement.classList.remove("dark");
+    await act(async () => {});
+    expect(small.document.documentElement.className).toBe("");
+
+    /* The cook view closed: the timer alone. */
+    press("Close cook view");
+    expect(inside.queryByTestId("small-step")).toBeNull();
+    expect(inside.getByRole("timer").textContent).toBe("19:00");
+    press("Cook view");
+    press("Small window on top");
+    expect(small.document.body.textContent).toBe("");
+    wait(60_000);
+    expect(screen.getAllByRole("timer")[0].textContent).toBe("18:00");
+  });
+
+  it("closes with the cook view when no timer is going", async () => {
+    const { small } = pictureInPicture();
+    kitchen();
+    press("Cook view");
+    await openIt();
+    press("Close cook view");
+    expect(small.document.body.textContent).toBe("");
   });
 });

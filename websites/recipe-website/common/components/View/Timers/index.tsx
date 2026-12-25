@@ -69,6 +69,11 @@ import { useScreenWakeLock } from "../WakeLock";
 import { createTimerAlarm, type TimerAlarm } from "./alarm";
 import { NewTimer } from "./NewTimer";
 import {
+  SmallWindow,
+  useSmallWindow,
+  type SmallWindowState,
+} from "./SmallWindow";
+import {
   keepsRinging,
   setKeepsRinging,
   useKeepsRinging,
@@ -169,6 +174,8 @@ interface TimersValue {
   extend: (id: string, minutes: number) => void;
   /** Asks for a timer of the cook's own; only above every page. */
   newTimer?: () => void;
+  /** The window that stays on top, above every page alone (`SmallWindow`). */
+  small?: SmallWindowState;
   /** Ring until stopped from now on, or once: which also stops it now. */
   keepRinging: (keep: boolean) => void;
   /** The recipe's page a timer button here belongs to (70c). */
@@ -301,20 +308,27 @@ function TimersHost({
 
   const ringing = anyRinging(timers);
   const going = anyRunning(timers) || ringing;
+  const small = useSmallWindow();
+  const smallWindow = small.window;
   useEffect(() => {
     if (!going) return;
-    /* Twice a second so the countdown never skips a visible second. */
-    const interval = window.setInterval(check, 500);
+    /*
+     * Twice a second so the countdown never skips a visible second. On the
+     * small window's own clock while it is open: the page behind other work
+     * is hidden, and a hidden page's clock slows to once a minute.
+     */
+    const clock = smallWindow ?? window;
+    const interval = clock.setInterval(check, 500);
     /* A tab coming back from the background catches up at once. */
     const onVisible = () => {
       if (document.visibilityState === "visible") check();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      window.clearInterval(interval);
+      clock.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [going, check]);
+  }, [going, check, smallWindow]);
 
   useEffect(() => {
     if (!ringing) return;
@@ -524,8 +538,9 @@ function TimersHost({
 
   const [asking, setAsking] = useState(false);
   const above = useMemo<TimersValue>(
-    () => (everywhere ? { ...value, newTimer: () => setAsking(true) } : value),
-    [everywhere, value],
+    () =>
+      everywhere ? { ...value, newTimer: () => setAsking(true), small } : value,
+    [everywhere, value, small],
   );
 
   const Context = everywhere ? KitchenContext : TimersContext;
@@ -535,6 +550,9 @@ function TimersHost({
       {everywhere && (
         <TimersContext.Provider value={above}>
           <Tray variant="floating" strip />
+          <SmallWindow into={small.window} setSlot={small.setSlot}>
+            <SmallTimers />
+          </SmallWindow>
           <NewTimer
             open={asking}
             onOpenChange={setAsking}
@@ -908,7 +926,7 @@ function TimerRows({
   context: TimersValue;
   timers: readonly KitchenTimer[];
   cancelled: readonly KitchenTimer[];
-  /** A timer from another recipe leads to it. */
+  /** A timer from another recipe leads to it; the small window opens none. */
   links?: boolean;
 }) {
   const { now, pause, resume, remove, cancel, putBack, forget, extend } =
@@ -1030,6 +1048,29 @@ function CancelledRow({
         Undo
       </button>
     </div>
+  );
+}
+
+/** What the small window shows under the step (`SmallWindow`). */
+function SmallTimers() {
+  const context = useTimers();
+  if (!context) return null;
+  const { timers, cancelled, announcement } = context;
+  return (
+    <>
+      <TimerRows
+        context={context}
+        timers={timers}
+        cancelled={cancelled}
+        links={false}
+      />
+      {timers.length + cancelled.length === 0 && (
+        <p className="text-sm text-muted-foreground">No timers running.</p>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </>
   );
 }
 

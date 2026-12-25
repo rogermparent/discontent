@@ -1,7 +1,7 @@
 # Easier to cook from
 
 > **Durable doc**: how the recipe page and the cook view treat a finished step,
-> a thumb and a wrong tap.
+> a thumb and a wrong tap, and the small window on top of other work.
 
 ## A finished step
 
@@ -33,3 +33,20 @@ strength it was 2.5:1 on the page. The grey is 5.6:1 light and 7:1 dark.
   focus. It comes back ending when it would have, and rings at once if that
   went by. The phone's alert is taken back at the cancel and asked for again.
   A finished timer's Clear and an alarm's Stop have none.
+
+## The small window
+
+On a computer, **Small window on top** in the cook view opens a window that
+stays above other work (Document Picture-in-Picture: Chrome and Edge). It has
+the step with its Back and Done, what the step uses, and every timer.
+
+- It is the page's own window (`View/Timers/SmallWindow.tsx`): React draws into
+  it, so there is nothing to sync, and it closes with the tab.
+- It lives above the pages, with the timers. The cook view draws its step into
+  it, so another dish's cook view changes the step, and with the cook view
+  closed the timers stay. With no timer either, closing the view closes it.
+- The countdown runs on the small window's own clock while it is open: the
+  page behind other work is hidden, and a hidden page's clock is slowed.
+- No button where the browser has no such window, or where the pointer is a
+  finger: a phone can't show one, even where its browser says it can.
+- Not there: a way to open it from any page but the cook view.
