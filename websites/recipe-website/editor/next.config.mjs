@@ -31,8 +31,22 @@ function buildStamp() {
 
 process.env.RECIPE_EDITOR_BUILD_STAMP ??= buildStamp();
 
+/*
+ * `scripts/workstation-editor.sh update` builds beside the `.next` the running
+ * editor reads, and swaps the two when the build is whole. That build has type
+ * settings of its own: `tsconfig.json` also covers the route types in `.next`,
+ * which are the running build's, and a route the new code dropped would fail it.
+ */
+const updateBuild = process.env.RECIPE_EDITOR_UPDATE_BUILD
+  ? {
+      distDir: ".next-update",
+      typescript: { tsconfigPath: "tsconfig.update.json" },
+    }
+  : {};
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...updateBuild,
   // No AGENTS.md: since Next 16.4 `next dev` writes one into the app when it
   // detects a coding agent; this repo's agent notes live in the root CLAUDE.md.
   agentRules: false,

@@ -1000,8 +1000,31 @@ Roger deployed `98d7e939` (`! pnpm deploy:pi`: base re-sent in 189 s, app
     `CONTENT_DIRECTORY`, `SETTINGS_DIRECTORY`, `MIRROR_SYNC_TOKEN` from the
     deploy config's `PI_TOKEN`, `PORT`) and `recipe-workstation.service`,
     builds, then enables and starts it.
-  - `update` runs `git pull --ff-only`, `pnpm install`, a build, a restart
-    and a health check.
+  - `update` runs `git pull --ff-only`, `pnpm install`, a build, a swap and
+    a health check. **The editor stays up while it builds** (2026-12-25):
+    - The build goes to `editor/.next-update` (`RECIPE_EDITOR_UPDATE_BUILD`,
+      read by `next.config.mjs`), beside the `.next` the running editor
+      reads. When it is whole, the editor is stopped, the directories change
+      places and it starts again: about 2 s away, measured by asking five
+      addresses every 100 ms. Every request during the build was answered.
+    - A build that fails never touches the running editor. One that doesn't
+      answer `/api/health`, or whose `/login` stylesheet doesn't load, is
+      swapped back for the one before it (`.next-previous`), and the update
+      fails.
+    - The build has a tsconfig of its own (`tsconfig.update.json`): the main
+      one also covers `.next/types`, which are the running build's, and would
+      fail an update that drops a route.
+    - The bundler's cache moves over to each new build. `fetch-cache` does
+      not: the build fills it from the content, and the editor takes edits
+      meanwhile.
+    - pnpm's weekly deletion of unused packages waits until the new build
+      answers, since the running one may load them.
+    - `instance/quickStop.ts`: a stopping server closes connections as they
+      go idle. Before, a page that kept asking on one could hold a stop until
+      systemd's 20 s limit (2 stops of 6), with new pages refused meanwhile.
+    - The script goes on with the copy the pull brought, so a change to it
+      takes effect in the same update. The update that first brings this
+      still runs the old script: it builds in place, once more.
   - Also `restart`, `stop`, `status`, `logs` and `uninstall`.
   - The unit runs the checkout the script lives in (the main checkout),
     with `node … next start -H 0.0.0.0 -p ${PORT}` (node, not pnpm, for

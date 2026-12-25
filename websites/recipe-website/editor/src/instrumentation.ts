@@ -9,6 +9,10 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NEXT_PHASE === "phase-production-build") return;
+  /* An update's restart is short whatever pages are open. */
+  const { letGoWhenStopping } =
+    await import("../controller/instance/quickStop");
+  letGoWhenStopping();
   /*
    * Pages stop waiting for new photos' copies: `/image` makes one a browser
    * asks for. A photo found unreadable is on pages already drawn, so those are

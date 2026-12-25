@@ -71,6 +71,7 @@ const eslintConfig = defineConfig([
     // package (`packages/cms/demo/.next`) was being linted.
     ".next/**",
     "**/.next/**",
+    "**/.next-*/**",
     "out/**",
     "**/out/**",
     "build/**",

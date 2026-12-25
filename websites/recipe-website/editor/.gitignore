@@ -11,9 +11,9 @@
 
 # next.js
 /.next/
-# the last good build, while `scripts/workstation-editor.sh update` makes the next
-/.next-previous/
-/.next-previous.part/
+# `scripts/workstation-editor.sh update`: the build it is making, and the one it
+# goes back to
+/.next-*/
 /out/
 
 # production

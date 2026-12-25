@@ -6,6 +6,7 @@
 .git
 .claude
 **/.next
+**/.next-*
 **/out
 **/dist
 **/.env
