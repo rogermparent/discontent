@@ -58,17 +58,15 @@ test.describe("Leftovers @mobile", () => {
     await expectNoViolations(page);
     await expectPageFits(page, "/leftovers");
 
-    await rice.getByRole("button", { name: "Ate one portion" }).click();
+    await rice.getByRole("button", { name: "Ate one: Takeout rice" }).click();
     await expect(rice).toContainText("1 portion", FAR);
-    await rice
-      .getByRole("button", { name: "Move Takeout rice to the freezer" })
-      .click();
+    await rice.getByRole("button", { name: "Freeze it: Takeout rice" }).click();
     await expect(
       page.getByRole("region", { name: "In the freezer" }),
     ).toContainText("Best by", FAR);
 
     await row(page, "Takeout rice")
-      .getByRole("button", { name: "Ate all of Takeout rice" })
+      .getByRole("button", { name: "Ate it: Takeout rice" })
       .click();
     await expect(row(page, "Takeout rice")).toHaveCount(0, FAR);
     await page.getByRole("button", { name: "Undo" }).click();

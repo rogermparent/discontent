@@ -108,7 +108,7 @@ describe("the leftovers page", () => {
 
   it("eats one, and Undo puts it back as it was", async () => {
     render(<LeftoversPage entries={[row(DAL)]} today={TODAY} />);
-    press("Ate one portion of Dal");
+    press("Ate one: Dal");
     expect(await screen.findByText("Dal: 2 portions left.")).toBeVisible();
     expect(actions.ateLeftover).toHaveBeenCalledExactlyOnceWith("a", false);
     await waitFor(() =>
@@ -122,14 +122,14 @@ describe("the leftovers page", () => {
   it("offers one button for the last portion", async () => {
     render(<LeftoversPage entries={[row(STEW)]} today={TODAY} />);
     expect(screen.queryByRole("button", { name: /^Ate one/ })).toBeNull();
-    press("Ate all of Beef stew");
+    press("Ate it: Beef stew");
     expect(await screen.findByText("Beef stew is eaten.")).toBeVisible();
     expect(actions.ateLeftover).toHaveBeenCalledExactlyOnceWith("b", true);
   });
 
   it("moves between the two on the cook's own day", async () => {
     render(<LeftoversPage entries={[row(DAL)]} today={TODAY} />);
-    press("Move Dal to the freezer");
+    press("Freeze it: Dal");
     expect(await screen.findByText("Dal is in the freezer.")).toBeVisible();
     expect(actions.shiftLeftover).toHaveBeenCalledExactlyOnceWith(
       "a",
@@ -141,7 +141,7 @@ describe("the leftovers page", () => {
   it("says why a tap failed, on its row", async () => {
     actions.ateLeftover.mockResolvedValue({ error: "Another change" });
     render(<LeftoversPage entries={[row(DAL)]} today={TODAY} />);
-    press("Ate all of Dal");
+    press("Ate it all: Dal");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Another change",
     );
