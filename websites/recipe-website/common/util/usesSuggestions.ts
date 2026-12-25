@@ -14,6 +14,10 @@
  * form's chips store. So the recipe's text, whatever it says, can put
  * nothing into a suggestion but the recipe's own ingredient lines.
  *
+ * The one place it writes words is a prep group's name and the vessel it goes
+ * into (`{step, lines, groups: [{name, vessel, lines}]}`). `checkGroups`
+ * keeps those only when they are made of the recipe's own words.
+ *
  * Nothing here applies a suggestion by itself: the form offers each, marked,
  * and stores it only when the person accepts it and saves.
  */
@@ -21,6 +25,7 @@ import type {
   Ingredient,
   Instruction,
   InstructionEntry,
+  PrepGroup,
 } from "../controller/types";
 import { ingredientChipLabel } from "../components/Form/Instructions/stepChecks";
 import { stripMarkup } from "./ingredientNames";
@@ -34,7 +39,9 @@ import {
   usesName,
   type LineNames,
 } from "./stepIngredients";
+import { cleanPrep } from "./prepGroups";
 import { stepPlainText } from "./stepPlainText";
+import { plainWords, vesselsIn } from "./vessels";
 
 /** One step as the outline numbers it. */
 export interface OutlineStep {
@@ -70,6 +77,8 @@ export interface StepUsesAnswer {
   lines: number[];
   /** The same as names, as a step's `uses` stores them (47f). */
   uses: string[];
+  /** The groups they are measured out in, when it suggests any. */
+  prep?: PrepGroup[];
 }
 
 /** A step's text as two readings of it are compared: spaces single, trimmed. */
@@ -168,6 +177,83 @@ function wholeNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value);
 }
 
+/** The longest name or vessel taken from a model, in characters. */
+const SUGGESTED_WORDS_MAX = 40;
+
+/** Words a group's name may have that the recipe does not. */
+const GROUP_WORDS = new Set(
+  plainWords(
+    "dry wet mix mixture ingredients base liquid sauce filling topping dough batter spice seasoning glaze marinade dressing garnish aromatics vegetables for the and in into of to a an with",
+  ),
+);
+
+/**
+ * The prep groups of one step's answer that can be offered: `lines` are the
+ * step's own, as `names` stores them. A group needs two of them, and no line
+ * goes in two groups: otherwise the groups are left out and the lines stand.
+ * A name is kept when its words are the recipe's or say no more than "dry
+ * mix" does; a vessel, when the steps name it.
+ */
+function checkGroups(
+  raw: unknown,
+  outline: UsesOutline,
+  lines: readonly number[],
+  names: readonly string[],
+): PrepGroup[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 6) {
+    return undefined;
+  }
+  const said = new Set(plainWords(outline.text));
+  const inSteps = new Set(
+    plainWords(outline.steps.map(({ text }) => stepPlainText(text)).join(" ")),
+  );
+  const words = (value: unknown, known: (word: string) => boolean) => {
+    if (typeof value !== "string") return undefined;
+    const text = value.replace(/\s+/g, " ").trim();
+    return text &&
+      text.length <= SUGGESTED_WORDS_MAX &&
+      /^[\p{L}\p{N} ,&'’×-]+$/u.test(text) &&
+      plainWords(text).every(known)
+      ? text
+      : undefined;
+  };
+  const taken = new Set<number>();
+  const groups: PrepGroup[] = [];
+  for (const item of raw) {
+    const {
+      name,
+      vessel,
+      lines: numbers,
+    } = (item && typeof item === "object" ? item : {}) as Record<
+      string,
+      unknown
+    >;
+    if (!Array.isArray(numbers) || !numbers.every(wholeNumber)) {
+      return undefined;
+    }
+    const own = [...new Set(numbers.map((n) => outline.lines[n - 1]))];
+    if (own.some((line) => !lines.includes(line) || taken.has(line))) {
+      return undefined;
+    }
+    for (const line of own) taken.add(line);
+    const called = words(
+      name,
+      (word) => said.has(word) || GROUP_WORDS.has(word),
+    );
+    const into = words(vessel, (word) => inSteps.has(word));
+    if (own.length < 2 || (!called && !into)) continue;
+    groups.push({
+      ...(called ? { name: called } : {}),
+      ...(into && vesselsIn(into).length > 0 ? { note: into } : {}),
+      /* One group of all the step's lines follows them, as a person's does. */
+      ...(own.length < lines.length
+        ? { uses: own.map((line) => names[lines.indexOf(line)]) }
+        : {}),
+    });
+  }
+  return cleanPrep(groups);
+}
+
 /**
  * Check a model's answer against the outline it was shown. The whole answer
  * is refused when it is not `{steps: [...]}`. One entry is dropped — the
@@ -200,10 +286,16 @@ export function checkUsesAnswer(
   }
   let dropped = 0;
   const seen = new Map<number, number[] | null>();
+  const groups = new Map<number, unknown>();
   for (const item of raw) {
-    const { step, lines } = (item && typeof item === "object" ? item : {}) as {
+    const {
+      step,
+      lines,
+      groups: grouped,
+    } = (item && typeof item === "object" ? item : {}) as {
       step?: unknown;
       lines?: unknown;
+      groups?: unknown;
     };
     if (!wholeNumber(step) || !Array.isArray(lines)) {
       dropped += 1;
@@ -231,6 +323,7 @@ export function checkUsesAnswer(
       continue;
     }
     seen.set(step, lines as number[]);
+    groups.set(step, grouped);
   }
   const labels = new Map<number, string>();
   const answers: StepUsesAnswer[] = [];
@@ -267,6 +360,7 @@ export function checkUsesAnswer(
       unnamed.push(known.number);
       continue;
     }
+    const prep = checkGroups(groups.get(known.number), outline, lines, uses);
     answers.push({
       entry: known.entry,
       step: known.step,
@@ -274,6 +368,7 @@ export function checkUsesAnswer(
       text: known.text,
       lines,
       uses,
+      ...(prep ? { prep } : {}),
     });
   }
   return { answers, dropped, unnamed };
@@ -352,7 +447,20 @@ export function stableAnswers(
       unnamed.push(answer.number);
       continue;
     }
-    out.push({ ...answer, uses });
+    /* A group's names are the step's: the same ones change. */
+    const renamed = (name: string) => uses[answer.uses.indexOf(name)] ?? name;
+    out.push({
+      ...answer,
+      uses,
+      ...(answer.prep
+        ? {
+            prep: answer.prep.map((group) => ({
+              ...group,
+              ...(group.uses ? { uses: group.uses.map(renamed) } : {}),
+            })),
+          }
+        : {}),
+    });
   }
   return { answers: out, unnamed };
 }
@@ -381,25 +489,53 @@ function stepAt(
       : undefined;
 }
 
-/** `instructions` with `uses` set on the steps `answers` name. */
-function withUses(
+/** What one step takes from a suggestion: a list, groups, or both. */
+export interface StepChange {
+  uses?: string[];
+  prep?: PrepGroup[];
+}
+
+/**
+ * What `answer` would change on `step`, which now shows `shown`; nothing when
+ * it is there already. A person's own words are never replaced: a stored list
+ * stays (unless `all`), and takes groups only when the answer reads the same
+ * lines; a step with a group of its own is given none.
+ */
+export function stepChange(
+  step: Instruction | undefined,
+  shown: readonly number[] | undefined,
+  answer: Pick<StepUsesAnswer, "lines" | "uses" | "prep">,
+  { all = false }: { all?: boolean } = {},
+): StepChange | undefined {
+  const same = sameLines(shown, answer.lines);
+  if (!same && !all && Array.isArray(step?.uses)) return undefined;
+  const prep = cleanPrep(step?.prep) ? undefined : cleanPrep(answer.prep);
+  if (same && !prep) return undefined;
+  return {
+    ...(same ? {} : { uses: [...answer.uses] }),
+    ...(prep ? { prep } : {}),
+  };
+}
+
+/** `instructions` with what `changes` gives the steps it names. */
+function withChanges(
   instructions: readonly InstructionEntry[],
-  answers: readonly StepUsesAnswer[],
+  changes: ReadonlyMap<string, StepChange>,
 ): InstructionEntry[] {
-  const at = new Map(answers.map((a) => [`${a.entry}:${a.step}`, a.uses]));
-  return instructions.map((entry, i) => {
-    if ("instructions" in entry) {
-      return {
-        ...entry,
-        instructions: (entry.instructions ?? []).map((step, j) => {
-          const uses = at.get(`${i}:${j}`);
-          return uses ? { ...step, uses: [...uses] } : step;
-        }),
-      };
-    }
-    const uses = at.get(`${i}:0`);
-    return uses ? { ...entry, uses: [...uses] } : entry;
-  });
+  const changed = <T extends Instruction>(step: T, at: string): T => {
+    const change = changes.get(at);
+    return change ? { ...step, ...change } : step;
+  };
+  return instructions.map((entry, i) =>
+    "instructions" in entry
+      ? {
+          ...entry,
+          instructions: (entry.instructions ?? []).map((step, j) =>
+            changed(step, `${i}:${j}`),
+          ),
+        }
+      : changed(entry, `${i}:0`),
+  );
 }
 
 /**
@@ -453,8 +589,10 @@ export function fittingAnswers(
 export interface UsesChanges {
   /** `instructions`, with a `uses` on each changed step. */
   instructions: InstructionEntry[];
-  /** The steps given a `uses`, in reading order. */
+  /** The steps given a `uses` or groups, in reading order. */
   changed: StepUsesAnswer[];
+  /** `entry:step` → what it was given. */
+  changes: ReadonlyMap<string, StepChange>;
 }
 
 /**
@@ -469,7 +607,8 @@ export interface UsesChanges {
  * page shows once the lists before it are stored, and stored itself only
  * when that differs.
  *
- * A step that already has a stored `uses` is never changed, unless `all`.
+ * A step that already has a stored `uses` keeps it, unless `all`; one with
+ * prep groups keeps them always (`stepChange`).
  */
 export function usesChanges(
   ingredients: readonly Ingredient[],
@@ -477,21 +616,26 @@ export function usesChanges(
   answers: readonly StepUsesAnswer[],
   { all = false }: { all?: boolean } = {},
 ): UsesChanges {
-  const open = fittingAnswers(ingredients, instructions, answers).filter(
-    (answer) =>
-      all ||
-      !Array.isArray(stepAt(instructions, answer.entry, answer.step)?.uses),
-  );
   const changed: StepUsesAnswer[] = [];
+  const changes = new Map<string, StepChange>();
   let applied = [...instructions];
   let shown = resolveStepUses(ingredients, applied).lines;
-  for (const answer of open) {
-    if (sameLines(shown[answer.entry]?.[answer.step], answer.lines)) continue;
-    changed.push(answer);
-    applied = withUses(instructions, changed);
+  for (const answer of fittingAnswers(ingredients, instructions, answers)) {
+    const change = stepChange(
+      stepAt(instructions, answer.entry, answer.step),
+      shown[answer.entry]?.[answer.step],
+      answer,
+      { all },
+    );
+    if (!change) continue;
+    const { prep: _prep, ...rest } = answer;
+    void _prep;
+    changed.push({ ...rest, ...(change.prep ? { prep: change.prep } : {}) });
+    changes.set(`${answer.entry}:${answer.step}`, change);
+    applied = withChanges(instructions, changes);
     shown = resolveStepUses(ingredients, applied).lines;
   }
-  return { instructions: applied, changed };
+  return { instructions: applied, changed, changes };
 }
 
 /** A step's suggestion as the form holds it. */
@@ -502,6 +646,8 @@ export interface SuggestedStepUses {
   text: string;
   /** The names to store, when accepted. */
   uses: string[];
+  /** The prep groups to store with them. */
+  prep?: PrepGroup[];
 }
 
 /** What a fill suggests the steps use (47g): never applied by itself. */
@@ -516,8 +662,8 @@ export interface SuggestedUses {
  * answers that fit what the form holds now, as suggestions, and the numbers
  * of the steps where one differs from what the step shows. A step that
  * stores a list when the fill lands is the person's (or a suggestion they
- * saved before): it gets no suggestion at all, so nothing a person stored
- * can be shown as the model's.
+ * saved before): it can be offered groups for those very lines, and nothing
+ * else, so nothing a person stored can be shown as the model's.
  */
 export function usesOffers(
   ingredients: readonly Ingredient[],
@@ -525,22 +671,30 @@ export function usesOffers(
   answers: readonly StepUsesAnswer[],
 ): { steps: SuggestedStepUses[]; offered: number[] } {
   const shown = resolveStepUses(ingredients, instructions);
-  const fitting = fittingAnswers(ingredients, instructions, answers).filter(
-    (answer) => !shown.stored[answer.entry]?.[answer.step],
+  const fitting = fittingAnswers(ingredients, instructions, answers).map(
+    (answer) => {
+      const step = stepAt(instructions, answer.entry, answer.step);
+      const change = stepChange(
+        step,
+        shown.lines[answer.entry]?.[answer.step],
+        answer,
+      );
+      return { answer, change, stored: Array.isArray(step?.uses) };
+    },
   );
   return {
-    steps: fitting.map(({ entry, step, text, uses }) => ({
-      entry,
-      step,
-      text,
-      uses,
-    })),
+    steps: fitting
+      .filter(({ change, stored }) => change || !stored)
+      .map(({ answer: { entry, step, text, uses, prep } }) => ({
+        entry,
+        step,
+        text,
+        uses,
+        ...(prep ? { prep } : {}),
+      })),
     offered: fitting
-      .filter(
-        (answer) =>
-          !sameLines(shown.lines[answer.entry]?.[answer.step], answer.lines),
-      )
-      .map((answer) => answer.number),
+      .filter(({ change }) => change)
+      .map(({ answer }) => answer.number),
   };
 }
 

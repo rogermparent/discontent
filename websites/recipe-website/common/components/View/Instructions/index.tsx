@@ -27,21 +27,19 @@ import {
 } from "../Choices";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { VideoTime } from "./VideoTime";
-import { Button } from "@discontent/component-library/components/ui/button";
 import { INSTRUCTIONS_ID } from "../JumpLinks";
 import { IngredientLineText } from "../Ingredients";
 import type { StepLines } from "../../../util/stepIngredients";
+import type { RecipePrep, StepPrepGroup } from "../../../util/prepGroups";
 import { stepId } from "./stepId";
 import { StepText } from "../Timers";
 import { stepPlainText } from "../../../util/stepPlainText";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { linkNoteRefs } from "../../../util/recipeNotes";
+import { useSwapLines } from "../Swaps";
 import { TickBox, useCookAbout } from "../Ticks";
-import {
-  changeProgress,
-  stepElsewhere,
-  stepTicks,
-} from "../Ticks/cookProgress";
+import { ClearTicks } from "../Ticks/ClearTicks";
+import { stepTicks } from "../Ticks/cookProgress";
 
 /** How many notes the recipe has (47j): a step's "(Note 2)" links to one. */
 const NoteCount = createContext(0);
@@ -62,13 +60,38 @@ const stepComponents = {
  */
 function StepUses({
   lines,
+  prep = [],
   ingredients,
 }: {
   lines: number[];
+  /** The step's prep groups: each a list of its own, under its name. */
+  prep?: StepPrepGroup[];
   ingredients: Ingredient[];
 }) {
   const shown = lines.filter((index) => ingredients[index]);
   if (shown.length === 0) return null;
+  if (prep.length > 0) {
+    return prep.map((group, g) => {
+      const own = group.lines.filter((index) => shown.includes(index));
+      if (own.length === 0) return null;
+      return (
+        <div key={g} data-testid="step-prep" className="flex flex-col gap-1">
+          {(group.name || group.note) && (
+            <p className="text-sm">
+              {group.name && (
+                <span className="font-semibold">{group.name}</span>
+              )}
+              {group.name && group.note && " · "}
+              {group.note && (
+                <span className="text-muted-foreground">{group.note}</span>
+              )}
+            </p>
+          )}
+          <StepUses lines={own} ingredients={ingredients} />
+        </div>
+      );
+    });
+  }
   return (
     <div
       data-testid="step-uses"
@@ -106,6 +129,7 @@ function StepItem({
   id = stepId(number),
   timerKey = number,
   uses,
+  prep,
   ingredients,
   inGroup = false,
   tick,
@@ -119,6 +143,7 @@ function StepItem({
   /** What its timers are keyed by (45e): the number, or an option's key. */
   timerKey?: number | string;
   uses?: number[];
+  prep?: StepPrepGroup[];
   ingredients: Ingredient[];
   /** Under a group's h3, a step's own title is an h4; otherwise an h3. */
   inGroup?: boolean;
@@ -166,7 +191,9 @@ function StepItem({
             />
           </span>
         </label>
-        {uses && <StepUses lines={uses} ingredients={ingredients} />}
+        {uses && (
+          <StepUses lines={uses} prep={prep} ingredients={ingredients} />
+        )}
       </div>
     </li>
   );
@@ -180,6 +207,7 @@ function GroupItem({
   steps,
   ticks,
   uses,
+  prep,
   ingredients,
   shownLines,
   shown,
@@ -194,6 +222,7 @@ function GroupItem({
   /** An option of a set (45e): its yield shows beside its steps. */
   option?: boolean;
   uses?: number[][];
+  prep?: StepPrepGroup[][];
   ingredients: Ingredient[];
   shownLines: boolean[];
 }) {
@@ -235,6 +264,7 @@ function GroupItem({
             id={steps[j].id}
             timerKey={steps[j].timerKey}
             uses={shownUses(uses?.[j], shownLines)}
+            prep={prep?.[j]}
             ingredients={ingredients}
             inGroup={Boolean(entry.name)}
           />
@@ -262,6 +292,7 @@ export function Instructions({
   instructions,
   ingredients = [],
   uses,
+  prep,
   noteCount = 0,
   className,
 }: {
@@ -272,6 +303,8 @@ export function Instructions({
   ingredients?: Ingredient[];
   /** `stepUses`' answer, computed on the server. */
   uses?: StepLines;
+  /** The steps' prep groups, when any has one. */
+  prep?: RecipePrep;
   /** How many notes the recipe has (47j): a step's "(Note 2)" links there. */
   noteCount?: number;
   /** Placement in the recipe page's grid (42c1). */
@@ -279,6 +312,7 @@ export function Instructions({
 }) {
   const about = useCookAbout(slug);
   const context = useChoices();
+  const swapLines = useSwapLines();
 
   if (!instructions) return null;
   /* 45e (G4): the numbers, anchors and timer keys of the reader's path —
@@ -288,7 +322,7 @@ export function Instructions({
   const path = context?.path ?? shownPath(choices);
   const shownLines = path.lines;
   /* 65k: a picked side of an "X or Y" line reads alone in "Uses" too. */
-  const pathLines = pathIngredients(ingredients, path);
+  const pathLines = swapLines(pathIngredients(ingredients, path));
   const ticks = stepTicks(instructions);
 
   const items: ReactNode[] = [];
@@ -309,6 +343,7 @@ export function Instructions({
             shown={path.entries[g]}
             option
             uses={uses?.[g]}
+            prep={prep?.groups[g]}
             ingredients={pathLines}
             shownLines={shownLines}
           />,
@@ -343,6 +378,7 @@ export function Instructions({
           ticks={ticks[i]}
           shown={path.entries[i]}
           uses={uses?.[i]}
+          prep={prep?.groups[i]}
           ingredients={pathLines}
           shownLines={shownLines}
         />,
@@ -359,6 +395,7 @@ export function Instructions({
         id={step.id}
         timerKey={step.timerKey}
         uses={shownUses(uses?.[i]?.[0], shownLines)}
+        prep={prep?.groups[i]?.[0]}
         ingredients={pathLines}
       />,
     );
@@ -372,25 +409,21 @@ export function Instructions({
       )}
     >
       {/* 39c: the jump row's target; the margin clears the masthead. */}
-      <h2
-        id={INSTRUCTIONS_ID}
-        className="mb-2 flex scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] flex-row flex-nowrap items-center text-xl font-bold"
-      >
-        Instructions
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="ml-2 print:hidden"
-          onClick={() =>
-            changeProgress(about, (kept) =>
-              stepElsewhere({ ...kept, done: [] }),
-            )
-          }
+      <div className="mb-2 flex min-h-8 flex-row flex-wrap items-center gap-2">
+        <h2
+          id={INSTRUCTIONS_ID}
+          className="scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] text-xl font-bold"
         >
-          Reset
-        </Button>
-      </h2>
+          Instructions
+        </h2>
+        <ClearTicks
+          about={about}
+          list="done"
+          ticks={ticks.flat()}
+          of="steps"
+          size="sm"
+        />
+      </div>
       <NoteCount.Provider value={noteCount}>
         <TicksAbout.Provider value={about}>
           <ol className={stepListStyle}>{items}</ol>

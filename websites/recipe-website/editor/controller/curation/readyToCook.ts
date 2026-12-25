@@ -64,6 +64,7 @@ import {
   type StepUsesAnswer,
 } from "recipe-website-common/util/usesSuggestions";
 import type { FetchedPage } from "recipe-website-common/util/importRecipeData";
+import { cleanPrep } from "recipe-website-common/util/prepGroups";
 import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import { jobContext, type JobContext, type JobRun } from "../jobs/context";
 import type { chatJson, LlmConfig } from "../llm/client";
@@ -519,7 +520,8 @@ export async function readyToCook(
           entry && "instructions" in entry
             ? entry.instructions[step.step]
             : entry;
-        return !Array.isArray(one?.uses);
+        /* A stored list stands, and may still have no groups. */
+        return !one?.uses || (one.uses.length > 1 && !cleanPrep(one.prep));
       });
       if (open.length === 0) {
         return {
@@ -584,7 +586,7 @@ export async function readyToCook(
       return {
         status: changed.length ? "done" : "nothing",
         said: changed.length
-          ? `${read.model} read what ${changed.length === 1 ? "step" : "steps"} ${changed.join(", ")} ${changed.length === 1 ? "uses" : "use"}; the other steps already show it.`
+          ? `${read.model} read what ${changed.length === 1 ? "step" : "steps"} ${changed.join(", ")} ${changed.length === 1 ? "uses" : "use"}${changes.changed.some(({ prep }) => prep) ? ", and named what to measure out together" : ""}; the other steps already show it.`
           : `${read.model} read every step: the page already shows what each uses.`,
         model: read.model,
         answers,

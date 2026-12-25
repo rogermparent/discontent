@@ -492,8 +492,8 @@ export default function EditWithAi({
               Suggest step uses
             </Button>
             <span className="text-muted-foreground">
-              {usesAsk.model} suggests what each step brings in; nothing is
-              stored unless you accept it.
+              {usesAsk.model} suggests what each step brings in, and what to
+              measure out together; nothing is stored unless you accept it.
             </span>
           </>
         ) : usesAsk ? (

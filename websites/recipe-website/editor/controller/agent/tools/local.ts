@@ -93,6 +93,9 @@ export const LOCAL_TOOL_TEXT: Partial<Record<LocalToolName, LocalToolText>> = {
       "recipe.nutrition",
       /* 65k2: a line's fill-ins are the edit form's, never a local run's. */
       "recipe.ingredients.fills",
+      /* A step's prep groups are a person's, or "Suggest step uses"'. */
+      "recipe.instructions.prep",
+      "recipe.instructions.instructions.prep",
     ],
     refuse: [{ arg: "overwrite" }],
   },

@@ -792,9 +792,14 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/step-video-times.md` — where each step is in a
   recipe's video (`recipes video-times <slug>`): guessed from chapters and
   captions with no model, stored nowhere yet, and what is left.
+- `websites/recipe-website/docs/prep-groups.md` — prep groups: a step's
+  ingredients under a name and a note (`Instruction.prep`), listed up front to
+  measure out first; what is stored, how the model's are held to the recipe's
+  words.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen.
+  editor's own address, or the whole recipe as text at the amounts on screen;
+  and Print, which says the size on the paper.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
@@ -807,6 +812,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/whats-new.md` — what the app tells after an
   update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
+- `websites/recipe-website/docs/cook-screen.md` — cooking from the screen: a
+  finished step stays readable, 44px touch areas (`touch-tall`), Clear ticks and
+  a cancelled timer with Undo, and the small window that stays on top on a
+  computer.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.
@@ -820,7 +829,15 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/pan-scaling.md` — "My pan" and "What I have"
+  beside the scaler: how a recipe's pan is read (and when it asks instead), how
+  much each pan holds and where that comes from. It sets the scale only; times
+  and oven heat are never rewritten.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
+  recipe page: what to use instead of an ingredient, how much, and what it does
+  to a bake or brings in. Written from `common/util/swapTable.ts` by
+  `test/swaps.test.ts` (`-u`): change the table, never the page.
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.

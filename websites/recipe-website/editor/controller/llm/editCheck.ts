@@ -56,6 +56,13 @@ import {
   scaledFromModel,
   taggedText,
 } from "recipe-website-common/util/scalingMarks";
+import {
+  PREP_GROUPS_MAX,
+  PREP_NAME_MAX,
+  PREP_NOTE_MAX,
+  cleanPrep,
+  stepStored,
+} from "recipe-website-common/util/prepGroups";
 import { resolveStepUses } from "recipe-website-common/util/stepIngredients";
 import { DRINK_METHODS } from "recipe-website-common/controller/types";
 import {
@@ -80,6 +87,17 @@ const StepValueSchema = z.strictObject({
   name: text(500).optional(),
   text: text(20_000),
   uses: z.array(text(200)).max(100).optional(),
+  /* Carried through an edit (`carryPrep`); the model never sees it. */
+  prep: z
+    .array(
+      z.strictObject({
+        name: text(PREP_NAME_MAX).optional(),
+        note: text(PREP_NOTE_MAX).optional(),
+        uses: z.array(text(200)).max(100).optional(),
+      }),
+    )
+    .max(PREP_GROUPS_MAX)
+    .optional(),
 });
 
 const GroupValueSchema = z.strictObject({
@@ -781,6 +799,37 @@ function formSteps(
   );
 }
 
+/**
+ * The steps' prep groups as they were: the model is not shown them, so no
+ * answer can drop or change one. A step takes those of the step with its
+ * text; an edited one, those of the step in its place, while there are as
+ * many steps as before.
+ */
+export function carryPrep(
+  after: InstructionEntry[],
+  before: readonly InstructionEntry[],
+): InstructionEntry[] {
+  const was = steps(before);
+  const count = steps(after).length;
+  const words = (step: Instruction) => key(plainOfTagged(step.text));
+  const texts = new Set(steps(after).map(words));
+  let at = -1;
+  const step = (one: Instruction): Instruction => {
+    at += 1;
+    const placed = was.length === count ? was[at] : undefined;
+    const from =
+      was.find((old) => words(old) === words(one)) ??
+      (placed && !texts.has(words(placed)) ? placed : undefined);
+    const prep = cleanPrep(from?.prep);
+    return prep ? { ...one, prep } : one;
+  };
+  return after.map((entry) =>
+    "instructions" in entry
+      ? { ...entry, instructions: entry.instructions.map(step) }
+      : step(entry),
+  );
+}
+
 /** Tags trimmed, blank and repeated ones (case aside) dropped. */
 function formTags(tags: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -834,10 +883,9 @@ function formChange(
         );
         break;
       case "instructions":
-        out.instructions = formSteps(
-          parsed.instructions ?? [],
+        out.instructions = carryPrep(
+          formSteps(parsed.instructions ?? [], current.instructions, explicit),
           current.instructions,
-          explicit,
         );
         break;
       case "prepTime":
@@ -882,13 +930,12 @@ function patchSteps(
   const object = (one: Instruction) => ({
     ...(one.name ? { name: one.name } : {}),
     text: one.text,
-    ...(Array.isArray(one.uses) ? { uses: [...one.uses] } : {}),
+    ...stepStored(one),
   });
   return entries.map((entry) => {
     if (!("instructions" in entry)) {
-      return entry.name || Array.isArray(entry.uses)
-        ? object(entry)
-        : entry.text;
+      const whole = object(entry);
+      return Object.keys(whole).length > 1 ? whole : entry.text;
     }
     return {
       name: entry.name ?? "",

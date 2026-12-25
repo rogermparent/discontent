@@ -39,6 +39,26 @@ export interface Instruction {
    * and shown nowhere but the edit form. Resolved by `stepUses`.
    */
   uses?: string[];
+  /**
+   * What the step brings in, set out before cooking starts: its lines in
+   * named groups, each with a note ("Dry mix", "into the mixer bowl").
+   * Absent on a step nobody grouped, which reads as it always has.
+   * Resolved by `stepPrep` (`docs/prep-groups.md`).
+   */
+  prep?: PrepGroup[];
+}
+
+/** Ingredients of one step that are measured out together. */
+export interface PrepGroup {
+  name?: string;
+  /** What to know while measuring: usually what they go straight into. */
+  note?: string;
+  /**
+   * Which of the step's lines, named as `Instruction.uses` names them.
+   * Absent: whichever of them no other group of the step has, so a step
+   * with one group stores no list.
+   */
+  uses?: string[];
 }
 
 export interface InstructionGroup {

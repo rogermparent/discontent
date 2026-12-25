@@ -12,7 +12,13 @@
 import type { RecipeFormValues } from "../components/Form/formContext";
 import type { RecipeSectionId } from "../components/Form/sections";
 import { taggedText } from "./scalingMarks";
-import type { Ingredient, InstructionEntry, Recipe } from "../controller/types";
+import type {
+  Ingredient,
+  Instruction,
+  InstructionEntry,
+  Recipe,
+} from "../controller/types";
+import { cleanPrep, prepWords } from "./prepGroups";
 
 /**
  * The fields a request may change (47i Di3): the form's, but never the
@@ -181,12 +187,14 @@ function ingredientLine(line: Ingredient): string {
 /** The steps, one line each: a group's name in brackets, then its steps. */
 function stepLines(entries: readonly InstructionEntry[]): string[] {
   const lines: string[] = [];
-  const step = (one: { name?: string; text: string; uses?: string[] }) =>
+  const step = (one: Instruction) =>
     `${one.name ? `${one.name}: ` : ""}${taggedText(one.text).trim()}${
       Array.isArray(one.uses)
         ? ` (uses: ${one.uses.length ? one.uses.join(", ") : "nothing"})`
         : ""
-    }`;
+    }${(cleanPrep(one.prep) ?? [])
+      .map((group) => ` [prep group: ${prepWords(group)}]`)
+      .join("")}`;
   for (const entry of entries) {
     if ("instructions" in entry) {
       lines.push(

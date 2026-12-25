@@ -184,6 +184,12 @@ export function ReadyParts({ recipe }: { recipe: ReadyRecipe }) {
                   <span className="font-semibold">Uses:</span>{" "}
                   {step.uses.length > 0 ? step.uses.join(", ") : "nothing new"}
                 </span>
+                {step.groups?.map((group) => (
+                  <span key={group} className="block">
+                    <span className="font-semibold">Measured together:</span>{" "}
+                    {group}
+                  </span>
+                ))}
               </span>
             </li>
           ))}

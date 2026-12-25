@@ -32,3 +32,13 @@ nextjs-portal {
 [data-testid="build-stamp"] {
   display: none !important;
 }
+
+/*
+ * A step's "Name this group" on the edit form: the form's baselines were
+ * drawn before it. It takes its room in the row all the same, and
+ * `prep-groups.spec.ts` checks the button itself. Drop this rule when those
+ * baselines are next redrawn.
+ */
+[data-prep-add] {
+  visibility: hidden !important;
+}
