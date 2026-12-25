@@ -93,12 +93,16 @@
   [data-pane] {
     container: pane / inline-size;
   }
+  /* The width said outright: a container has none of its contents', and the body
+   * centres what it holds, which left nothing on the paper. */
   [data-page-slot][data-pane] {
     display: block;
+    width: 100%;
   }
   html[data-print-beside] {
     [data-beside] {
       display: block;
+      width: 100%;
     }
     [data-page-slot],
     [data-beside-bar],
