@@ -27,6 +27,16 @@ export const RECEIVE_LIST_PATH = "/shopping/receive";
 export const SHARE_TARGET_PATH = "/share";
 
 /**
+ * What waits to be sent (`docs/away-changes.md`), and where the worker opens a
+ * share that the editor isn't there to take. `sw-routes.js` has both paths.
+ */
+export const OUTBOX_PATH = "/outbox";
+
+export function isOutbox(pathname: string): boolean {
+  return pathname.replace(/\/$/, "") === OUTBOX_PATH;
+}
+
+/**
  * The most of a shared text carried to the import page, as its encoded
  * length in the address (`encodeURIComponent`), not its characters: 4,000
  * accented or emoji characters encode to ~36 KB, and a signed-out share's

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import {
   Select,
   SelectContent,
@@ -111,7 +111,7 @@ export function SelectInput({
   const names = treeNames(options);
   return (
     <FieldWrapper label={label} id={id} className={className}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <Select
         value={toItem(current)}
         onValueChange={(next) => {
@@ -120,7 +120,11 @@ export function SelectInput({
           onValueChange?.(plain);
         }}
       >
-        <SelectTrigger id={id} className="w-full bg-background">
+        <SelectTrigger
+          id={id}
+          className="w-full bg-background"
+          {...errorProps({ id, errors })}
+        >
           {/* The label from `options`, so the server render shows it too. */}
           <SelectValue>{selected?.label ?? current}</SelectValue>
         </SelectTrigger>
