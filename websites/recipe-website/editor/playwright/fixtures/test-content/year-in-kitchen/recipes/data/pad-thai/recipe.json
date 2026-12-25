@@ -1,0 +1,23 @@
+{
+  "name": "Pad Thai",
+  "date": 1771171205000,
+  "image": "pad-thai.webp",
+  "tags": [
+    "thai"
+  ],
+  "totalTime": 30,
+  "source": {
+    "url": "https://ladleandpan.example/pad-thai",
+    "name": "Ladle & Pan"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

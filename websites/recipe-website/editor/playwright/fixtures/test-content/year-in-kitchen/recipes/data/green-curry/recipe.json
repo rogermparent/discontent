@@ -1,0 +1,23 @@
+{
+  "name": "Green Curry",
+  "date": 1770566404000,
+  "image": "green-curry.webp",
+  "tags": [
+    "thai"
+  ],
+  "totalTime": 45,
+  "source": {
+    "url": "https://ladleandpan.example/green-curry",
+    "name": "Ladle & Pan"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

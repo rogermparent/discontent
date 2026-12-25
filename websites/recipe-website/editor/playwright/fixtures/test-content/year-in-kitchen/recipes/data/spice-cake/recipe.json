@@ -1,0 +1,20 @@
+{
+  "name": "Spice Cake",
+  "date": 1792857621000,
+  "image": "spice-cake.webp",
+  "totalTime": 95,
+  "source": {
+    "url": "https://orchardlane.example/spice-cake",
+    "name": "Orchard Lane"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

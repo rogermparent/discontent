@@ -37,6 +37,8 @@ import {
   searchRecipes,
   yieldToMain,
 } from "./searchIndex";
+import { bookWords } from "../../util/closeWord";
+import { correctQuery, type SearchCorrection } from "./correction";
 import { fetchContentDocument } from "../../context/contentFreshness";
 
 // --- sessionStorage-backed state via useSyncExternalStore ---
@@ -230,6 +232,14 @@ export interface SearchContextValue {
    * corpus lands, so nothing reports "All 0 recipes" (42s).
    */
   displayedRecipes: MassagedRecipeEntry[] | undefined;
+  /**
+   * The same search with the book's closest word, when the query's words are
+   * nowhere in it ("avacado"). `displayedRecipes` stays the empty answer to
+   * what was typed; a surface that shows this one says so.
+   */
+  correction: SearchCorrection | undefined;
+  /** Search for the words as typed after all, until they change. */
+  searchAsTyped: () => void;
   /** Add or remove a `tag:` term in the query — the one chip mutation path. */
   toggleTagTerm: (tag: string) => void;
   /** True once the in-memory index is built, i.e. safe to search. */
@@ -256,6 +266,25 @@ export interface SearchContextValue {
   /** Forget a single recent query (matched accent-insensitively). */
   removeRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
+}
+
+/** The groups whose name or description holds every word of `text`. */
+function groupsMatching(
+  groups: GroupSearchEntry[],
+  text: string,
+): GroupSearchEntry[] {
+  const words = text
+    .split(/\s+/)
+    .map((word) => fold(word))
+    .filter(Boolean);
+  if (words.length === 0) return [];
+  return groups.filter((group) =>
+    words.every(
+      (word) =>
+        fieldMatches(group.name, word) ||
+        (!!group.description && fieldMatches(group.description, word)),
+    ),
+  );
 }
 
 const SearchContext = createContext<SearchContextValue | undefined>(undefined);
@@ -550,20 +579,10 @@ export function SearchProvider({ children }: SearchProviderProps) {
    * groups that happen to contain a dessert would be a different question than
    * the one that was asked.
    */
-  const matchedGroups = useMemo(() => {
-    const words = searchText
-      .split(/\s+/)
-      .map((word) => fold(word))
-      .filter(Boolean);
-    if (words.length === 0) return [];
-    return allGroups.filter((group) =>
-      words.every(
-        (word) =>
-          fieldMatches(group.name, word) ||
-          (!!group.description && fieldMatches(group.description, word)),
-      ),
-    );
-  }, [searchText, allGroups]);
+  const matchedGroups = useMemo(
+    () => groupsMatching(allGroups, searchText),
+    [searchText, allGroups],
+  );
 
   // Results aren't ready yet: either free text is active and the index is still
   // building or the engine is still running, or the filter needs the
@@ -574,6 +593,53 @@ export function SearchProvider({ children }: SearchProviderProps) {
     (filterNeedsIngredients && !ingredientsSettled) ||
     (filterNeedsGroups && !groupsSettled) ||
     (filterNeedsTerms && !termsSettled);
+
+  /*
+   * A typo's search. Only once everything a search reads has answered and
+   * none of it holds any of the words: the engine matches any word, so with
+   * nothing found each of them is nowhere in the book. A failed document
+   * could hold them, so then there is no telling.
+   */
+  const [asTyped, setAsTyped] = useState("");
+  const searchAsTyped = useCallback(() => setAsTyped(searchText), [searchText]);
+  const mayBeTypo =
+    !isSearching &&
+    searchedRecipes?.length === 0 &&
+    matchedGroups.length === 0 &&
+    recipesQuery.isSuccess &&
+    ingredientsQuery.isSuccess &&
+    groupsQuery.isSuccess &&
+    searchText !== asTyped;
+  const words = useMemo(
+    () => (mayBeTypo ? bookWords(allRecipes) : undefined),
+    [mayBeTypo, allRecipes],
+  );
+  const correction = useMemo((): SearchCorrection | undefined => {
+    if (!words || !searchIndex) return undefined;
+    const corrected = correctQuery(query, words);
+    if (!corrected) return undefined;
+    const recipes = searchRecipes(
+      searchIndex,
+      corrected.text,
+      recipesBySlug,
+    ).filter((recipe) => matchesFilter(recipe, filter, tagResolver));
+    if (recipes.length === 0) return undefined;
+    return {
+      ...corrected,
+      typed: searchText,
+      recipes,
+      groups: groupsMatching(allGroups, corrected.text),
+    };
+  }, [
+    words,
+    searchIndex,
+    query,
+    recipesBySlug,
+    filter,
+    tagResolver,
+    searchText,
+    allGroups,
+  ]);
 
   const setInputValue = useCallback((value: string) => {
     writeSession(INPUT_KEY, value);
@@ -679,6 +745,8 @@ export function SearchProvider({ children }: SearchProviderProps) {
       groupsSettled,
       matchedGroups,
       displayedRecipes,
+      correction,
+      searchAsTyped,
       toggleTagTerm,
       indexPopulated,
       prefetchIndex,
@@ -706,6 +774,8 @@ export function SearchProvider({ children }: SearchProviderProps) {
       groupsSettled,
       matchedGroups,
       displayedRecipes,
+      correction,
+      searchAsTyped,
       toggleTagTerm,
       indexPopulated,
       prefetchIndex,

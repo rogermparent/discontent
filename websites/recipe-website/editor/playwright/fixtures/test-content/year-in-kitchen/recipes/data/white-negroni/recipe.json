@@ -1,0 +1,24 @@
+{
+  "name": "White Negroni",
+  "date": 1784390411000,
+  "tags": [
+    "drink",
+    "negroni",
+    "gin"
+  ],
+  "totalTime": 5,
+  "source": {
+    "url": "https://shakernotes.example/white-negroni",
+    "name": "Shaker Notes"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "Rye Rolls",
+  "date": 1792339219000,
+  "image": "rye-rolls.webp",
+  "totalTime": 85,
+  "source": {
+    "url": "https://orchardlane.example/rye-rolls",
+    "name": "Orchard Lane"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

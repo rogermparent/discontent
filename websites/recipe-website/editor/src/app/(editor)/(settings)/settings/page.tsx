@@ -7,7 +7,12 @@ import {
 } from "recipe-website-common/components/PageLayout";
 import { isMirror } from "recipe-website-common/config/role";
 import { MirrorSettingsNotice } from "../MirrorSettingsNotice";
+import {
+  parseTimeZone,
+  systemTimeZone,
+} from "recipe-website-common/util/timeZone";
 import { SiteDetailsForm } from "./SiteDetailsForm";
+import { TimeZoneForm } from "./TimeZoneForm";
 
 export default async function SettingsPage() {
   const user = await auth();
@@ -22,6 +27,12 @@ export default async function SettingsPage() {
         <PageHeading>Site details</PageHeading>
         {mirror && <MirrorSettingsNotice />}
         <SiteDetailsForm settings={settings} readOnly={mirror} />
+        <TimeZoneForm
+          timeZone={parseTimeZone(settings.timeZone)}
+          machine={systemTimeZone()}
+          zones={["UTC", ...Intl.supportedValuesOf("timeZone")]}
+          readOnly={mirror}
+        />
       </PageSection>
     </PageMain>
   );

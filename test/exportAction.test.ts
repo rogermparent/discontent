@@ -14,6 +14,7 @@
 // stub `vitest.config.js` aliases in.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { systemTimeZone } from "../websites/recipe-website/common/util/timeZone";
 import { auth, redirectToLogin } from "./stub_auth.js";
 
 const mocks = vi.hoisted(() => ({
@@ -104,14 +105,18 @@ describe("buildExport", () => {
     expect(await buildExport()).toBe("started");
     expect(mocks.rebuildAllIndexes).toHaveBeenCalledOnce();
     expect(mocks.exportBuildEnv).toHaveBeenCalledOnce();
-    /* Sharing off (the default): the override is there, and empty. */
+    /* Sharing off (the default): the overrides are there, and empty. */
     const env = await mocks.exportBuildEnv.mock.results[0].value;
     expect(mocks.runCommand).toHaveBeenCalledWith(
       "build",
       env,
       expect.any(Function),
     );
-    expect(env).toEqual({ SITE_HOUSE_INVENTORY: "" });
+    expect(env).toEqual({
+      SITE_HOUSE_INVENTORY: "",
+      SITE_YEAR_PAGES: "",
+      SITE_TIME_ZONE: systemTimeZone(),
+    });
     expect(mocks.readInventory).not.toHaveBeenCalled();
   });
 

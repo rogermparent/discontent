@@ -259,8 +259,9 @@ async function SiteFooter({ ownerLinks, footer }: SiteFooterProps) {
   const { title, description } = getSiteConfig();
   const year = footerYear();
 
+  /* On a phone, room at the page's end for what sits above the tab bar. */
   return (
-    <footer className="mt-auto w-full border-t border-border bg-card print:hidden">
+    <footer className="mt-auto w-full border-t border-border bg-card max-sm:mb-[var(--timer-tray,0px)] print:hidden">
       <div className="mx-auto w-full max-w-6xl px-3 py-10 sm:px-4">
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {/* Brand block: ember mark + wordmark + clamped description + socials */}

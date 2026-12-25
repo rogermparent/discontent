@@ -835,7 +835,7 @@ export function ShopView({
       </div>
 
       <div
-        className="sticky-chrome bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 mt-4 border-t border-border bg-card px-4 pt-2.5 pb-3 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)] sm:bottom-0 print:hidden"
+        className="sticky-chrome bottom-[calc(3.5rem+var(--timer-tray,0px)+env(safe-area-inset-bottom))] z-30 -mx-4 mt-4 border-t border-border bg-card px-4 pt-2.5 pb-3 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)] sm:bottom-[var(--timer-tray,0px)] print:hidden"
         data-testid="shopping-done"
       >
         <div id={addId} ref={addRef} hidden={!adding} className="mb-2.5">

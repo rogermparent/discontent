@@ -1,0 +1,23 @@
+{
+  "name": "Black Bean Enchiladas",
+  "date": 1772467206000,
+  "tags": [
+    "mexican"
+  ],
+  "prepTime": 20,
+  "cookTime": 35,
+  "source": {
+    "url": "https://ladleandpan.example/black-bean-enchiladas",
+    "name": "Ladle & Pan"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}
