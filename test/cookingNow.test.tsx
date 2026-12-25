@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  cookHref,
   dishHref,
   dishQuery,
   leadDish,
@@ -164,6 +165,25 @@ describe("the dishes on the go", () => {
     expect(list()).toEqual([["prime-rib", 2]]);
     fireEvent.click(screen.getByRole("checkbox", { name: "Rest it." }));
     expect(list()).toEqual([]);
+  });
+
+  it("keep a plan's scale when the recipe is opened plain meanwhile", () => {
+    const plan = "/recipe/prime-rib?scale=2&fill=a%3Db&cook=1";
+    visit(plan);
+    done();
+    const running = JSON.stringify(appState().get(cookingNow));
+
+    /* From a search: neither looking at it nor a tick changes what it is. */
+    vi.setSystemTime(Date.now() + 1000);
+    visit("/recipe/prime-rib");
+    expect(JSON.stringify(appState().get(cookingNow))).toBe(running);
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Roast for/ }));
+    expect(list()).toEqual([["prime-rib", 2]]);
+    visit("/shopping");
+    expect(within(strip()!).getByRole("link")).toHaveAttribute("href", plan);
+    /* A timer's link and its alert go to the same place. */
+    expect(cookHref("/recipe/prime-rib")).toBe(plan);
+    expect(cookHref("/recipe/pan-gravy")).toBe("/recipe/pan-gravy?cook=1");
   });
 
   it("are over after 12 hours, each on its own", () => {

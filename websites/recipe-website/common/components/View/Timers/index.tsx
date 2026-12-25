@@ -55,7 +55,12 @@ import {
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { useKeptState } from "../../../context/PageKeeper";
 import { CookingStrip, useCookingDishes } from "../../CookingNow";
-import { dishPage, dishTimer, leadDish } from "../../CookingNow/cookingNow";
+import {
+  cookHref,
+  dishPage,
+  dishTimer,
+  leadDish,
+} from "../../CookingNow/cookingNow";
 import { useScreenWakeLock } from "../WakeLock";
 import { createTimerAlarm, type TimerAlarm } from "./alarm";
 import { NewTimer } from "./NewTimer";
@@ -906,7 +911,7 @@ function TimerRow({
         <span className="block truncate">{timer.label}</span>
         {elsewhere && timer.page && (
           <Link
-            href={`${timer.page}?cook=1`}
+            href={cookHref(timer.page)}
             className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             {elsewhere}
@@ -1004,7 +1009,7 @@ function RingingRow({
           <p className="text-lg leading-tight font-semibold">{timer.label}</p>
           {elsewhere && timer.page && (
             <Link
-              href={`${timer.page}?cook=1`}
+              href={cookHref(timer.page)}
               className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               {elsewhere}

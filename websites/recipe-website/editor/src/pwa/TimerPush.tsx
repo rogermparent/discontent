@@ -6,6 +6,7 @@ import {
   type HeardTimer,
   type TimerEvents,
 } from "recipe-website-common/components/View/Timers";
+import { cookHref } from "recipe-website-common/components/CookingNow/cookingNow";
 import {
   timerKey,
   timerOnPage,
@@ -33,7 +34,8 @@ import {
  * browser is asked at each start and stop) sends nothing.
  *
  * The timer's link is the page it was started on, the cook view for a
- * recipe (`/recipe/<slug>?cook=1`). The service worker asks a window in
+ * recipe (`/recipe/<slug>?cook=1`, with a plan's scale when it is cooked at
+ * one). The service worker asks a window in
  * front whether it still holds a timer ("timer-ringing?") before it shows
  * one: the window's own alarm rings then, whichever page it is on (70c), so
  * nothing is doubled.
@@ -88,7 +90,7 @@ export function TimerPush({
     };
     const pageOf = (pathname = window.location.pathname): string => {
       return /^\/recipe\/[^/]+\/?$/.test(pathname)
-        ? `${pathname.replace(/\/$/, "")}?cook=1`
+        ? cookHref(pathname.replace(/\/$/, ""))
         : pathname;
     };
     return {
