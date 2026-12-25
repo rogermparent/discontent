@@ -4,6 +4,7 @@ import {
   tagAliasesOf,
   tagCompletionOptions,
 } from "recipe-website-common/components/SearchForm/QueryAutocomplete";
+import { groupsMatching } from "recipe-website-common/components/SearchForm/groupMatch";
 import {
   anyLineMatcher,
   appendFilterTerm,
@@ -1595,5 +1596,30 @@ describe("queryLanguage: tools", () => {
     for (let end = 0; end <= whole.length; end += 1) {
       expect(() => parseQuery(whole.slice(0, end))).not.toThrow();
     }
+  });
+});
+
+describe("groupsMatching", () => {
+  const groups = [
+    { name: "Slow Cooker Suppers" },
+    { name: "No-Mixer Cookies" },
+    { name: "Weeknight Favourites", description: "Quick, in one pan" },
+  ];
+  const found = (query: string) =>
+    groupsMatching(groups, query).map(({ name }) => name);
+
+  it("finds a group by its words, a tool's name among them", () => {
+    expect(found("slow cooker")).toEqual(["Slow Cooker Suppers"]);
+    expect(found("slow cooker supp")).toEqual(["Slow Cooker Suppers"]);
+    expect(found("no mixer")).toEqual(["No-Mixer Cookies"]);
+    expect(found("weeknight quick tag:dessert")).toEqual([
+      "Weeknight Favourites",
+    ]);
+  });
+
+  it("a typed filter selects no group", () => {
+    expect(found("tag:slow")).toEqual([]);
+    expect(found('tool:"slow cooker"')).toEqual([]);
+    expect(found("")).toEqual([]);
   });
 });

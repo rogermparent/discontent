@@ -55,3 +55,11 @@ Traps:
 
 `recipe_search` and `recipes search` narrow by a typed `tool:` but leave plain
 words as words (`plainTools: false`), so its searches answer as they did.
+
+"What can I make?" reads plain words as tools everywhere, since it scopes as the
+page does: `makeable` and Ask read `tools` through `readMakeCorpus`.
+
+## Groups
+
+A tool in plain words filters recipes, and "slow cooker" still finds a
+collection or plan called that: `groupMatch.ts` matches the words as typed.

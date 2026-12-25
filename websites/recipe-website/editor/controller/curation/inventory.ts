@@ -353,8 +353,9 @@ function toRow(match: RecipeMatch): MakeableRow {
 export type MakeRow = RecipeRow & MakeRecipe & { groups?: string[] };
 
 /**
- * The whole corpus, newest first: the search row plus the two 25c fields
- * `RecipeRow` leaves out — one read for the scope and the judge.
+ * The whole corpus, newest first: the search row plus the fields `RecipeRow`
+ * leaves out (the headings, links and alternates; the tools, which a scope's
+ * "slow cooker" and "no mixer" read, as the page's do) — one read for the scope and the judge.
  */
 export async function readMakeCorpus(ctx: CurationContext): Promise<MakeRow[]> {
   const { entries } = await readContentIndex<
@@ -370,6 +371,7 @@ export async function readMakeCorpus(ctx: CurationContext): Promise<MakeRow[]> {
       ingredientHeadings: value.ingredientHeadings,
       ingredientRecipeLinks: value.ingredientRecipeLinks,
       ingredientAlternates: value.ingredientAlternates,
+      tools: value.tools,
     }),
   });
   return entries;
