@@ -27,7 +27,7 @@ export const PUSH_KIND_LABELS: Record<
   },
   imports: {
     label: "Imports",
-    hint: "When an import finishes or fails.",
+    hint: "When an import finishes or fails, one started in a terminal too.",
   },
   curator: {
     label: "Curator",

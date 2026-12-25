@@ -10,6 +10,8 @@
  * open, so they say nothing. A dry run says nothing; nor does a cancelled or
  * interrupted job (a person stopped it).
  *
+ * An import run in a terminal is told by the editor too (`terminalImports.ts`).
+ *
  * Curator: a run whose held changes still wait once it ends — with the
  * count across every run, as `/curator`'s "Waiting on you" has it. One tag,
  * so the newest count replaces the last; this stands in for the app icon's
@@ -174,6 +176,33 @@ export function importAlert(meta: JobMeta): PushMessage | undefined {
   };
 }
 
+/** Imports that ended together: one alert for them all. */
+export function importsAlert(
+  metas: readonly JobMeta[],
+): PushMessage | undefined {
+  const told = metas.filter((meta) => importAlert(meta));
+  const last = told.at(-1);
+  if (!last || told.length === 1) return last && importAlert(last);
+  /* As one list's import would say it. */
+  const results = told.flatMap(({ status, result }) => {
+    const { recipes, failed } = written(result);
+    return [
+      ...recipes.map((recipe) => ({ status: "imported", ...recipe })),
+      ...Array.from({ length: failed + (status === "failed" ? 1 : 0) }, () => ({
+        status: "failed",
+      })),
+    ];
+  });
+  const alert = importAlert({
+    ...last,
+    kind: "import-list",
+    status: "done",
+    label: told.map(({ label }) => label).join(", "),
+    result: { results },
+  });
+  return alert && { ...alert, url: "/jobs" };
+}
+
 /** "3 waiting on you": the words for a count. */
 export function waitingTitle(pending: number): string {
   return `${pending} waiting on you`;
@@ -235,7 +264,7 @@ async function recipePhoto(slug: string): Promise<string | undefined> {
 async function alertFor(
   dir: string,
   meta: JobMeta,
-): Promise<{ kind: PushKind; message: PushMessage } | undefined> {
+): Promise<Alert | undefined> {
   const imported = importAlert(meta);
   if (imported) return { kind: "imports", message: imported };
   const curator = await curatorAlert(dir, meta);
@@ -247,10 +276,31 @@ async function alertFor(
  * Tell the devices that want it that `meta`'s job ended. Never throws: a
  * job's outcome is written before this runs, and stays what it is.
  */
-export async function alertJobEnded(dir: string, meta: JobMeta): Promise<void> {
+export function alertJobEnded(dir: string, meta: JobMeta): Promise<void> {
+  return sendAlert(dir, `job ${meta.id}`, () => alertFor(dir, meta));
+}
+
+/** The same for imports another process ran (`terminalImports.ts`). */
+export function alertImportsEnded(
+  dir: string,
+  metas: readonly JobMeta[],
+): Promise<void> {
+  return sendAlert(dir, "a terminal's imports", () => {
+    const message = importsAlert(metas);
+    return message && { kind: "imports", message };
+  });
+}
+
+type Alert = { kind: PushKind; message: PushMessage };
+
+async function sendAlert(
+  dir: string,
+  what: string,
+  read: () => Promise<Alert | undefined> | Alert | undefined,
+): Promise<void> {
   if (!pushEnabled()) return;
   try {
-    const alert = await alertFor(dir, meta);
+    const alert = await read();
     if (!alert) return;
     const devices = await devicesFor(alert.kind);
     if (devices.length === 0) return;
@@ -267,7 +317,7 @@ export async function alertJobEnded(dir: string, meta: JobMeta): Promise<void> {
     });
   } catch (error) {
     console.warn(
-      `[push] no alert for job ${meta.id}: ${error instanceof Error ? error.message : String(error)}`,
+      `[push] no alert for ${what}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
 }
