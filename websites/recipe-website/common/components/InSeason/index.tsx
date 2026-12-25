@@ -213,11 +213,7 @@ function MonthPicker({
           key={each}
           type="button"
           aria-pressed={each === month}
-          aria-label={
-            each === current
-              ? `${monthName(each)}, this month`
-              : monthName(each)
-          }
+          aria-current={each === current ? "date" : undefined}
           onClick={() => onPick(each)}
           className={cn(
             "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-md border font-mono text-sm font-medium",

@@ -65,7 +65,7 @@ test.describe("In season", () => {
     ).toBeVisible();
     await expectNoViolations(page);
 
-    const september = page.getByRole("button", { name: "September" });
+    const september = page.getByRole("button", { name: "Sep" });
     await expectHydrated(september);
     await september.click();
     await expect(title).toHaveText("In season in September");
@@ -118,9 +118,7 @@ test.describe("In season", () => {
       page.getByRole("heading", { name: /^In season in/ }),
     ).toHaveText("In season in December");
     await expectPageFits(page, "/in-season");
-    const box = await page
-      .getByRole("button", { name: "December, this month" })
-      .boundingBox();
+    const box = await page.getByRole("button", { name: "Dec" }).boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
     await expectNoViolations(page);
   });

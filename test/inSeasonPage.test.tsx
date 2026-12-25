@@ -103,7 +103,7 @@ describe("InSeason", () => {
 
   it("turns to another month, and says so when nothing is fresh", () => {
     show("midwest");
-    fireEvent.click(screen.getByRole("button", { name: "February" }));
+    fireEvent.click(screen.getByRole("button", { name: "Feb" }));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "In season in February",
     );
@@ -112,9 +112,7 @@ describe("InSeason", () => {
     );
     expect(screen.queryByTestId("in-season-here")).toBeNull();
     expect(
-      screen
-        .getByRole("button", { name: "February" })
-        .getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: "Feb" }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
