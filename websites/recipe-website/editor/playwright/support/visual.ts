@@ -1,5 +1,4 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { whereItDiffers } from "./whereItDiffers";
 
 export interface SnapshotOptions {
   fullPage?: boolean;
@@ -91,17 +90,6 @@ export async function snapshotPage(
   if (opts.clip) options.clip = opts.clip;
   if (opts.maxDiffPixels !== undefined)
     options.maxDiffPixels = opts.maxDiffPixels;
-  if (/^(alternatives-|recipe-(wide|6|detail|mobile)|cook)/.test(name)) {
-    try {
-      await expect(page).toHaveScreenshot(name, {
-        ...options,
-        maxDiffPixels: 0,
-        threshold: 0.1,
-      });
-    } catch {
-      await whereItDiffers(name);
-    }
-  }
   await expect(page).toHaveScreenshot(name, options);
 }
 
