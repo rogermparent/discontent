@@ -16,13 +16,14 @@ import {
 import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
 import type { Library } from "recipe-website-common/library/library";
 import { CookedLog, MadeItAfterCooking } from "../cooked/MadeIt";
+import { TakeWithMe } from "../taken/TakeWithMe";
 import { groupChoicesFrom } from "./groupChoices";
 
 /**
  * What the editor's pages drawn from the library can still do: add to a list
  * or a plan, and "Made it", which wait on the device until the editor is back
  * (`docs/away-changes.md`). Nothing for a guest: the lists, plans and log are
- * the owner's.
+ * the owner's. A plan taken along says so (`docs/taken-plans.md`).
  */
 export function AwayExtras({
   library,
@@ -59,6 +60,7 @@ export function AwayExtras({
           add={addRecipeToGroup}
         />
       ),
+      planTakeAway: (slug) => <TakeWithMe slug={slug} />,
       planShopping: (slug, name) => (
         <section
           aria-label="Shopping list"

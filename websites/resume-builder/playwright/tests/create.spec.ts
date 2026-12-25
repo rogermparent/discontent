@@ -1,3 +1,4 @@
+import { deleteOpenResume } from "../support/helpers";
 import { test, expect } from "../support/test";
 
 test.describe("Resume Create Operations", () => {
@@ -24,7 +25,9 @@ test.describe("Resume Create Operations", () => {
       await page.getByRole("button", { name: "Submit" }).click();
 
       await expect(page).toHaveURL(/\/resume\/acme-corp-software-engineer/);
-      await expect(page.getByText("Software Engineer")).toBeVisible();
+      await expect(
+        page.locator("#resume").getByText("Software Engineer"),
+      ).toBeVisible();
       await expect(page.getByText("Acme Corp")).toBeVisible();
     });
 
@@ -69,7 +72,7 @@ test.describe("Resume Create Operations", () => {
       await page.getByRole("button", { name: "Submit" }).click();
 
       await expect(page).toHaveURL(/\/resume\/widgets-co-designer/);
-      await expect(page.getByText("Jane Doe")).toBeVisible();
+      await expect(page.locator("#resume").getByText("Jane Doe")).toBeVisible();
       await expect(page.getByText("jane@example.com")).toBeVisible();
       await expect(page.getByText("555-1234")).toBeVisible();
       await expect(page.getByText("123 Main St")).toBeVisible();
@@ -206,7 +209,7 @@ test.describe("Resume Create Operations", () => {
       await page.getByLabel("Job").fill("Manager");
       await page.getByRole("button", { name: "Submit" }).click();
 
-      await page.getByRole("button", { name: "Delete" }).click();
+      await deleteOpenResume(page);
 
       await expect(page).toHaveURL(baseURL + "/");
       await expect(page.getByText("There are no resumes yet.")).toBeVisible();

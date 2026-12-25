@@ -150,7 +150,7 @@ export default function UpdateResumeFields({
             name="slug"
             id="resume-form-slug"
             defaultValue={slug}
-            placeholder={defaultSlug}
+            placeholder={slug || defaultSlug}
             errors={state.errors?.slug}
           />
           <DateTimeInput
