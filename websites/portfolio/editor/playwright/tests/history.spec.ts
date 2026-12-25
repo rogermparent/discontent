@@ -36,7 +36,8 @@ test.describe("History", () => {
     ).toHaveCount(0);
     await page.getByLabel("Name").fill("Colophon");
     await page.getByRole("button", { name: "Submit", exact: true }).click();
-    await expect(page).toHaveURL(/\/about$/);
+    /* The page itself: the form's own address ends in "about" too. */
+    await expect(page).toHaveURL((url) => url.pathname === "/about");
 
     await page.goto("/pages/edit/about");
     await page.getByRole("link", { name: "Earlier versions" }).click();
