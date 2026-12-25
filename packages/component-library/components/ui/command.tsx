@@ -36,9 +36,11 @@ const CommandDialog = ({
   defaultOpen,
   modal,
   className,
+  onOpenAutoFocus,
   ...commandProps
 }: React.ComponentProps<typeof Dialog> &
-  React.ComponentPropsWithoutRef<typeof CommandPrimitive>) => {
+  React.ComponentPropsWithoutRef<typeof CommandPrimitive> &
+  Pick<React.ComponentProps<typeof DialogContent>, "onOpenAutoFocus">) => {
   return (
     <Dialog
       open={open}
@@ -46,7 +48,10 @@ const CommandDialog = ({
       defaultOpen={defaultOpen}
       modal={modal}
     >
-      <DialogContent className="top-[15%] max-w-xl translate-y-0 overflow-hidden border-border bg-popover p-0 text-popover-foreground sm:max-w-2xl">
+      <DialogContent
+        onOpenAutoFocus={onOpenAutoFocus}
+        className="top-[15%] max-w-xl translate-y-0 overflow-hidden border-border bg-popover p-0 text-popover-foreground sm:max-w-2xl"
+      >
         {/* Radix requires a title for the dialog's accessible name. */}
         <DialogTitle className="sr-only">Command palette</DialogTitle>
         <Command

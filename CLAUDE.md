@@ -752,6 +752,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/light-first-visit.md` — search and ⌘K load when
+  they are first used: `useSearch()` needs a `SearchProvider` of its own (the
+  root layout has none), what to use instead on other pages, and what keeps ⌘K
+  working offline.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.

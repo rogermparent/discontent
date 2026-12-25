@@ -13,7 +13,7 @@ import { ArrowRight, Sparkles, X } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import { SearchPageWrapper } from "recipe-website-common/components/SearchForm/SearchPageWrapper";
-import { useSearch } from "recipe-website-common/components/SearchForm/SearchContext";
+import { useSearchInputValue } from "recipe-website-common/components/SearchForm/searchSession";
 import type { SelectToGroup } from "recipe-website-common/components/SearchForm/SearchSelect";
 import type { PaletteAskAnswer } from "recipe-website-common/components/CommandPalette/askSlot";
 import { useOffline } from "@/pwa/offlineState";
@@ -64,7 +64,7 @@ type Phase =
 const SYNTAX = /(?:^|\s)-\S|\b[a-z]+:|[()]/i;
 
 function AskableField({ input }: { input: ReactNode }) {
-  const { inputValue } = useSearch();
+  const inputValue = useSearchInputValue();
   const [on, setOn] = useState(false);
   const [question, setQuestion] = useState("");
   const [state, setState] = useState<Phase>({ phase: "idle" });

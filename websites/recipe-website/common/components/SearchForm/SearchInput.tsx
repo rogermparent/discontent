@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, type SyntheticEvent } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
-import { SEARCH_DEBOUNCE_MS, useSearch } from "./SearchContext";
+import { useSearch } from "./SearchContext";
+import { SEARCH_DEBOUNCE_MS } from "./searchSession";
 import {
   QueryAutocompleteList,
   useQueryAutocomplete,

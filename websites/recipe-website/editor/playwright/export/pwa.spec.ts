@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { palette, paletteInput } from "../support/helpers";
+import { expectHydrated } from "../support/hydration";
 import { expectCached, isCached, waitForWorker } from "./support";
 
 /**
@@ -157,6 +159,20 @@ test.describe("The export as an installed app (66d1)", () => {
           .getByTestId("recipe-list")
           .getByRole("heading", { name: "Spanish Omelette" }),
       ).toBeVisible();
+
+      /* And ⌘K, never opened on this device: its code came with the worker. */
+      await page.goto("/recipe/onion-soup");
+      await expectHydrated(
+        page.getByRole("banner").getByRole("button", { name: "Search" }),
+      );
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(paletteInput(page)).toBeFocused();
+      /* The page's own search words are still "omlette", selected. */
+      await page.keyboard.type("lemonade");
+      await palette(page)
+        .getByRole("option", { name: /Lemonade/ })
+        .first()
+        .waitFor();
     } finally {
       await context.setOffline(false);
     }
@@ -262,5 +278,42 @@ test.describe("The export as an installed app (66d1)", () => {
     /* A video is no photo: never kept with them. */
     expect(await isCached(page, "images-v1", clip)).toBe(false);
     expect(failed).toEqual([]);
+  });
+});
+
+test.describe("A first visit", () => {
+  /* The worker reads the search's data for itself as it installs. */
+  test.use({ serviceWorkers: "block" });
+
+  test("fetches no search: ⌘K's files and data come when it opens", async ({
+    page,
+  }) => {
+    const asked: string[] = [];
+    page.on("request", (request) =>
+      asked.push(new URL(request.url()).pathname),
+    );
+    const scripts = () => asked.filter((path) => path.endsWith(".js")).length;
+    await page.goto("/recipe/onion-soup");
+    await expectHydrated(
+      page.getByRole("banner").getByRole("button", { name: "Search" }),
+    );
+    await page.waitForLoadState("networkidle");
+    expect(
+      asked.filter((path) =>
+        /^\/search\/(all|groups|terms|ingredients)$/.test(path),
+      ),
+    ).toEqual([]);
+    const before = scripts();
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(paletteInput(page)).toBeFocused();
+    await page.keyboard.type("lemonade");
+    await expect(
+      palette(page)
+        .getByRole("option", { name: /Lemonade/ })
+        .first(),
+    ).toBeVisible();
+    expect(scripts()).toBeGreaterThan(before);
+    expect(asked).toContain("/search/all");
   });
 });

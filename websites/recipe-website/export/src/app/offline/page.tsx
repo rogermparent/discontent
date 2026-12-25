@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PaletteFiles } from "recipe-website-common/components/CommandPalette/loadPalette";
 import {
   PageMain,
   PageSection,
@@ -9,7 +10,8 @@ import {
  * 66d: what the service worker shows offline for a page this device has not
  * kept. Kept with the shell at install, so it wears the site's theme and a
  * reader's own Light/Dark choice. Recipes you have saved, and pages you
- * have visited, open offline as they were.
+ * have visited, open offline as they were. It names ⌘K's files, which no
+ * other page does, so the worker keeps them too.
  */
 export const metadata = {
   title: "Offline",
@@ -22,6 +24,7 @@ const LINK =
 export default function OfflinePage() {
   return (
     <PageMain>
+      <PaletteFiles />
       <PageSection maxWidth="xl" grow>
         <PageHeading>You&apos;re offline</PageHeading>
         <div
