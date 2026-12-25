@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { expectNoViolations } from "../support/a11y";
+import { expectNoViolationsScrolled } from "../support/a11y";
 import { fillSignInForm } from "../support/helpers";
 
 /*
@@ -55,7 +55,7 @@ test("usuals are kept, added with one tap, and not again the week they were boug
     "Update shopping usuals: +sandwich bread",
     "Update shopping usuals: +milk",
   ]);
-  await expectNoViolations(page);
+  await expectNoViolationsScrolled(page);
   expect(
     await page.evaluate(
       () =>
