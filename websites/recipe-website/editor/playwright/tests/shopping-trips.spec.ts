@@ -172,7 +172,9 @@ test.describe("Two trips", () => {
 
     /* Good salmon today, and no signal in the shop: it joins this trip. */
     await context.setOffline(true);
-    await waiting(page).getByLabel("1 lb salmon fillets").click();
+    await waiting(page)
+      .getByLabel("1 lb salmon fillets", { exact: true })
+      .click();
     await expect(progress).toContainText(`1 of ${total + 1} ticked`);
     await expect(waiting(page).getByTestId("shopping-row")).toHaveCount(1);
     await context.setOffline(false);
