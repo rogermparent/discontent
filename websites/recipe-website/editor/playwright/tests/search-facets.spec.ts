@@ -368,4 +368,31 @@ test.describe("Search — the Narrow sheet @mobile", () => {
     await expect(sheet).toHaveCount(0);
     await expect(trigger).toBeFocused();
   });
+
+  test("its X is a finger wide, and stays put when the panel scrolls", async ({
+    page,
+    resetData,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 420 });
+    await resetData("drinks-bar");
+    await page.goto("/search");
+    await expect(ticker(page)).toHaveText(/^All 9 recipes/, {
+      timeout: SEARCH_TIMEOUT,
+    });
+    await page.getByRole("button", { name: "Narrow", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Narrow these results" });
+    const close = sheet.getByRole("button", { name: "Close", exact: true });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    const before = (await close.boundingBox())!;
+    expect(before.width).toBeGreaterThanOrEqual(44);
+    expect(before.height).toBeGreaterThanOrEqual(44);
+
+    const body = sheet.locator("[data-slot=sheet-body]");
+    await body.evaluate((each) => each.scrollTo(0, each.scrollHeight));
+    expect(await body.evaluate((each) => each.scrollTop)).toBeGreaterThan(50);
+    expect(await close.boundingBox()).toEqual(before);
+    await close.click();
+    await expect(sheet).toHaveCount(0);
+  });
 });
