@@ -589,6 +589,14 @@ export function Reading({
       aria-labelledby={headingId}
       data-testid="curator-reading"
       className="flex min-w-0 flex-col gap-3"
+      /* The whole reading, not the panel alone: focus stays on the part
+       * that opened it. */
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== "Escape" || open === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close(open);
+      }}
     >
       <p id={headingId} className="text-sm text-muted-foreground">
         How I read it. Tap a part to change it.
@@ -714,12 +722,6 @@ export function Reading({
           }
           data-testid="curator-tile-panel"
           className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-3.5"
-          onKeyDown={(event: KeyboardEvent) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            close(open);
-          }}
         >
           {panel}
         </div>
