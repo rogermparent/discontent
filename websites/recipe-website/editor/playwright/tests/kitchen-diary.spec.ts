@@ -35,6 +35,24 @@ const save = async (page: Page) => {
   await expect(page.getByTestId("made-it-form")).toHaveCount(0, FAR);
 };
 
+/** Axe with the chrome released (41f's Tf2): the pinned tab bar covers
+ * whatever straddles the fold, which axe's target-size counts. Put back
+ * after, so what follows and the pictures are the page as it is used. */
+async function expectAccessible(page: Page) {
+  const before = await page.evaluate(() => {
+    const { dataset } = document.documentElement;
+    const was = dataset.stickyChrome;
+    dataset.stickyChrome = "off";
+    return was;
+  });
+  await expectNoViolations(page);
+  await page.evaluate((was) => {
+    const { dataset } = document.documentElement;
+    if (was === undefined) delete dataset.stickyChrome;
+    else dataset.stickyChrome = was;
+  }, before);
+}
+
 test.describe("Kitchen diary (72c) @mobile", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -55,7 +73,7 @@ test.describe("Kitchen diary (72c) @mobile", () => {
     await made(page, "recipe-6", "2026-01-05", "Take it out at 120°F");
     await page.locator('input[type="file"]').setInputFiles(PHOTO);
     await expect(page.getByAltText("The photo for this entry")).toBeVisible();
-    await expectNoViolations(page);
+    await expectAccessible(page);
     await save(page);
     await made(page, "recipe-6", "2026-01-09", "Doubled the basil");
     await save(page);
@@ -80,7 +98,7 @@ test.describe("Kitchen diary (72c) @mobile", () => {
     await expect.poll(() => drawn(page, img), FAR).toBe(true);
     for (const mode of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: mode });
-      await expectNoViolations(page);
+      await expectAccessible(page);
       await testInfo.attach(`diary-${mode}`, {
         body: await page.screenshot(),
         contentType: "image/png",
