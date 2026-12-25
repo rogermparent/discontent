@@ -421,7 +421,9 @@ test.describe("Push notifications (69n)", () => {
     expect(created.status()).toBe(201);
     await turnedOn(page);
     await page.goto("/group/pie-night?mode=cook");
-    const field = page.getByLabel("Eat at", { exact: true });
+    const field = page
+      .getByTestId("dinner-clock")
+      .getByLabel("Eat at", { exact: true });
     await expectHydrated(field);
     const clock = (add: number) =>
       page.evaluate((minutes) => {
