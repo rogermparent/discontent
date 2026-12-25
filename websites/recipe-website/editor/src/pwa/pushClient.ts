@@ -13,6 +13,7 @@
  */
 
 import type { PushKinds } from "recipe-editor/controller/push/kinds";
+import type { DinnerMeal } from "recipe-website-common/util/dinnerCalls";
 import { closeTimerNotifications } from "./timerNotifications";
 
 export interface PushDeviceInfo {
@@ -414,6 +415,34 @@ export function cancelTimerPush(
     "DELETE",
     "/api/push/timer",
     { endpoint, ...timer },
+    { keepalive: true, signal: AbortSignal.timeout(TIMER_WAIT_MS) },
+  );
+}
+
+/** The most a request that outlives its page may hold, with room to spare. */
+const KEEPALIVE_MAX = 60_000;
+
+/** A meal on the clock: this device says when to start each of its steps. */
+export function keepDinner(
+  endpoint: string,
+  meal: DinnerMeal,
+): Promise<{ scheduled: boolean }> {
+  const body = { endpoint, now: Date.now(), meal };
+  return call("PUT", "/api/push/dinner", body, {
+    keepalive: JSON.stringify(body).length * 2 < KEEPALIVE_MAX,
+    signal: AbortSignal.timeout(TIMER_WAIT_MS),
+  });
+}
+
+/** Its time was cleared, or its alerts turned off. */
+export function forgetDinner(
+  endpoint: string,
+  about: string,
+): Promise<unknown> {
+  return call(
+    "DELETE",
+    "/api/push/dinner",
+    { endpoint, about },
     { keepalive: true, signal: AbortSignal.timeout(TIMER_WAIT_MS) },
   );
 }

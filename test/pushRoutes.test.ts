@@ -51,6 +51,7 @@ import {
   sessionHash,
 } from "../websites/recipe-website/editor/controller/push/store";
 import { resetTimerClock } from "../websites/recipe-website/editor/controller/push/timers";
+import { resetDinnerPushes } from "../websites/recipe-website/editor/controller/push/dinners";
 import { curatorAlert } from "../websites/recipe-website/editor/controller/push/alerts";
 import {
   keyBytes,
@@ -64,6 +65,8 @@ const testRoute =
   await import("../websites/recipe-website/editor/src/app/api/push/test/route");
 const timerRoute =
   await import("../websites/recipe-website/editor/src/app/api/push/timer/route");
+const dinnerRoute =
+  await import("../websites/recipe-website/editor/src/app/api/push/dinner/route");
 const seenRoute =
   await import("../websites/recipe-website/editor/src/app/api/push/seen/route");
 
@@ -354,6 +357,68 @@ describe("/api/push/timer", () => {
       ),
     );
     expect(response.status).toBe(401);
+  });
+});
+
+describe("/api/push/dinner", () => {
+  const eat = Date.now() + 3 * 3600_000;
+  const meal = {
+    about: "sunday",
+    url: "/group/sunday?mode=cook",
+    at: 1110,
+    eat,
+    dishes: [
+      {
+        key: "recipe:rice",
+        name: "Rice",
+        steps: [
+          { step: 1, text: "Simmer.", parts: [{ kind: "stove", min: 45 }] },
+        ],
+      },
+    ],
+    started: {},
+  };
+  const send = (
+    method: "PUT" | "POST" | "DELETE",
+    body: object,
+    site?: string | null,
+  ) => dinnerRoute[method](request(method, "/api/push/dinner", body, site));
+  afterEach(() => resetDinnerPushes());
+
+  it("keeps a meal, answers its buttons, and forgets it", async () => {
+    const { endpoint } = await deviceOf(COOK, 1);
+    const kept = await send("PUT", { endpoint, now: Date.now(), meal });
+    expect(await kept.json()).toEqual({ scheduled: true });
+    const late = { endpoint, about: "sunday", eat, did: "late" };
+    const answer = await send("POST", { ...late, key: "recipe:rice/1" });
+    expect((await answer.json()).dinner).toMatchObject({
+      about: "sunday",
+      at: 1120,
+      eat: eat + 10 * 60_000,
+    });
+    const gone = await send("DELETE", { endpoint, about: "sunday" });
+    expect(await gone.json()).toEqual({ forgotten: true });
+    const after = await send("POST", { ...late, key: "recipe:rice/1" });
+    expect(await after.json()).toEqual({ dinner: null });
+  });
+
+  it("does nothing on another user's device, or from another site", async () => {
+    const { endpoint } = await deviceOf(OTHER, 1);
+    const put = { endpoint, now: Date.now(), meal };
+    expect(await (await send("PUT", put)).json()).toEqual({ scheduled: false });
+    const answer = await send("POST", {
+      endpoint,
+      about: "sunday",
+      eat,
+      did: "move",
+    });
+    expect(await answer.json()).toEqual({ dinner: null });
+    const mine = (await deviceOf(COOK, 2)).endpoint;
+    const elsewhere = { ...put, endpoint: mine };
+    expect((await send("PUT", elsewhere, "cross-site")).status).toBe(401);
+    expect((await send("PUT", { endpoint: mine })).status).toBe(400);
+    expect((await send("POST", { endpoint: mine })).status).toBe(400);
+    expect((await send("DELETE", { endpoint: mine })).status).toBe(400);
   });
 });
 

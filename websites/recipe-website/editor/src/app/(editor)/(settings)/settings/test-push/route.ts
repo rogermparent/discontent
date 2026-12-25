@@ -14,6 +14,10 @@ import {
   readDevices,
 } from "recipe-editor/controller/push/store";
 import {
+  dinnerPushes,
+  resetDinnerPushes,
+} from "recipe-editor/controller/push/dinners";
+import {
   resetTimerClock,
   timerClock,
 } from "recipe-editor/controller/push/timers";
@@ -32,7 +36,7 @@ export const dynamic = "force-dynamic";
  *   fail with that status (410: the device is dropped);
  * - with no parameter, what was sent, the devices and the timers waiting:
  *   `{on, sent: [{device, message}], devices: [{id, user, kinds}],
- *   timers: [{device, timer, url, label, endsAt}]}`.
+ *   timers: [{device, timer, url, label, endsAt}], dinners}`.
  *
  * 404 outside TEST_MODE. One server per Playwright worker (66t2), and a
  * spec file runs on one worker, so no other spec sees it.
@@ -56,6 +60,7 @@ export async function GET(request: Request) {
     setPushTestOverride(undefined);
     clearRecordedPushes();
     resetTimerClock();
+    resetDinnerPushes();
     await rm(/*turbopackIgnore: true*/ pushDirectory(), {
       recursive: true,
       force: true,
@@ -79,6 +84,7 @@ export async function GET(request: Request) {
         kinds,
       })),
       timers: on ? await timerClock().list() : [],
+      dinners: on ? await dinnerPushes().list() : [],
     },
     { headers: { "cache-control": "no-store" } },
   );

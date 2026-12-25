@@ -550,6 +550,24 @@ export function ovenDials(stretches: readonly OvenStretch[]): OvenDial[] {
 
 // --- the meal ---------------------------------------------------------------------
 
+/** A meal laid out: every step still to start, the oven, and its dial. */
+export function layMeal(
+  dishes: readonly ClockDish[],
+  eat: number,
+  now: number,
+  started: Started = {},
+): { placed: PlacedStep[]; stretches: OvenStretch[]; dials: OvenDial[] } {
+  const placed = layOut(dishes, eat, started);
+  const stretches = ovenStretches(placed, dishes, started).filter(
+    ({ end }) => end > now,
+  );
+  return {
+    placed,
+    stretches,
+    dials: ovenDials(stretches).filter(({ key }) => started[key] === undefined),
+  };
+}
+
 const DAY = 24 * 60 * MINUTE;
 
 /**

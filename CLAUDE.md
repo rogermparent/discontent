@@ -792,7 +792,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   what phone alerts for it would need.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
-  it runs late (nothing is shortened), and two heats in one oven.
+  it runs late (nothing is shortened), two heats in one oven, and each start
+  said on the phone with Started and 10 min late (`push/dinners.ts`).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in

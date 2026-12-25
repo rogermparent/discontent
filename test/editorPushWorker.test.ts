@@ -996,3 +996,184 @@ describe("notificationclick", () => {
     expect(worker.opened).toEqual(["/"]);
   });
 });
+
+describe("a step to start", () => {
+  const EAT = Date.now() + 60 * 60_000;
+  const TAG = "dinner:boxing-day:rice/1";
+  const dinner = {
+    about: "boxing-day",
+    key: "rice/1",
+    steps: ["rice/1"],
+    eat: EAT,
+    what: "Rice Pilaf",
+  };
+  const rice = {
+    v: 1,
+    kind: "dinner",
+    title: "Start Rice Pilaf now",
+    body: "Simmer the rice for 45 minutes.",
+    url: "/group/boxing-day?mode=cook",
+    tag: TAG,
+    dinner,
+  };
+  const time = (ms: number) =>
+    new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const state = (over = {}) => ({
+    about: "boxing-day",
+    at: 1120,
+    eat: EAT + 10 * 60_000,
+    started: {},
+    ...over,
+  });
+  const press = async (
+    worker: ReturnType<typeof loadWorker>,
+    action: string,
+  ) => {
+    const { data } = worker.showing.get(TAG)!;
+    await worker.click(data, action, TAG);
+  };
+
+  it("says what to start and when it is eaten, with both buttons", async () => {
+    const worker = loadWorker();
+    await worker.push(rice);
+    const [{ title, options }] = worker.shown;
+    expect(title).toBe("Start Rice Pilaf now");
+    expect(options).toMatchObject({
+      tag: TAG,
+      silent: false,
+      renotify: true,
+      requireInteraction: true,
+      actions: [
+        { action: "started", title: "Started" },
+        { action: "late", title: "10 min late" },
+      ],
+    });
+    expect(options.body).toMatch(
+      /^Simmer the rice for 45 minutes\.\nEat at \d/,
+    );
+    /* The oven's dial has nothing to tick. */
+    await worker.push({ ...rice, dinner: { ...dinner, steps: [] } });
+    expect(worker.shown[1].options.actions).toEqual([
+      { action: "late", title: "10 min late" },
+    ]);
+  });
+
+  it("10 min late tells the editor, the open pages and the phone", async () => {
+    const page = client("/recipe/pie");
+    const worker = loadWorker([page], () =>
+      Response.json({ dinner: state({ next: EAT }) }),
+    );
+    await worker.push(rice);
+    await worker.push({ ...rice, tag: "dinner:boxing-day:ham/2" });
+    await worker.push({
+      ...rice,
+      tag: "dinner:other:ham/2",
+      dinner: { ...dinner, about: "other" },
+    });
+    await press(worker, "late");
+    expect(worker.fetched).toEqual([
+      {
+        url: "/api/push/dinner",
+        method: "POST",
+        body: {
+          endpoint: "https://push.example/me",
+          about: "boxing-day",
+          eat: EAT,
+          did: "late",
+          key: "rice/1",
+          steps: ["rice/1"],
+        },
+      },
+    ]);
+    expect(page.told).toEqual([
+      { type: "dinner-heard", dinner: state({ next: EAT }) },
+    ]);
+    /* The meal's others go, to be said again; another meal's stays. */
+    expect([...worker.showing.keys()].sort()).toEqual([
+      TAG,
+      "dinner:other:ham/2",
+    ]);
+    const { title, options } = worker.shown.at(-1)!;
+    expect(title).toBe(`Moved: eat at ${time(EAT + 10 * 60_000)}`);
+    expect(options).toMatchObject({
+      silent: true,
+      actions: [],
+      body: `Rice Pilaf is at ${time(EAT)} now, and the rest moved with it.`,
+    });
+    /* Kept for a page opened later. */
+    const cache = await worker.self.caches.open();
+    const [key] = await cache.keys();
+    expect(await (await cache.match(key))!.json()).toMatchObject({
+      dinner: state({ next: EAT }),
+    });
+  });
+
+  it("Started goes quietly, and a late start asks before anything moves", async () => {
+    let late: object = {};
+    const worker = loadWorker([], () => Response.json({ dinner: state(late) }));
+    await worker.push(rice);
+    await press(worker, "started");
+    expect(worker.showing.size).toBe(0);
+    expect(worker.shown).toHaveLength(1);
+
+    late = { late: { minutes: 15, eat: EAT + 15 * 60_000 } };
+    await worker.push(rice);
+    await press(worker, "started");
+    const { title, options } = worker.shown.at(-1)!;
+    expect(title).toBe("About 15 min behind");
+    expect(options).toMatchObject({
+      silent: true,
+      actions: [
+        { action: "move", title: `Move to ${time(EAT + 15 * 60_000)}` },
+        { action: "on-time", title: "Started on time" },
+      ],
+    });
+    late = {};
+    await press(worker, "move");
+    /* With the time it was told, so the same tap twice moves it once. */
+    expect(worker.fetched.at(-1)!.body).toMatchObject({
+      did: "move",
+      eat: EAT + 10 * 60_000,
+    });
+    expect(worker.shown.at(-1)!.title).toMatch(/^Moved: eat at /);
+  });
+
+  it.each([
+    [
+      "the editor out of reach",
+      () => Promise.reject(new Error("offline")),
+      /can't be reached/,
+    ],
+    ["signed out", () => Response.json({}, { status: 401 }), /sign in/],
+    [
+      "a meal no longer kept",
+      () => Response.json({ dinner: null }),
+      /time has changed/,
+    ],
+  ])("comes back saying why nothing was noted: %s", async (_, answer, why) => {
+    const page = client("/recipe/pie");
+    const worker = loadWorker([page], answer);
+    await worker.push(rice);
+    await press(worker, "late");
+    expect(page.told).toEqual([]);
+    const { title, options } = worker.shown.at(-1)!;
+    expect(title).toBe("Start Rice Pilaf now");
+    expect(options.body).toMatch(why);
+    expect(options.actions).toHaveLength(2);
+  });
+
+  it("a tap opens the plan, or brings it forward, and says nothing", async () => {
+    const worker = loadWorker();
+    await worker.push(rice);
+    await press(worker, "");
+    expect(worker.opened).toEqual(["/group/boxing-day?mode=cook"]);
+    expect(worker.fetched).toEqual([]);
+
+    const plan = client("/group/boxing-day?mode=plan");
+    const open = loadWorker([plan]);
+    await open.push(rice);
+    await press(open, "");
+    expect(plan.focus).toHaveBeenCalled();
+    expect(open.opened).toEqual([]);
+  });
+});

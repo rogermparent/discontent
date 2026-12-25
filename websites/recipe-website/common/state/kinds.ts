@@ -142,6 +142,11 @@ export interface DinnerPlan {
   today?: string[];
   /** By `stepKey`: when it was started, and when it was due (ms). */
   started?: Record<string, { at: number; due: number }>;
+  /**
+   * This device says when to start each step of the meal eaten then (ms), as it
+   * was set here; another day's with the same time says nothing by itself.
+   */
+  alerts?: number | "off";
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -153,7 +158,8 @@ export const dinnerPlan = defineState<DinnerPlan>({
   forMs: 31 * 24 * 60 * 60_000,
   personal: true,
   read(value) {
-    const { at, shifts, today, started } = (value ?? {}) as Partial<DinnerPlan>;
+    const { at, shifts, today, started, alerts } = (value ??
+      {}) as Partial<DinnerPlan>;
     return typeof at === "number" &&
       Number.isFinite(at) &&
       (shifts === undefined ||
@@ -175,6 +181,7 @@ export const dinnerPlan = defineState<DinnerPlan>({
           ...(shifts ? { shifts } : {}),
           ...(today ? { today } : {}),
           ...(started ? { started } : {}),
+          ...(alerts === "off" || typeof alerts === "number" ? { alerts } : {}),
         }
       : undefined;
   },
