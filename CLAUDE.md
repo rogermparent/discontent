@@ -756,6 +756,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   they are first used: `useSearch()` needs a `SearchProvider` of its own (the
   root layout has none), what to use instead on other pages, and what keeps ⌘K
   working offline.
+- `websites/recipe-website/docs/public-site-offline.md` — the public site on a
+  weak signal or none: a kept page after 4 seconds, always with its age and an
+  offer of the newer one, every recipe kept for the installed app or from
+  Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.

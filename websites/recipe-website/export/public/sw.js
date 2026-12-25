@@ -20,24 +20,39 @@
  *   chunks after an update. Trimmed to STATIC_LIMIT, never a file a kept
  *   page names.
  * - **Pages** — network first, always. Every page visited is kept
- *   (`pages-v1`, the newest PAGE_LIMIT) and served only when the network
- *   fails; then the saved copies, then the shell, then `/offline`.
+ *   (`pages-v1`, the newest PAGE_LIMIT; a recipe or plan reached by a link
+ *   inside the app too, "opened"). When the network fails, or says nothing for
+ *   SLOW_MS (one bar of signal: the browser alone waits minutes), the newest
+ *   copy here answers: visited, saved or the shell's; else the page is drawn
+ *   from the book below; else `/offline`. The answer that comes late is kept.
+ * - **How old it is** — every kept page is stamped with when it was fetched,
+ *   and one served in place of the site's says so on `<html>` (`noted`), which
+ *   the page shows (`src/pwa/KeptNote.tsx`). The page then asks for a newer
+ *   one ("newer"), and is told whether there is one.
+ * - **The book** (`library-v1`): every recipe, plan and tag as the one public
+ *   file `/library/all`, and `/kept`, the page that draws any of them from it.
+ *   Kept only for the installed app, or when a reader asks (`/bookmarks`): it
+ *   is most of a megabyte. `/library/about`, a few bytes, says whether there
+ *   is a newer one; fetched again at most once a day.
  * - **Saved recipes** (`saved-v1`): the page sends the slugs this browser has
  *   saved (`/bookmarks`, `recipe_bookmarks`); each recipe's page and its main
  *   photo are kept whatever the page limit, fetched again after a new build,
  *   and dropped when unsaved.
  * - **Data** — the search JSON and the recipe list's pages: network first,
- *   the last copy offline (`data-v1`).
+ *   the last copy offline or after SLOW_MS (`data-v1`).
  * - **Photos** (images under `/image/` and `/uploads/`): cache first
  *   (`images-v1`, the IMAGE_LIMIT used last); a saved recipe's photo is found
  *   in `saved-v1`. A photo's address is its file's name, so a replaced photo
  *   can keep it: a copy kept under another build is asked for again behind
  *   the answer, once a build, and the next view has the new one.
  *
- * Never handled: `/app-version` (how an open app learns of a new build), RSC
- * fetches (a soft navigation that fails offline makes Next load the page in
- * full, which lands here as a navigation), a `Range` request (an uploaded
- * video: a 206 is never cached), anything cross-origin or not GET.
+ * RSC fetches (soft navigations) are the network's and never kept. One that
+ * fails makes Next load the page in full, which lands here as a navigation; so
+ * one that has said nothing for SLOW_MS is failed, when there is a copy to show.
+ *
+ * Never handled: `/app-version` (how an open app learns of a new build), a
+ * `Range` request (an uploaded video: a 206 is never cached), anything
+ * cross-origin or not GET. Everything kept is public: this site has no other.
  *
  * Only a whole 200 answer is kept, and keeping it never fails the answer: a
  * full disk (quota) only means no copy.
@@ -54,6 +69,7 @@ const PAGES_CACHE = "pages-v1";
 const DATA_CACHE = "data-v1";
 const IMAGES_CACHE = "images-v1";
 const SAVED_CACHE = "saved-v1";
+const LIBRARY_CACHE = "library-v1";
 const SHELL_PREFIX = "shell-";
 const SHELL_CACHE = SHELL_PREFIX + BUILD;
 const KNOWN = [
@@ -62,13 +78,14 @@ const KNOWN = [
   DATA_CACHE,
   IMAGES_CACHE,
   SAVED_CACHE,
+  LIBRARY_CACHE,
   SHELL_CACHE,
 ];
 /**
  * The caches this worker makes, in any version: what activate may delete
  * when it is not in KNOWN. Anything else in Cache Storage is someone else's.
  */
-const OWN = /^(?:(?:static|pages|data|images|saved)-v\d+|shell-.+)$/;
+const OWN = /^(?:(?:static|pages|data|images|saved|library)-v\d+|shell-.+)$/;
 const OFFLINE_URL = "/offline";
 /** Pages kept at install, and served offline when nothing newer is kept. */
 const SHELL_PAGES = [
@@ -108,8 +125,35 @@ const STATIC_LIMIT = 800;
 const IMAGE_LIMIT = 150;
 /** A saved recipe's record: which build its copy is from, and its photos. */
 const SAVED_META = "/__saved__/";
-/** On a kept photo: the build it was last checked under. */
+/** On a kept photo or page: the build it was last checked under. */
 const KEPT_BUILD = "x-kept-build";
+/** On a kept page or document: when it was fetched, in milliseconds. */
+const KEPT_AT = "x-kept-at";
+
+/** A site that has said nothing for this long is slow: show what is here. */
+const SLOW_MS = 4_000;
+/** The wait while it is known to be slow, SLOW_FOR_MS from the last time. */
+const SLOW_AGAIN_MS = 1_000;
+const SLOW_FOR_MS = 60_000;
+/** A Reload asks for the site's own page, so it gets longer. */
+const RELOAD_MS = 10_000;
+/** With no copy to show: then the offline page. */
+const GIVE_UP_MS = 30_000;
+/** "Show it": the page just fetched answers the reload that follows. */
+const SHOW_MS = 15_000;
+
+/** The book: where the page reads it (answered here, never fetched), what is
+ * known of it, and the page that draws from it. */
+const LIBRARY_URL = "/__library__";
+const LIBRARY_ABOUT = "/__library__/about";
+const LIBRARY_FORMAT = 1;
+const KEPT_PAGE = "/kept";
+/** The book is fetched again at most this often, and asked about this often. */
+const BOOK_EVERY_MS = 24 * 60 * 60 * 1000;
+const BOOK_ASK_EVERY_MS = 10 * 60 * 1000;
+/** Most of a megabyte on a poor connection. */
+const BOOK_TIMEOUT_MS = 120_000;
+const ABOUT_TIMEOUT_MS = 15_000;
 
 /* When nothing else is there. Dark, as the site is by default (67b). */
 const FALLBACK_DARK = "background:#15120f;color:#ece6dd}a{color:#e87f25}";
@@ -250,7 +294,7 @@ async function trim(cacheName, limit, keep) {
   }
 }
 
-/** The pages this worker serves offline: the shell's, the saved, the visited. */
+/** The pages this worker serves offline: the shell's, the saved, the visited, the book's. */
 async function keptPages() {
   const pages = [];
   for (const name of [SHELL_CACHE, SAVED_CACHE, PAGES_CACHE]) {
@@ -261,6 +305,10 @@ async function keptPages() {
       if (name === SHELL_CACHE && !SHELL_PAGES.includes(path)) continue;
       pages.push([cache, request]);
     }
+  }
+  const book = await caches.open(LIBRARY_CACHE);
+  if (await book.match(KEPT_PAGE)) {
+    pages.push([book, new Request(self.location.origin + KEPT_PAGE)]);
   }
   return pages;
 }
@@ -310,7 +358,7 @@ async function cacheShell() {
         if (SHELL_PAGES.includes(path)) {
           await cacheStatics(await response.clone().text());
         }
-        await cache.put(path, response);
+        await cache.put(path, await stamped(response));
         return true;
       } catch {
         return false;
@@ -329,7 +377,7 @@ async function keepPage(request, response) {
     const html = await response.clone().text();
     /* Delete first, so the newest visit is last when trimming. */
     await cache.delete(request);
-    await cache.put(request, response);
+    await cache.put(request, await stamped(response));
     await trim(PAGES_CACHE, PAGE_LIMIT);
     await cacheStatics(html);
   } catch {
@@ -337,30 +385,75 @@ async function keepPage(request, response) {
   }
 }
 
+/** When a copy was fetched; 0 when it doesn't say. */
+function keptAt(response) {
+  return (
+    Number(response.headers.get(KEPT_AT)) ||
+    /* Kept by a worker before this one: when the host answered. */
+    Date.parse(response.headers.get("date") || "") ||
+    0
+  );
+}
+
 /**
- * A kept copy of a page, or null: a saved recipe's first (kept whole, with
- * its photo), then the last visit, then the shell's.
+ * The newest kept copy of a page, or null: a saved recipe's, the last
+ * visit's or the shell's (in that order when they are as old).
  */
-async function keptPage(request) {
-  const url = new URL(request.url);
-  const exact = new Request(url.origin + url.pathname + url.search);
+async function keptPage(url) {
+  const exact = url.origin + url.pathname + url.search;
+  let newest = null;
   for (const name of [SAVED_CACHE, PAGES_CACHE, SHELL_CACHE]) {
     const cache = await caches.open(name);
     const hit =
       (await cache.match(exact, { ignoreVary: true })) ||
-      (await cache.match(url.pathname, {
+      (await cache.match(url.origin + url.pathname, {
         ignoreSearch: true,
         ignoreVary: true,
       }));
-    if (hit) return hit;
+    if (hit && (!newest || keptAt(hit) > keptAt(newest))) newest = hit;
   }
-  return null;
+  return newest;
 }
 
-/** A page offline: a kept copy, else `/offline`. */
-async function offlinePage(request) {
-  const hit = await keptPage(request);
-  if (hit) return hit;
+/** Pages that show this browser's own things, whatever their copy's age. */
+const NO_NOTE = [OFFLINE_URL, "/shopping"];
+
+/**
+ * A kept page as it is served in place of the site's: what it is goes on
+ * `<html>`, where the page reads it (`src/pwa/KeptNote.tsx`). In the document
+ * itself, so a page can't be shown without it: `why` is "slow" (the site's own
+ * is still on its way) or "away".
+ */
+async function noted(url, hit, { at, why }) {
+  if (NO_NOTE.includes(url.pathname)) return hit;
+  const headers = new Headers(hit.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  const html = (await hit.text()).replace(
+    /<html\b/,
+    `<html data-kept-at="${Number(at) || 0}" data-kept-why="${why}"`,
+  );
+  return new Response(html, { status: 200, headers });
+}
+
+/** What a page has here in place of the site's own, or null. */
+async function standIn(url, why) {
+  const kept = await keptPage(url);
+  const book = isDrawnPage(url.pathname) ? await bookAbout() : null;
+  if (kept && !(book && (await isOutdated(url, kept, book)))) {
+    return noted(url, kept, { at: keptAt(kept), why });
+  }
+  /* A slow site is waited for when the book doesn't know the page. */
+  if (book && (why !== "slow" || inBook(url.pathname, book))) {
+    const cache = await caches.open(LIBRARY_CACHE);
+    const page = await cache.match(KEPT_PAGE, { ignoreVary: true });
+    if (page) return noted(url, page, { at: book.checkedAt, why });
+  }
+  return kept ? noted(url, kept, { at: keptAt(kept), why }) : null;
+}
+
+/** With nothing here for it: `/offline`. */
+async function offlinePage() {
   const shell = await caches.open(SHELL_CACHE);
   const offline = await shell.match(OFFLINE_URL, { ignoreVary: true });
   if (offline) return offline;
@@ -370,21 +463,195 @@ async function offlinePage(request) {
   });
 }
 
-async function navigate(event) {
-  let response;
+/** When the site last said nothing for too long (this worker's life). */
+let slowAt = 0;
+
+function patience() {
+  return Date.now() - slowAt < SLOW_FOR_MS ? SLOW_AGAIN_MS : SLOW_MS;
+}
+
+/** The answer if it comes within `ms`: `{response}`, `{failed}` or `{late}`. */
+function answerWithin(answered, ms) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ late: true }), ms);
+  });
+  return Promise.race([
+    answered.then(
+      (response) => ({ response }),
+      () => ({ failed: true }),
+    ),
+    late,
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** `fetch`, given up after `ms`; `read` takes the body within that too. */
+async function fetchWithin(path, init, ms, read) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
   try {
-    response = await fetch(event.request);
-  } catch {
-    return offlinePage(event.request);
+    return await read(
+      await fetch(path, { ...init, signal: controller.signal }),
+    );
+  } finally {
+    clearTimeout(timer);
   }
-  if (keepable(response)) {
-    event.waitUntil(keepPage(event.request, response.clone()));
-  } else if (response.status >= 500) {
-    /* The host is failing: a kept copy beats its error page. */
-    const hit = await keptPage(event.request).catch(() => null);
-    if (hit) return hit;
+}
+
+/** Pages whose own answer is still on its way: path → "changed" | … */
+const onItsWay = new Map();
+/** What "Show it" is about to load: `{path, until}`. */
+let showNext = null;
+
+async function navigate(event) {
+  const { request } = event;
+  const url = new URL(request.url);
+  const path = url.pathname + url.search;
+  if (showNext && showNext.path === path && Date.now() < showNext.until) {
+    showNext = null;
+    const fresh = await keptPage(url).catch(() => null);
+    if (fresh) return fresh;
   }
-  return response;
+  const started = Date.now();
+  const left = (ms) => Math.max(0, ms - (Date.now() - started));
+  let copied = Promise.resolve();
+  const answered = fetch(request).then((response) => {
+    if (keepable(response)) {
+      copied = keepPage(request, response.clone());
+      event.waitUntil(copied);
+    }
+    return response;
+  });
+  event.waitUntil(answered.catch(() => undefined));
+
+  const reload = request.cache === "reload" || request.cache === "no-cache";
+  let answer = await answerWithin(answered, reload ? RELOAD_MS : patience());
+  if (answer.late) {
+    slowAt = Date.now();
+    const hit = await standIn(url, "slow").catch(() => null);
+    if (hit) {
+      const shown = hit.clone();
+      const news = answered.then(async (response) => {
+        if (!keepable(response)) return "failed";
+        const now = await response.text();
+        if (await sameToRead(url, await shown.text(), now)) return "same";
+        /* Offered once it can be shown: its scripts and styles are here. */
+        await copied;
+        return "changed";
+      });
+      onItsWay.set(path, news);
+      const over = () => onItsWay.get(path) === news && onItsWay.delete(path);
+      event.waitUntil(news.then(over, over));
+      return hit;
+    }
+    answer = await answerWithin(answered, left(GIVE_UP_MS));
+  }
+  if (answer.response && answer.response.status < 500) {
+    if (Date.now() - started < SLOW_MS) slowAt = 0;
+    return answer.response;
+  }
+  /* No network, or a host that is failing: a kept copy beats its error page. */
+  const hit = await standIn(url, "away").catch(() => null);
+  return hit || answer.response || offlinePage();
+}
+
+/** A page's words and pictures, without what every build names anew. */
+function toRead(html) {
+  return html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, "")
+    .replace(/<(?:link|meta|html)\b[^>]*>/g, "");
+}
+
+/**
+ * Whether the page just fetched says what the one on screen does. One drawn
+ * from the book has no words of its own yet: its recipe's version tells.
+ */
+async function sameToRead(url, shown, now) {
+  const book = await bookAbout();
+  const slug = recipeSlug(url.pathname);
+  const version = pageVersion(now);
+  if (book && slug && version && isKeptPage(shown)) {
+    return book.versions[slug] === version;
+  }
+  return toRead(shown) === toRead(now);
+}
+
+/**
+ * "newer": the page on screen is a kept copy, and asks for the site's own.
+ * The answer still on its way (`navigate`), or a new try. "changed": it is
+ * kept, to be shown; "same"; or "failed".
+ */
+async function lookForNewer(url) {
+  const path = url.pathname + url.search;
+  const news = onItsWay.get(path);
+  if (news) return news.catch(() => "failed");
+  const book = await bookAbout();
+  const had = await keptPage(url);
+  const drawn =
+    isDrawnPage(url.pathname) &&
+    book &&
+    (!had || (await isOutdated(url, had, book)));
+  return fetchWithin(
+    path,
+    { cache: "no-cache" },
+    GIVE_UP_MS,
+    async (response) => {
+      if (!keepable(response)) return "failed";
+      const now = await response.clone().text();
+      const words = had && (await had.text());
+      const copied = keepPage(self.location.origin + path, response);
+      slowAt = 0;
+      const slug = drawn && recipeSlug(url.pathname);
+      const version = slug && pageVersion(now);
+      const same = drawn
+        ? Boolean(version) && book.versions[slug] === version
+        : Boolean(words) && toRead(words) === toRead(now);
+      /* Its scripts and styles too, before it is offered. */
+      await copied;
+      return same ? "same" : "changed";
+    },
+  ).catch(() => "failed");
+}
+
+/** "opened": a recipe or plan reached by a link inside the app, which no
+ * navigation kept. Not when a copy of this build, or the book, has it. */
+async function keepOpened(url) {
+  const kind = /^\/(recipe|group)\/[^/]+$/.exec(url.pathname);
+  if (!kind) return;
+  const had = await keptPage(url);
+  if (had && had.headers.get(KEPT_BUILD) === BUILD) return;
+  const book = await bookAbout();
+  if (book && book.build === BUILD && inBook(url.pathname, book)) return;
+  await fetchWithin(url.pathname, {}, GIVE_UP_MS, async (response) => {
+    if (keepable(response)) {
+      await keepPage(self.location.origin + url.pathname, response);
+    }
+  });
+}
+
+/** Next fetching ahead: a page's segments (`/__next.` files), or all of it. */
+function isPrefetch(request, url) {
+  return (
+    Boolean(request.headers.get("next-router-prefetch")) ||
+    url.pathname.includes("/__next.")
+  );
+}
+
+/**
+ * A soft navigation: Next's own fetch of a page's data. The network's, unless
+ * it says nothing while there is a copy to show: then an error, on which Next
+ * loads the page in full and `navigate` answers.
+ */
+async function softNavigation(event, url) {
+  const answered = fetch(event.request);
+  const answer = await answerWithin(answered, patience());
+  if (!answer.late) return answered;
+  const path = url.pathname.replace(/\.txt$/, "").replace(/^\/index$/, "/");
+  const page = new URL(path, url.origin);
+  if (!(await standIn(page, "slow").catch(() => null))) return answered;
+  slowAt = Date.now();
+  answered.catch(() => undefined);
+  return Response.error();
 }
 
 /** Move a used entry to the end, so a trim takes the least used first. */
@@ -416,10 +683,11 @@ async function cacheFirst(event, cacheName, options = {}) {
   return response;
 }
 
-/** A photo's copy with this build's stamp (`KEPT_BUILD`). */
+/** A copy that says when it was fetched, and under which build. */
 async function stamped(response) {
   const headers = new Headers(response.headers);
   headers.set(KEPT_BUILD, BUILD);
+  headers.set(KEPT_AT, String(Date.now()));
   return new Response(await response.blob(), { status: 200, headers });
 }
 
@@ -466,21 +734,34 @@ async function image(event) {
   return response;
 }
 
+/** The newest kept copy of a document: the last one read, or the shell's. */
+async function keptData(request) {
+  let newest = null;
+  for (const name of [DATA_CACHE, SHELL_CACHE]) {
+    const hit = await (await caches.open(name)).match(request);
+    if (hit && (!newest || keptAt(hit) > keptAt(newest))) newest = hit;
+  }
+  return newest;
+}
+
 async function networkFirstData(event) {
   const request = event.request;
-  try {
-    const response = await fetch(request);
+  const answered = fetch(request).then((response) => {
     if (keepable(response)) {
-      event.waitUntil(safePut(DATA_CACHE, request, response.clone()));
+      const copy = response.clone();
+      event.waitUntil(
+        stamped(copy).then((kept) => safePut(DATA_CACHE, request, kept)),
+      );
     }
     return response;
-  } catch (error) {
-    const hit =
-      (await (await caches.open(DATA_CACHE)).match(request)) ||
-      (await (await caches.open(SHELL_CACHE)).match(request));
-    if (hit) return hit;
-    throw error;
-  }
+  });
+  event.waitUntil(answered.catch(() => undefined));
+  const answer = await answerWithin(answered, patience());
+  if (answer.response) return answer.response;
+  const hit = await keptData(request);
+  if (!hit) return answered;
+  if (answer.late) slowAt = Date.now();
+  return hit;
 }
 
 async function shellAsset(event) {
@@ -563,7 +844,7 @@ async function keepSaved(cache, slug) {
   if (!keepable(response)) return;
   const html = await response.clone().text();
   try {
-    await cache.put(recipePath(slug), response);
+    await cache.put(recipePath(slug), await stamped(response));
     const photos = mainPhotoUrls(html);
     for (const path of photos) {
       /* Kept already, it may still have been replaced by a file of the same
@@ -618,6 +899,171 @@ async function syncSaved(slugs) {
 /* One sync at a time: a later message waits for the one before it. */
 let savedQueue = Promise.resolve();
 
+// --- the book -------------------------------------------------------------------
+
+/**
+ * The pages `/kept` can draw from the book: `awayPageOf`
+ * (`common/components/LibraryPages/pages.ts`), which a unit test holds this to.
+ */
+function isDrawnPage(pathname) {
+  return (
+    pathname === "/" ||
+    /^\/(?:recipes|groups|featured-recipes)(?:\/\d+)?\/?$/.test(pathname) ||
+    /^\/(?:tags|holidays|drinks)\/?$/.test(pathname) ||
+    /^\/(?:recipe|group|tags|holidays|featured-recipe)\/(?!new\/?$)[^/]+\/?$/.test(
+      pathname,
+    )
+  );
+}
+
+function slugIn(pathname, kind) {
+  const [, first, slug] = pathname.split("/");
+  if (first !== kind || !slug) return "";
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
+const recipeSlug = (pathname) => slugIn(pathname, "recipe");
+
+/** Whether the book has what this address names (a list is always there). */
+function inBook(pathname, book) {
+  const recipe = recipeSlug(pathname);
+  if (recipe) return Object.hasOwn(book.versions, recipe);
+  const group = slugIn(pathname, "group");
+  return !group || book.groups.includes(group);
+}
+
+/** What a recipe page says its recipe's version is (`recipeVersion`). */
+function pageVersion(html) {
+  const meta = /<meta name="recipe-version" content="([0-9a-z]+)"/.exec(html);
+  return meta ? meta[1] : "";
+}
+
+/** The page drawn from the book, by its marker. */
+const isKeptPage = (html) => html.includes("data-kept-app");
+
+/**
+ * Whether a kept page is from before the book and says less than it: a recipe
+ * of another version, or any list, plan or tag. The home page's copy stands: it
+ * is fuller than the one drawn.
+ */
+async function isOutdated(url, kept, book) {
+  if (url.pathname === "/" || keptAt(kept) >= book.asOf) return false;
+  const slug = recipeSlug(url.pathname);
+  if (!slug) return true;
+  const now = book.versions[slug];
+  if (!now) return false;
+  const version = pageVersion(await kept.clone().text());
+  return Boolean(version) && version !== now;
+}
+
+/**
+ * What is known of the book here, or null: `asOf` (the site's build), when it
+ * was last known to be the site's newest (`checkedAt`, its age on a page), when
+ * it was fetched, the build of its page, and what is in it.
+ */
+async function bookAbout() {
+  try {
+    const cache = await caches.open(LIBRARY_CACHE);
+    const hit = await cache.match(LIBRARY_ABOUT);
+    return hit ? await hit.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function putBookAbout(about) {
+  const cache = await caches.open(LIBRARY_CACHE);
+  await cache.put(
+    LIBRARY_ABOUT,
+    new Response(JSON.stringify(about), {
+      headers: { "content-type": "application/json" },
+    }),
+  );
+}
+
+const okText = (response) => (keepable(response) ? response.text() : null);
+
+/** The book for a page to talk about: how much, and from when. */
+async function bookSummary() {
+  const book = await bookAbout();
+  return book && { recipes: book.recipes, checkedAt: book.checkedAt };
+}
+
+let bookAskedAt = 0;
+/**
+ * The site's newest book, when `start` (the installed app, or a reader asked)
+ * or when one is here already: "kept" (fetched), "same", "failed", or "none".
+ * `now`: a reader asked, so a day-old one is no reason to wait.
+ */
+async function keepBook({ start, now }) {
+  const had = await bookAbout();
+  if (!had && !start) return "none";
+  if (had && !now && Date.now() - bookAskedAt < BOOK_ASK_EVERY_MS) {
+    return "same";
+  }
+  bookAskedAt = Date.now();
+  const text = await fetchWithin(
+    "/library/about",
+    { cache: "no-cache" },
+    ABOUT_TIMEOUT_MS,
+    okText,
+  );
+  const about = text ? JSON.parse(text) : null;
+  if (!about || about.format !== LIBRARY_FORMAT) return "failed";
+  if (typeof about.asOf !== "number") return "failed";
+
+  /* The page first: a book with nothing to draw it is no use. */
+  const cache = await caches.open(LIBRARY_CACHE);
+  if (!had || had.build !== BUILD) {
+    const page = await fetchWithin(
+      KEPT_PAGE,
+      { cache: "no-cache" },
+      GIVE_UP_MS,
+      async (response) => (keepable(response) ? stamped(response) : null),
+    );
+    if (!page) return "failed";
+    await cacheStatics(await page.clone().text());
+    await cache.put(KEPT_PAGE, page);
+    if (had) await putBookAbout({ ...had, build: BUILD });
+  }
+  if (had && had.asOf >= about.asOf) {
+    await putBookAbout({ ...had, build: BUILD, checkedAt: Date.now() });
+    return "same";
+  }
+  if (had && !now && Date.now() - had.fetchedAt < BOOK_EVERY_MS) return "same";
+
+  const checkedAt = Date.now();
+  const body = await fetchWithin("/library/all", {}, BOOK_TIMEOUT_MS, okText);
+  const book = body ? JSON.parse(body) : null;
+  if (!book || book.format !== LIBRARY_FORMAT || !book.recipes) return "failed";
+  await cache.put(
+    LIBRARY_URL,
+    new Response(body, { headers: { "content-type": "application/json" } }),
+  );
+  await putBookAbout({
+    asOf: book.asOf,
+    checkedAt,
+    fetchedAt: Date.now(),
+    build: BUILD,
+    recipes: Object.keys(book.recipes).length,
+    versions: book.versions || {},
+    groups: Object.keys(book.groups || {}),
+  });
+  return "kept";
+}
+
+/* One at a time, as the saved recipes. */
+let bookQueue = Promise.resolve();
+function queueBook(options) {
+  const run = bookQueue.then(() => keepBook(options)).catch(() => "failed");
+  bookQueue = run;
+  return run;
+}
+
 // --- events -------------------------------------------------------------------
 
 self.addEventListener("install", (event) => {
@@ -638,6 +1084,10 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   const data = event.data || {};
+  const reply = (message) => {
+    const port = event.ports && event.ports[0];
+    if (port) port.postMessage(message);
+  };
   if (data.type === "skip-waiting") {
     event.waitUntil(self.skipWaiting());
   } else if (data.type === "saved" && Array.isArray(data.slugs)) {
@@ -652,6 +1102,35 @@ self.addEventListener("message", (event) => {
           source.postMessage({ type: "saved-done", count: slugs.length });
       }),
     );
+  } else if (data.type === "newer" && typeof data.path === "string") {
+    const url = localPath(data.path);
+    event.waitUntil(
+      (url
+        ? lookForNewer(new URL(url, self.location.origin))
+        : Promise.resolve("failed")
+      )
+        .catch(() => "failed")
+        .then((state) => reply({ state })),
+    );
+  } else if (data.type === "show" && typeof data.path === "string") {
+    showNext = { path: localPath(data.path), until: Date.now() + SHOW_MS };
+    reply({ state: "ready" });
+  } else if (data.type === "opened" && typeof data.path === "string") {
+    const url = localPath(data.path);
+    if (url) {
+      event.waitUntil(
+        keepOpened(new URL(url, self.location.origin)).catch(() => undefined),
+      );
+    }
+  } else if (data.type === "book") {
+    /* `start`: the installed app, or a reader's press (`now`). */
+    event.waitUntil(
+      queueBook({ start: data.start === true, now: data.now === true }).then(
+        async (state) => reply({ state, about: await bookSummary() }),
+      ),
+    );
+  } else if (data.type === "book-about") {
+    event.waitUntil(bookSummary().then((about) => reply({ about })));
   } else if (data.type === "build") {
     if (event.source) event.source.postMessage({ type: "build", build: BUILD });
   }
@@ -678,8 +1157,22 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(navigate(event));
     return;
   }
-  /* RSC payloads (soft navigations, prefetches) go to the network alone. */
-  if (request.headers.get("RSC") || url.searchParams.has("_rsc")) return;
+  if (url.pathname === LIBRARY_URL) {
+    event.respondWith(
+      caches
+        .open(LIBRARY_CACHE)
+        .then((cache) => cache.match(LIBRARY_URL))
+        .then((hit) => hit || new Response(null, { status: 404 })),
+    );
+    return;
+  }
+  /* RSC payloads (soft navigations, prefetches) are never kept, and a
+   * prefetch is the browser's alone. */
+  if (request.headers.get("RSC") || url.searchParams.has("_rsc")) {
+    if (isPrefetch(request, url)) return;
+    event.respondWith(softNavigation(event, url));
+    return;
+  }
   if (isDataPath(url.pathname)) {
     event.respondWith(networkFirstData(event));
     return;

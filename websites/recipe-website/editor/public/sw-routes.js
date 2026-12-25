@@ -66,7 +66,7 @@
 
   /**
    * 72a: the pages `/away` can draw from the library with the editor out of
-   * reach (`src/away/pages.ts`, which the unit test holds this to): the home
+   * reach (`LibraryPages/pages.ts`, which the unit test holds this to): the home
    * page, a recipe, a plan, a tag, a holiday, a feature, and their lists.
    */
   function isAwayPage(pathname) {

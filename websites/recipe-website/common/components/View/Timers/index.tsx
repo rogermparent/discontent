@@ -44,6 +44,7 @@ import {
   timerKey,
   timerOnPage,
   timerRun,
+  type HeardTimer,
   type KitchenTimer,
   type KitchenTimerStart,
 } from "../../../util/kitchenTimers";
@@ -125,22 +126,14 @@ export interface TimerEvents {
   /**
    * A provider's timers, readable while it is mounted: the service worker
    * asks whether a timer still rings here. `heard` tells the provider of one
-   * answered on its notification: quiet here too, and with `gone` ("Stop")
-   * taken out. Answers the detach.
+   * answered on its notification: quiet here too, with `gone` ("Stop") taken
+   * out, and with `next` ("+5 min") running on. The editor has been told by
+   * then, so neither comes back as `started` or `stopped`. Answers the detach.
    */
   attach(
     timers: () => readonly KitchenTimer[],
     heard: (heard: HeardTimer) => void,
   ): () => void;
-}
-
-/** A timer whose notification was answered. */
-export interface HeardTimer {
-  /** Its `timerKey`. */
-  id: string;
-  /** The run it was (`timerRun`): a later one is not this one. */
-  run: string;
-  gone: boolean;
 }
 
 export const TimerEventsContext = createContext<TimerEvents | undefined>(
@@ -347,6 +340,8 @@ function TimersHost({
   const heard = useCallback((one: HeardTimer) => {
     timersRef.current = heardTimers(timersRef.current, one);
     setTimers((current) => heardTimers(current, one));
+    /* Running on: its countdown reads from now, not from its old end. */
+    if (one.next !== undefined) setNow(Date.now());
   }, []);
   useEffect(
     () => events?.attach(() => timersRef.current, heard),
