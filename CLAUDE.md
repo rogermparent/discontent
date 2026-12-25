@@ -789,6 +789,11 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
+- `websites/recipe-website/docs/leftovers.md` — `/leftovers`, what is in the
+  fridge and the freezer and what to eat first: one committed file per dish,
+  never public; and `common/util/keepTimes.ts`, how long food keeps, where every
+  number names the page it was read on (add none from memory) and nothing is
+  ever called safe.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

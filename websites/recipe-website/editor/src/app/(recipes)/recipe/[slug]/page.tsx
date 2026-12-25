@@ -45,6 +45,9 @@ import {
 } from "recipe-website-common/library/library";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
+import { readLeftoverViews } from "recipe-editor/controller/curation/leftovers";
+import { RecipeLeftovers } from "@/leftovers/RecipeLeftovers";
+import { cookToday } from "@/leftovers/today";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +116,17 @@ export default async function RecipePage({
       ).catch(() => undefined)
     : undefined;
 
+  /* What is left of it, as private as the log; never asked of a drink. An
+     entry synced in after a rename still names the old slug. */
+  const today = email && !recipe.drink ? await cookToday() : undefined;
+  const leftovers =
+    email && today
+      ? await readLeftoverViews(curationContextFor(email), today, [
+          slug,
+          ...(recipe.formerSlugs ?? []),
+        ]).catch(() => undefined)
+      : undefined;
+
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
   /* 58b: the Nutrition panel works its label out from the nutrition bank. */
@@ -159,7 +173,22 @@ export default async function RecipePage({
           }
           {...(cooked
             ? {
-                cookedLog: <CookedLog recipe={slug} entries={cooked} />,
+                cookedLog: (
+                  <>
+                    <CookedLog recipe={slug} entries={cooked} />
+                    {/* Leftovers come after cooking it: a dish never made, with
+                        none put away, has no more on its page than before. */}
+                    {leftovers &&
+                      today &&
+                      cooked.length + leftovers.length > 0 && (
+                        <RecipeLeftovers
+                          recipe={slug}
+                          leftovers={leftovers}
+                          today={today}
+                        />
+                      )}
+                  </>
+                ),
                 afterCooking: <MadeItAfterCooking recipe={slug} />,
               }
             : {})}

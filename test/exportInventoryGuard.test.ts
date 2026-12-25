@@ -138,6 +138,17 @@ describe("the export never carries the saved inventory (U6)", () => {
     expect(code(join(site, page))).not.toMatch(/cookedLog|afterCooking/);
   });
 
+  /* What is in the cook's fridge and freezer is theirs too. */
+  it("has no leftovers", () => {
+    const readers = files.filter((file) =>
+      /readLeftover|LEFTOVERS_DIRECTORY|util\/leftovers|curation\/leftovers/.test(
+        code(file),
+      ),
+    );
+    expect(readers.map(rel)).toEqual([]);
+    expect(existsSync(join(exportSrc, "app/(recipes)/leftovers"))).toBe(false);
+  });
+
   it("does not depend on the editor package", () => {
     const manifest = JSON.parse(
       readFileSync(join(site, "export/package.json"), "utf8"),
