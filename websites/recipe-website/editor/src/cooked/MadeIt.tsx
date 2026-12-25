@@ -12,34 +12,53 @@ import {
 } from "recipe-editor/controller/actions/cooked";
 import {
   cookedDayText,
+  cookedMinutes,
   cookedSummary,
   localDay,
   newestNoted,
   type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
+import { formatDurationLong } from "recipe-website-common/util/formatDuration";
 import type { NoteWish } from "recipe-website-common/util/noteChanges";
+import { useCookAbout } from "recipe-website-common/components/View/Ticks";
+import { clockMinutes } from "recipe-website-common/components/View/Ticks/cookClock";
+import { appState } from "recipe-website-common/state/appState";
+import { cookClock, cookProgress } from "recipe-website-common/state/kinds";
 import { OfflineGate } from "@/pwa/OfflineGate";
 import { useOffline } from "@/pwa/offlineState";
-import { CookedForm, useFocusBack } from "./CookedForm";
+import { CookedForm, useFocusBack, type TickedTime } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
 import { NextTime } from "./NextTime";
+
+/** What the recipe says of its own cooking, to read the ticks against. */
+export interface RecipePace {
+  steps: number;
+  /** Its time in minutes, when it gives one. */
+  says?: number;
+}
 
 /** The button, its form, and the word it leaves. */
 function MadeItButton({
   recipe,
+  pace,
   size = "sm",
 }: {
   recipe: string;
+  pace?: RecipePace;
   size?: "sm" | "default";
 }) {
-  /* The day is read when the form opens: the reader's own calendar. */
+  /* The day is read when the form opens: the reader's own calendar. So is the
+     time the ticks say, which goes on until the last one. */
   const [form, setForm] = useState<CookedFields>();
+  const [ticked, setTicked] = useState<TickedTime>();
+  const about = useCookAbout(recipe);
   const [said, setSaid] = useState<string>();
   const button = useFocusBack(form !== undefined);
   if (form) {
     return (
       <CookedForm
         start={form}
+        ticked={ticked}
         save={(fields, photo) => logCooked(recipe, fields, photo)}
         onClose={(what) => {
           setForm(undefined);
@@ -59,6 +78,18 @@ function MadeItButton({
         onClick={() => {
           setSaid(undefined);
           setForm({ date: localDay(), note: "" });
+          const minutes =
+            pace &&
+            clockMinutes(
+              appState().get(cookClock, about),
+              appState().get(cookProgress, about)?.done.length ?? 0,
+              pace,
+            );
+          setTicked(
+            minutes
+              ? { minutes, ...(pace.says ? { says: pace.says } : {}) }
+              : undefined,
+          );
         }}
       >
         <CookingPot aria-hidden="true" />
@@ -85,6 +116,7 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
             date: entry.date,
             note: entry.note ?? "",
             photo: entry.photo,
+            minutes: entry.minutes,
           }}
           save={(fields, photo) =>
             changeCooked(recipe, entry.id, fields, photo)
@@ -103,7 +135,15 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
             />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">{day}</p>
+            <p className="text-sm font-medium">
+              {day}
+              {entry.minutes && (
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  · {formatDurationLong(entry.minutes)}
+                </span>
+              )}
+            </p>
             {entry.note && (
               <p className="whitespace-pre-line break-words text-sm text-muted-foreground">
                 {entry.note}
@@ -143,14 +183,17 @@ export function CookedLog({
   recipe,
   entries,
   wishes,
+  pace,
 }: {
   recipe: string;
   entries: CookedEntry[];
   /** What the newest note asks of the recipe (`noteChanges.ts`). */
   wishes?: NoteWish[];
+  pace?: RecipePace;
 }) {
   const summary = cookedSummary(entries);
   const noted = newestNoted(entries);
+  const took = cookedMinutes(entries);
   return (
     <section
       aria-label="Made it"
@@ -158,6 +201,15 @@ export function CookedLog({
       className="my-4 flex flex-col gap-2 print:hidden"
     >
       {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
+      {took && (
+        <p className="text-sm" data-testid="took-you">
+          {took.times === 1 ? "Took you " : "Takes you about "}
+          <b className="font-semibold">{formatDurationLong(took.minutes)}</b>
+          {pace?.says
+            ? `; the recipe says ${formatDurationLong(pace.says)}.`
+            : "."}
+        </p>
+      )}
       {noted && (
         <NextTime
           key={noted.id}
@@ -167,7 +219,7 @@ export function CookedLog({
         />
       )}
       <OfflineGate reason="Offline: logging what you made needs the editor.">
-        <MadeItButton recipe={recipe} />
+        <MadeItButton recipe={recipe} pace={pace} />
       </OfflineGate>
       {entries.length > 0 && (
         <details>
@@ -194,7 +246,13 @@ export function CookedLog({
 }
 
 /** The same button at the end of the cook view. */
-export function MadeItAfterCooking({ recipe }: { recipe: string }) {
+export function MadeItAfterCooking({
+  recipe,
+  pace,
+}: {
+  recipe: string;
+  pace?: RecipePace;
+}) {
   return (
     <section
       aria-label="Made it"
@@ -202,7 +260,7 @@ export function MadeItAfterCooking({ recipe }: { recipe: string }) {
       className="border-t border-border pt-4"
     >
       <OfflineGate reason="Offline: logging what you made needs the editor.">
-        <MadeItButton recipe={recipe} size="default" />
+        <MadeItButton recipe={recipe} pace={pace} size="default" />
       </OfflineGate>
     </section>
   );

@@ -19,6 +19,7 @@ import {
   type Choices,
   type Picks,
 } from "../../../util/alternatives";
+import { markTicks } from "./cookClock";
 
 export const NO_PROGRESS: CookProgress = { done: [], gathered: [] };
 
@@ -76,7 +77,9 @@ export function changeProgress(
   about: string,
   update: (kept: CookProgress) => CookProgress,
 ): void {
-  const next = update(appState().get(cookProgress, about) ?? NO_PROGRESS);
+  const before = appState().get(cookProgress, about) ?? NO_PROGRESS;
+  const next = update(before);
+  markTicks(about, before, next);
   const empty =
     next.done.length === 0 &&
     next.gathered.length === 0 &&

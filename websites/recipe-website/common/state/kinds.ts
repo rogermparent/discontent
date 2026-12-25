@@ -78,6 +78,32 @@ export const cookProgress = defineState<CookProgress>({
   },
 });
 
+/** When a recipe was being cooked, by recipe and path
+ * (`View/Ticks/cookClock.ts`), in milliseconds. */
+export interface CookClock {
+  /** The cook view opened with nothing ticked yet. */
+  opened?: number;
+  /** Each tick, the first one first. */
+  ticks: number[];
+}
+
+/** As long as the ticks it is read from. */
+export const cookClock = defineState<CookClock>({
+  name: "cook-clock",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { opened, ticks } = value as Partial<CookClock>;
+    return {
+      ...(typeof opened === "number" ? { opened } : {}),
+      ticks: Array.isArray(ticks)
+        ? ticks.filter((each) => typeof each === "number")
+        : [],
+    };
+  },
+});
+
 /** "Show grams" on every recipe (51f): this device's. */
 export const showGrams = defineState<boolean>({
   name: "show-grams",

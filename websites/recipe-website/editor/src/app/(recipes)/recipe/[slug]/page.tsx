@@ -45,6 +45,7 @@ import {
 } from "recipe-website-common/library/library";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
 import { newestNoted } from "recipe-website-common/util/cookedEntry";
+import { stepNumbers } from "recipe-website-common/util/stepNumbers";
 import { readNoteChanges } from "recipe-website-common/util/noteChanges";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 
@@ -119,6 +120,14 @@ export default async function RecipePage({
   const wishes =
     noted && !noted.applied ? readNoteChanges(noted.note, recipe) : undefined;
 
+  /* How long it says it takes, for the cook's own time beside it. */
+  const says =
+    recipe.totalTime || (recipe.prepTime ?? 0) + (recipe.cookTime ?? 0);
+  const pace = {
+    steps: stepNumbers(recipe.instructions).flat().length,
+    ...(says ? { says } : {}),
+  };
+
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
   /* 58b: the Nutrition panel works its label out from the nutrition bank. */
@@ -166,9 +175,14 @@ export default async function RecipePage({
           {...(cooked
             ? {
                 cookedLog: (
-                  <CookedLog recipe={slug} entries={cooked} wishes={wishes} />
+                  <CookedLog
+                    recipe={slug}
+                    entries={cooked}
+                    wishes={wishes}
+                    pace={pace}
+                  />
                 ),
-                afterCooking: <MadeItAfterCooking recipe={slug} />,
+                afterCooking: <MadeItAfterCooking recipe={slug} pace={pace} />,
               }
             : {})}
         />

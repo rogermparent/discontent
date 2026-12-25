@@ -36,6 +36,8 @@ export interface CookedEntry {
    * for next time. Changing the note takes it off.
    */
   applied?: string;
+  /** How long it took, start to finish, as the cook said. */
+  minutes?: number;
 }
 
 /** A photo's name: a lowercase ULID, so a new photo is a new address. */
@@ -48,6 +50,9 @@ export function cookedPhotoHref(photo: string, small = false): string {
 
 /** The longest note kept. */
 export const COOKED_NOTE_MAX = 1000;
+
+/** The longest time kept: two days. */
+export const COOKED_MINUTES_MAX = 2 * 24 * 60;
 
 /** The longest plan row key kept. */
 export const COOKED_ROW_MAX = 500;
@@ -91,6 +96,29 @@ export function cookedSummary(
   return entries.length === 1
     ? `Made once, on ${day}`
     : `Made ${entries.length} times, last on ${day}`;
+}
+
+/** Times back that count: how long a dish takes changes with the cook. */
+const LATEST_TIMES = 5;
+
+/**
+ * How long a dish takes this cook: the middle of the last five times it was
+ * kept. Undefined when it never was.
+ */
+export function cookedMinutes(
+  entries: readonly CookedEntry[],
+): { minutes: number; times: number } | undefined {
+  const latest = entries
+    .flatMap(({ minutes }) => minutes ?? [])
+    .slice(0, LATEST_TIMES)
+    .sort((a, b) => a - b);
+  if (latest.length === 0) return undefined;
+  const half = latest.length >> 1;
+  const middle =
+    latest.length % 2 === 1
+      ? latest[half]
+      : Math.round((latest[half - 1] + latest[half]) / 10) * 5;
+  return { minutes: middle, times: latest.length };
 }
 
 /** The newest entry with a note, newest first: applied, it asks no more. */

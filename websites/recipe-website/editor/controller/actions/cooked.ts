@@ -72,17 +72,19 @@ async function cookedPhoto(
 export interface CookedFields {
   date: string;
   note: string;
+  /** How long it took; `null` takes the time off, and nothing leaves it. */
+  minutes?: number | null;
 }
 
 export async function logCooked(
   recipe: string,
-  { date, note }: CookedFields,
+  { date, note, minutes }: CookedFields,
   photo?: SentPhoto,
 ): Promise<CookedResult> {
   return cookedWrite(`/recipe/${recipe}`, async (ctx) =>
     addCooked(
       ctx,
-      { recipe, date, note },
+      { recipe, date, note, ...(minutes ? { minutes } : {}) },
       (await cookedPhoto(photo)) ?? undefined,
     ),
   );
@@ -91,11 +93,16 @@ export async function logCooked(
 export async function changeCooked(
   recipe: string,
   id: string,
-  { date, note }: CookedFields,
+  { date, note, minutes }: CookedFields,
   photo?: SentPhoto,
 ): Promise<CookedResult> {
   return cookedWrite(`/recipe/${recipe}`, async (ctx) =>
-    updateCooked(ctx, id, { date, note }, await cookedPhoto(photo)),
+    updateCooked(
+      ctx,
+      id,
+      { date, note, ...(minutes === undefined ? {} : { minutes }) },
+      await cookedPhoto(photo),
+    ),
   );
 }
 

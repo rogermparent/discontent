@@ -43,6 +43,7 @@ import {
 import { changesOnlyUnindexed } from "../websites/recipe-website/editor/controller/curation/unindexed";
 import {
   cookedBefore,
+  cookedMinutes,
   cookedSummary,
   isCookedDay,
   localDay,
@@ -160,6 +161,31 @@ describe("the cooked log", () => {
     expect(await head()).toBe(before);
     await updateCooked(ctx, id, { note: "" });
     expect((await readCookedLog(ctx))[0]).not.toHaveProperty("note");
+  });
+
+  it("keeps how long it took, changes it and takes it off", async () => {
+    const entry = await addCooked(ctx, {
+      recipe: "pie",
+      date: "2026-12-12",
+      minutes: 80,
+    });
+    expect(await readCooked(ctx, "pie")).toEqual([entry]);
+    expect(entry.minutes).toBe(80);
+    expect(await updateCooked(ctx, entry.id, { note: "Hotter" })).toMatchObject(
+      { minutes: 80, note: "Hotter" },
+    );
+    expect(await updateCooked(ctx, entry.id, { minutes: 95 })).toMatchObject({
+      minutes: 95,
+    });
+    const before = await head();
+    await updateCooked(ctx, entry.id, { minutes: 95 });
+    expect(await head()).toBe(before);
+    expect(
+      await updateCooked(ctx, entry.id, { minutes: null }),
+    ).not.toHaveProperty("minutes");
+    for (const minutes of [0, 1.5, 3000]) {
+      await expect(updateCooked(ctx, entry.id, { minutes })).rejects.toThrow();
+    }
   });
 
   it("removes an entry in a commit, and says when it is gone", async () => {
@@ -301,6 +327,22 @@ describe("a plan's ticks", () => {
     expect(kept).not.toHaveProperty("plan");
     expect(kept).not.toHaveProperty("row");
     expect(kept).not.toHaveProperty("ticked");
+  });
+
+  it("takes the time logged after the tick, and keeps it when unticked", async () => {
+    const tick = { recipe: "pie", plan: "week", row: "a", date: "2026-12-12" };
+    const ticked = await tickCooked(ctx, tick);
+    const timed = await addCooked(ctx, {
+      recipe: "pie",
+      date: "2026-12-12",
+      minutes: 50,
+    });
+    expect(timed).toMatchObject({ id: ticked.id, minutes: 50, plan: "week" });
+    await untickCooked(ctx, {
+      plans: ["week"],
+      tick: { recipe: "pie", row: "a" },
+    });
+    expect(await readCooked(ctx, "pie")).toMatchObject([{ minutes: 50 }]);
   });
 
   it("starts a renamed plan over in one commit, the log kept", async () => {
@@ -492,6 +534,18 @@ describe("the words", () => {
     expect(cookedSummary([entry("2026-12-12"), entry("2026-11-01")])).toBe(
       "Made 2 times, last on Dec 12, 2026",
     );
+  });
+
+  it("takes the middle of the last five times it took", () => {
+    const timed = (...all: (number | undefined)[]) =>
+      cookedMinutes(
+        all.map((minutes) => ({ ...entry("2026-12-12"), minutes })),
+      );
+    expect(timed()).toBeUndefined();
+    expect(timed(undefined)).toBeUndefined();
+    expect(timed(80, undefined)).toEqual({ minutes: 80, times: 1 });
+    expect(timed(80, 95)).toEqual({ minutes: 90, times: 2 });
+    expect(timed(60, 300, 70, 65, 75, 999)).toEqual({ minutes: 70, times: 5 });
   });
 
   it("says when a plan's dishes were last made, with the newest note", () => {
