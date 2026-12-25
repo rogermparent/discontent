@@ -760,6 +760,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/shopping-live.md` — one list open on two phones:
   the app's one event stream (`/api/shopping/events`), which says a version and
   never the list, and the rules that keep a tick from coming back undone.
+- `websites/recipe-website/docs/overnight.md` — the installed editor's kept
+  copies brought up to date with the app closed: what it refreshes, where the
+  browser allows it, and that it never sends anything.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
