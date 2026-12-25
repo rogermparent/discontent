@@ -46,6 +46,7 @@ import {
 import { useAppState } from "../../../state/useAppState";
 import { DishSwitch, useTimersOnChips } from "../../CookingNow";
 import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
+import { AlsoCooking, ElsewhereOffer } from "../../CookingNow/Elsewhere";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { useSwapLines } from "../Swaps";
@@ -626,6 +627,7 @@ function FocusOverlay({
               )}
             </p>
             <h2 className="text-3xl font-bold sm:text-4xl">{name}</h2>
+            <AlsoCooking />
           </div>
           <Button
             type="button"
@@ -637,6 +639,8 @@ function FocusOverlay({
             Close
           </Button>
         </div>
+
+        <ElsewhereOffer slug={slug} />
 
         <DishSwitch
           slug={slug}

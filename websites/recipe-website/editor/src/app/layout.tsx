@@ -7,6 +7,7 @@ import { readSettings } from "@/settings";
 import { auth } from "@/auth";
 import { AskBanner } from "@/ask/AskBanner";
 import { PaletteAsk } from "@/ask/PaletteAsk";
+import { CookingLink } from "@/cooking/CookingLink";
 import { JobsLiveChip } from "@/jobs/JobsLiveChip";
 import { CuratorNavLink } from "@/curator/CuratorNavLink";
 import { askAvailable } from "recipe-editor/controller/ask/available";
@@ -134,11 +135,18 @@ export default async function RootLayout({
           <AskBanner />
         </Suspense>
         {/* 69n: kitchen timers tell the editor when they end, for a push to
-          a device that gets notifications (signed in, push set up). */}
-        {isOwner && pushEnabled() ? (
-          <TimerPush testSeam={!!process.env.TEST_MODE}>
-            <ShellProvider>{children}</ShellProvider>
-          </TimerPush>
+          a device that gets notifications (signed in, push set up). Around
+          them, what is cooking on the person's other screens. */}
+        {session ? (
+          <CookingLink owner={sessionKeyOf(session.user.id)}>
+            {pushEnabled() ? (
+              <TimerPush testSeam={!!process.env.TEST_MODE}>
+                <ShellProvider>{children}</ShellProvider>
+              </TimerPush>
+            ) : (
+              <ShellProvider>{children}</ShellProvider>
+            )}
+          </CookingLink>
         ) : (
           <ShellProvider>{children}</ShellProvider>
         )}

@@ -411,6 +411,18 @@ export function readStoredPicks(
   }
 }
 
+/** Forget a recipe's pick: it opens on the address's, or the default. */
+export function forgetStoredPicks(
+  storage: Pick<Storage, "removeItem"> | undefined,
+  slug: string,
+): void {
+  try {
+    storage?.removeItem(pickStorageKey(slug));
+  } catch {
+    /* Blocked: none was kept. */
+  }
+}
+
 /** Remember a pick; a full or blocked store is ignored. */
 export function writeStoredPicks(
   storage: Pick<Storage, "setItem"> | undefined,
