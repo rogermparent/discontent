@@ -24,7 +24,9 @@ import {
   type ShoppingItem,
   type ShoppingSettings,
 } from "./shoppingTypes";
-import { shoppingNameOf } from "./shoppingView";
+import { DEFAULT_STAPLES } from "./makeable";
+import { buildShoppingView, shoppingNameOf } from "./shoppingView";
+import type { ShoppingView } from "./shoppingView";
 
 /** Lines one list may hold: a plan of plans is a few hundred. */
 export const MAX_BROWSER_LIST_ITEMS = 2000;
@@ -303,6 +305,16 @@ export function browserListSettings(
     aisleOverrides: { ...list.aisleOverrides },
     storeOverrides: {},
   };
+}
+
+/** The list as `/shopping` shows it: merged, by aisle, water left off. */
+export function browserListView(
+  items: readonly ShoppingItem[],
+  settings: ShoppingSettings,
+): ShoppingView {
+  return buildShoppingView([...items], settings, [], DEFAULT_STAPLES, [], {
+    rules: [],
+  });
 }
 
 /** The switcher's summary: the main list first, then the newest. */

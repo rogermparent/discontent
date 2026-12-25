@@ -1,8 +1,10 @@
 import type { ComponentProps } from "react";
+import { siteAddress } from "../../config/siteAddress";
 import type { Recipe } from "../../controller/types";
 import { getTransformedRecipeImageProps } from "../RecipeImage";
 import { RecipeJsonLD } from "./JsonLD";
 import { AppearsIn } from "./AppearsIn";
+import { GoesWith } from "./GoesWith";
 import { resolveRecipeVideoSrc } from "../../controller/recipeVideo";
 import { tagTermReads } from "../../controller/data/readTagTerms";
 import { RECIPE_PHOTO, RecipeViewBody } from "./Body";
@@ -15,10 +17,13 @@ import { RECIPE_PHOTO, RecipeViewBody } from "./Body";
 export async function RecipeView({
   recipe,
   slug,
+  owner,
   ...rest
 }: {
   recipe?: Recipe;
   slug: string;
+  /** Signed in to the editor. */
+  owner?: boolean;
 } & Pick<
   ComponentProps<typeof RecipeViewBody>,
   | "gramsBank"
@@ -27,6 +32,7 @@ export async function RecipeView({
   | "tagActions"
   | "cookedLog"
   | "afterCooking"
+  | "publicSite"
 >) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
@@ -46,6 +52,7 @@ export async function RecipeView({
     : undefined;
   return (
     <RecipeViewBody
+      publicSite={{ address: siteAddress() }}
       {...rest}
       recipe={recipe}
       slug={slug}
@@ -59,6 +66,7 @@ export async function RecipeView({
           video={resolveRecipeVideoSrc(slug, video)}
         />
       }
+      goesWith={<GoesWith slug={slug} name={name} owner={owner} />}
       appearsIn={<AppearsIn slug={slug} />}
     />
   );

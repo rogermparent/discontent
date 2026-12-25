@@ -14,6 +14,8 @@ recipe step mentions.
 - **Kept** in the app's stored state, `cooking-now` (`state/kinds.ts`): name,
   step, and the address it was opened at (a plan's scale, pick and fill-ins).
   Ticks, scale and timers are in their own places, so nothing is copied.
+  Only the cook view changes that address. The recipe's plain page, opened
+  meanwhile, doesn't, and a timer's link and its phone alert use it too.
 - **One dish a recipe.** Timers and ticks go by the recipe's page, so two
   batches of one recipe with different picks are one dish, the last opened.
 - **Drinks are not kept.** A bar view shows the row, so the roast is a tap away.

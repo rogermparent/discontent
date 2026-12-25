@@ -50,6 +50,7 @@ import {
   saveDevice,
   sessionHash,
 } from "../websites/recipe-website/editor/controller/push/store";
+import { resetTimerClock } from "../websites/recipe-website/editor/controller/push/timers";
 import { curatorAlert } from "../websites/recipe-website/editor/controller/push/alerts";
 import {
   keyBytes,
@@ -63,6 +64,8 @@ const testRoute =
   await import("../websites/recipe-website/editor/src/app/api/push/test/route");
 const timerRoute =
   await import("../websites/recipe-website/editor/src/app/api/push/timer/route");
+const seenRoute =
+  await import("../websites/recipe-website/editor/src/app/api/push/seen/route");
 
 const PUBLIC = `B${"x".repeat(86)}`;
 const COOK = "cook@example.com";
@@ -303,6 +306,37 @@ describe("/api/push/timer", () => {
     expect(await del.json()).toEqual({ cancelled: false });
   });
 
+  it("+5 min from the service worker: once, and the run that waits", async () => {
+    const mine = await deviceOf(COOK, 1);
+    const more = (over: object = {}) =>
+      timerRoute.POST(
+        request("POST", "/api/push/timer", {
+          endpoint: mine.endpoint,
+          timer: "step-1-0",
+          url: "/recipe/more?cook=1",
+          label: "Step 1 · 5 minutes",
+          remainingMs: 5 * 60_000,
+          run: "2000",
+          from: "1000",
+          was: [],
+          ...over,
+        }),
+      );
+    const answer = { scheduled: true, run: "2000" };
+    expect(await (await more()).json()).toEqual(answer);
+    expect(await (await more({ run: "3000" })).json()).toEqual(answer);
+    expect(await (await more({ from: "1500" })).json()).toEqual({
+      scheduled: false,
+      reason: "moved",
+    });
+    expect((await more({ run: undefined })).status).toBe(400);
+    const theirs = await deviceOf(OTHER, 2);
+    expect(
+      await (await more({ endpoint: theirs.endpoint })).json(),
+    ).toMatchObject({ reason: "unknown-device" });
+    resetTimerClock();
+  });
+
   it("is 401 from another site", async () => {
     const mine = await deviceOf(COOK, 1);
     const response = await timerRoute.POST(
@@ -320,6 +354,21 @@ describe("/api/push/timer", () => {
       ),
     );
     expect(response.status).toBe(401);
+  });
+});
+
+describe("/api/push/seen", () => {
+  it("keeps what this device saw and answers all, for this editor's own pages", async () => {
+    curator.curatorWaitingCount.mockResolvedValue({ pending: 2, runs: 1 });
+    const post = (seen: unknown, site?: string) =>
+      seenRoute.POST(request("POST", "/api/push/seen", { seen }, site));
+    expect((await post([], "cross-site")).status).toBe(401);
+    signedIn(null);
+    expect((await post([])).status).toBe(401);
+    signedIn(COOK);
+    const first = { tag: "import:01JOB", at: 1000 };
+    expect((await (await post([first])).json()).seen).toContainEqual(first);
+    expect((await (await post(undefined)).json()).seen).toContainEqual(first);
   });
 });
 

@@ -18,6 +18,11 @@ import { exportDefaultMode, exportTheme } from "../pwa/exportTheme";
 import { appNames } from "../pwa/identity";
 import { ServiceWorker } from "../pwa/ServiceWorker";
 import { SavedOffline } from "../pwa/SavedOffline";
+import { KeepRecipes } from "../pwa/KeepRecipes";
+import { KeptNote } from "../pwa/KeptNote";
+import { InstallCard } from "../pwa/InstallCard";
+import { installPromptScript } from "../pwa/installPrompt";
+import { BarShoppingCount } from "../shopping/BarShoppingCount";
 import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "../pwa/shell";
 import { SHELL_NAME, START_URL } from "../pwa/shellInstance";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
@@ -67,6 +72,7 @@ export default async function RootLayout({
       defaultMode={mode}
       footer={getSiteFooter()}
       phoneTabs={<PhoneTabs />}
+      shoppingCount={<BarShoppingCount />}
     >
       {/* 70f: the installed app's tabs, as the editor's (70e): under the
           masthead, with their room there from the first paint. Nothing in
@@ -85,8 +91,13 @@ export default async function RootLayout({
       <ServiceWorker mode={mode} />
       <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
       <SavedOffline />
+      <KeepRecipes />
+      <script dangerouslySetInnerHTML={{ __html: installPromptScript() }} />
+      {/* Over a page shown from this device: how old it is. */}
+      <KeptNote />
       {/* What a page keeps, and the kitchen timers above every page. */}
       <ShellProvider>{children}</ShellProvider>
+      <InstallCard />
       {/* The one window, its tabs and resuming (70b, 70c). Nobody signs in
           here, so the session is nobody's and never cleared. */}
       <Suspense fallback={null}>

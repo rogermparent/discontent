@@ -16,6 +16,7 @@ import {
   Weight,
   CalendarDays,
   Bell,
+  PanelBottom,
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { EditorRole } from "recipe-website-common/config/role";
@@ -88,6 +89,12 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       },
       /* 58e2: what a whole-day plan starts from. */
       { name: "My days", href: "/settings/my-days", icon: CalendarDays },
+      /* Which pages the phone's bottom bar holds, on this device. */
+      {
+        name: "Bottom bar",
+        href: "/settings/bottom-bar",
+        icon: PanelBottom,
+      },
       /* 69n: push notifications on this device. */
       {
         name: "Notifications",

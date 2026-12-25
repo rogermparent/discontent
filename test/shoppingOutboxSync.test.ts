@@ -89,6 +89,7 @@ function setup({
   const snapshots: OutboxSyncSnapshot[] = [];
   const items: { items: unknown[]; at: number | undefined }[] = [];
   const background = vi.fn();
+  const shelf = vi.fn();
   const sync = new OutboxSync({
     list,
     store,
@@ -97,11 +98,12 @@ function setup({
     now,
     owner,
     onItems: (next, at) => items.push({ items: next, at }),
+    onShelf: shelf,
     onChange: (snapshot) => snapshots.push(snapshot),
     backgroundSync: background,
   });
   const last = () => snapshots.at(-1) ?? sync.snapshot();
-  return { sync, server, store, items, last, background };
+  return { sync, server, store, items, last, background, shelf };
 }
 
 /** A store in memory that says it is IndexedDB (owner checks apply). */
@@ -190,6 +192,40 @@ describe("OutboxSync", () => {
         at: Date.parse("Sat, 19 Dec 2026 10:00:00 GMT"),
       },
     ]);
+  });
+
+  it("what was bought waits offline, then goes on the shelf as one PATCH", async () => {
+    const { sync, server, store, shelf } = setup({ owner: "a" });
+    await store.writeOwner("a");
+    server.answer(() => "offline");
+    await sync.attach();
+    sync.change({ kind: "stock", items: ["lemons", "olive oil"] }, label);
+    await run(0);
+    expect(sync.snapshot().status).toBe("offline");
+    expect((await store.readOutbox()).size).toBe(2);
+    expect(shelf).not.toHaveBeenCalled();
+
+    server.calls.length = 0;
+    server.answer((call) =>
+      Response.json(
+        call.url === "/api/inventory"
+          ? { items: ["lemons", "olive oil"], added: ["lemons"], removed: [] }
+          : { items: [] },
+      ),
+    );
+    await sync.probe();
+    await run(0);
+    expect(server.writes()).toEqual([
+      {
+        method: "PATCH",
+        url: "/api/inventory",
+        body: { add: ["lemons", "olive oil"] },
+        keepalive: false,
+      },
+    ]);
+    expect((await store.readOutbox()).size).toBe(0);
+    /* The oil was there before: nothing here may take it off. */
+    expect(shelf).toHaveBeenCalledWith(["lemons", "olive oil"], ["olive oil"]);
   });
 
   it("sends an add at once: a POST with the id this device minted, then its changes", async () => {

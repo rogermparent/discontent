@@ -31,7 +31,17 @@ test.describe("The export as an installed app (66d1)", () => {
     expect(manifest.theme_color).toMatch(/^#[0-9a-f]{6}$/);
     expect(manifest.background_color).toMatch(/^#[0-9a-f]{6}$/);
     expect(manifest.share_target).toBeUndefined();
-    expect(manifest.shortcuts).toBeUndefined();
+    /* A long press on the icon: pages that open with no signal. */
+    for (const { url, icons } of manifest.shortcuts as {
+      url: string;
+      icons: { src: string }[];
+    }[]) {
+      expect((await request.get(url)).ok(), url).toBe(true);
+      for (const { src } of icons) {
+        expect((await request.get(src)).ok(), src).toBe(true);
+      }
+    }
+    expect(manifest.shortcuts).toHaveLength(3);
     for (const icon of manifest.icons as { src: string; sizes: string }[]) {
       const png = await request.get(icon.src);
       expect(png.ok(), icon.src).toBe(true);

@@ -18,6 +18,7 @@ import { ThemeColorSync } from "recipe-website-common/components/AppLayout/Theme
 import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
+import { ShoppingCount } from "@/shopping/ShoppingCount";
 import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "@/pwa/shell";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
@@ -98,6 +99,7 @@ export default async function RootLayout({
        * exists (`curatorSetup`, the page's own rule; else a 404). */
       ownerAction={curator ? <CuratorNavLink /> : undefined}
       phoneTabs={<PhoneTabs />}
+      shoppingCount={isOwner ? <ShoppingCount /> : undefined}
     >
       {/* 70e: the installed app's tabs, right under the masthead; its room
           is there from the first paint. Nothing in a browser tab. */}

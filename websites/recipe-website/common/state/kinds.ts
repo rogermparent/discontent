@@ -87,6 +87,12 @@ export const showGrams = defineState<boolean>({
   },
 });
 
+/** Shop holds the screen awake; false on a device where it was turned off. */
+export const shopScreenOn = defineState<boolean>({
+  name: "shop-screen-on",
+  read: (value) => (typeof value === "boolean" ? value : undefined),
+});
+
 /**
  * What of a plan's make-ahead work has been started, by plan slug
  * (`PrepTask.key`, which carries the day it is eaten): the plan page's and the
@@ -264,7 +270,8 @@ export const drinkRound = defineState<DrinkRoundState>({
 });
 
 /** Where guests open the public site, when this device was told otherwise
- * than Settings › Export › Site address (a mirror has no such setting). */
+ * than Settings › Export › Site address (a mirror has no such setting). The
+ * drinks menu's code and "Send this recipe" both go by it. */
 export const publicAddress = defineState<string>({
   name: "public-address",
   read: (value) => (typeof value === "string" ? value : undefined),
@@ -305,6 +312,50 @@ export const draft = defineState<Draft>({
       typeof held === "object" &&
       held !== null
       ? { at, by, title, over, files, held }
+      : undefined;
+  },
+});
+
+/**
+ * The pages picked for the phone's bottom bar, by address
+ * (`phoneBarItems`); none kept is the bar as it comes. This device's.
+ */
+export const phoneBar = defineState<string[]>({
+  name: "phone-bar",
+  read: (value) => {
+    const picked = words(value);
+    return picked.length > 0 ? picked : undefined;
+  },
+});
+
+/** "Not now" to installing the public site: not offered for three months. */
+export const installHidden = defineState<boolean>({
+  name: "install-hidden",
+  forMs: 90 * 24 * 60 * 60_000,
+  read: (value) => (value === true ? true : undefined),
+});
+
+/** How many lines were left to buy, and on which list. */
+export interface ShoppingLeft {
+  list: string;
+  left: number;
+  /** When it was read or shown (ms). */
+  at: number;
+}
+
+/** The count on the bottom bar's Shopping, as last known (editor only: the
+ * public site reads its own lists). */
+export const shoppingLeft = defineState<ShoppingLeft>({
+  name: "shopping-left",
+  forMs: 7 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { list, left, at } = (value ?? {}) as Partial<ShoppingLeft>;
+    return typeof list === "string" &&
+      Number.isInteger(left) &&
+      left! >= 0 &&
+      typeof at === "number"
+      ? { list, left: left!, at }
       : undefined;
   },
 });

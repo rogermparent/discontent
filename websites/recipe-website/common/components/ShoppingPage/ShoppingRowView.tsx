@@ -64,7 +64,7 @@ function MergedFrom({
           type="button"
           variant="link"
           size="sm"
-          className="h-6 min-w-6 px-0 text-xs"
+          className="relative h-6 min-w-6 px-0 text-xs"
           onClick={() => handlers.split?.(id)}
           aria-label={`Split ${row.name} back into its lines`}
         >
@@ -97,7 +97,7 @@ function Changes({ row }: { row: ShoppingRow }) {
       className="mt-0.5 text-xs text-muted-foreground print:hidden"
       data-testid="shopping-row-changes"
     >
-      <summary className="min-h-6 cursor-pointer select-none py-1">
+      <summary className="relative min-h-6 w-fit cursor-pointer select-none py-1 pr-2">
         <span
           className="mr-1 rounded-sm border border-border px-1 font-mono text-[0.6875rem] uppercase tracking-wide text-foreground"
           data-testid="shopping-row-changed"
@@ -146,7 +146,9 @@ function Sources({ row }: { row: ShoppingRow }) {
   if (!summary || !row.sources) return null;
   return (
     <details className="mt-0.5 text-xs text-muted-foreground print:hidden">
-      <summary className="cursor-pointer select-none py-1">{summary}</summary>
+      <summary className="relative w-fit cursor-pointer select-none py-1 pr-2">
+        {summary}
+      </summary>
       <ul className="ml-3 flex flex-col gap-0.5" data-testid="shopping-sources">
         {row.sources.map((source) => (
           <li key={source.id}>
@@ -201,7 +203,7 @@ function RowMenu({
           type="button"
           variant="ghost"
           size="sm"
-          className="size-11 shrink-0 p-0 print:hidden"
+          className="relative size-11 shrink-0 p-0 print:hidden"
           aria-label={`Options for ${row.label}`}
         >
           <MoreHorizontal aria-hidden className="size-5" />
@@ -354,6 +356,11 @@ function RowLabel({ row }: { row: ShoppingRow }) {
  * ticked merged row shows its checkbox as mixed and its label as what is
  * left to buy. In the store (42g, `variant="shop"`) it is bigger, for a
  * thumb at arm's length.
+ *
+ * A tap anywhere on the line ticks it: the label's `::after` covers the whole
+ * row, so the browser does the ticking and the label's words stay the box's
+ * name. Anything in the row with a tap of its own (the menu, a fold, Split)
+ * is `relative`, which puts it above that cover: a new one must be too.
  */
 export function ShoppingRowView({
   row,
@@ -378,7 +385,7 @@ export function ShoppingRowView({
   return (
     <li
       className={cn(
-        "flex items-start break-inside-avoid",
+        "relative isolate flex items-start break-inside-avoid",
         shop ? "min-h-[3.375rem] gap-3.5 py-1" : "min-h-11 gap-3 py-1.5",
       )}
       data-testid="shopping-row"
@@ -390,7 +397,7 @@ export function ShoppingRowView({
         id={id}
         type="checkbox"
         className={cn(
-          "shrink-0 accent-primary",
+          "relative z-10 shrink-0 accent-primary",
           shop ? "mt-3 size-6" : "mt-2 size-5",
         )}
         checked={row.checked}
@@ -400,7 +407,7 @@ export function ShoppingRowView({
         <label
           htmlFor={id}
           className={cn(
-            "block break-words leading-snug",
+            "block break-words leading-snug after:absolute after:inset-0",
             shop && "text-[1.0625rem]",
             row.checked && "text-muted-foreground line-through",
           )}

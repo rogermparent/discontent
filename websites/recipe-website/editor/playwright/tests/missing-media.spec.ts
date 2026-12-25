@@ -1,5 +1,6 @@
+import type { Locator } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { removeRecipeUpload } from "../support/tasks";
+import { removePhotoCopies, removeRecipeUpload } from "../support/tasks";
 
 /*
  * Epic 28, D10: a recipe whose photo is named but not on this editor — not
@@ -45,5 +46,35 @@ test.describe("Missing media", () => {
     // 43s: the search card's picture is decorative (alt=""), so it is
     // looked for as an element rather than by name.
     await expect(card.locator("img")).toHaveCount(0);
+  });
+});
+
+/*
+ * Pages don't wait for a new photo's copies: they name them, and the editor
+ * makes the one a browser asks for.
+ */
+test.describe("A photo whose copies are not made yet", () => {
+  test.beforeEach(async ({ resetData }) => {
+    await resetData("two-pages");
+    await removePhotoCopies("recipe-6");
+  });
+
+  const drawn = (img: Locator) =>
+    expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+
+  test("is on its recipe's page", async ({ page }) => {
+    await page.goto("/recipe/recipe-6");
+    await drawn(page.getByRole("img", { name: "Photo of Recipe 6" }));
+  });
+
+  test("is on a card the browser draws", async ({ page }) => {
+    await page.goto("/search?q=%22Recipe%206%22");
+    const card = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("heading", { name: "Recipe 6" }) })
+      .first();
+    await drawn(card.locator("img"));
   });
 });

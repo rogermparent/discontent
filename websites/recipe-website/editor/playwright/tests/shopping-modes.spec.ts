@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { snapshotPage } from "../support/visual";
+import { noWakeLock } from "../support/wakeLock";
 
 /*
  * 42g: `/shopping`'s two jobs against the `shopping` fixture (see
@@ -146,6 +147,47 @@ test.describe("Shopping list: in the store @mobile", () => {
     await expect(dairy.getByTestId("shopping-row").first()).toContainText(
       "10 eggs",
     );
+  });
+
+  test("a tap anywhere on a line ticks it, but not on its fold or menu", async ({
+    page,
+  }) => {
+    await openWith(page, [PLAN]);
+    const dairy = list(page).getByRole("region", { name: "Dairy & eggs" });
+    const row = dairy
+      .getByTestId("shopping-row")
+      .filter({ hasText: "10 eggs" });
+    const box = row.getByRole("checkbox");
+    const undo = page
+      .getByTestId("shopping-done")
+      .getByRole("button", { name: "Undo tick: 10 eggs" });
+    const { width, height } = (await row.boundingBox())!;
+    const menu = row.getByRole("button", { name: /^Options for/ });
+    const menuWidth = (await menu.boundingBox())!.width;
+    const spots = {
+      "above the words": { x: width / 2, y: 2 },
+      "between the box and the words": { x: 31, y: height / 2 },
+      "under the box": { x: 10, y: height - 3 },
+      "beside the fold": { x: width - menuWidth - 6, y: height - 26 },
+    };
+    for (const [where, position] of Object.entries(spots)) {
+      await test.step(where, async () => {
+        await row.click({ position });
+        await expect(row).toHaveCount(0);
+        await undo.click();
+        await expect(box).not.toBeChecked();
+      });
+    }
+
+    /* What has a tap of its own keeps it, and ticks nothing. */
+    await row.getByText(/^from \d+ recipes$/).click();
+    await expect(row.getByTestId("shopping-sources")).toBeVisible();
+    await expect(box).not.toBeChecked();
+    await menu.click();
+    await expect(
+      page.getByRole("button", { name: "Remove from list" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("shopping-ticked")).toHaveCount(0);
   });
 
   test("an aisle with every line ticked leaves the list by itself", async ({
@@ -312,7 +354,13 @@ test.describe("Shopping list: in the store @mobile", () => {
     const bar = page.getByTestId("shopping-done");
     await expect(bar).toContainText("2 ticked");
 
+    /* What was bought is offered for the shelf first
+     * (shopping-put-away.spec.ts); the Undo window opens after that. */
+    const notNow = page
+      .getByTestId("shopping-put-away")
+      .getByRole("button", { name: "Not this time" });
     await bar.getByRole("button", { name: "Done shopping" }).click();
+    await notNow.click();
     await expect(bar).toContainText("Cleared 2 lines.");
     await expect(page.getByLabel("10 eggs", { exact: true })).toHaveCount(0);
     /* Done shopping disables itself; focus waits on Undo, then comes back. */
@@ -326,6 +374,7 @@ test.describe("Shopping list: in the store @mobile", () => {
     ).toBeFocused();
 
     await bar.getByRole("button", { name: "Done shopping" }).click();
+    await notNow.click();
     await expect(page.getByLabel("10 eggs", { exact: true })).toHaveCount(0);
     /* Once the window closes Undo goes, before the write lands. */
     await expect(undo).toHaveCount(0, { timeout: 12_000 });
@@ -432,6 +481,8 @@ test.describe("Shopping list: in the store @mobile", () => {
   });
 
   test("the in-store view @visual", async ({ page }) => {
+    /* The screen's button is shopping-put-away.spec.ts's. */
+    await noWakeLock(page);
     await openWith(page, [PLAN, { recipe: "lemonade" }], {
       features: { onHand: true },
     });
@@ -604,6 +655,8 @@ test.describe("Shopping list: at home", () => {
   });
 
   test("the in-store view on a wide screen @visual", async ({ page }) => {
+    /* The screen's button is shopping-put-away.spec.ts's. */
+    await noWakeLock(page);
     await openWith(page, [PLAN, { recipe: "lemonade" }], {
       features: { onHand: true },
     });

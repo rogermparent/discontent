@@ -47,6 +47,40 @@ test.describe("A shared link's preview", () => {
     expect(photo.headers()["content-type"]).toBe("image/jpeg");
   });
 
+  test("a recipe's own page can be told from any other", async ({
+    request,
+  }) => {
+    /* What the editor looks for before it offers a link (`useLinkState.ts`). */
+    const mark = /"@type":\s*"Recipe"/;
+    expect(await (await request.get("/recipe/salt-brine")).text()).toMatch(
+      mark,
+    );
+    expect(await (await request.get("/")).text()).not.toMatch(mark);
+    const gone = await request.get("/recipe/not-a-recipe");
+    expect(gone.status()).toBe(404);
+  });
+
+  test("a visitor sends the site's own address for the page", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.assign(navigator, {
+        share: async (data: ShareData) => {
+          document.title = data.url ?? "";
+        },
+      });
+    });
+    await page.goto("/recipe/salt-brine");
+    const sheet = page.getByRole("dialog", { name: "Send this recipe" });
+    await expect(async () => {
+      await page.getByRole("button", { name: "Send this recipe" }).click();
+      await expect(sheet).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(sheet).toContainText("Opens this page, with the photo");
+    await sheet.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page).toHaveTitle(`${SITE}/recipe/salt-brine`);
+  });
+
   test("a page with no photo shows the site's icon", async ({ request }) => {
     for (const path of ["/", "/drinks", "/recipe/onion-soup"]) {
       const card = tags(await (await request.get(path)).text());

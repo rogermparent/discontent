@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   awayPageOf,
   drawsHere,
-} from "../websites/recipe-website/editor/src/away/pages";
+} from "../websites/recipe-website/common/components/LibraryPages/pages";
 import { OWN_CACHE } from "../websites/recipe-website/editor/src/pwa/serviceWorkerRules";
 import {
   LIBRARY_FORMAT,
