@@ -47,7 +47,8 @@ function colours(theme: Theme, mode: "light" | "dark"): string {
   );
 }
 
-function themeCss(theme: Theme | undefined): string {
+/** The site's colours for a page written out by hand (`SharedList` too). */
+export function themeCss(theme: Theme | undefined): string {
   const base = theme ?? WORKING_BENCH;
   const mode = theme?.defaultMode ?? "dark";
   if (mode !== "system") return `:root{${colours(base, mode)}}`;

@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { Share2 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
@@ -19,8 +20,35 @@ import {
   shoppingExportCount,
   type ShoppingExportFormat,
 } from "../../util/shoppingExport";
+import { listUrl, sharedListOf } from "../../util/listLink";
 import { viewForStore, type ShoppingView } from "../../util/shoppingView";
+import {
+  askPublicListPage,
+  usePublicPage,
+  type LinkState,
+} from "../View/SendRecipe/useLinkState";
 import { lineCount } from "./parts";
+import { useShareSite } from "./ShareSite";
+
+type Format = ShoppingExportFormat | "link";
+
+/** What the link's choice says of itself, by what the public site answered. */
+const LINK_NOTES: Record<LinkState, ReactNode> = {
+  live: "Opens on any phone, with nothing to install or sign in to.",
+  asking: "Checking your public site…",
+  missing: "Your public site needs this version first. Build and Deploy it.",
+  unknown:
+    "Couldn’t reach your public site to check it. Close this and try again.",
+  unset: (
+    <>
+      Needs your public site’s address, in{" "}
+      <Link href="/export" className="underline underline-offset-2">
+        Settings › Export
+      </Link>
+      .
+    </>
+  ),
+};
 
 const FORMATS: { id: ShoppingExportFormat; name: string; about: string }[] = [
   {
@@ -37,7 +65,8 @@ const FORMATS: { id: ShoppingExportFormat; name: string; about: string }[] = [
 
 /**
  * "Export": the list as plain text, in the format its reader needs
- * (`shoppingExport.ts`), shown before it goes anywhere. Copy puts it on the
+ * (`shoppingExport.ts`), or as a link that opens it to tick (`listLink.ts`),
+ * shown before it goes anywhere. Copy puts it on the
  * clipboard; Share, where the device has one, opens its share sheet. It
  * starts at the store the page shows, and says so, since on a phone Plan
  * narrows to a store without showing it.
@@ -102,7 +131,7 @@ function ExportBody({
 }) {
   const ids = { format: useId(), store: useId(), text: useId() };
   const textRef = useRef<HTMLDivElement>(null);
-  const [format, setFormat] = useState<ShoppingExportFormat>("lines");
+  const [format, setFormat] = useState<Format>("lines");
   const [store, setStore] = useState(pageStore);
   const [onHand, setOnHand] = useState(false);
   const [said, setSaid] = useState("");
@@ -115,16 +144,31 @@ function ExportBody({
     () => (chosen === "all" ? fullView : viewForStore(fullView, chosen)),
     [fullView, chosen],
   );
+  const site = useShareSite();
+  const { address, state } = usePublicPage("", askPublicListPage, site);
+  const link = useMemo(
+    () => address && listUrl(address, sharedListOf(view, { title, onHand })),
+    [address, view, title, onHand],
+  );
+  const url = link && "url" in link ? link.url : undefined;
+  const linkReady = state === "live" && url !== undefined;
+  /* Off again (another store's list is too long): the text of it is sent. */
+  const what = format === "link" && !linkReady ? "share" : format;
   const text = useMemo(
-    () => exportShoppingText(view, { format, title, onHand }),
-    [view, format, title, onHand],
+    () =>
+      what === "link"
+        ? (url ?? "")
+        : exportShoppingText(view, { format: what, title, onHand }),
+    [view, what, url, title, onHand],
   );
   const count = shoppingExportCount(view, { onHand });
   const canShare = typeof navigator.share === "function";
 
   /* Where the browser refuses, the text is selected to copy by hand. */
   const byHand = (why: string) => {
-    setSaid(`${why} The text is selected: copy it from there.`);
+    setSaid(
+      `${why} The ${what === "link" ? "link" : "text"} is selected: copy it from there.`,
+    );
     const box = textRef.current?.querySelector("textarea");
     box?.focus();
     box?.select();
@@ -132,7 +176,11 @@ function ExportBody({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setSaid(`Copied ${lineCount(count)}.`);
+      setSaid(
+        what === "link"
+          ? `Copied a link to ${lineCount(count)}.`
+          : `Copied ${lineCount(count)}.`,
+      );
     } catch {
       byHand("This browser would not copy.");
     }
@@ -140,7 +188,9 @@ function ExportBody({
   const share = async () => {
     setSaid("");
     try {
-      await navigator.share({ title, text });
+      await navigator.share(
+        what === "link" ? { title, url: text } : { title, text },
+      );
     } catch (error) {
       /* Closing the share sheet is not a failure. */
       if ((error as Error | undefined)?.name === "AbortError") return;
@@ -153,7 +203,7 @@ function ExportBody({
       <DialogHeader>
         <DialogTitle>Export the list</DialogTitle>
         <DialogDescription>
-          What is left to buy, as plain text.
+          What is left to buy, as plain text{site ? " or as a link" : ""}.
         </DialogDescription>
       </DialogHeader>
 
@@ -168,7 +218,7 @@ function ExportBody({
               type="radio"
               name={ids.format}
               className="mt-0.5 size-5 shrink-0 accent-primary"
-              checked={format === each.id}
+              checked={what === each.id}
               onChange={() => {
                 setFormat(each.id);
                 setSaid("");
@@ -182,6 +232,36 @@ function ExportBody({
             </span>
           </label>
         ))}
+        {site && (
+          <label
+            className={cn(
+              "flex min-h-11 items-start gap-3 py-1 text-sm",
+              !linkReady && "text-muted-foreground",
+            )}
+          >
+            <input
+              type="radio"
+              name={ids.format}
+              className="mt-0.5 size-5 shrink-0 accent-primary"
+              disabled={!linkReady}
+              checked={what === "link"}
+              onChange={() => {
+                setFormat("link");
+                setSaid("");
+              }}
+            />
+            <span>
+              <span className="block font-medium">A link they can tick</span>
+              <span className="block text-xs text-muted-foreground">
+                {state === "live" && link && "problem" in link
+                  ? link.problem === "long"
+                    ? "This list is too long for a link. Pick one store, or send it as text."
+                    : "Nothing left to buy."
+                  : LINK_NOTES[state]}
+              </span>
+            </span>
+          </label>
+        )}
       </fieldset>
 
       {stores.length > 1 && (
@@ -228,15 +308,25 @@ function ExportBody({
       {text ? (
         <div ref={textRef}>
           <label htmlFor={ids.text} className="sr-only">
-            The list as text
+            {what === "link" ? "The link" : "The list as text"}
           </label>
           <Textarea
             id={ids.text}
             data-testid="shopping-export-text"
             readOnly
             value={text}
-            className="max-h-[28dvh] resize-none overflow-y-auto font-mono text-xs"
+            className={cn(
+              "max-h-[28dvh] resize-none overflow-y-auto font-mono text-xs",
+              what === "link" && "break-all",
+            )}
           />
+          {what === "link" && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              The link holds {lineCount(count)} and the name “{title}”, nothing
+              else. Their ticks stay on their phone, and what you change here
+              later doesn’t reach it.
+            </p>
+          )}
         </div>
       ) : (
         <p className="py-4 text-center text-sm text-muted-foreground">

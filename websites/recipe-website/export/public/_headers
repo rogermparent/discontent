@@ -58,3 +58,12 @@
 # is here yet, before it offers a link to it.
 /recipe/*
   Access-Control-Allow-Origin: *
+
+# A shopping list sent as a link. The editor asks from its own address whether
+# the page is here yet. Kept a day, so a phone that lets go of the page in a
+# store with no signal can still draw it again.
+/list
+  Cache-Control: public, max-age=86400
+/list/list.js
+  Cache-Control: public, max-age=86400
+  Access-Control-Allow-Origin: *
