@@ -310,7 +310,7 @@ export function usePlanTicks(
       if (local.made.has(key)) local.toggle(key);
       write(
         { row: key, on: false },
-        () => cooked.untick(key),
+        () => cooked.untick({ recipe, row: key }),
         (error) =>
           error
             ? { text: `${error} It is still ticked.`, failed: true }

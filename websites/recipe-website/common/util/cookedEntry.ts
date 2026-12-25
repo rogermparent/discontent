@@ -24,6 +24,11 @@ export interface CookedEntry {
    */
   plan?: string;
   row?: string;
+  /**
+   * Only the tick made it: unticking takes it out again. Absent once the
+   * cook logged it by hand or changed it, and then unticking keeps it.
+   */
+  ticked?: true;
 }
 
 /** The longest note kept. */

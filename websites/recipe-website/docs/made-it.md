@@ -22,8 +22,10 @@ plan asks how it went.
   mode, or the run sheet) logs it for today, with the plan and the row
   (`plan`, `row` in the file). So the ticks are the same on every device. A
   dish logged the same day from its own page and ticked off is one entry.
-- **Unticking** takes the entry out again, unless it has a note: then it stays
-  in the log and only leaves the plan. "Start over" clears the plan's ticks
+- **Unticking** takes out the entry the tick made (`ticked` in the file). One
+  you logged from the recipe's page, changed or left a note on stays in the
+  log and only leaves the plan. It is about the dish on the row now: one the
+  row held before a swap keeps its entry. "Start over" clears the plan's ticks
   and keeps the whole log.
 - **Still in the browser only:** a sub-plan's own row, leftovers (eaten, not
   cooked), a guest's ticks, the export's, and "dough mixed". A tick the editor

@@ -266,7 +266,7 @@ describe("a plan's ticks", () => {
     });
     expect(
       await addCooked(ctx, { recipe: "pie", date: "2026-12-12", note: "Hot" }),
-    ).toEqual({ ...other, note: "Hot" });
+    ).toEqual({ ...other, note: "Hot", ticked: undefined });
     expect(await readCookedLog(ctx)).toHaveLength(2);
     /* A second one the same day, with words of its own, is a second one. */
     await addCooked(ctx, { recipe: "pie", date: "2026-12-12", note: "Again" });
@@ -276,19 +276,26 @@ describe("a plan's ticks", () => {
   it("takes a mistaken tick out, and keeps the cook's words", async () => {
     await tickCooked(ctx, tick);
     expect(
-      await untickCooked(ctx, { plans: ["week-1"], row: "recipe:pie" }),
+      await untickCooked(ctx, {
+        plans: ["week-1"],
+        tick: { recipe: "pie", row: "recipe:pie" },
+      }),
     ).toEqual({ removed: 1, kept: 0 });
     expect(await readCookedLog(ctx)).toEqual([]);
 
     await tickCooked(ctx, tick);
     await addCooked(ctx, { recipe: "pie", date: tick.date, note: "Hot" });
     expect(
-      await untickCooked(ctx, { plans: ["week-1"], row: "recipe:pie" }),
+      await untickCooked(ctx, {
+        plans: ["week-1"],
+        tick: { recipe: "pie", row: "recipe:pie" },
+      }),
     ).toEqual({ removed: 0, kept: 1 });
     const [kept] = await readCookedLog(ctx);
     expect(kept).toMatchObject({ recipe: "pie", note: "Hot" });
     expect(kept).not.toHaveProperty("plan");
     expect(kept).not.toHaveProperty("row");
+    expect(kept).not.toHaveProperty("ticked");
   });
 
   it("starts a renamed plan over in one commit, the log kept", async () => {
@@ -309,6 +316,52 @@ describe("a plan's ticks", () => {
     /* Nothing left to start over: nothing committed. */
     await untickCooked(ctx, { plans: ["week-1"] });
     expect(await subjects()).toHaveLength(commits + 1);
+  });
+
+  it("unticks the row's dish of today, not the one it was swapped from", async () => {
+    await createRecipe(ctx, { name: "Soup" });
+    const row = "cook:c1";
+    const pie = await tickCooked(ctx, { ...tick, row });
+    await tickCooked(ctx, { ...tick, recipe: "soup", row, date: "2026-12-12" });
+    expect(
+      await untickCooked(ctx, {
+        plans: ["week-1"],
+        tick: { recipe: "soup", row },
+      }),
+    ).toEqual({ removed: 1, kept: 0 });
+    expect(await readCookedLog(ctx)).toEqual([pie]);
+  });
+
+  it("keeps what the cook logged by hand, whichever came first", async () => {
+    const untick = () =>
+      untickCooked(ctx, {
+        plans: ["week-1"],
+        tick: { recipe: "pie", row: "recipe:pie" },
+      });
+    const made = await addCooked(ctx, { recipe: "pie", date: tick.date });
+    await tickCooked(ctx, tick);
+    expect(await untick()).toEqual({ removed: 0, kept: 1 });
+    expect(await readCookedLog(ctx)).toEqual([made]);
+    await removeCooked(ctx, made.id);
+
+    /* Ticked, then logged from the recipe's own page with no note. */
+    await tickCooked(ctx, tick);
+    await addCooked(ctx, { recipe: "pie", date: tick.date });
+    expect(await untick()).toEqual({ removed: 0, kept: 1 });
+    const [kept] = await readCookedLog(ctx);
+    expect(kept).toEqual({
+      id: kept.id,
+      recipe: "pie",
+      name: "Pie",
+      date: tick.date,
+    });
+    await removeCooked(ctx, kept.id);
+
+    /* Ticked, then its day set right in the log. */
+    const { id } = await tickCooked(ctx, tick);
+    await updateCooked(ctx, id, { date: "2026-12-09" });
+    expect(await untick()).toEqual({ removed: 0, kept: 1 });
+    expect((await git.status()).isClean()).toBe(true);
   });
 
   it("follows a recipe's rename, its row's key too", async () => {
@@ -376,7 +429,7 @@ describe("the recipe page's actions", () => {
       ok: true,
     });
     expect(await readCookedLog(ctx)).toMatchObject([{ plan: "week-1" }]);
-    expect(await untickPlanRow("week-1", ["week-0"], "recipe:pie")).toEqual({
+    expect(await untickPlanRow("week-1", ["week-0"], row)).toEqual({
       ok: true,
     });
     expect(await readCookedLog(ctx)).toEqual([]);

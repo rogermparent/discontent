@@ -112,12 +112,12 @@ export async function savePlanLookBack(
 export async function untickPlanRow(
   plan: string,
   formerSlugs: readonly string[],
-  row?: string,
+  tick?: { recipe: string; row: string },
 ): Promise<CookedResult> {
   return cookedWrite(`/group/${plan}`, (ctx) =>
     untickCooked(ctx, {
       plans: [plan, ...formerSlugs],
-      ...(row === undefined ? {} : { row }),
+      ...(tick ? { tick } : {}),
     }),
   );
 }

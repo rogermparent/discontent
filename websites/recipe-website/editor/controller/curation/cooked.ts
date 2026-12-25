@@ -19,7 +19,9 @@
  * still cooked.
  *
  * An entry may name the plan row it was ticked off (72a: `plan`, `row`); it
- * is that row's tick then, on every device.
+ * is that row's tick then, on every device. `ticked` says the tick alone made
+ * it; the cook's own hand on it (logged, or changed) takes that off, so an
+ * untick only ever deletes what a tick wrote.
  *
  * `readCookedLog` is the whole log, newest first: what the planner reads to
  * leave out what was just eaten (`recentDishes.ts`).
@@ -113,6 +115,7 @@ const StoredEntrySchema = z.object({
   note: z.string().optional(),
   plan: z.string().optional(),
   row: z.string().optional(),
+  ticked: z.literal(true).optional().catch(undefined),
 });
 
 /** An entry's file, relative to the content directory. */
@@ -132,13 +135,14 @@ export function serializeCooked({
   note,
   plan,
   row,
+  ticked,
 }: CookedEntry): string {
   const stored = {
     recipe,
     name,
     date,
     ...(note ? { note } : {}),
-    ...(plan && row ? { plan, row } : {}),
+    ...(plan && row ? { plan, row, ...(ticked ? { ticked } : {}) } : {}),
   };
   return `${JSON.stringify(stored, null, 2)}\n`;
 }
@@ -283,10 +287,16 @@ export async function cookedRecipe(
   return recipe;
 }
 
+/** The entry once the cook has a hand in it: no longer the tick's alone. */
+function byHand({ ticked: _ticked, ...entry }: CookedEntry): CookedEntry {
+  void _ticked;
+  return entry;
+}
+
 /**
  * Log one cooking of a recipe that exists. A dish ticked off a plan and then
  * logged from its own page the same day is one cooking (72a): the plan's
- * entry takes the note.
+ * entry takes the note, and is the cook's own from then on.
  */
 export async function addCooked(
   ctx: CurationContext,
@@ -300,8 +310,11 @@ export async function addCooked(
       ({ date, plan, note }) => date === input.date && plan && !note,
     );
     if (ticked) {
-      if (!input.note) return ticked;
-      const noted = { ...ticked, note: input.note };
+      if (!input.note && !ticked.ticked) return ticked;
+      const noted = {
+        ...byHand(ticked),
+        ...(input.note ? { note: input.note } : {}),
+      };
       await commitEntry(
         ctx,
         ticked.id,
@@ -354,6 +367,7 @@ export async function tickCooked(
           date: input.date,
           plan,
           row,
+          ticked: true,
         };
     await commitEntry(
       ctx,
@@ -371,35 +385,45 @@ export async function tickCooked(
 const PlanRowsSchema = z.strictObject({
   /** The plan's slug and the ones it was renamed from. */
   plans: z.array(z.string().min(1)).min(1),
-  /** One row; absent, all of them ("Start over"). */
-  row: z.string().min(1).max(COOKED_ROW_MAX).optional(),
+  /**
+   * One tick: the row and the recipe it holds. A cook row keeps its key when
+   * its dish is swapped, so the row alone may name two cookings. Absent, all
+   * of them ("Start over").
+   */
+  tick: z
+    .strictObject({
+      recipe: z.string().min(1),
+      row: z.string().min(1).max(COOKED_ROW_MAX),
+    })
+    .optional(),
 });
 
 /**
  * Take a plan's tick back, or all of them. One row unticked was ticked by
- * mistake, so its entry goes — unless it has a note, which is the cook's
- * words: that entry stays in the log and only leaves the plan. "Start over"
- * is the plan cooked again, so every entry stays and leaves the plan. One
- * commit.
+ * mistake, so the entry it made goes — unless the cook logged it by hand,
+ * changed it or left a note: that entry stays in the log and only leaves the
+ * plan. "Start over" is the plan cooked again, so every entry stays and
+ * leaves the plan. One commit.
  */
 export async function untickCooked(
   ctx: CurationContext,
   raw: unknown,
 ): Promise<{ removed: number; kept: number }> {
-  const { plans, row } = parseInput(PlanRowsSchema, raw);
+  const { plans, tick } = parseInput(PlanRowsSchema, raw);
   return withWriteLock(ctx.contentDirectory, "cooked: untick", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
     const ticks = (await readCookedLog(ctx)).filter(
       (entry) =>
         entry.plan !== undefined &&
         plans.includes(entry.plan) &&
-        (row === undefined || entry.row === row),
+        (tick === undefined ||
+          (entry.row === tick.row && entry.recipe === tick.recipe)),
     );
     const changes = ticks.map((entry) => {
-      const { plan: _plan, row: _row, ...loose } = entry;
+      const { plan: _plan, row: _row, ...loose } = byHand(entry);
       void _plan;
       void _row;
-      const goes = row !== undefined && !entry.note;
+      const goes = tick !== undefined && entry.ticked && !entry.note;
       return {
         file: cookedFile(entry.id),
         before: serializeCooked(entry),
@@ -411,7 +435,7 @@ export async function untickCooked(
       await commitCookedFiles(
         ctx,
         changes,
-        row === undefined
+        tick === undefined
           ? "Start a plan over: its cookings stay in the log"
           : `Untick made it: ${ticks[0].name} (${ticks[0].date})`,
       );
@@ -446,8 +470,11 @@ export async function updateCooked(
     const { note: _note, ...rest } = current;
     void _note;
     const note = input.note === undefined ? current.note : input.note;
+    const changed =
+      (input.date ?? current.date) !== current.date ||
+      (note || undefined) !== current.note;
     const next: CookedEntry = {
-      ...rest,
+      ...(changed ? byHand(rest) : rest),
       date: input.date ?? current.date,
       ...(note ? { note } : {}),
     };
