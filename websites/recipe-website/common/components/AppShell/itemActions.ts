@@ -5,9 +5,9 @@ import { useEffect, useSyncExternalStore, type ComponentType } from "react";
 /*
  * 70i: what the installed app's own menu offers for the link it was opened
  * on. `LinkMenu.tsx` has what any link can do. What only some items can do,
- * or only some people, an app registers while that holds: the editor's
- * "Add to a plan or group" is `src/pwa/OwnerItemActions.tsx`, mounted for a
- * signed-in owner. The export registers nothing.
+ * or only some people, an app registers while that holds: cooking and saving a
+ * recipe is `RecipeItemActions.tsx`, on both sites, and the editor's "Add to a
+ * plan or group" is `src/pwa/OwnerItemActions.tsx`, for a signed-in owner.
  */
 
 export type ItemKind = "recipe" | "plan" | "tag" | "page";
@@ -25,7 +25,8 @@ export type MenuItem = {
 type Offer = {
   /** Unique, and the row's `data-testid` stem. */
   id: string;
-  label: string;
+  /** Its words, or what they are for this item (saved already, say). */
+  label: string | ((item: MenuItem) => string);
   icon: ComponentType<{ className?: string }>;
   /** The items it is for; every one when left out. */
   kinds?: readonly ItemKind[];
