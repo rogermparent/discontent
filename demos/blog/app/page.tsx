@@ -22,7 +22,7 @@ export default async function FrontPage() {
               {value.title}
             </Link>
           </h2>
-          <p className="mt-1 text-muted-foreground">{value.opening}</p>
+          <p className="mt-1 text-lg text-muted-foreground">{value.opening}</p>
         </li>
       ))}
     </ul>

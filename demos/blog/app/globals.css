@@ -3,6 +3,20 @@
 @import "../../../packages/component-library/styles/theme.css";
 @source "../node_modules/@discontent/component-library/components";
 
+@font-face {
+  font-family: Bitter;
+  src: url("../../../websites/recipe-website/common/components/AppLayout/fonts/bitter-latin.woff2")
+    format("woff2");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("../../../websites/recipe-website/common/components/AppLayout/fonts/source-sans-3-latin.woff2")
+    format("woff2");
+  font-weight: 200 900;
+}
+
 /* The blog's own colours, over the library's: a cool paper and a pine green. */
 :root {
   --background: oklch(0.985 0.005 170);
@@ -11,11 +25,12 @@
   --primary: oklch(0.46 0.09 170);
   --accent: oklch(0.94 0.025 170);
   --ring: oklch(0.55 0.09 170);
-  --ff-display: ui-serif, Georgia, "Liberation Serif", serif;
+  --ff-display: Bitter, serif;
+  --ff-body: "Source Sans 3", sans-serif;
 }
 
 .dark {
-  --background: oklch(0.2 0.015 190);
+  --background: oklch(0.2 0.01 190);
   --card: oklch(0.24 0.018 190);
   --foreground: oklch(0.95 0.008 170);
   --primary: oklch(0.78 0.11 165);

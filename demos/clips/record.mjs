@@ -65,7 +65,7 @@ if (existsSync(join(EDITOR, "content"))) {
 }
 
 async function clearExport() {
-  for (const path of ["out", "public/image", "public/uploads"]) {
+  for (const path of ["out", ".next", "public/image", "public/uploads"]) {
     await rm(join(EXPORT, path), { recursive: true, force: true });
   }
 }

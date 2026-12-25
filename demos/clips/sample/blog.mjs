@@ -21,7 +21,10 @@ const POSTS = {
 
 export const NEW_POST = {
   title: "First frost on the ridge",
-  body: "The path was white by seven, and nobody else was on it.",
+  body: [
+    "The path was white by seven, and nobody else was on it.",
+    "**Bring gloves.**",
+  ],
 };
 
 export async function makeBlog(content) {

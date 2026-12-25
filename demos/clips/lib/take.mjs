@@ -47,8 +47,7 @@ export class Take {
   }
 
   /** Keeps a capture as what the page shows from `at` on. */
-  async #keep(data, at) {
-    const address = this.page.url();
+  async #keep(data, at, address = this.page.url()) {
     const last = this.frames.at(-1);
     if (last?.data === data && last.address === address) return;
     const file = join(this.directory, `${this.frames.length}.jpg`);
@@ -86,8 +85,8 @@ export class Take {
     } while (running);
     await done;
     const took = Date.now() - began;
-    for (const [at, , data] of captures) {
-      await this.#keep(data, this.time + (at / took) * ms);
+    for (const [at, address, data] of captures) {
+      await this.#keep(data, this.time + (at / took) * ms, address);
     }
     this.time += ms;
     await sleep(150);
@@ -95,8 +94,8 @@ export class Take {
     return took;
   }
 
-  caption(text) {
-    this.captions.push({ at: this.time, text });
+  caption(text, at = this.time) {
+    this.captions.push({ at, text });
   }
 
   /** The poster shows this moment. */
@@ -111,13 +110,31 @@ export class Take {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
   }
 
-  /** Eases the view to `zoom` around `target`, while the script goes on. */
-  async look(target, zoom, ms = 700) {
-    const { x, y } = target
+  /**
+   * Eases the view to `zoom` around `target`, while the script goes on.
+   * `start` keeps the target's left end in view, where its words begin.
+   */
+  async look(target, zoom, { ms = 700, start = false } = {}) {
+    const {
+      x: middle,
+      y,
+      box,
+    } = target
       ? await this.#middle(target)
       : { x: PAGE.width / 2, y: PAGE.height / 2 };
-    this.camera.push({ ...this.camera.at(-1), at: this.time });
-    this.camera.push({ at: this.time + ms, x, y, zoom });
+    const x = start ? box.x - 24 + PAGE.width / zoom / 2 : middle;
+    if (this.time === 0) this.camera = [];
+    if (this.time === 0) ms = 0;
+    if (ms) this.camera.push({ ...this.camera.at(-1), at: this.time });
+    /* Never past the page's edge. */
+    const within = (at, size) =>
+      Math.min(size - size / zoom / 2, Math.max(size / zoom / 2, at));
+    this.camera.push({
+      at: this.time + ms,
+      x: within(x, PAGE.width),
+      y: within(y, PAGE.height),
+      zoom,
+    });
   }
 
   async point(target, { ms = 600, dx = 0, dy = 0 } = {}) {

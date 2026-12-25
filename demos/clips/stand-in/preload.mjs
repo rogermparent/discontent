@@ -9,6 +9,7 @@ if (!practice) throw new Error("PRACTICE_HOST_API is not set.");
 
 /* What wrangler reads. */
 process.env.CLOUDFLARE_API_BASE_URL = practice;
+process.env.WRANGLER_HIDE_BANNER = "true";
 
 /* What `deploy-pages.mjs` uses. */
 const realFetch = globalThis.fetch;

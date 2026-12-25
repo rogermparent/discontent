@@ -77,6 +77,9 @@ export async function startEditor(work) {
       ...EDITOR_BUILD,
       NODE_ENV: "production",
       TEST_MODE: "true",
+      /* What a build prints at a desk, not on a CI machine. */
+      CI: "",
+      NEXT_TELEMETRY_DISABLED: "1",
       AUTH_SECRET: "demo-clips-only-not-a-secret",
       CONTENT_DIRECTORY: join(work, "kitchen"),
       SETTINGS_DIRECTORY: join(work, "settings"),

@@ -16,7 +16,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen bg-background text-foreground">
+      <body className="min-h-screen bg-background font-body text-foreground">
         <ThemeProvider attribute="class" defaultTheme="system">
           <header className="border-b border-border">
             <div className="mx-auto flex max-w-2xl items-center justify-between px-6 py-4">

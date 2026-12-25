@@ -23,7 +23,11 @@ export default async function PostPage({
     <article>
       <PostDate date={post.date} />
       <h1 className="font-display text-4xl font-semibold">{post.title}</h1>
-      <StyledMarkdown className="post mt-4 text-lg leading-relaxed">
+      <StyledMarkdown
+        forceWrapper
+        forceBlock
+        className="post mt-4 text-xl leading-relaxed"
+      >
         {post.body}
       </StyledMarkdown>
     </article>

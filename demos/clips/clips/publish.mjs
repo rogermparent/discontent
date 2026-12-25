@@ -30,7 +30,7 @@ async function deployAndOpen(take, page, editor, host) {
   take.caption("Deploy sends the site to a host");
   await take.hold(1100);
   await take.press(deploy);
-  await take.look(log, 1.25);
+  await take.look(log, 1.25, { start: true });
   const running = page.getByText("running...");
   await take.during(async () => {
     await running.waitFor();
@@ -43,7 +43,7 @@ async function deployAndOpen(take, page, editor, host) {
   take.caption("Here, a practice host on the same machine");
   await take.hold(2600);
 
-  await take.look(null, 1, 500);
+  await take.look(null, 1, { ms: 500 });
   await take.hold(550);
   await page.goto(host.address);
   const card = page.getByRole("link", { name: /tomato soup/i }).first();
@@ -53,11 +53,14 @@ async function deployAndOpen(take, page, editor, host) {
   await take.hold(1700);
   await take.scrollTo(card, { from: 200, ms: 700 });
   await take.press(card);
+  const name = page.getByRole("heading", { name: "Tomato soup" });
   await take.during(async () => {
     await page.waitForURL(/\/recipe\//);
-    await page.getByRole("heading", { name: /tomato soup/i }).waitFor();
+    await name.waitFor();
     await pictures(page);
   }, 300);
+  await take.hold(700);
+  await take.scrollTo(name, { from: 250, ms: 800 });
   take.poster();
-  await take.hold(2300);
+  await take.hold(2000);
 }

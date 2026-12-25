@@ -51,8 +51,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install ffmpeg and a typeface
-        run: apt-get update -q && apt-get install -yq --no-install-recommends ffmpeg fonts-inter
+      - name: Install ffmpeg
+        run: apt-get update -q && apt-get install -yq --no-install-recommends ffmpeg
 
       # The import clip's made-up baking site is on this machine.
       - name: Name the sample baking site
