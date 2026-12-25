@@ -18,7 +18,7 @@ There is nothing to install and nothing to sign in to.
   people who have the link can open it.
 - `n`, last, is the number of lines. A link an app cut short is missing it, and
   the page then says that lines may be missing.
-- 300 lines or 8,000 characters at most. Past that the choice is off, and says
+- 200 lines or 8,000 characters at most. Past that the choice is off, and says
   to pick one store or send the text.
 
 ## What it is not

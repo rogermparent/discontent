@@ -17,7 +17,7 @@
   var TITLE_LIMIT = 80;
   var AISLE_LIMIT = 80;
   var LINE_LIMIT = 200;
-  var LINES_LIMIT = 300;
+  var LINES_LIMIT = 200;
   /* A list is bought in a day or two; its ticks go after a month. */
   var KEEP_MS = 30 * 24 * 60 * 60 * 1000;
   var PREFIX = "shared-list:";

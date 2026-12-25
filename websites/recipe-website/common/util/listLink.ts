@@ -40,7 +40,8 @@ export const LIST_SCRIPT = "/list/list.js";
 export const LIST_TITLE_LIMIT = 80;
 export const LIST_AISLE_LIMIT = 80;
 export const LIST_LINE_LIMIT = 200;
-export const LIST_LINES_LIMIT = 300;
+/** As many as the editor adds at once. */
+export const LIST_LINES_LIMIT = 200;
 /** Longer than this, some apps cut a link or refuse the message. */
 export const LIST_URL_LIMIT = 8000;
 
