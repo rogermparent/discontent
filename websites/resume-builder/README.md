@@ -32,9 +32,9 @@ Each resume stores the following fields:
 | `phone`      | Phone number                           |
 | `email`      | Email address                          |
 | `address`    | Mailing address                        |
-| `github`     | GitHub profile URL                     |
-| `linkedin`   | LinkedIn profile URL                   |
-| `website`    | Personal website URL                   |
+| `github`     | GitHub name or profile address         |
+| `linkedin`   | LinkedIn name or profile address       |
+| `website`    | Website, with or without `https://`    |
 | `skills`     | Array of skill strings                 |
 | `education`  | Array of education entries             |
 | `experience` | Array of work experience entries       |
@@ -46,6 +46,10 @@ Resumes are indexed by `[date, slug]` in LMDB for fast listing.
 ## Copy Workflow
 
 The copy function duplicates an existing resume as a starting point for a new variation. This is the intended workflow for quickly tailoring a resume to a specific job without starting from scratch.
+
+## Saving a PDF
+
+A resume's page says how many Letter pages it prints on and what the file will be called (your name and the job, never the company), and names any address that can't be a link. **Save as PDF** opens the browser's print window. A job, a project or a school is kept on one page. The page size and margins are in `src/app/globals.css`, and the count in `src/components/Resume/Checks/countPages.ts` uses the same numbers.
 
 ## Test Suite
 

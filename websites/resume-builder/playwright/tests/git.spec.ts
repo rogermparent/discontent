@@ -1,3 +1,4 @@
+import { deleteOpenResume } from "../support/helpers";
 import { test, expect } from "../support/test";
 
 test.describe("Git Integration", () => {
@@ -53,7 +54,7 @@ test.describe("Git Integration", () => {
     await page.getByLabel("Job").fill("Manager");
     await page.getByRole("button", { name: "Submit" }).click();
 
-    await page.getByRole("button", { name: "Delete" }).click();
+    await deleteOpenResume(page);
 
     await expect(page).toHaveURL(baseURL + "/");
 
@@ -87,7 +88,9 @@ test.describe("Git Integration", () => {
     // straight after the click raced the server action, and the edit keeps
     // its slug, so the commit names first-corp-developer.
     await expect(page).toHaveURL(/\/resume\/first-corp-developer$/);
-    await expect(page.getByText("Senior Developer")).toBeVisible();
+    await expect(
+      page.locator("#resume").getByText("Senior Developer"),
+    ).toBeVisible();
 
     const log = await getContentGitLog();
     expect(log).toContain("Add new resume: first-corp-developer");
