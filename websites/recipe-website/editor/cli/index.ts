@@ -42,6 +42,7 @@ import {
 } from "./commands/featured";
 import { fillCommand } from "./commands/fill";
 import { readyCommand } from "./commands/ready";
+import { videoTimesCommand } from "./commands/videoTimes";
 import { gramsCommand } from "./commands/grams";
 import { nutritionCommand } from "./commands/nutrition";
 import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
@@ -108,6 +109,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   fill: fillCommand,
   /* "Get ready to cook": groups, step uses and times, written nowhere (65i). */
   ready: readyCommand,
+  /* Where each step is in the recipe's video, written nowhere. */
+  "video-times": videoTimesCommand,
   /* A recipe's lines given grams (51f). */
   grams: gramsCommand,
   /* A recipe's nutrition label, written nowhere (58b). */
@@ -241,6 +244,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   fill <slug> --groups [--dry-run] [--yes] [--model auto|local|claude]
        [--out patch.json]
   ready <slug> [--model auto|local|claude] [--out patch.json]
+  video-times <slug>
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
   health
@@ -559,6 +563,11 @@ part gets none), what each step uses where it stores no list, and the
 empty prep and cook times, estimated. It prints each part, what the cook
 view shows now and with the changes, and the patch: write it with
 \`update <slug> --file patch.json\` (--out writes it there).
+
+Video times: \`video-times <slug>\` guesses where each step is in the
+recipe's YouTube or Vimeo video, from its chapters and captions, with the
+words each guess rests on and a link that starts there. yt-dlp reads the
+video once, on this machine. No model, and nothing is written.
 
 Nutrition: \`nutrition <slug>\` prints the recipe's label per serving, as the
 recipe page's Nutrition panel works it out (USDA's SR Legacy built in, your

@@ -6,6 +6,7 @@ import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { withWriteLock } from "../git/writeLock";
 import { getContentDatabase, writeToIndex } from "./database";
 import {
+  assertWritable,
   getContentItemDirectory,
   getUploadInfo,
   processUploadChanges,
@@ -16,6 +17,7 @@ import type { SyncPaginationItem } from "../pagination/types";
 import { withFormerSlugs } from "./formerSlugs";
 import { claimSlug, releaseFormerSlug } from "./formerSlugWrite";
 import { createReferenceResolver, resolveReferences } from "./references";
+import { recordToStore } from "./schema";
 import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 import type {
@@ -126,7 +128,11 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
     if (await exists(itemDir)) {
       throw new SlugConflictError(slug);
     }
+  } else {
+    await assertWritable(config as ContentTypeConfig, slug, contentDirectory);
   }
+  /* The version it is stored under (`schema.ts`): refused here if newer. */
+  const given = recordToStore(config, slug, options.data);
 
   /*
    * 0a. Another item's former slug is refused unless the write reuses it
@@ -146,13 +152,13 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   const alongside = await runAlongside(
     options.alongside,
     contentDirectory,
-    options.data,
+    given,
   );
   /* A new item has no history of its own: a copy or an import of an old
    * one never inherits its former slugs. */
   const data = config.formerSlugs
-    ? withFormerSlugs(alongside?.data ?? options.data, undefined)
-    : (alongside?.data ?? options.data);
+    ? withFormerSlugs(alongside?.data ?? given, undefined)
+    : (alongside?.data ?? given);
   touchedPaths.push(...(alongside?.paths ?? []));
   try {
     return await writeItem();
