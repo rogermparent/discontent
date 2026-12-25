@@ -76,6 +76,8 @@ test.describe("One shopping list on two phones", () => {
       await expect(line(second, "paper towels")).toBeChecked({
         timeout: 10_000,
       });
+      /* What is ticked is folded away under the list. */
+      await second.locator("summary", { hasText: "Checked (1)" }).click();
       await line(second, "paper towels").uncheck();
       await expect(line(page, "paper towels")).not.toBeChecked({
         timeout: 10_000,
