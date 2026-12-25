@@ -32,10 +32,14 @@ async function readMatches(): Promise<Matches> {
  */
 let kept: { stamp: string; matches: Promise<Matches> } | undefined;
 
-function matches(): Promise<Matches> {
-  /* Before the reads: a write that lands during them is read next time. */
+async function matches(): Promise<Matches> {
+  /*
+   * Before the reads: a write that lands during them is read next time.
+   * Awaited though it answers at once today: a promise here would stringify
+   * the same whatever was written, and the first match would stay for good.
+   */
   const stamp = JSON.stringify(
-    readContentStamps([recipeContentConfig, tagTermContentConfig]),
+    await readContentStamps([recipeContentConfig, tagTermContentConfig]),
   );
   if (kept?.stamp === stamp) return kept.matches;
   const entry = { stamp, matches: readMatches() };
