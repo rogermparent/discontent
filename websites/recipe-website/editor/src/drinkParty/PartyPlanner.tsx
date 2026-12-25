@@ -69,7 +69,7 @@ function ServedRow({
         {typed && (
           <button
             type="button"
-            className="self-start text-sm text-primary underline underline-offset-4"
+            className="min-h-6 self-start text-sm text-primary underline underline-offset-4"
             onClick={() => onCount(undefined)}
           >
             Back to an even share
