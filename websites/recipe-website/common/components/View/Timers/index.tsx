@@ -10,6 +10,7 @@ import React, {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -168,8 +169,8 @@ interface TimersValue {
   cancelled: readonly KitchenTimer[];
   /** Undo a cancel: it ends when it would have. */
   putBack: (id: string) => void;
-  /** Its time to undo is up. */
-  forget: (id: string) => void;
+  /** Its Undo is under the pointer or a keyboard's focus, so it waits. */
+  holdUndo: (id: string, held: boolean) => void;
   /** Minutes more, on a timer going, paused or done. */
   extend: (id: string, minutes: number) => void;
   /** Asks for a timer of the cook's own; only above every page. */
@@ -254,6 +255,7 @@ function TimersHost({
   const events = useContext(TimerEventsContext);
   const [timers, setTimers] = useState<readonly KitchenTimer[]>([]);
   const [cancelled, setCancelled] = useState<readonly KitchenTimer[]>([]);
+  const [heldUndo, setHeldUndo] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
   const [hosts, setHosts] = useState(0);
@@ -308,7 +310,7 @@ function TimersHost({
 
   const ringing = anyRinging(timers);
   const going = anyRunning(timers) || ringing;
-  const small = useSmallWindow();
+  const small = useSmallWindow(timers.length + cancelled.length > 0);
   const smallWindow = small.window;
   useEffect(() => {
     if (!going) return;
@@ -435,12 +437,18 @@ function TimersHost({
     [],
   );
 
+  const holdUndo = useCallback(
+    (id: string, held: boolean) =>
+      setHeldUndo((now) => (held ? id : now === id ? undefined : now)),
+    [],
+  );
+
   const value = useMemo<TimersValue>(
     () => ({
       timers,
       now,
       cancelled,
-      forget,
+      holdUndo,
       start: (timer) => {
         primeAudio();
         const at = Date.now();
@@ -477,6 +485,7 @@ function TimersHost({
         stopped(id);
         setTimers((current) => removeTimer(current, id));
         setCancelled((current) => [...removeTimer(current, id), timer]);
+        setHeldUndo(undefined);
         setAnnouncement(`Timer cancelled: ${timer.label}`);
       },
       putBack: (id) => {
@@ -527,6 +536,7 @@ function TimersHost({
       now,
       cancelled,
       forget,
+      holdUndo,
       primeAudio,
       announcement,
       host,
@@ -547,6 +557,9 @@ function TimersHost({
   return (
     <Context.Provider value={above}>
       {children}
+      {cancelled.map(({ id }) => (
+        <UndoClock key={id} id={id} held={heldUndo === id} onGone={forget} />
+      ))}
       {everywhere && (
         <TimersContext.Provider value={above}>
           <Tray variant="floating" strip />
@@ -745,7 +758,8 @@ export function StepText({
   components?: MarkdownToJSX.Overrides;
 }) {
   return (
-    <span className="isolate">
+    /* A link by a timer keeps its own taps, over the timer's touch area. */
+    <span className="isolate [&_a]:relative [&_a]:z-[1]">
       <StyledMarkdown
         components={components}
         renderRule={timerRenderRule(step, timerKey)}
@@ -929,13 +943,13 @@ function TimerRows({
   /** A timer from another recipe leads to it; the small window opens none. */
   links?: boolean;
 }) {
-  const { now, pause, resume, remove, cancel, putBack, forget, extend } =
+  const { now, pause, resume, remove, cancel, putBack, holdUndo, extend } =
     context;
   const keeps = useKeepsRinging();
   const pathname = usePathname();
-  /* The timer whose button was just pressed here and went with its row:
-     focus goes to the button that undoes it. */
-  const [pressed, setPressed] = useState<string>();
+  /* The timer whose button was just pressed here and went with its row: the
+     row that comes in its place takes the focus, once. */
+  const pressedRef = useRef<string>(undefined);
   return (
     <>
       {timers.length > 0 && (
@@ -966,12 +980,12 @@ function TimerRows({
               <TimerRow
                 key={timer.id}
                 {...row}
-                takeFocus={pressed === timer.id}
+                pressedRef={pressedRef}
                 onPause={() => pause(timer.id)}
                 onResume={() => resume(timer.id)}
                 onRemove={() => {
                   if (timer.status === "done") return remove(timer.id);
-                  setPressed(timer.id);
+                  pressedRef.current = timer.id;
                   cancel(timer.id);
                 }}
                 onKeepRinging={
@@ -986,9 +1000,12 @@ function TimerRows({
         <CancelledRow
           key={timer.id}
           timer={timer}
-          takeFocus={pressed === timer.id}
-          onUndo={putBack}
-          onGone={forget}
+          pressedRef={pressedRef}
+          onUndo={(id) => {
+            pressedRef.current = id;
+            putBack(id);
+          }}
+          onHold={holdUndo}
         />
       ))}
     </>
@@ -998,6 +1015,37 @@ function TimerRows({
 /** How long a cancelled timer can be had back. */
 const UNDO_MS = 10_000;
 
+/** One clock for each, however many places show its Undo. */
+function UndoClock({
+  id,
+  held,
+  onGone,
+}: {
+  id: string;
+  held: boolean;
+  onGone: (id: string) => void;
+}) {
+  useEffect(() => {
+    if (held) return;
+    const timeout = setTimeout(() => onGone(id), UNDO_MS);
+    return () => clearTimeout(timeout);
+  }, [held, id, onGone]);
+  return null;
+}
+
+type Pressed = RefObject<string | undefined>;
+
+/** Focus for a row that comes in where the pressed one was, as it comes in. */
+function useTakeFocus(id: string, pressedRef: Pressed) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (pressedRef.current !== id) return;
+    pressedRef.current = undefined;
+    button.current?.focus();
+  }, [id, pressedRef]);
+  return button;
+}
+
 /**
  * "Cancelled Step 4 · 50 minutes. Undo", for ten seconds, and for as long as
  * the pointer or a keyboard's focus is on it (WCAG 2.2.1). A finger's tap
@@ -1005,27 +1053,24 @@ const UNDO_MS = 10_000;
  */
 function CancelledRow({
   timer: { id, label },
-  takeFocus,
+  pressedRef,
   onUndo,
-  onGone,
+  onHold,
 }: {
   timer: KitchenTimer;
-  takeFocus: boolean;
+  pressedRef: Pressed;
   onUndo: (id: string) => void;
-  onGone: (id: string) => void;
+  onHold: (id: string, held: boolean) => void;
 }) {
-  const undoRef = useRef<HTMLButtonElement>(null);
+  const undoRef = useTakeFocus(id, pressedRef);
   const [over, setOver] = useState(false);
   const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (takeFocus) undoRef.current?.focus();
-  }, [takeFocus]);
   const held = over || focused;
   useEffect(() => {
-    if (held) return;
-    const timeout = setTimeout(() => onGone(id), UNDO_MS);
-    return () => clearTimeout(timeout);
-  }, [held, id, onGone]);
+    if (!held) return;
+    onHold(id, true);
+    return () => onHold(id, false);
+  }, [held, id, onHold]);
   return (
     <div
       data-testid="timer-cancelled"
@@ -1137,15 +1182,14 @@ function TimerRow({
   now,
   elsewhere,
   links,
-  takeFocus,
+  pressedRef,
   onExtend,
   onPause,
   onResume,
   onRemove,
   onKeepRinging,
 }: RowProps & {
-  /** Back from a cancel: focus was on its Undo. */
-  takeFocus: boolean;
+  pressedRef: Pressed;
   onPause: () => void;
   onResume: () => void;
   onRemove: () => void;
@@ -1154,11 +1198,7 @@ function TimerRow({
 }) {
   const [adding, setAdding] = useState(false);
   const addId = useId();
-  const removeRef = useRef<HTMLButtonElement>(null);
-  /* Only as the row comes back: the press itself takes this one out. */
-  useEffect(() => {
-    if (takeFocus) removeRef.current?.focus();
-  }, [takeFocus]);
+  const removeRef = useTakeFocus(timer.id, pressedRef);
   const done = timer.status === "done";
   const running = timer.status === "running";
   const iconButton =

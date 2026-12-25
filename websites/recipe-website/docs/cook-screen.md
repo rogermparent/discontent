@@ -44,7 +44,7 @@ the step with its Back and Done, what the step uses, and every timer.
   it, so there is nothing to sync, and it closes with the tab.
 - It lives above the pages, with the timers. The cook view draws its step into
   it, so another dish's cook view changes the step, and with the cook view
-  closed the timers stay. With no timer either, closing the view closes it.
+  closed the timers stay. Empty for five seconds, it closes.
 - The countdown runs on the small window's own clock while it is open: the
   page behind other work is hidden, and a hidden page's clock is slowed.
 - No button where the browser has no such window, or where the pointer is a

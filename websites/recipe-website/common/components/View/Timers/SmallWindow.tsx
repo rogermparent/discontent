@@ -42,7 +42,12 @@ export interface SmallWindowState {
   /** From a press only: the browser refuses one that opens by itself. */
   open: () => void;
   close: () => void;
+  /** A cook view has a step for it, until what this answers is called. */
+  hold: () => () => void;
 }
+
+/** Empty this long, it closes: long enough to go from one dish to another. */
+const EMPTY_MS = 5_000;
 
 const noSubscription = () => () => {};
 
@@ -69,7 +74,8 @@ function copyTheme(from: Element, to: Element) {
   for (const { name, value } of from.attributes) to.setAttribute(name, value);
 }
 
-export function useSmallWindow(): SmallWindowState {
+/** `timers`: whether there are any to show. */
+export function useSmallWindow(timers: boolean): SmallWindowState {
   const supported = useSyncExternalStore(
     noSubscription,
     () => pictureInPicture() !== undefined,
@@ -77,6 +83,7 @@ export function useSmallWindow(): SmallWindowState {
   );
   const [opened, setOpened] = useState<Window | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [views, setViews] = useState(0);
 
   const open = useCallback(() => {
     void (async () => {
@@ -99,6 +106,17 @@ export function useSmallWindow(): SmallWindowState {
   }, []);
   const close = useCallback(() => opened?.close(), [opened]);
 
+  const hold = useCallback(() => {
+    setViews((count) => count + 1);
+    return () => setViews((count) => count - 1);
+  }, []);
+  const empty = !timers && views === 0;
+  useEffect(() => {
+    if (!opened || !empty) return;
+    const timeout = setTimeout(() => opened.close(), EMPTY_MS);
+    return () => clearTimeout(timeout);
+  }, [opened, empty]);
+
   /* A theme changed on the page changes here too. */
   useEffect(() => {
     if (!opened) return;
@@ -112,8 +130,8 @@ export function useSmallWindow(): SmallWindowState {
   useEffect(() => () => opened?.close(), [opened]);
 
   return useMemo(
-    () => ({ supported, window: opened, slot, setSlot, open, close }),
-    [supported, opened, slot, open, close],
+    () => ({ supported, window: opened, slot, setSlot, open, close, hold }),
+    [supported, opened, slot, open, close, hold],
   );
 }
 

@@ -13,7 +13,7 @@ export function VideoTime({
   const [_state, dispatch] = useVideoPlayer();
   return (
     <span
-      className="underline cursor-pointer"
+      className="relative z-[1] cursor-pointer underline"
       onClick={() => {
         dispatch({ type: "SET_VIDEO_TIME", time });
       }}

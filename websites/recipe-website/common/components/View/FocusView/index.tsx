@@ -3,7 +3,6 @@
 import React, {
   useCallback,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -421,6 +420,8 @@ function SmallStep({
     <section
       aria-label={name}
       data-testid="small-step"
+      /* Another window's keys: Tab there is not the cook view's focus trap's. */
+      onKeyDown={(event) => event.stopPropagation()}
       className="flex flex-col gap-2"
     >
       <div className="flex items-baseline justify-between gap-3">
@@ -494,21 +495,17 @@ function FocusOverlay({
   afterCooking,
   label,
   defaultLayout,
-  onClose: onLeave,
+  onClose,
 }: FocusViewProps & {
   label: string;
   defaultLayout: CookLayout;
   onClose: () => void;
 }) {
   const kitchen = useTimers();
-  /* The window on top of other work: with the view closed and no timer
-     going there is nothing left in it to look at. */
+  /* The window on top of other work, which this view has a step for. */
   const small = kitchen?.small;
-  const onClose = () => {
-    if (!kitchen?.timers.length) small?.close();
-    onLeave();
-  };
-  const onEscape = useEffectEvent(onClose);
+  const holdSmall = small?.hold;
+  useEffect(() => holdSmall?.(), [holdSmall]);
   const stepRef = useRef<HTMLElement>(null);
   /* Set by Done: once the next step renders, focus moves to it. */
   const focusStep = useRef(false);
@@ -535,7 +532,7 @@ function FocusOverlay({
       /* Prevented: a pop-up over the view has taken it. */
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      onEscape();
+      onClose();
     };
     document.addEventListener("keydown", onKey);
     /* The page underneath should not scroll behind the overlay. */
@@ -545,7 +542,7 @@ function FocusOverlay({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, []);
+  }, [onClose]);
 
   const { done, current } = cookPlace(progress, steps);
   const gathered = ticked(progress.gathered, lineTicks);

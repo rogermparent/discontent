@@ -148,6 +148,32 @@ describe("a cancelled timer", () => {
     expect(events.started).not.toHaveBeenCalled();
   });
 
+  it("takes the focus once, not each time its row comes back", () => {
+    kitchen();
+    press("Start timer: 50 minutes");
+    press("Cancel Step 4 · 50 minutes");
+    const start = screen.getByRole("button", {
+      name: "Start timer: 50 minutes",
+    });
+    start.focus();
+    fireEvent.click(start);
+    expect(document.activeElement).toBe(start);
+  });
+
+  it("waits while the pointer is on it", () => {
+    kitchen();
+    press("Start timer: 50 minutes");
+    press("Cancel Step 4 · 50 minutes");
+    const row = screen.getByTestId("timer-cancelled");
+    fireEvent.blur(document.activeElement!);
+    fireEvent.pointerEnter(row, { pointerType: "mouse" });
+    wait(30_000);
+    expect(screen.queryByTestId("timer-cancelled")).not.toBeNull();
+    fireEvent.pointerLeave(row);
+    wait(10_500);
+    expect(screen.queryByTestId("timer-cancelled")).toBeNull();
+  });
+
   it("has its Undo in the cook view while that is open", () => {
     kitchen();
     press("Start timer: 50 minutes");
@@ -232,12 +258,31 @@ describe("the small window", () => {
     expect(screen.getAllByRole("timer")[0].textContent).toBe("18:00");
   });
 
-  it("closes with the cook view when no timer is going", async () => {
+  it("closes once it is empty, not between two dishes", async () => {
     const { small } = pictureInPicture();
     kitchen();
     press("Cook view");
     await openIt();
     press("Close cook view");
+    wait(3_000);
+    press("Cook view");
+    wait(10_000);
+    expect(within(small.document.body).getByTestId("small-step")).toBeTruthy();
+    press("Close cook view");
+    wait(5_500);
     expect(small.document.body.textContent).toBe("");
+  });
+
+  it("keeps its Tab to itself", async () => {
+    const { small } = pictureInPicture();
+    kitchen();
+    press("Cook view");
+    await openIt();
+    screen.getByRole("button", { name: "Close cook view" }).focus();
+    const back = within(small.document.body).getByRole("button", {
+      name: "Back",
+    });
+    /* True: nobody prevented it. */
+    expect(fireEvent.keyDown(back, { key: "Tab", shiftKey: true })).toBe(true);
   });
 });
