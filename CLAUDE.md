@@ -826,6 +826,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/ready-by.md` — "Ready by" on a recipe: its steps
+  counted back from a time, overnight waits included, and what it offers when that
+  means a start at night (never a shorter wait).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
   recipe page: what to use instead of an ingredient, how much, and what it does
