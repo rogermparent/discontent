@@ -27,7 +27,9 @@ Milk, eggs, bread and coffee were typed onto the shopping list every week.
   last six weeks with `manual`, and files deleted in the last seven days with
   `checked`, plus what went on the shelf (`inventory/on-hand.json`). So the
   first offers come from before there were usuals. Read after the page has
-  shown (`readUsualsHistory` in `editor/controller/curation/shoppingUsuals.ts`).
+  shown (`readUsualsHistory` in `editor/controller/curation/shoppingUsuals.ts`),
+  by `GET /api/shopping/usuals`: the browser runs server actions one at a time,
+  so as one it held up a person's first change to the list.
 
 ## The numbers
 
@@ -37,6 +39,7 @@ days; three questions at once at most (`common/util/shoppingUsuals.ts`).
 ## Not done
 
 - The public site: its lists are kept in the reader's own browser.
-- The CLI, the HTTP API and the agents' tools have no seat for usuals.
+- The CLI and the agents' tools have no seat for usuals; the HTTP API only reads
+  them.
 - A line ticked and cleared while out of range reaches the editor as a clear
   alone, so it doesn't count as bought unless it went on the shelf.

@@ -39,6 +39,13 @@ import ImportProgress, {
   type ProgressWords,
 } from "../new-recipe/ImportProgress";
 
+/** A route, not a server action: `api/shopping/usuals/route.ts` says why. */
+const loadUsuals: ShoppingUsualsSurface["load"] = async () => {
+  const response = await fetch("/api/shopping/usuals", { cache: "no-store" });
+  if (!response.ok) throw new Error(`${response.status}`);
+  return response.json();
+};
+
 /** Who the page's asks go to, by label ("local model qwen3:8b"). */
 export interface ShoppingModelsShown {
   local?: string;
@@ -204,8 +211,8 @@ export default function ShoppingWithModel({
   actions: ShoppingPageActions;
   /** 64d: whose offline changes these are (a hash of the user's id). */
   owner: string;
-  /** What is bought most weeks, and its actions. */
-  usuals: ShoppingUsualsSurface;
+  /** What is bought most weeks, and its action. */
+  usuals: Omit<ShoppingUsualsSurface, "load">;
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
@@ -285,7 +292,7 @@ export default function ShoppingWithModel({
       initial={initial}
       actions={actions}
       owner={owner}
-      usuals={usuals}
+      usuals={{ ...usuals, load: loadUsuals }}
       reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}

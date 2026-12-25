@@ -34,13 +34,12 @@ import type { ShoppingList } from "./useShoppingList";
 /** The usuals and their actions, where the editor serves the page. */
 export interface ShoppingUsualsSurface {
   usuals: ShoppingUsuals;
-  load(): Promise<
-    ShoppingActionResult<{
-      usuals: ShoppingUsuals;
-      offers: UsualOffer[];
-      bought: UsualLine[];
-    }>
-  >;
+  /** Rejects when the editor can't say. */
+  load(): Promise<{
+    usuals: ShoppingUsuals;
+    offers: UsualOffer[];
+    bought: UsualLine[];
+  }>;
   change(
     patch: unknown,
   ): Promise<ShoppingActionResult<{ usuals: ShoppingUsuals }>>;
@@ -94,24 +93,28 @@ export function useUsuals(
   const [note, setNote] = useState("");
   const [refused, setRefused] = useState(false);
 
+  const changes = useRef(0);
+
   /* Read after the page has shown: it looks through six weeks of history. */
   const load = mode === "plan" ? surface?.load : undefined;
   useEffect(() => {
     if (!load) return;
     let live = true;
-    load().then(
-      (answer) => {
-        if (!live || isActionError(answer)) return;
-        setUsuals(answer.usuals);
-        setLearned({
-          offers: answer.offers,
-          bought: answer.bought,
-          at: Date.now(),
-        });
-      },
-      /* Offline: the usuals as the page came with them. */
-      () => undefined,
-    );
+    const read = async (): Promise<void> => {
+      const before = changes.current;
+      const answer = await load();
+      if (!live) return;
+      /* A usual made meanwhile isn't in it. */
+      if (changes.current !== before) return read();
+      setUsuals(answer.usuals);
+      setLearned({
+        offers: answer.offers,
+        bought: answer.bought,
+        at: Date.now(),
+      });
+    };
+    /* Offline: the usuals as the page came with them. */
+    read().catch(() => undefined);
     return () => {
       live = false;
     };
@@ -131,6 +134,7 @@ export function useUsuals(
           setRefused(true);
           return false;
         }
+        changes.current += 1;
         setUsuals(answer.usuals);
         setNote(said);
         return true;

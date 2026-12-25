@@ -23,10 +23,7 @@ import {
   updateShoppingList,
   updateShoppingListSettings,
 } from "recipe-editor/controller/actions/shopping";
-import {
-  loadShoppingUsuals,
-  updateShoppingUsuals,
-} from "recipe-editor/controller/actions/shoppingUsuals";
+import { updateShoppingUsuals } from "recipe-editor/controller/actions/shoppingUsuals";
 import { readShoppingUsuals } from "recipe-editor/controller/curation/shoppingUsuals";
 import { NO_USUALS } from "recipe-website-common/util/shoppingUsuals";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
@@ -162,7 +159,6 @@ export default async function ShoppingListPage({
           owner={sessionKeyOf(session.user.id)}
           usuals={{
             usuals,
-            load: loadShoppingUsuals,
             change: updateShoppingUsuals,
           }}
           initial={{

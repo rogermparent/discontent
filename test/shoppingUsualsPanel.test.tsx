@@ -52,9 +52,12 @@ function open(
   usuals: ShoppingUsuals,
   {
     onList = [],
+    slow,
     ...learned
   }: {
     onList?: string[];
+    /** The history, read meanwhile. */
+    slow?: Promise<void>;
     offers?: { text: string; name: string; weeks: number }[];
     bought?: { text: string; at: number }[];
   } = {},
@@ -70,7 +73,11 @@ function open(
   );
   const surface = {
     usuals,
-    load: vi.fn(async () => ({ usuals, offers: [], bought: [], ...learned })),
+    load: vi.fn(async () => {
+      const answer = { usuals, offers: [], bought: [], ...learned };
+      await slow;
+      return answer;
+    }),
     change,
   } as unknown as ShoppingUsualsSurface;
   stored = onList.map((text, i) => ({ id: `01${i}`, text, manual: true }));
@@ -160,6 +167,25 @@ describe("Your usuals", () => {
     );
     expect(change).toHaveBeenCalledExactlyOnceWith({ add: ["2 lb coffee"] });
     expect(screen.getByText("One of your usuals")).toBeInTheDocument();
+  });
+
+  it("keeps a usual made while the history was still being read", async () => {
+    let answer = () => {};
+    open(
+      { items: ["eggs"], declined: [] },
+      {
+        slow: new Promise((resolve) => (answer = resolve)),
+        bought: [{ text: "eggs", at: Date.now() }],
+      },
+    );
+    fireEvent.change(within(panel()).getByLabelText("A new usual"), {
+      target: { value: "milk" },
+    });
+    fireEvent.click(button("Make it a usual"));
+    await waitFor(() => button("Add 2 to the list"));
+    answer();
+    await waitFor(() => expect(panel()).toHaveTextContent("bought this week"));
+    expect(within(panel()).getByLabelText("milk")).toBeChecked();
   });
 
   it("keeps what was typed when the editor refuses it", async () => {
