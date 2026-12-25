@@ -1,4 +1,5 @@
-import type { Key, RootDatabase } from "lmdb";
+import type { RootDatabase } from "lmdb";
+import type { Key } from "../store/types";
 import type {
   AggregateConfig,
   AggregateUpdateResult,

@@ -48,7 +48,7 @@ import {
 } from "@discontent/cms/pagination/database";
 import type { PageSummary } from "@discontent/cms/pagination/types";
 import { readPage } from "@discontent/cms/pagination/readPage";
-import type { Key } from "lmdb";
+import type { Key } from "@discontent/cms/store/types";
 
 import { featuredRecipeContentConfig } from "../websites/recipe-website/common/controller/featuredRecipeContentConfig";
 import {

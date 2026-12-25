@@ -1,16 +1,16 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { updateAggregates } from "../aggregates/updateAggregates";
 import type { AnyContentTypeConfig } from "../content/types";
+import { indexesOf, paginationSpace } from "../store/indexes";
 import { aggregatesOf } from "../taxonomies/aggregates";
 import { recordPaginationChanges } from "./changes";
-import { getPaginationDatabase } from "./database";
 import type {
   PaginationIndexConfig,
   SyncDerivedResult,
   SyncPaginationItemsOptions,
 } from "./types";
 import { updatePaginationIndexes } from "./updatePaginationIndexes";
-import { writeSortedEntryTo } from "./writeSortedEntry";
+import { writeSortedEntries } from "./writeSortedEntry";
 
 /**
  * The call the content layer makes after writing *several* items of one type.
@@ -21,7 +21,7 @@ import { writeSortedEntryTo } from "./writeSortedEntry";
  * Adding the aggregate call to five call sites instead would have made "did we
  * remember to run it everywhere" a standing question.
  *
- * Phase 1 runs for every item inside **one transaction per index**, then phase
+ * Phase 1 runs for every item inside **one batch per index**, then phase
  * 2 runs **once**. Phase 2 walks the whole sorted keyspace, so running it per
  * item would cost K walks to reach a state one walk already describes — and
  * the intermediate results would be diffs against states no build ever sees.
@@ -66,31 +66,27 @@ export async function syncPaginationItems<TIndexValue, TKey extends Key>(
   }
 
   /*
-   * Each index lives in its own environment, so phase 1 across indexes has
-   * nothing to contend over — but every item of one index shares a single
-   * transaction.
+   * The id *is* the slug, so a rename is a delete plus an insert. Removing
+   * first matters: both entries would otherwise sit in the sorted keyspace at
+   * once, and the walk would count the item twice.
    */
+  const writes = items.flatMap(({ id, previousId, entry }) => [
+    ...(previousId !== undefined && previousId !== id
+      ? [{ id: previousId }]
+      : []),
+    { id, entry },
+  ]);
+  /* Each index is a space of its own, so phase 1 across them never contends. */
+  const indexStore = indexesOf(contentDirectory);
   await Promise.all(
-    indexes.map(async (paginationConfig) => {
-      const db = getPaginationDatabase(
-        config,
+    indexes.map((paginationConfig) =>
+      writeSortedEntries(
+        indexStore,
+        paginationSpace(config, paginationConfig),
         paginationConfig,
-        contentDirectory,
-      );
-      await db.transaction(() => {
-        for (const { id, previousId, entry } of items) {
-          /*
-           * The id *is* the slug, so a rename is a delete plus an insert.
-           * Removing first matters: both entries would otherwise sit in the
-           * sorted keyspace at once, and the walk would count the item twice.
-           */
-          if (previousId !== undefined && previousId !== id) {
-            writeSortedEntryTo(db, paginationConfig, previousId);
-          }
-          writeSortedEntryTo(db, paginationConfig, id, entry);
-        }
-      });
-    }),
+        writes,
+      ),
+    ),
   );
 
   const results = await updatePaginationIndexes({ config, contentDirectory });

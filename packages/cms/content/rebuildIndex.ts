@@ -1,7 +1,7 @@
 import { exists, readdir } from "fs-extra";
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
-import { getContentDatabase, replaceIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import { recordPaginationChanges } from "../pagination/changes";
 import { updateAggregates } from "../aggregates/updateAggregates";
 import { updatePaginationIndexes } from "../pagination/updatePaginationIndexes";
@@ -25,9 +25,8 @@ export interface CollectedIndexEntries<TIndexValue, TKey extends Key> {
  * Read, resolve and project every item of one content type — everything a
  * rebuild does before it writes.
  *
- * Split out of `rebuildIndex` (epic 29, 29a) so the write can be one
- * transaction (`replaceIndex`): an LMDB write transaction cannot hold an
- * `await`, and every step here is one.
+ * Split out of `rebuildIndex` (epic 29, 29a) so the write can be one batch:
+ * an LMDB write transaction cannot hold an `await`, and every step here is one.
  *
  * The reads run through a bounded pool rather than one at a time. That is
  * safe because the resolver caches the *promise* per target, so two items
@@ -132,13 +131,11 @@ export async function rebuildIndex<TData, TIndexValue, TKey extends Key>(
    */
   const resolver = createReferenceResolver(contentDirectory);
 
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
   /*
-   * Read everything first, then swap the whole index in one transaction
-   * (29a). This used to drop the index and then `await` one put per item —
+   * Read everything first, then swap the whole index in one batch (29a, D2):
+   * a reader, in this process or another, sees the old index or the new one,
+   * and the rebuild pays one synced commit, which was most of its time
+   * (`agent-epic-29.md`, "Measured"). This used to drop the index and then `await` one put per item —
    * one synced commit each, and an empty-then-partial index for any reader
    * in between. A missing data directory collects nothing, and so clears.
    */
@@ -147,7 +144,11 @@ export async function rebuildIndex<TData, TIndexValue, TKey extends Key>(
     contentDirectory,
     resolver,
   );
-  await replaceIndex(db, entries);
+  await indexesOf(contentDirectory).batch(
+    contentSpace(config),
+    entries.map(({ key, value }) => ({ put: key, value })),
+    { clear: true },
+  );
 
   /*
    * Forced, because this call just dropped and re-derived the content index
