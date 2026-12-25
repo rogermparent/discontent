@@ -552,3 +552,99 @@ export function AddLinesToList({
     </div>
   );
 }
+
+/**
+ * A plan just saved in the curator, onto a shopping list with one tap: the
+ * whole plan, each dish at its own scale. Once it is on (`onList` says it was
+ * already, by the list's name) the button is gone, since a second add would
+ * put every line on twice.
+ */
+export function AddPlanToList({
+  plan,
+  name,
+  onList,
+  add,
+  lists,
+  createList,
+}: {
+  plan: string;
+  name: string;
+  onList?: string;
+  add: AddToList;
+  lists?: ShoppingListSummary[];
+  createList?: CreateList;
+}) {
+  const router = useRouter();
+  const adds = useAwayAdds();
+  const [said, setSaid] = useState<{
+    message: string;
+    list: string;
+    ok?: true;
+  }>();
+  const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState("");
+  const { chosen, setPicked, ordered } = useListChoice(lists);
+  const target = targetOf(chosen, newName, lists, createList);
+  if (onList && !said) {
+    return (
+      <p className="text-sm" data-testid="plan-on-list">
+        Its ingredients are on{" "}
+        {onList === MAIN_SHOPPING_LIST_NAME
+          ? "your shopping list"
+          : `“${onList}”`}
+        .{" "}
+        <Link href="/shopping" className="underline">
+          Open the list
+        </Link>
+      </p>
+    );
+  }
+  const send = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const answer = await addAndSay(add, { group: plan }, target, {
+        adds,
+        name,
+      });
+      setSaid(answer);
+      if (answer.created) router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2" data-testid="add-plan-to-list">
+      {!said?.ok && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11"
+            disabled={busy || !target}
+            onClick={() => void send()}
+          >
+            <ShoppingCart aria-hidden className="size-4" />
+            {busy ? "Adding…" : "Put it on my shopping list"}
+            <span className="sr-only">: {name}</span>
+          </Button>
+          {lists && lists.length > 1 && (
+            <ListPicker
+              ordered={ordered}
+              chosen={chosen}
+              pick={setPicked}
+              newName={newName}
+              setNewName={setNewName}
+              canCreate={Boolean(createList) && !adds?.away}
+              touch
+            />
+          )}
+        </div>
+      )}
+      <AddResult
+        message={said?.message}
+        list={said?.list ?? MAIN_SHOPPING_LIST}
+      />
+    </div>
+  );
+}

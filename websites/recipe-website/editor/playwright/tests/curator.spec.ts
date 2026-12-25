@@ -204,8 +204,9 @@ async function signInAndOpen(page: Page, path = "/curator") {
 }
 
 const askBox = (page: Page) =>
-  page.getByLabel("What should the curator do?", { exact: true });
-const followBox = (page: Page) => page.getByLabel("Follow up", { exact: true });
+  page.getByLabel("What are you after?", { exact: true });
+const followBox = (page: Page) =>
+  page.getByLabel("Change it, or ask for more", { exact: true });
 const status = (page: Page) => page.getByTestId("curator-status");
 const runHeading = (page: Page) =>
   page.getByRole("heading", { level: 2, name: "This run", exact: true });
@@ -248,10 +249,26 @@ function runIdOf(page: Page): string {
 async function start(page: Page, prompt: string) {
   await expectHydrated(askBox(page));
   await askBox(page).fill(prompt);
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  /* "Just ask": words that don't say which kind get one question back. */
+  const which = page.getByTestId("curator-which");
+  await expect(which.or(page.getByTestId("curator-run"))).toBeVisible({
+    timeout: FIRST_VISIT,
+  });
+  if (await which.isVisible()) {
+    await which.getByRole("button", { name: "Something else" }).click();
+  }
   await expect(page).toHaveURL(/\/curator\?run=[0-9A-Z]{26}$/, {
     timeout: FIRST_VISIT,
   });
+}
+
+/** Who answers, and what else is set per ask, are behind one line. */
+async function openWho(page: Page) {
+  const who = page.getByTestId("curator-who");
+  await expectHydrated(who);
+  await who.click();
+  await expect(who).toHaveAttribute("aria-expanded", "true");
 }
 
 /**
@@ -268,18 +285,15 @@ async function snapshotMain(page: Page, name: string) {
     document.documentElement.dataset.stickyChrome = "off";
   });
   /* 54d: the run line's time is the server's when the test ran; its mask
-   * keeps one width whatever the date (the stage strip's is time only). */
-  await fixWidth(
-    page,
-    "[data-testid='curator-time']:not([data-testid='curator-stages'] *)",
-  );
+   * keeps one width whatever the date. */
+  await fixWidth(page, "[data-testid='curator-time']");
   await snapshotLocator(page.getByTestId("curator-main"), name, {
+    soft: true,
     mask: [
       page.getByTestId("curator-numbers"),
       page.getByTestId("tool-duration"),
       /* 48b: the run's own times (when it was asked, how long it took). */
       page.getByTestId("curator-time"),
-      page.getByTestId("curator-stages"),
       /* 66c: the readout's elapsed time and step count. */
       page.getByTestId("curator-readout-facts"),
     ],
@@ -322,11 +336,14 @@ test.describe("Curator", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Curator" }),
     ).toBeVisible();
-    const stepsStrip = page.getByRole("list", { name: "How a run goes" });
-    await expect(stepsStrip.getByRole("listitem").nth(0)).toHaveAttribute(
-      "aria-current",
-      "step",
+    /* "Just ask": an empty box, no kind to pick; who answers in one line. */
+    await expect(askBox(page)).toHaveValue("");
+    await expect(page.getByTestId("curator-who")).toHaveText(
+      /^Answered by qwen3:8b on this machine, free$/,
     );
+    await expect(page.getByTestId("curator-models")).toBeHidden();
+    await snapshotMain(page, "curator-idle.png");
+    await openWho(page);
     const bar = page.getByRole("navigation", { name: "Curator" });
     await expect(
       bar.getByRole("link", { name: /^Waiting on you/ }),
@@ -360,21 +377,23 @@ test.describe("Curator", () => {
     /* 46d: Claude's newer web tools are not offered to a local model. */
     await expect(page.getByTestId("curator-newer-web-tools")).toHaveCount(0);
     await expectNoViolations(page);
-    await snapshotMain(page, "curator-idle.png");
 
     await start(page, "Find a pork shoulder braise I don't have yet");
     const first = runIdOf(page);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
     /* Focus went to the run as it opened, then (66c) to what it suggests,
-     * which leads: before the work log, and the follow-up after both. */
+     * which leads, right under how the ask was read; then the box to
+     * change it, and the work log last. */
     await expect(suggestionsLabel(page)).toBeFocused();
-    const [shown, log, follow] = await tops(page, [
+    const [read, shown, follow, log] = await tops(page, [
+      "curator-reading",
       "curator-suggestions",
-      "curator-worklog",
       "curator-follow-up",
+      "curator-worklog",
     ]);
-    expect(shown).toBeLessThan(log);
-    expect(log).toBeLessThan(follow);
+    expect(read).toBeLessThan(shown);
+    expect(shown).toBeLessThan(follow);
+    expect(follow).toBeLessThan(log);
     /* The log is one line: how it stands, its steps, how long, the cost. */
     await expect(page.getByTestId("curator-readout-facts")).toHaveText(
       /^\d+ (tool calls?|steps?) · .+ · free$/,
@@ -517,6 +536,10 @@ test.describe("Curator", () => {
       timeout: FIRST_VISIT,
     });
     await expect(history).toHaveAttribute("aria-current", "page");
+    /* R34: how much of what it held was kept, above the runs. */
+    await expect(
+      page.getByRole("region", { name: "How much you kept" }),
+    ).toContainText("the curator offered");
     const recent = page.getByTestId("curator-recent");
     const row = recent.locator(`[data-run="${second}"]`);
     await expect(row).toContainText("Find a pork shoulder braise");
@@ -607,14 +630,7 @@ test.describe("Curator", () => {
   }) => {
     await signInAndOpen(page);
     await start(page, `Find two braises like ${FOUND_URL} and add them`);
-    const stages = page.getByTestId("curator-stages").getByRole("listitem");
-    /* Working while the (slow) model runs, then Review. */
-    await expect(stages.nth(1)).toHaveAttribute("aria-current", "step", {
-      timeout: RUN,
-    });
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
-    await expect(stages.nth(2)).toHaveAttribute("aria-current", "step");
-    await expect(stages.nth(2)).toContainText("2 changes waiting for you");
     await expect(page.getByTestId("curator-budget")).toContainText("Free");
 
     /* What it did, in words; the model's heads-up as its own callout. */
@@ -690,7 +706,6 @@ test.describe("Curator", () => {
     expect(
       (await page.request.get("/recipe/curator-lamb-braise")).status(),
     ).toBe(404);
-    await expect(stages.nth(2)).toContainText("2 reviewed");
     await expectNoViolations(page);
     const id = runIdOf(page);
     await page.goto("/curator/history");
@@ -975,7 +990,7 @@ test.describe("Curator", () => {
       "Over the 4,000-character limit — shorten it",
     );
     await expect(
-      page.getByRole("button", { name: "Start", exact: true }),
+      page.getByRole("button", { name: "Ask", exact: true }),
     ).toBeDisabled();
     await expectNoViolations(page);
   });
@@ -1000,20 +1015,23 @@ test.describe("Curator", () => {
       const box = await button.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
     }
-    /* 51d: the idle page (the intent row) now runs past the fold, and the
-     * pinned tab bar covers whatever straddles it, which axe's target-size
-     * counts (41f's Tf2): release the chrome for the sweep, then put it back. */
-    const chrome = await page.evaluate(() => {
-      const was = document.documentElement.dataset.stickyChrome;
-      document.documentElement.dataset.stickyChrome = "off";
-      return was;
-    });
-    await expectNoViolations(page);
-    await page.evaluate((was) => {
-      if (was === undefined)
-        delete document.documentElement.dataset.stickyChrome;
-      else document.documentElement.dataset.stickyChrome = was;
-    }, chrome);
+    /* 51d: the page runs past the fold, and the pinned tab bar covers
+     * whatever straddles it, which axe's target-size counts (41f's Tf2):
+     * release the chrome for each sweep, then put it back. */
+    const sweep = async () => {
+      const chrome = await page.evaluate(() => {
+        const was = document.documentElement.dataset.stickyChrome;
+        document.documentElement.dataset.stickyChrome = "off";
+        return was;
+      });
+      await expectNoViolations(page);
+      await page.evaluate((was) => {
+        if (was === undefined)
+          delete document.documentElement.dataset.stickyChrome;
+        else document.documentElement.dataset.stickyChrome = was;
+      }, chrome);
+    };
+    await sweep();
 
     await start(page, "Find a pork shoulder braise I don't have yet");
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
@@ -1026,14 +1044,16 @@ test.describe("Curator", () => {
     }
     /* 66c (Roger: "the sticky prompt menu takes too much space on mobile
      * looking at results"): nothing of the run is pinned; what it suggests
-     * comes first, the work log under it, the follow-up last. */
-    const [shown, log, follow] = await tops(page, [
+     * comes first, then the box to change it, the work log last. */
+    const [read, shown, follow, log] = await tops(page, [
+      "curator-reading",
       "curator-suggestions",
-      "curator-worklog",
       "curator-follow-up",
+      "curator-worklog",
     ]);
-    expect(shown).toBeLessThan(log);
-    expect(log).toBeLessThan(follow);
+    expect(read).toBeLessThan(shown);
+    expect(shown).toBeLessThan(follow);
+    expect(follow).toBeLessThan(log);
     const pinned = await page
       .getByTestId("curator-run")
       .evaluate((run) =>
@@ -1049,11 +1069,11 @@ test.describe("Curator", () => {
     );
     const send = page.getByRole("button", { name: "Send", exact: true });
     expect((await send.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
-    await expectNoViolations(page);
+    await sweep();
     await snapshotMain(page, "curator-phone.png");
     await showSteps(page);
     expect(await overflow()).toBeLessThanOrEqual(0);
-    await expectNoViolations(page);
+    await sweep();
   });
 
   /* 66c: the wizard keeps every way in that worked before it — ⌘K's and
@@ -1084,27 +1104,16 @@ test.describe("Curator", () => {
 
     await page.goto("/curator?ask=three%20lentil%20soups&intent=mine");
     await expect(askBox(page)).toHaveValue("three lentil soups");
-    const kinds = page.getByTestId("curator-intents");
-    await expect(
-      kinds.getByRole("button", { name: "Search my recipes" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    /* 66a: the handed kind holds only while the ask is the one handed off;
-     * edited, the guess from the words is the page's again. */
-    await expectHydrated(askBox(page));
-    await askBox(page).fill("Plan Christmas dinner from its menu");
-    await expect(
-      kinds.getByRole("button", { name: "Plan meals" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      kinds.getByRole("button", { name: "Search my recipes" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    /* An unknown kind is no pick, nor a kind with no ask (66b sends both). */
+    /* No kind is shown before the ask runs, handed or guessed. */
+    await expect(page.getByTestId("curator-intents")).toHaveCount(0);
+    /* An unknown kind is dropped: words that say nothing are asked about. */
     await page.goto("/curator?ask=xyzzy&intent=nonsense");
     await expect(askBox(page)).toHaveValue("xyzzy");
-    await expect(kinds.getByRole("button", { pressed: true })).toHaveCount(0);
+    await expectHydrated(askBox(page));
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(page.getByTestId("curator-which")).toBeVisible();
     await page.goto("/curator?intent=mine");
     await expect(askBox(page)).toHaveValue("");
-    await expect(kinds.getByRole("button", { pressed: true })).toHaveCount(0);
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
     expect(new URL(page.url()).searchParams.has("run")).toBe(false);
     expect(starts).toEqual([]);

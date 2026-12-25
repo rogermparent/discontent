@@ -227,6 +227,14 @@ export interface AgentHeld {
    */
   alternativeTo?: string;
   /**
+   * This held `shopping_add` puts a plan on the list that is itself still
+   * held ("plan three dinners", then "put them on my list"): the plan's
+   * `group_create`, by its id in the conversation. It saves once that plan is
+   * saved, under whatever name and address the plan was given. Set only by an
+   * intent's code.
+   */
+  afterPlan?: { call: string };
+  /**
    * 58e2 review 2: this held `group_create` is a newer version of a plan
    * an earlier run of the conversation holds still (a follow-up planned it
    * again): that run and its call. A review saves one of the versions at

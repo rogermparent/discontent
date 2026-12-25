@@ -457,9 +457,14 @@ describe("the bridge over a temp content directory", () => {
       { group: { name: "Old Plan", kind: "meal-plan", items: [] } },
       ctx(),
     );
-    /* The review's apply path names all 45 (`heldCallTools`). */
+    /* The review's apply path names all 45, and the curator's own two
+     * (`heldCallTools`). */
     const apply = heldCallTools({ contentDirectory });
-    expect([...apply.keys()]).toEqual([...AGENT_TOOL_NAMES]);
+    expect([...apply.keys()]).toEqual([
+      ...AGENT_TOOL_NAMES,
+      "shopping_replace",
+      "shopping_list_new",
+    ]);
     expect(
       await apply
         .get("group_set_items")

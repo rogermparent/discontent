@@ -47,6 +47,8 @@ export interface WalkDecision {
 export function tickable(line: WaitingLine, item: WaitingItem): boolean {
   if (line.live) return false;
   if (item.kind === "import") return !item.call.taken;
+  /* One that waits for its plan to be saved is decided after it. */
+  if (item.call.waitsFor) return false;
   return item.kind === "change";
 }
 

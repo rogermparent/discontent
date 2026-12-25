@@ -37,6 +37,7 @@ import {
 } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
+import type { z } from "zod";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -158,12 +159,14 @@ import {
   ShoppingLeaveOffSchema,
   ShoppingListCreateSchema,
   ShoppingListEditSchema,
+  ShoppingListFromSchema,
   ShoppingListIdSchema,
   ShoppingRuleRemoveSchema,
   ShoppingRuleSetSchema,
   TidyAcceptEditSchema,
   ShoppingMergeSchema,
   ShoppingPatchSchema,
+  ShoppingReplaceSchema,
   ShoppingRefreshSchema,
   ShoppingSettingsPatchSchema,
   ShoppingSplitSchema,
@@ -1433,6 +1436,228 @@ async function collectAdd(
   }
   warnings.push(...expansion.warnings);
   return { added, message, result, warnings };
+}
+
+/** Several sources' items, in order, as `collectAdd` works out each. */
+async function collectSources(
+  ctx: CurationContext,
+  sources: readonly ShoppingAddInput[],
+): Promise<Awaited<ReturnType<typeof collectAdd>>> {
+  const added: ShoppingItem[] = [];
+  const messages: string[] = [];
+  const warnings: string[] = [];
+  const recipes: string[] = [];
+  const groups: string[] = [];
+  const cycles: string[][] = [];
+  for (const source of sources) {
+    const one = await collectAdd(ctx, source);
+    added.push(...one.added);
+    messages.push(one.message);
+    for (const warning of one.warnings) {
+      if (!warnings.includes(warning)) warnings.push(warning);
+    }
+    recipes.push(...(one.result.missing?.recipes ?? []));
+    groups.push(...(one.result.missing?.groups ?? []));
+    cycles.push(...(one.result.cycles ?? []));
+  }
+  return {
+    added,
+    message: describe(messages),
+    result: {
+      ...(recipes.length + groups.length > 0
+        ? {
+            missing: {
+              recipes: [...new Set(recipes)],
+              groups: [...new Set(groups)],
+            },
+          }
+        : {}),
+      ...(cycles.length > 0 ? { cycles } : {}),
+    },
+    warnings,
+  };
+}
+
+/**
+ * Each meal plan with lines on a list, and that list's name: a page that
+ * offers to add a plan says it is there instead of adding it twice.
+ */
+export async function plansOnLists(
+  ctx: CurationContext,
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const lists = await readShoppingLists(ctx);
+  const items = await Promise.all(
+    lists.map((list) => readShoppingItems(onList(ctx, list.id))),
+  );
+  lists.forEach((list, at) => {
+    for (const item of items[at]) {
+      const plan = item.via?.[0];
+      if (plan && !(plan in out)) out[plan] = list.name;
+    }
+  });
+  return out;
+}
+
+/** One row of a list, as "Replace my shopping list" compares it. */
+export interface ShoppingCompareRow {
+  /** The ingredient it is, so one row can be found in the other list. */
+  key: string;
+  /** The row as the list shows it: "2 cups flour". */
+  text: string;
+  /** Ticked already (before only). */
+  checked?: true;
+}
+
+export interface ShoppingReplacePreview {
+  list: { id: string; name: string };
+  /** The list's items as they stand, for the write's `expect`. */
+  expect: string[];
+  before: ShoppingCompareRow[];
+  after: ShoppingCompareRow[];
+  warnings: string[];
+}
+
+/** A view's rows for a comparison: what is left to buy first, ticked last. */
+function compareRows(view: ShoppingView): ShoppingCompareRow[] {
+  const left = [
+    ...view.stores.flatMap((store) =>
+      store.sections.flatMap((section) => section.rows),
+    ),
+    ...view.onHand,
+  ];
+  return [
+    ...left.map((row) => ({ key: row.nameKey, text: row.label })),
+    ...view.checked.map((row) => ({
+      key: row.nameKey,
+      text: row.label,
+      checked: true as const,
+    })),
+  ];
+}
+
+/**
+ * What replacing a list with `sources` would leave, worked out and not
+ * written: the list's rows now and after, read the same way (its merges, its
+ * rules, its own changes that would stay), so only real changes differ.
+ */
+export async function previewShoppingReplace(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingReplacePreview> {
+  const input = parseInput(ShoppingReplaceSchema, raw);
+  const on = onList(ctx, input.list);
+  const scope = await resolveShoppingList(on);
+  const [shopping, inventory, bank, collected] = await Promise.all([
+    readShopping(on),
+    readInventory(ctx),
+    readGramsBank(ctx),
+    collectSources(ctx, input.sources),
+  ]);
+  const { items, settings, merges, rules } = shopping;
+  const grams = gramsPerCupTable(gramsTableOf(bank));
+  const gone = new Set(
+    await layersGoingWith(
+      ctx,
+      scope,
+      items,
+      new Set(items.map((item) => item.id)),
+    ),
+  );
+  const view = (own: ShoppingItem[], layers: ShoppingLayer[]) =>
+    buildShoppingView(
+      own,
+      settings,
+      inventory.items,
+      DEFAULT_STAPLES,
+      merges,
+      { layers, rules },
+      grams,
+    );
+  return {
+    list: {
+      id: scope.id,
+      name: scope.record?.name ?? MAIN_SHOPPING_LIST_NAME,
+    },
+    expect: items.map((item) => item.id),
+    before: compareRows(view(items, shopping.layers)),
+    after: compareRows(
+      view(
+        collected.added,
+        shopping.layers.filter((layer) => !gone.has(layer.id)),
+      ),
+    ),
+    warnings: collected.warnings,
+  };
+}
+
+/**
+ * Put `sources` in place of everything on a list — one commit, so one undo
+ * brings the old list back. With `expect`, a list that no longer holds
+ * exactly those items is left alone: someone added to it, or bought and
+ * cleared something, since the two were compared.
+ */
+export async function replaceShopping(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingAddResult & { removed: string[] }> {
+  const input = parseInput(ShoppingReplaceSchema, raw);
+  const scope = await resolveShoppingList(onList(ctx, input.list));
+  return withWriteLock(ctx.contentDirectory, "shopping: replace", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    await assertListWritable(ctx, scope);
+    const before = await itemsOf(ctx, scope);
+    if (input.expect) {
+      const expected = new Set(input.expect);
+      if (
+        expected.size !== before.length ||
+        before.some((item) => !expected.has(item.id))
+      ) {
+        throw new ValidationError(
+          `The shopping list changed since this was compared (${count(input.expect.length)} then, ${count(before.length)} now), so nothing was written. Ask again to see it as it is.`,
+        );
+      }
+    }
+    const { added, message, result, warnings } = await collectSources(
+      ctx,
+      input.sources,
+    );
+    if (added.length === 0) {
+      throw new ValidationError(
+        "Nothing would be on the new list, so the old one was left as it is.",
+      );
+    }
+    const cap = shoppingTestHooks.maxItems ?? MAX_SHOPPING_ITEMS;
+    if (added.length > cap) {
+      throw new ValidationError(
+        `The list would hold ${added.length} items; it holds at most ${cap}. Nothing was changed.`,
+      );
+    }
+    const removed = before.map((item) => item.id);
+    const changed = await applyItems(
+      ctx,
+      scope,
+      {
+        write: added,
+        remove: removed,
+        removeLayers: await layersGoingWith(
+          ctx,
+          scope,
+          before,
+          new Set(removed),
+        ),
+      },
+      `Replace shopping list: ${message}, in place of ${count(before.length)}`,
+    );
+    return {
+      added,
+      items: await itemsOf(ctx, scope),
+      changed,
+      ...result,
+      removed,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  });
 }
 
 /**
@@ -3199,7 +3424,26 @@ export async function createShoppingList(
   ctx: CurationContext,
   raw: unknown,
 ): Promise<ShoppingListResult> {
-  const input = parseInput(ShoppingListCreateSchema, raw);
+  return createList(ctx, parseInput(ShoppingListCreateSchema, raw));
+}
+
+/**
+ * A new list made of `sources` (recipes, plans, typed lines), one commit:
+ * what "Save as a new list" writes when a list was to be replaced.
+ */
+export async function createShoppingListFrom(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingListResult> {
+  const { name, sources } = parseInput(ShoppingListFromSchema, raw);
+  return createList(ctx, { name }, sources);
+}
+
+async function createList(
+  ctx: CurationContext,
+  input: z.infer<typeof ShoppingListCreateSchema>,
+  sources?: readonly ShoppingAddInput[],
+): Promise<ShoppingListResult> {
   return withWriteLock(ctx.contentDirectory, "shopping: lists", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
     const records = await readShoppingListRecords(ctx);
@@ -3210,7 +3454,11 @@ export async function createShoppingList(
     }
     let name = input.name ? cleanListName(input.name) : "";
     let collected: Awaited<ReturnType<typeof collectAdd>> | undefined;
-    if (input.plan !== undefined) {
+    if (sources) {
+      collected = await collectSources(ctx, sources);
+      /* A name in use gets a number, as a plan's own list does. */
+      name = freeName(name, records);
+    } else if (input.plan !== undefined) {
       collected = await collectAdd(ctx, {
         group: input.plan,
         ...(input.scale !== undefined ? { scale: input.scale } : {}),

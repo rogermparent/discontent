@@ -28,6 +28,7 @@ import type {
   AgentIntent,
   IntentChoice,
 } from "recipe-editor/controller/agent/intents/guess";
+import { askedCount } from "recipe-editor/controller/agent/intents/text";
 import type { IntentOutcome } from "recipe-editor/controller/agent/intents";
 import {
   currentStep,
@@ -49,7 +50,6 @@ import {
 import { dollarText } from "recipe-editor/controller/llm/cost";
 import {
   checkBuilt,
-  intentFor,
   type AskSpec,
 } from "recipe-editor/controller/agent/askComposer";
 import { ContinueWithClaude } from "./ContinueWithClaude";
@@ -66,7 +66,7 @@ import { ChangesCard } from "./ChangesCard";
 import { CuratorMarkdown } from "./CuratorMarkdown";
 import { hostsOf, siteSlugsOf, type LinkKnown } from "./links";
 import { PromptForm } from "./PromptForm";
-import { IntentRow, settledLine } from "./IntentRow";
+import { settledLine } from "./IntentRow";
 import { PlanSteps } from "./PlanSteps";
 import { ReviewPanel, useReview } from "./ReviewPanel";
 import {
@@ -75,18 +75,12 @@ import {
   type CuratorShopping,
   type Held,
 } from "./ResultCards";
-import {
-  BudgetMeter,
-  DidList,
-  FoundRecipes,
-  HeadsUpCallout,
-  StageStrip,
-  type Stage,
-} from "./RunParts";
+import { BudgetMeter, DidList, FoundRecipes, HeadsUpCallout } from "./RunParts";
 import { useHydrated, When } from "./time";
 import { ToolRows } from "./ToolRows";
 import { ReviewNotes } from "./ReviewNotes";
-import { WishChips, type WishToSend } from "./WishChips";
+import { Reading, type WishToSend } from "./Reading";
+import { recount } from "./recount";
 import { WorkLog, type WorkTone } from "./WorkLog";
 import { outcomeWishes } from "recipe-editor/controller/agent/wishes";
 import type { AgentRunPoll } from "./useAgentRun";
@@ -435,84 +429,21 @@ function SegmentLog({
 }
 
 /**
- * A run's intent (51d, D1): what it took and how that was settled, pressed
- * in the same row as the ask's. Another one asks the same again with it —
- * a new run, not a follow-up — once this one has ended.
- */
-function RunIntent({
-  choice,
-  live,
-  onPick,
-  busy,
-  error,
-}: {
-  /** Absent while the model is still deciding (`auto`, `intentPending`). */
-  choice?: IntentChoice;
-  live: boolean;
-  onPick?: (intent: AgentIntent) => void;
-  busy: boolean;
-  error?: string;
-}) {
-  const line = choice ? (
-    <>
-      <span>{settledLine(choice)}</span>{" "}
-      {onPick && (
-        <span>
-          {live
-            ? "Once it ends, pick another to ask again with it."
-            : busy
-              ? "Starting…"
-              : "Pick another to ask again with it: a new run, not a follow-up."}
-        </span>
-      )}
-    </>
-  ) : (
-    <span>
-      {live
-        ? "Deciding what kind of ask it is…"
-        : "It ended before deciding what kind of ask it was."}
-    </span>
-  );
-  /* 57a: an ask of several lines took no one intent: none is pressed. */
-  const lines = choice?.asks !== undefined && choice.by === "rules";
-  return (
-    <div className="flex flex-col gap-1">
-      <IntentRow
-        value={lines ? undefined : choice?.id}
-        onPick={(intent) => {
-          if (lines || intent !== choice?.id) onPick?.(intent);
-        }}
-        line={line}
-        label="This run's kind of ask"
-        disabled={!onPick || live || busy}
-        testId="curator-run-intents"
-      />
-      {error && (
-        <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
- * One run (44d; variant B, 48b; 66c, the wizard's Working and Review):
- * its title (the conversation's first ask) and Ask → Working → Review,
- * then **what it suggests first** — the result cards and held changes
- * with Save, Import and Before/After, the answer, what changed — then the
- * work log condensed to one readout line (how it stands, its steps, how
- * long, what it cost; Stop while it runs) with "Show steps" for the plan,
- * the budget and what each ask did, then the notes, and last, only once
- * it has ended with a conversation to carry on, the follow-up and "ask
- * again as another kind". Nothing is sticky (Roger, 2026-12-18).
+ * One run (44d; variant B, 48b; one column, 66c; "Just ask", 2026-12-25):
+ * its title (the conversation's first ask); **how it was read**, as parts to
+ * tap and change (`Reading`); then what it suggests — the result cards and
+ * held changes with Save, Import and Before/After, the answer, what changed
+ * — then, once it has ended with a conversation to carry on, one box to
+ * change it or ask for more; then the work log condensed to one readout line
+ * (how it stands, its steps, how long, what it cost; Stop while it runs)
+ * with "Show steps" for the plan, the budget and what each ask did, and last
+ * the notes. Nothing is sticky (Roger, 2026-12-18).
  *
  * Focus (44d review): `focusOnOpen` moves it to the run's heading (a run
  * just started) or its status line (a follow-up just sent). When a run
  * ends while focus is nowhere — Stop, which had it, unmounts — or still
- * where this view put it, it moves to the start of what it suggests (66c;
- * it was the follow-up box, which now sits below the results). Never taken
- * from anything else the reader is on.
+ * where this view put it, it moves to the start of what it suggests (66c).
+ * Never taken from anything else the reader is on.
  */
 export function RunView({
   id,
@@ -539,16 +470,11 @@ export function RunView({
   onRebuild,
 }: {
   /**
-   * 66e: "Change and run again" — the Ask step with the Build it panel set
-   * to this run's own choices (`spec.built`) and, where it can, its model
-   * and its "Use newer web tools". Nothing runs until Start. Shown only on
-   * a finished plan or online run that was built in the panel.
+   * 68s: "Change and run again" — the no-model picker set to this run's own
+   * choices (`spec.built`). Nothing runs until it is pressed there. Only
+   * with no model set up: a model's run is changed by its parts.
    */
-  onRebuild?: (
-    built: AskSpec,
-    model?: CuratorModelOption["id"],
-    newerWebTools?: boolean,
-  ) => void;
+  onRebuild?: (built: AskSpec) => void;
   id: string;
   /** Where focus goes when this run opens (a run or follow-up just started here). */
   focusOnOpen?: "heading" | "status";
@@ -561,8 +487,8 @@ export function RunView({
   followError?: string;
   following: boolean;
   /**
-   * 51d (D1): ask the same again with another intent — a new run, not a
-   * follow-up. Absent: the intent row only says what the run took.
+   * 51d (D1): ask the same again as another kind — a new run, not a
+   * follow-up. Absent: the kind's part only says what the run took.
    */
   onReask?: (prompt: string, intent: AgentIntent) => Promise<boolean>;
   reasking?: boolean;
@@ -570,14 +496,14 @@ export function RunView({
   /** 51d: a mine card's "Add to shopping list" (50d's picker). */
   shopping?: CuratorShopping;
   /**
-   * 58d (D11): run this run's ask again with the chips' wishes — after
+   * 58d (D11): run this run's ask again with its changed parts — after
    * `after` (the run a follow-up followed), or as a new ask.
    */
   onRunAgain?: (
     prompt: string,
     wishes: readonly WishToSend[],
     after?: string,
-    /** 58e2: a whole-day plan's chips run the plan again. */
+    /** 58e2: a whole-day plan's parts run the plan again. */
     intent?: "online" | "plan",
   ) => Promise<boolean>;
   runningAgain?: boolean;
@@ -841,53 +767,7 @@ export function RunView({
     );
   }
 
-  /* Ask → Working → Review (variant B). */
-  const pending = review?.pending ?? (ended ? heldCount : 0);
-  const decided = review ? review.calls.length - review.pending : 0;
-  /* 62k: Imports queued as jobs, not landed yet. */
-  const queuedImports =
-    review?.calls.filter((call) => call.state === "queued").length ?? 0;
   const firstAsk = segments[0]?.ask;
-  const stages: Stage[] = [
-    {
-      name: "Ask",
-      note: firstAsk ? (
-        <>
-          sent{" "}
-          <span data-testid="curator-time">
-            <When epoch={Date.parse(firstAsk.t)} timeOnly />
-          </span>
-        </>
-      ) : (
-        "sent"
-      ),
-      state: "done",
-    },
-    {
-      name: "Working",
-      note: live
-        ? conversation.turns === 0
-          ? "starting…"
-          : `${conversation.turns} ${conversation.turns === 1 ? "turn" : "turns"} so far`
-        : `${conversation.turns} ${conversation.turns === 1 ? "turn" : "turns"}${durationMs !== undefined ? ` · ${durationText(durationMs)}` : ""} · ${conversation.end?.stop === "done" ? "done" : "ended"}`,
-      state: live ? "current" : "done",
-    },
-    {
-      name: "Review",
-      note: live
-        ? "when it ends"
-        : heldCount === 0
-          ? changeCount(written) > 0
-            ? "written as it ran"
-            : "nothing to review"
-          : pending > 0
-            ? `${pending} ${pending === 1 ? "change" : "changes"} waiting for you${queuedImports > 0 ? ` · ${queuedImports} importing` : ""}`
-            : queuedImports > 0
-              ? `${decided} reviewed · ${queuedImports} importing`
-              : `${decided} reviewed`,
-      state: live ? "next" : pending > 0 ? "current" : "done",
-    },
-  ];
   const maxCostUsd = conversation.start?.maxCostUsd;
   const costSoFar = conversation.costSoFar ?? conversation.end?.costEstimate;
   /* 51d: the ask, before its first record (a guess still being settled). */
@@ -898,23 +778,12 @@ export function RunView({
     !followUpRun &&
     !pickerRun &&
     (runIntent !== undefined || specIntent !== undefined);
-  /* 66e: the panel's choices this run was started with, read back exactly
-   * (never from its words): a plan's or an online search's, once it ended. */
-  const runSpec = meta?.spec as
-    { built?: unknown; model?: unknown; newerWebTools?: unknown } | undefined;
-  const built = checkBuilt(runSpec?.built);
-  const rebuildShown =
-    ended &&
-    shownHere &&
-    !!onRebuild &&
-    !!built &&
-    (intentFor(built) === "plan" || intentFor(built) === "online");
-  const builtModel =
-    runSpec?.model === "local" ||
-    runSpec?.model === "import" ||
-    runSpec?.model === "claude"
-      ? runSpec.model
-      : undefined;
+  /* 68s: a picker run's choices, read back exactly (never from its words),
+   * once it ended. */
+  const built = checkBuilt(
+    (meta?.spec as { built?: unknown } | undefined)?.built,
+  );
+  const rebuildShown = ended && shownHere && !!onRebuild && !!built;
   const onReviewed = (next: CuratorReview) => {
     reviewState.set(next);
     setSavedTimes((count) => count + 1);
@@ -952,37 +821,56 @@ export function RunView({
    * leftovers, a component) — Run again plans the same ask again. */
   const planDays =
     outcome?.kind === "plan" && "days" in outcome ? outcome.days : undefined;
-  const wishChips = planDays ? (
-    <WishChips
-      key={id}
-      mode="plan"
-      wishes={outcomeWishes(planDays)}
-      busy={runningAgain}
-      {...(runAgainError ? { error: runAgainError } : {})}
-      {...(onClearRunAgainError ? { onResetError: onClearRunAgainError } : {})}
-      {...(onRunAgain && newestAsk
-        ? {
-            onRunAgain: (wishes: WishToSend[]) =>
-              void onRunAgain(newestAsk, wishes, runAgainAfter, "plan"),
-          }
-        : {})}
-    />
-  ) : outcome?.kind === "online" ? (
-    <WishChips
-      key={id}
-      wishes={outcomeWishes(outcome)}
-      given={outcome.wishesGiven === true}
-      busy={runningAgain}
-      {...(runAgainError ? { error: runAgainError } : {})}
-      {...(onClearRunAgainError ? { onResetError: onClearRunAgainError } : {})}
-      {...(onRunAgain && newestAsk
-        ? {
-            onRunAgain: (wishes: WishToSend[]) =>
-              void onRunAgain(newestAsk, wishes, runAgainAfter),
-          }
-        : {})}
-    />
-  ) : null;
+  const readFrom =
+    planDays ?? (outcome?.kind === "online" ? outcome : undefined);
+  /* How many it asks for, where the words say and can say another number. */
+  const asksFor =
+    outcome?.kind === "online" && newestAsk && onRunAgain
+      ? askedCount(newestAsk)
+      : undefined;
+  const reading =
+    showIntent || (readFrom && !pickerRun) ? (
+      <Reading
+        key={`${id}:${readFrom ? "read" : "reading"}`}
+        {...(showIntent
+          ? {
+              kind: {
+                ...(runIntent ? { choice: runIntent } : {}),
+                live,
+                busy: reasking,
+                ...(reaskError ? { error: reaskError } : {}),
+                ...(onReask && askText
+                  ? {
+                      onPick: (intent: AgentIntent) =>
+                        void onReask(askText, intent),
+                    }
+                  : {}),
+              },
+            }
+          : {})}
+        {...(asksFor !== undefined ? { count: asksFor } : {})}
+        {...(readFrom ? { wishes: outcomeWishes(readFrom) } : {})}
+        mode={planDays ? "plan" : "online"}
+        busy={runningAgain}
+        {...(runAgainError ? { error: runAgainError } : {})}
+        {...(onClearRunAgainError
+          ? { onResetError: onClearRunAgainError }
+          : {})}
+        {...(readFrom && onRunAgain && newestAsk
+          ? {
+              onAskAgain: (wishes: WishToSend[], count?: number) =>
+                void onRunAgain(
+                  count === undefined
+                    ? newestAsk
+                    : (recount(newestAsk, count) ?? newestAsk),
+                  wishes,
+                  runAgainAfter,
+                  planDays ? "plan" : "online",
+                ),
+            }
+          : {})}
+      />
+    ) : null;
 
   /* 66c: the readout's line — how far, how long, what it cost. */
   const stepsDone = steps
@@ -1087,7 +975,7 @@ export function RunView({
             </p>
           )}
         </div>
-        <StageStrip stages={stages} />
+        {reading}
       </div>
 
       {/* 66c: what the run suggests leads (Roger: "suggestions first"). */}
@@ -1140,7 +1028,6 @@ export function RunView({
 
         {outcome ? (
           <div className="flex min-w-0 flex-col gap-4">
-            {wishChips}
             <ResultCards
               id={id}
               outcome={outcome}
@@ -1224,6 +1111,56 @@ export function RunView({
           </p>
         )}
       </section>
+
+      {/* What next — one box, under what it suggests, never pinned (66c). */}
+      {(followApplies || rebuildShown) && (
+        <section
+          aria-label="What next"
+          data-testid="curator-next"
+          className="flex min-w-0 flex-col gap-5"
+        >
+          {rebuildShown && built && (
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1"
+              data-testid="curator-rebuild"
+            >
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                aria-describedby={rebuildHintId}
+                onClick={() => onRebuild?.(built)}
+              >
+                Change and run again
+              </Button>
+              <p id={rebuildHintId} className="text-sm text-muted-foreground">
+                Goes back to this run&apos;s choices, to change. Nothing runs
+                until you press Pick dinners.
+              </p>
+            </div>
+          )}
+          {followApplies && (
+            <PromptForm
+              label="Change it, or ask for more"
+              testId="curator-follow-up"
+              value={followDraft}
+              onChange={setFollowDraft}
+              onSubmit={() => {
+                void onFollowUp(followDraft).then((ok) => {
+                  if (ok) setFollowDraft("");
+                });
+              }}
+              submitLabel="Send"
+              busyLabel="Sending…"
+              busy={following}
+              max={maxPrompt}
+              rows={2}
+              placeholder="And two more like that"
+              {...(followError ? { error: followError } : {})}
+            />
+          )}
+        </section>
+      )}
 
       {/* 66c: the work, condensed to a line; the full log a click away. */}
       <div className="min-w-0">
@@ -1313,76 +1250,6 @@ export function RunView({
         {...(id ? { id } : {})}
         canAdd={ended && shownHere}
       />
-
-      {/* 66c: what next — never a fixed column or a sticky bar. */}
-      {(followApplies || showIntent || rebuildShown) && (
-        <section
-          aria-label="What next"
-          data-testid="curator-next"
-          className="flex min-w-0 flex-col gap-5 border-t border-border pt-5"
-        >
-          {rebuildShown && built && (
-            <div
-              className="flex flex-wrap items-center gap-x-3 gap-y-1"
-              data-testid="curator-rebuild"
-            >
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                aria-describedby={rebuildHintId}
-                onClick={() =>
-                  onRebuild?.(
-                    built,
-                    builtModel,
-                    runSpec?.newerWebTools === true,
-                  )
-                }
-              >
-                Change and run again
-              </Button>
-              <p id={rebuildHintId} className="text-sm text-muted-foreground">
-                Opens the ask with this run&apos;s choices set, to change.
-                Nothing runs until you press Start.
-              </p>
-            </div>
-          )}
-          {followApplies && (
-            <PromptForm
-              label="Follow up"
-              testId="curator-follow-up"
-              value={followDraft}
-              onChange={setFollowDraft}
-              onSubmit={() => {
-                void onFollowUp(followDraft).then((ok) => {
-                  if (ok) setFollowDraft("");
-                });
-              }}
-              submitLabel="Send"
-              busyLabel="Sending…"
-              busy={following}
-              max={maxPrompt}
-              rows={2}
-              placeholder="And two more like that"
-              {...(followError ? { error: followError } : {})}
-            />
-          )}
-          {showIntent && (
-            <RunIntent
-              choice={runIntent}
-              live={live}
-              {...(onReask && askText
-                ? {
-                    onPick: (intent: AgentIntent) =>
-                      void onReask(askText, intent),
-                  }
-                : {})}
-              busy={reasking}
-              {...(reaskError ? { error: reaskError } : {})}
-            />
-          )}
-        </section>
-      )}
     </section>
   );
 }

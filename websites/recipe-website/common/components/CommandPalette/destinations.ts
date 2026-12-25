@@ -253,13 +253,13 @@ export const CURATOR_DESTINATION: NavDestination = {
 };
 
 /**
- * Suggestions (66b): an ask built from choices — since 66e the curator's
- * own Build it panel, opened on a week of dinners — so it follows the
+ * Suggestions (66b): the curator's ready asks and Tonight's ideas, on
+ * `/curator` itself (`/suggest` redirects there) — so it follows the
  * curator's rule and sits after it.
  */
 export const SUGGEST_DESTINATION: NavDestination = {
   name: "Suggestions",
-  href: "/curator?build=plan",
+  href: "/suggest",
   icon: Sparkles,
   group: "Content",
   ownerOnly: true,

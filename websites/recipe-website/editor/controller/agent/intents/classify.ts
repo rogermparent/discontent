@@ -82,7 +82,7 @@ export async function settleIntent(
   },
 ): Promise<IntentChoice | undefined> {
   const again = followUp
-    ? followUpIntent(asked, followsOnline, followsPlan)
+    ? followUpIntent(asked, followsOnline, followsPlan, prompt)
     : undefined;
   if (again) return again;
   if (asked === undefined) return undefined;

@@ -26,6 +26,11 @@
  */
 import { readAllRecipeRows, getRecipe } from "../curation/recipes";
 import { listTerms } from "../curation/terms";
+import {
+  markRecent,
+  readRecentDishes,
+  recentNotes,
+} from "../curation/recentDishes";
 import { recipeIndexExists } from "../curation/importList";
 import { UsageError } from "../curation/errors";
 import type { CurationContext } from "../curation/context";
@@ -39,6 +44,7 @@ import {
   suggest,
   type SuggestKindReport,
 } from "recipe-website-common/util/suggestPicker";
+import { PLAN_DAYS_MAX } from "recipe-website-common/util/planDays";
 import {
   countedPieces,
   yieldReading,
@@ -63,6 +69,7 @@ import {
 } from "./intents/plan";
 import { cleanText } from "./intents/text";
 import type { IntentChoice } from "./intents/guess";
+import { readShelf, shelfLines } from "./intents/useUp";
 import { recipeAgentTools } from "./tools";
 import { transcriptWriter } from "./transcript";
 import type { AgentStopReason } from "./types";
@@ -112,11 +119,23 @@ async function pickAndHold(
   built: AskSpec & { what: "week" },
   seed: number,
 ): Promise<{ text: string; outcome: PlanOutcome }> {
-  const [rows, terms] = await Promise.all([
+  const [rows, terms, lately] = await Promise.all([
     readAllRecipeRows(run.ctx),
     listTerms(run.ctx).then((list) => list.terms),
+    readRecentDishes(run.ctx, {
+      start: run.now.toISOString().slice(0, 10),
+      days: PLAN_DAYS_MAX,
+    }),
   ]);
+  /* 72a: what was had lately, picked only when too few others fit. */
+  const marked = markRecent(
+    rows,
+    lately.recent,
+    new Map(rows.map((row) => [row.slug, row.name])),
+  ).filter((row) => row.recent !== undefined);
   const book = readBook(rows, terms);
+  /* R15: the foods on hand, and which recipes use them. */
+  const shelf = built.useUp ? await readShelf(run.ctx) : undefined;
   const result = suggest(book, {
     what: "week",
     count: built.count,
@@ -124,6 +143,8 @@ async function pickAndHold(
     weeknight: false,
     wishes: [],
     seed,
+    recent: new Map(marked.map((row) => [row.slug, row.recent!.weight])),
+    ...(shelf ? { useUp: shelf.users } : {}),
   });
   run.job.log.info(
     "picker",
@@ -183,12 +204,26 @@ async function pickAndHold(
     proposed: false,
   };
   const kinds = result.kinds.map(pickerKindLine);
+  const dinners = new Set(
+    book.filter((entry) => entry.dinner).map((entry) => entry.recipe.slug),
+  );
   /* Each its own paragraph after the answer. */
   const asked = [
     ...(items.length > 0 && items.length < built.count
       ? [pickerShortfall(items.length, built.count)]
       : []),
     ...(kinds.length > 0 ? [`**You asked for:** ${kinds.join("; ")}.`] : []),
+    ...(shelf && items.length > 0
+      ? shelfLines(
+          shelf,
+          items.map((item) => item.slug),
+        )
+      : []),
+    ...lately.warnings,
+    ...recentNotes(
+      marked.filter((row) => dinners.has(row.slug)),
+      items.map((item) => item.slug),
+    ),
   ]
     .map((line) => `\n\n${line}`)
     .join("");

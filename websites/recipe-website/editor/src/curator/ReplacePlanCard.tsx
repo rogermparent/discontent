@@ -20,7 +20,12 @@ import type {
 import type { LinkKnown } from "./links";
 import { PlanNameSave } from "./PlanNameSave";
 import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
-import type { CardReview, Held } from "./ResultCards";
+import {
+  PlanToList,
+  type CardReview,
+  type CuratorShopping,
+  type Held,
+} from "./ResultCards";
 import { postReview } from "./ReviewPanel";
 import { CardHeading, HeadsUpCallout } from "./RunParts";
 
@@ -166,6 +171,7 @@ export function ReplacePlanResult({
   live,
   headsUps,
   known,
+  shopping,
 }: {
   id: string;
   outcome: OutcomeWithReplace;
@@ -176,6 +182,7 @@ export function ReplacePlanResult({
   live: boolean;
   headsUps: string[];
   known: LinkKnown;
+  shopping?: CuratorShopping;
 }) {
   const replaced = outcome.replaces;
   const stateId = useId();
@@ -496,6 +503,16 @@ export function ReplacePlanResult({
             </span>
           )}
         </p>
+        <PlanToList
+          plan={
+            now === "saved" && savedSlug
+              ? { slug: savedSlug, name: savedName }
+              : now === "replaced"
+                ? { slug: replaced.slug, name: replaced.name }
+                : undefined
+          }
+          {...(shopping ? { shopping } : {})}
+        />
         {error && (
           <p
             id={`${stateId}-error`}

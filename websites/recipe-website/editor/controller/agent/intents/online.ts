@@ -434,6 +434,15 @@ export function refusedBy(job: object, site: string): number | undefined {
 export const ONLINE_MORE_SEARCHES = 2;
 
 /**
+ * R39: when the pick names one page read the same dish as another, the run is
+ * one short with every page already weighed. It then looks for another dish in
+ * its place: at most this many reads, and this many searches, past the caps
+ * above, for all the near twins it left out.
+ */
+export const ONLINE_REPLACE_READS = 4;
+export const ONLINE_REPLACE_SEARCHES = 2;
+
+/**
  * 53e review (De3-2): the least time between two open-web searches of one
  * run, so a constraint's searches do not hit SearXNG (and the engines it
  * asks) back to back. `RECIPE_SEARCH_GAP_MS` sets it (tests: 0).
@@ -2482,6 +2491,8 @@ export interface OnlineOutcome {
     tagsFromPage?: string[];
     /** 65b: what the page-read tags rest on, in words (`TagReading.notes`). */
     tagNotes?: string[];
+    /** R39: the near twin it was found in place of, and what that repeats. */
+    inPlaceOf?: { name: string; like: string };
   }[];
   /**
    * 62j: the ask's quotas over the set ("at least two standard and two
@@ -2499,6 +2510,10 @@ export interface OnlineOutcome {
     url: string;
     name: string;
     like: { url: string; name: string; site: string };
+    /** R39: the pick named it a near twin, and another dish was looked for. */
+    looked?: true;
+    /** R39: the recipe proposed in its place, when one was found. */
+    by?: { url: string; name: string; site: string };
   }[];
   /** 53e (De2): what each recipe must meet, as the ask was read. */
   constraints?: string[];
@@ -3880,6 +3895,8 @@ export async function runOnline(run: IntentRun): Promise<{
     );
     return true;
   };
+  /** R39: the pages asked for, so a replacement is never a second read. */
+  const attempted = new Set<string>();
   /**
    * Read one candidate; whether it is a recipe you don't have (`good`). A
    * read for a video's dish is not counted against the cap (De3).
@@ -3892,6 +3909,7 @@ export async function runOnline(run: IntentRun): Promise<{
      * queued — a list's other links to it, a row found by a later search —
      * is not fetched again, and costs no read. */
     if (skipRefused(candidate.site)) return false;
+    attempted.add(candidate.url);
     if (counted) readCount += 1;
     const inspected = await run.tool("page_inspect", {
       url: candidate.url,
@@ -4138,8 +4156,8 @@ export async function runOnline(run: IntentRun): Promise<{
    * dough recipe". */
   const pageWordsQuery =
     follow && pageWords ? `${subject} ${pageWords} recipe` : "";
-  const searchForMore = async () => {
-    for (const next of [
+  const nextSearches = () =>
+    [
       queries.dishFirst
         ? { query: queries.dishFirst, page: 1 }
         : { query, page: 2 },
@@ -4150,7 +4168,9 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 65a review: a search with no later page (Claude's with no SearXNG,
        * the Pi) is never asked one — an empty answer would spend one of
        * the `ONLINE_MORE_SEARCHES`, the search gap and the junk count. */
-    ].filter((next) => searchPages || next.page === 1)) {
+    ].filter((next) => searchPages || next.page === 1);
+  const searchForMore = async () => {
+    for (const next of nextSearches()) {
       if (enough() || readCount >= ONLINE_INSPECT_MAX) return;
       /* No later page of searches that found nothing (53f's search down). */
       if (moreSearches >= ONLINE_MORE_SEARCHES || searchesFound === 0) return;
@@ -4400,6 +4420,51 @@ export async function runOnline(run: IntentRun): Promise<{
     }
   }
 
+  /**
+   * R39: other pages of the subject, for near twins the pick named: those
+   * found and never read (the read cap came first), then more searches — each
+   * through the checks every page meets, until `wanted` fit what code can
+   * read of the ask. What they are worth, the judge says after.
+   */
+  const lookAgain = async (wanted: number): Promise<OnlineCandidate[]> => {
+    const from = good.length;
+    let reads = 0;
+    let searched = 0;
+    const done = () =>
+      reads >= ONLINE_REPLACE_READS ||
+      good.slice(from).filter((page) => fitsChecks(page, checks.values()))
+        .length >= wanted;
+    const readAll = async (pages: readonly OnlineCandidate[]) => {
+      for (const page of pages) {
+        if (done()) return;
+        if (page.video && !wantsVideo) continue;
+        if (attempted.has(page.url)) continue;
+        if (setAsideAlike(page, titleDish(page.title), { byTitle: true })) {
+          attempted.add(page.url);
+          continue;
+        }
+        reads += 1;
+        await readPage(page, { counted: false });
+      }
+    };
+    const unread = queue.filter((page) => !setAsideUrls().has(page.url));
+    await readAll(unread);
+    for (const next of nextSearches()) {
+      if (done() || searched >= ONLINE_REPLACE_SEARCHES) break;
+      if (searchesFound === 0) break;
+      if (asked.has(searchKey(next.query, next.page))) continue;
+      searched += 1;
+      run.say(
+        `Searching for another dish in its place (“${next.query}”${next.page > 1 ? `, page ${next.page}` : ""}).`,
+      );
+      await readAll(await pagesFor(next.query, next.page));
+    }
+    return good.slice(from);
+  };
+  /** The pages set aside as a kept page's dish, by address. */
+  const setAsideUrls = () =>
+    new Set(asides.map((aside) => aside.candidate.url));
+
   /* 6. The model picks N. */
   let order: {
     candidate: OnlineCandidate;
@@ -4410,6 +4475,9 @@ export async function runOnline(run: IntentRun): Promise<{
   }[] = good.map((candidate) => ({ candidate }));
   /* 62j: the quota each page fits, as the judge said (by page URL). */
   const pickGroups = new Map<string, number>();
+  /* R39: the near twins the judge named, and the pages found in their place. */
+  const nearTwins: OnlineCandidate[] = [];
+  const replacements = new Set<string>();
   /* 62j review: the pages the judge was shown to sort, by URL. */
   const judgedGroups = new Set<string>();
   /** The quota a page fits (62j review): a page the judge sorted is in
@@ -4439,6 +4507,25 @@ export async function runOnline(run: IntentRun): Promise<{
   const weighing = must.length > 0 && good.length > 0;
   /* How many the judge numbers: every page when it sorts them by quota. */
   const pickCount = grouping ? good.length : choosing ? count : good.length;
+  /** The pages as the judge reads them, numbered from 1. */
+  const pageLines = (
+    pages: readonly OnlineCandidate[],
+    showIngredients: boolean,
+  ) =>
+    pages.map(
+      (candidate, index) =>
+        `${index + 1}. ${candidate.name} — ${candidate.site}${candidate.video ? " (a video)" : ""}${candidate.facts ? ` (${candidate.facts})` : ""}${candidate.description ? `\n   ${candidate.description}` : ""}${showIngredients && candidate.ingredients ? `\n   Ingredients: ${candidate.ingredients}` : ""}`,
+    );
+  /** What each page must meet, as the judge reads it. */
+  const mustLines = () => [
+    "",
+    "What each recipe must meet:",
+    ...must.map(
+      (constraint, index) =>
+        /* 63b (F2): a time read from a word says its limit. */
+        `${constraintLetter(index)}. ${judgeWords(constraint)}`,
+    ),
+  ];
   if (choosing || weighing) {
     /* Ingredients only where they weigh: e and j's pick is as before. */
     const showIngredients = weighing || variety || grouping;
@@ -4455,17 +4542,7 @@ export async function runOnline(run: IntentRun): Promise<{
             ),
           ]
         : []),
-      ...(weighing
-        ? [
-            "",
-            "What each recipe must meet:",
-            ...must.map(
-              (constraint, index) =>
-                /* 63b (F2): a time read from a word says its limit. */
-                `${constraintLetter(index)}. ${judgeWords(constraint)}`,
-            ),
-          ]
-        : []),
+      ...(weighing ? mustLines() : []),
       ...(variety
         ? [
             "",
@@ -4473,10 +4550,7 @@ export async function runOnline(run: IntentRun): Promise<{
           ]
         : []),
       "",
-      ...good.map(
-        (candidate, index) =>
-          `${index + 1}. ${candidate.name} — ${candidate.site}${candidate.video ? " (a video)" : ""}${candidate.facts ? ` (${candidate.facts})` : ""}${candidate.description ? `\n   ${candidate.description}` : ""}${showIngredients && candidate.ingredients ? `\n   Ingredients: ${candidate.ingredients}` : ""}`,
-      ),
+      ...pageLines(good, showIngredients),
     ].join("\n");
     /* 63c (F5): a check numbers every page, so it can't leave a twin out
      * by not picking it: it says which page is the same dish as an
@@ -4555,6 +4629,7 @@ export async function runOnline(run: IntentRun): Promise<{
         twin,
         page: candidate,
       });
+      nearTwins.push(candidate);
       run.say(
         `Leaving out “${candidate.name}” on ${candidate.site}: the same dish as “${twin.name}” from ${twin.site}.`,
       );
@@ -4638,8 +4713,13 @@ export async function runOnline(run: IntentRun): Promise<{
           check(candidate) === "unsure" &&
           labelVerdict(index, candidate)?.meets !== true,
       );
-    const judgedFit = (candidate: OnlineCandidate, meets?: number[]) =>
-      good.length <= count &&
+    const judgedFit = (
+      candidate: OnlineCandidate,
+      meets?: number[],
+      /* R39: a page found in a near twin's place was chosen from none. */
+      unchosen = good.length <= count,
+    ) =>
+      unchosen &&
       weighing &&
       !!meets &&
       must.every((_, index) => meets.includes(index)) &&
@@ -4687,6 +4767,90 @@ export async function runOnline(run: IntentRun): Promise<{
         }))
         .sort((a, b) => b.named - a.named || a.index - b.index)
         .map(({ entry }) => entry);
+    }
+    /* R39: each near twin the judge named leaves the run one short, with
+     * every page read already weighed: look for another dish in its place,
+     * and have the judge check what is found beside the pages kept, so the
+     * replacement is no twin either. */
+    const wanted = Math.min(twins.size, count - order.length);
+    if (wanted > 0) {
+      const kept = order.map((entry) => entry.candidate);
+      run.say(
+        `That leaves ${order.length} of ${count}: looking for ${wanted === 1 ? "another dish in its place" : `${wanted} other dishes in their place`}.`,
+      );
+      const found = await lookAgain(wanted);
+      if (found.length === 0) {
+        run.say("I found no other dish to put in its place.");
+      } else {
+        const both = [...kept, ...found];
+        const checkedAgain = await run.json(
+          "check what was found in a near twin's place",
+          {
+            system: [
+              ONLINE_PICK_MEETS_SYSTEM,
+              ...(variety ? [ONLINE_PICK_VARIETY_LINE] : []),
+              ONLINE_PICK_SAME_LINE,
+            ].join("\n"),
+            user: [
+              `Ask: ${askText}`,
+              `Pick: ${both.length}`,
+              ...mustLines(),
+              "",
+              ...pageLines(both, true),
+            ].join("\n"),
+            schema: withSameField(
+              ONLINE_PICK_MEETS_SCHEMA as unknown as Record<string, unknown>,
+            ),
+            schemaName: "intent_online_pick",
+          },
+        );
+        const again = checkSame(checkedAgain, both.length);
+        const judged = new Map(
+          checkPicks(checkedAgain, both.length, both.length, must, 0).map(
+            (pick) => [pick.n, pick],
+          ),
+        );
+        const entries = found.flatMap((candidate, index) => {
+          const n = kept.length + index + 1;
+          const same = again.get(n);
+          const twin = same === undefined ? undefined : both[same - 1];
+          if (
+            twin &&
+            twinAllowed(
+              candidate.name ?? candidate.title,
+              twin.name ?? twin.title,
+              subject,
+            )
+          ) {
+            asides.push({
+              candidate,
+              name: candidate.name ?? candidate.title,
+              twin,
+              page: candidate,
+            });
+            run.say(
+              `Leaving out “${candidate.name}” on ${candidate.site}: the same dish as “${twin.name}” from ${twin.site}.`,
+            );
+            return [];
+          }
+          const pick = judged.get(n);
+          const meets = pick?.meets
+            ? meetsOf(candidate, pick.meets)
+            : undefined;
+          return [
+            {
+              candidate,
+              ...(meets ? { meets } : {}),
+              ...(judgedFit(candidate, meets, true)
+                ? { fits: true as const }
+                : {}),
+            },
+          ];
+        });
+        entries.sort((a, b) => (b.meets?.length ?? 0) - (a.meets?.length ?? 0));
+        for (const { candidate } of entries) replacements.add(candidate.url);
+        order = [...order, ...entries];
+      }
     }
   }
   /* 63c (F5): with two or more asked for, the picks cover each alternative
@@ -5130,17 +5294,29 @@ export async function runOnline(run: IntentRun): Promise<{
    * that is above — a twin the pick left, or whose dry run failed with no
    * stand-in, lists none. */
   const proposedUrls = new Set(outcome.proposed.map((item) => item.url));
+  /* R39: which near twin each replacement held stands for. */
+  const inPlace = outcome.proposed.filter((item) => replacements.has(item.url));
+  const gone = nearTwins.filter((twin) => !proposedUrls.has(twin.url));
   const alike = asides.flatMap((aside) => {
     if (proposedUrls.has(aside.candidate.url)) return [];
     const like = proposedUrls.has(aside.twin.url)
       ? aside.twin
       : standIns.get(aside.twin.url);
     if (!like) return [];
+    const near = gone.findIndex((twin) => twin.url === aside.candidate.url);
+    const by = near < 0 ? undefined : inPlace[near];
+    if (by) {
+      by.inPlaceOf = { name: aside.name, like: like.name ?? like.title };
+    }
     return [
       {
         url: aside.candidate.url,
         name: aside.name,
         like: { url: like.url, name: like.name ?? like.title, site: like.site },
+        ...(near < 0 ? {} : { looked: true as const }),
+        ...(by
+          ? { by: { url: by.url, name: by.name, site: hostOf(by.url) ?? "" } }
+          : {}),
       },
     ];
   });
@@ -5577,7 +5753,7 @@ export function onlineAnswer(
     lines.push("", "**The same dish as one above** (left out):");
     for (const item of alike.slice(0, 5)) {
       lines.push(
-        `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}, like “${item.like.name}” from ${item.like.site}`,
+        `- ${webLink(item.name, item.url, hostOf(item.url) ?? "")}, like “${item.like.name}” from ${item.like.site}${item.by ? `. In its place: “${item.by.name}”` : ""}`,
       );
     }
   }
@@ -5650,7 +5826,7 @@ export function onlineAnswer(
          * the count when every page left out missed it (review). */
         ...(short && (unfit.length === 0 || !allUnfit)
           ? [
-              `I found ${proposed.length} of the ${count} you asked for that you don't already have${alike.length > 0 ? `, each a different dish: ${alike.length} more ${alike.length === 1 ? "page was" : "pages were"} the same dish as one of these` : ""}.`,
+              `I found ${proposed.length} of the ${count} you asked for that you don't already have${alike.length > 0 ? `, each a different dish: ${alike.length} more ${alike.length === 1 ? "page was" : "pages were"} the same dish as one of these` : ""}.${alike.some((item) => item.looked && !item.by) ? " I looked for another dish in place of what I left out, and found none that fits." : ""}`,
             ]
           : []),
         ...(short && wishShort ? [wishShort] : []),

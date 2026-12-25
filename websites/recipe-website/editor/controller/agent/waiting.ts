@@ -252,6 +252,10 @@ function kindOf(call: CuratorReviewCall): WaitingKind {
     return call.held.alternativeTo ? "replace" : "plan";
   }
   if (call.tool === "group_set_items") return "replace";
+  /* A whole list's Before/After, and its other choice. */
+  if (call.tool === "shopping_replace" || call.tool === "shopping_list_new") {
+    return "replace";
+  }
   /* A tagging's recipes, untags and post-check are read in its run. */
   if (call.tool === "term_assign") return "tag";
   /* 65i2: a ready update's Before/After per part is read in its run. */

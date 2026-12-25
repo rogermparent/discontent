@@ -389,6 +389,8 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
         "shopping_add",
         "shopping_check",
         "shopping_remove",
+        "shopping_replace",
+        "shopping_list_new",
         "inventory_add",
       ),
       optional: true,

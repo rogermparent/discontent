@@ -1,0 +1,2 @@
+Ask the curator for dinners that use up what you have, and see which dish uses what.
+/curator

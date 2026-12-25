@@ -66,6 +66,7 @@ import type { OnlineOutcome } from "./online";
 import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 import type { Wish } from "../wishes";
 import type { MyDays } from "../myDaysCheck";
+import type { HeldBefore, ThingsBefore } from "./before";
 import type { PlanFollowUp } from "./planChain";
 import type { ReadyOptions } from "../../curation/readyToCook";
 
@@ -119,6 +120,11 @@ export interface IntentRunOptions {
    * follow-up's changes, keeping every meal they don't touch.
    */
   planFollowUp?: PlanFollowUp;
+  /**
+   * "Put them on my list" as a follow-up: the plan or the recipes the
+   * conversation gave last.
+   */
+  before?: ThingsBefore;
   /**
    * 58e2: Settings › My days, when saved — what a days plan starts from
    * where its ask doesn't say. Absent: the planner's own defaults.
@@ -263,6 +269,10 @@ export class IntentRun {
   get planFollowUp(): PlanFollowUp | undefined {
     return this.part === undefined ? this.options.planFollowUp : undefined;
   }
+  /** What a follow-up's "them" is (never a part's: `runCompound` says). */
+  get before(): ThingsBefore | undefined {
+    return this.part === undefined ? this.options.before : undefined;
+  }
   /** 58e2: Settings › My days, when saved. */
   get myDays(): MyDays | undefined {
     return this.options.myDays;
@@ -288,6 +298,8 @@ export class IntentRun {
   turns = 0;
   toolCalls = 0;
   readonly problems: IntentProblem[] = [];
+  /** The writes held so far, for a part that points back at another's. */
+  readonly heldWrites: HeldBefore[] = [];
   readonly signal: AbortSignal;
 
   private readonly options: IntentRunOptions;
@@ -438,7 +450,8 @@ export class IntentRun {
     /**
      * 56c: what the intent's code stamps on a held write (never a model's
      * call): `alternativeTo`, the earlier held call it is the other choice
-     * to (the review saves one of the two at most); `expectItems`, a held
+     * to (the review saves one of the two at most); `afterPlan`, the held
+     * plan a shopping add waits for; `expectItems`, a held
      * `group_set_items`' plan as it stood (review 1: the review refuses it
      * once the plan has changed); `name`, the plan's name for its phrase;
      * (58e2) `supersedes`, the earlier run's held plan this is a newer
@@ -450,6 +463,7 @@ export class IntentRun {
     stamp: Pick<
       AgentHeld,
       | "alternativeTo"
+      | "afterPlan"
       | "expectItems"
       | "expectRecipe"
       | "name"
@@ -529,6 +543,7 @@ export class IntentRun {
     }
     const {
       alternativeTo,
+      afterPlan,
       expectItems,
       expectRecipe,
       name: heldName,
@@ -540,6 +555,7 @@ export class IntentRun {
     if (
       outcome.held &&
       (alternativeTo ||
+        afterPlan ||
         expectItems ||
         expectRecipe ||
         heldName ||
@@ -553,6 +569,7 @@ export class IntentRun {
         held: {
           ...outcome.held,
           ...(alternativeTo ? { alternativeTo } : {}),
+          ...(afterPlan ? { afterPlan } : {}),
           ...(expectItems ? { expectItems } : {}),
           ...(expectRecipe ? { expectRecipe } : {}),
           ...(heldName ? { name: heldName } : {}),
@@ -564,6 +581,14 @@ export class IntentRun {
       };
     }
     this.result(call, outcome);
+    if (outcome.held) {
+      this.heldWrites.push({
+        id: call.id,
+        tool: name,
+        input,
+        held: outcome.held,
+      });
+    }
     const error = outcome.isError ? outcome.content : errorOf(outcome.raw);
     return {
       call: call.id,

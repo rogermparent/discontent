@@ -109,7 +109,7 @@ const FIRST_VISIT = 30_000;
 const RUN = 30_000;
 
 const askBox = (page: Page) =>
-  page.getByLabel("What should the curator do?", { exact: true });
+  page.getByLabel("What are you after?", { exact: true });
 const status = (page: Page) => page.getByTestId("curator-status");
 
 test("a local run the GPU had no room for goes on with Claude (62i)", async ({
@@ -127,7 +127,11 @@ test("a local run the GPU had no room for goes on with Claude (62i)", async ({
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
   await page.goto("/curator", { timeout: FIRST_VISIT });
 
-  /* The local model answers by default; Claude is offered beside it. */
+  /* The local model answers by default; Claude is offered beside it, both
+   * behind the line that says who answers. */
+  const who = page.getByTestId("curator-who");
+  await expectHydrated(who);
+  await who.click();
   const models = page.getByTestId("curator-models");
   await expect(
     models.getByRole("radio", { name: /qwen3:8b on this machine/ }),
@@ -138,12 +142,14 @@ test("a local run the GPU had no room for goes on with Claude (62i)", async ({
 
   await expectHydrated(askBox(page));
   await askBox(page).fill(ASK);
-  const anything = page
-    .getByTestId("curator-intents")
-    .getByRole("button", { name: "Anything", exact: true });
-  await anything.click();
-  await expect(anything).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const which = page.getByTestId("curator-which");
+  await expect(which.or(page.getByTestId("curator-run"))).toBeVisible({
+    timeout: FIRST_VISIT,
+  });
+  if (await which.isVisible()) {
+    await which.getByRole("button", { name: "Something else" }).click();
+  }
   await expect(page).toHaveURL(/\/curator\?run=[0-9A-Z]{26}$/, {
     timeout: FIRST_VISIT,
   });

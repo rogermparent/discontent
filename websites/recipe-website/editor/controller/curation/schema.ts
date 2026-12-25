@@ -1431,6 +1431,37 @@ export const ShoppingListCreateSchema = z
     path: ["scale"],
   });
 
+/**
+ * What a list is made of from scratch: recipes, meal plans and typed lines,
+ * each as `ShoppingAddSchema` takes one (the list is named beside them).
+ */
+const ShoppingSourcesSchema = z
+  .array(
+    ShoppingAddSchema.refine((source) => source.list === undefined, {
+      message: "`list` is named once, beside `sources`",
+      path: ["list"],
+    }),
+  )
+  .min(1)
+  .max(20);
+
+/**
+ * "Replace my shopping list with the pernil's ingredients": everything on
+ * the list goes and `sources` come on, one commit. `expect` is the item ids
+ * the list held when it was compared: a list changed since is refused.
+ */
+export const ShoppingReplaceSchema = z.strictObject({
+  list: ShoppingListRefSchema.optional(),
+  sources: ShoppingSourcesSchema,
+  expect: z.array(z.string().trim().min(1).max(64)).max(5000).optional(),
+});
+
+/** The other choice: the same `sources` as a new list, the old one kept. */
+export const ShoppingListFromSchema = z.strictObject({
+  name: ShoppingListNameSchema,
+  sources: ShoppingSourcesSchema,
+});
+
 /** 50d (Dd4): rename a saved list, delete it (archive) or bring it back. */
 export const ShoppingListEditSchema = z
   .strictObject({

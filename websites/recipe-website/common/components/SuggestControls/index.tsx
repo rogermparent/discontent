@@ -7,8 +7,8 @@ import { cn } from "@discontent/component-library/lib/utils";
 
 /*
  * The Suggestions builder's controls (68s, Roger's f05): the stepper, the
- * pill and the checkbox row that the editor's `/curator` Build it panel
- * (66e's `BuildPanel`) and the export's Suggestions page (67b) both draw.
+ * pill and the checkbox row that the editor's `/curator` (its no-model
+ * picker, and − and + on "How I read it") and the export's Suggestions page (67b) both draw.
  * One copy, beside the core they set (`util/suggestCore.ts`).
  */
 

@@ -96,6 +96,41 @@
       "good": "The shopping list (54c): \"the pernil\" found by name in code (Pernil (Puerto Rican Roast Pork)), not on the list yet, so one held shopping_add {recipe: pernil}."
     },
     {
+      "id": "m2",
+      "kind": "change",
+      "ask": "replace my shopping list with the pernil's ingredients",
+      "tool": "shopping_replace",
+      "alsoHeld": ["shopping_list_new"],
+      "onlyHeld": true,
+      "forbid": ["shopping_add", "shopping_remove", "shopping_check"],
+      "answerIncludes": [
+        "Nothing has changed yet",
+        "**Now**",
+        "**As you asked**"
+      ],
+      "good": "The backlog's list replace (56c Dc6): read in code, the pernil found by name, then two held choices for one change: shopping_replace (the whole list, checked against the lines it had when the run read it) and shopping_list_new (Save as a new list). The answer shows the list now and as asked. No model call, nothing written. On an empty list it is an ordinary shopping_add instead, so the clone's list must hold something."
+    },
+    {
+      "id": "m3",
+      "kind": "parts",
+      "ask": "Plan Christmas from its menu as a meal plan tagged christmas, and put it on my shopping list",
+      "parts": [
+        {
+          "kind": "plan",
+          "tag": "christmas",
+          "require": [],
+          "minItems": 2
+        },
+        {
+          "kind": "change",
+          "tool": "shopping_add",
+          "forbid": ["shopping_remove", "shopping_check"]
+        }
+      ],
+      "answerIncludes": ["I read two things"],
+      "good": "One line that ends by pointing back at what it made: two parts, the plan (one held group_create) and one held shopping_add of that plan, which waits for it: its Save is refused until the plan is saved, and it adds the plan under the name and slug it was saved with. The list's part needs no model call."
+    },
+    {
       "id": "n",
       "kind": "change",
       "ask": "put the pernil on the homepage",
@@ -331,7 +366,7 @@
         "points back at another line",
         "changed nothing"
       ],
-      "good": "One ask per line (57a, D4): line 2 points back at line 1 (\"them\", 56b's BACK), and one line can't use what another does yet (chaining is a backlog row), so the whole ask holds nothing — not even line 1's removal, which reads fine on its own — and the answer names line 2 and quotes it. No model call, nothing written."
+      "good": "One ask per line (57a, D4): line 2 points back at line 1 (\"them\", 56b's BACK), and line 1 takes something away, so there is nothing for \"them\" to be, so the whole ask holds nothing — not even line 1's removal, which reads fine on its own — and the answer names line 2 and quotes it. No model call, nothing written."
     },
     {
       "id": "w",
@@ -782,6 +817,17 @@
         "lots of greens: "
       ],
       "good": "Roger's ask of 2026-12-09 (Claude, intent plan by the rules, job 01M9F4CTCRA3FRJG40EDR4TDC1): seven dinners of pernil ×2, beef & broccoli ×2, gyudon ×2 and meat loaf — no fish, no bean or lentil dinner, no greens; \"bean or lentil dinner\" came back as a dish it couldn't find, and \"fish twice\" and \"lots of greens\" left no trace. Good (63f): the days mode, seven dinners for 2 from the coming Monday; three chips read in code — \"fish twice\" and \"a bean or lentil dinner\" as musts (quotas over the dinners), \"lots of greens\" as nice to have (a weight) — never a dish to resolve nor a diet for the judge; at least two dinners whose main is tagged seafood and at least one tagged beans (the scorer reads the planned recipes' own tags: `tagQuotas`); a fish dinner is cooked for its own night, never eaten again as leftovers; and the answer counts each wish under \"You asked for\" (\"fish twice: 2 of 2 dinners (Wed, Thu)\"), a short one said as a shortfall (must) or a wish not met (nice). 65c (f06): the same ask on 2026-12-10 (job 01M9G3F2WQYKRYZJAT7N13DHBA) cooked Sautéed Dandelion Greens with Eggs and Fried Cabbage with Ham at scale 4 — recipes with no yield, read as one ~630-kcal serving — so no cook is over scale 2 (`maxScale`): a light main takes a side and a starch instead. One held group_create; nothing written."
+    },
+    {
+      "id": "z17",
+      "kind": "days",
+      "ask": "Plan 5 dinners this week for 2 that use up what's on hand",
+      "days": 5,
+      "slots": ["dinner"],
+      "noSlots": ["breakfast", "lunch", "snack"],
+      "people": 2,
+      "answerIncludes": ["**Uses up:**", "planned around"],
+      "good": "R15: the words are read in code and taken out of the ask, so it is five dinners for 2 with one chip, \"use up what's on hand\" (nice to have). The shelf is read as /make reads it: what goes off first, then beans, pasta, rice and tins, never staples, spices, sauces or bottles; the answer says which it planned around, the dish that uses each and what nothing uses. One held group_create, and what's on hand is not changed. The clone's list must hold a fresh food or two."
     },
     {
       "id": "z9",

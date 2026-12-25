@@ -10,6 +10,10 @@ import {
   type PlanNutrient,
 } from "recipe-website-common/util/planAmounts";
 import { kindReportLine } from "recipe-website-common/util/planKinds";
+import {
+  unusedWords,
+  type PlanUseUp,
+} from "recipe-website-common/util/planUseUp";
 
 /** Each nutrient's row header in the totals. */
 const NUTRIENT_LABELS: Readonly<Record<PlanNutrient, string>> = {
@@ -361,6 +365,7 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
           </ul>
         </section>
       )}
+      {days.useUp && <UsesUp useUp={days.useUp} headingId={`${prefix}-use`} />}
       {days.shortfalls.length > 0 && (
         <section
           aria-labelledby={`${prefix}-short`}
@@ -410,6 +415,35 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
         </section>
       )}
     </div>
+  );
+}
+
+/** R15: the foods it was asked to use up, each with the dishes that do. */
+function UsesUp({ useUp, headingId }: { useUp: PlanUseUp; headingId: string }) {
+  const unused = unusedWords(useUp);
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-1"
+      data-testid="curator-plan-uses-up"
+    >
+      <h4 id={headingId} className="text-sm font-semibold">
+        Uses up
+      </h4>
+      {useUp.used.length > 0 && (
+        <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+          {useUp.used.map((each) => (
+            <li key={each.food}>
+              <span className="font-semibold">{each.food}:</span>{" "}
+              {each.dishes
+                .map((dish) => `${dish.name} (${dish.where})`)
+                .join(", ")}
+            </li>
+          ))}
+        </ul>
+      )}
+      {unused && <p className="text-sm text-muted-foreground">{unused}</p>}
+    </section>
   );
 }
 

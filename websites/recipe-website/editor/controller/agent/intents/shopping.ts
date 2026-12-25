@@ -23,8 +23,16 @@
  *      said;
  *    - **show** — the list's text.
  *    `shopping_clear` and `shopping_settings_set` stay held back (E1).
+ *
+ * Two asks are read before any of that, in code: "put them on my list"
+ * (`listRef.ts`) adds what came just before (`before.ts`) — a plan, still
+ * held or saved, or recipes — and "replace my shopping list with …"
+ * (`listReplace.ts`) shows the list before and after.
  */
 import type { ShoppingItem } from "recipe-website-common/util/shoppingTypes";
+import type { ThingsBefore } from "./before";
+import { runListReplace, type ListReplaced } from "./listReplace";
+import { listRefAsk, replaceListAsk, type ListRefAsk } from "./listRef";
 import type { IntentRun } from "./runner";
 import {
   boughtChanges,
@@ -48,7 +56,11 @@ import {
 } from "./lists";
 import { cleanText } from "./text";
 
-export type ShoppingOutcome = ChangesOutcome & { kind: "shopping" };
+export type ShoppingOutcome = ChangesOutcome & {
+  kind: "shopping";
+  /** "Replace my shopping list with …": the list before and after. */
+  replacesList?: ListReplaced;
+};
 
 export const SHOPPING_ACTIONS = ["add", "check", "remove", "show"] as const;
 export type ShoppingAction = (typeof SHOPPING_ACTIONS)[number];
@@ -196,14 +208,14 @@ export function askedScale(ask: string): string | undefined {
   return undefined;
 }
 
-interface ListRow {
+export interface ListRow {
   id: string;
   name: string;
   plan?: string;
   main?: boolean;
 }
 
-function listRows(raw: unknown): ListRow[] {
+export function listRows(raw: unknown): ListRow[] {
   const lists = rawObject(raw).lists;
   if (!Array.isArray(lists)) return [];
   return lists.flatMap((each) => {
@@ -219,6 +231,27 @@ function listRows(raw: unknown): ListRow[] {
         ]
       : [];
   });
+}
+
+/** The saved list called `named` ("the Thanksgiving list"), if one is. */
+export function listNamed(
+  named: string,
+  lists: readonly ListRow[],
+): ListRow | undefined {
+  const wanted = named
+    .replace(/\b(?:shopping|grocery)\b/gi, "")
+    .replace(/\blist\b/gi, "")
+    .replace(/^(?:the|my|our)\s+/i, "")
+    .trim()
+    .toLowerCase();
+  return lists.find(
+    (row) => !row.main && row.name.trim().toLowerCase() === wanted,
+  );
+}
+
+/** What an ask for a list there isn't answers. */
+export function noListNote(named: string, lists: readonly ListRow[]): string {
+  return `There's no shopping list called “${named}”, so I changed nothing. Lists: ${lists.map((row) => row.name).join(", ") || "the main list"}.`;
 }
 
 const DAY = 86_400_000;
@@ -332,8 +365,15 @@ function listSources(
 
 export async function runShopping(
   run: IntentRun,
+  /** What came before: an earlier part's, else the conversation's. */
+  { before = run.before }: { before?: ThingsBefore } = {},
 ): Promise<{ text: string; outcome: ShoppingOutcome }> {
   const outcome: ShoppingOutcome = { kind: "shopping", changes: [], notes: [] };
+
+  const ref = listRefAsk(run.prompt);
+  if (ref) return addBefore(run, ref, before, outcome);
+  const replace = replaceListAsk(run.prompt);
+  if (replace) return runListReplace(run, replace, before, outcome);
 
   /* 1. Read the ask. */
   run.say("Reading what to change on the list.");
@@ -383,19 +423,9 @@ export async function runShopping(
     inAsk(named, run.prompt) &&
     !/^(?:the |my |our )?(?:main |shopping |grocery )*list$/i.test(named)
   ) {
-    const wanted = named
-      .replace(/\b(?:shopping|grocery)\b/gi, "")
-      .replace(/\blist\b/gi, "")
-      .replace(/^(?:the|my|our)\s+/i, "")
-      .trim()
-      .toLowerCase();
-    const found = lists.find(
-      (row) => !row.main && row.name.trim().toLowerCase() === wanted,
-    );
+    const found = listNamed(named, lists);
     if (!found) {
-      outcome.notes.push(
-        `There's no shopping list called “${named}”, so I changed nothing. Lists: ${lists.map((row) => row.name).join(", ") || "the main list"}.`,
-      );
+      outcome.notes.push(noListNote(named, lists));
       return { text: changesAnswer(outcome, run.hold), outcome };
     }
     list = found.id;
@@ -603,6 +633,58 @@ export async function runShopping(
       plain.push(each.name);
     }
   }
+  await addThings(run, outcome, {
+    things,
+    items,
+    lists,
+    ...(list ? { list } : {}),
+    ...(scale ? { scale } : {}),
+  });
+  if (plain.length > 0) {
+    run.say(`Adding ${namesWords(plain)} to the list.`);
+    const added = await run.tool("shopping_add", { items: plain, ...onList });
+    outcome.changes.push(
+      changeOf(added, {
+        tool: "shopping_add",
+        words: `Add ${namesWords(plain)} to the shopping list${where}`,
+        items: plain,
+        href: "/shopping",
+        hrefWords: "Open the shopping list",
+      }),
+    );
+  }
+  if (wanted.length === 0 && !weekly) {
+    outcome.notes.push("I couldn't tell what to put on the list: name it.");
+  }
+  return { text: changesAnswer(outcome, run.hold), outcome };
+}
+
+/**
+ * Each recipe or plan on the list, one held `shopping_add` each — but for one
+ * already there, which is said (adding it again is two lots of cooking). A
+ * plan's own list (50d) takes its plan when the ask names none.
+ */
+async function addThings(
+  run: IntentRun,
+  outcome: ShoppingOutcome,
+  {
+    things,
+    items,
+    lists,
+    list,
+    scale,
+  }: {
+    things: readonly { thing: ResolvedThing; said: string; scale?: string }[];
+    items: readonly ShoppingItem[];
+    lists: readonly ListRow[];
+    list?: string;
+    scale?: string;
+  },
+): Promise<void> {
+  const onList = list ? { list } : {};
+  const where = list
+    ? ` “${lists.find((row) => row.id === list)?.name ?? list}”`
+    : "";
   for (const { thing, said, scale: own } of things) {
     const already = items.some((item) =>
       thing.type === "group"
@@ -643,23 +725,86 @@ export async function runShopping(
       }),
     );
   }
-  if (plain.length > 0) {
-    run.say(`Adding ${namesWords(plain)} to the list.`);
-    const added = await run.tool("shopping_add", { items: plain, ...onList });
+}
+
+/** At most this many recipes are "them": past it, which ones is asked. */
+export const THEM_MAX = 8;
+
+/**
+ * "Put them on my list": what the ask before gave, on the list. A plan still
+ * held is added once it is saved (`afterPlan`: the review holds the two in
+ * order), so its lines come from the plan as saved. Nothing is guessed: with
+ * nothing before it, or too much, it says so and holds nothing.
+ */
+async function addBefore(
+  run: IntentRun,
+  ref: ListRefAsk,
+  before: ThingsBefore | undefined,
+  outcome: ShoppingOutcome,
+): Promise<{ text: string; outcome: ShoppingOutcome }> {
+  const answer = (note?: string) => {
+    if (note) outcome.notes.push(note);
+    return { text: changesAnswer(outcome, run.hold), outcome };
+  };
+  if (!before) {
+    return answer(
+      `I couldn't tell what “${ref.them}” is: nothing just before this was a plan or a recipe. Name it (“put the pernil on the shopping list”).`,
+    );
+  }
+  if (before.undecided) {
+    return answer(
+      `The new list for ${before.undecided} is still waiting: choose Replace or Save as a new plan first, then ask again.`,
+    );
+  }
+  run.say("Reading the shopping list.");
+  const got = await run.tool("shopping_get", {});
+  const lists = listRows(got.raw);
+  const named = ref.list ? listNamed(ref.list, lists) : undefined;
+  if (ref.list && !named) return answer(noListNote(ref.list, lists));
+  const list = named?.id;
+  const { pending } = before;
+  if (pending) {
+    run.say(`Adding ${pending.name} to the list, once it is saved.`);
+    const added = await run.tool(
+      "shopping_add",
+      { group: pending.slug, ...(list ? { list } : {}) },
+      { afterPlan: { call: pending.call }, name: pending.name },
+    );
     outcome.changes.push(
       changeOf(added, {
         tool: "shopping_add",
-        words: `Add ${namesWords(plain)} to the shopping list${where}`,
-        items: plain,
+        words: `Add the plan ${pending.name} to the shopping list${named ? ` “${named.name}”` : ""}, once the plan is saved`,
+        items: [pending.name],
         href: "/shopping",
         hrefWords: "Open the shopping list",
       }),
     );
+    return answer();
   }
-  if (wanted.length === 0 && !weekly) {
-    outcome.notes.push("I couldn't tell what to put on the list: name it.");
+  const things: ResolvedThing[] = before.plan
+    ? [{ type: "group", ...before.plan, how: "name" }]
+    : (before.recipes ?? []).map((recipe) => ({
+        type: "recipe",
+        ...recipe,
+        how: "name",
+      }));
+  if (before.notYours?.length) {
+    outcome.notes.push(
+      `${namesWords(before.notYours)} ${before.notYours.length === 1 ? "isn't one of your recipes" : "aren't your recipes"} yet: import ${before.notYours.length === 1 ? "it" : "them"} first, then ask again.`,
+    );
   }
-  return { text: changesAnswer(outcome, run.hold), outcome };
+  if (things.length > THEM_MAX) {
+    return answer(
+      `“${ref.them}” is ${things.length} recipes, so I added none: name the ones to shop for.`,
+    );
+  }
+  await addThings(run, outcome, {
+    things: things.map((thing) => ({ thing, said: thing.name })),
+    items: await readListItems(run, list),
+    lists,
+    ...(list ? { list } : {}),
+  });
+  return answer();
 }
 
 /** Whether the ask says "the <name>" ("add the pernil"). */
