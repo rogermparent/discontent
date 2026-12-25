@@ -51,6 +51,7 @@ import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
+import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
 import {
   cookPicks,
   hasChoices,
@@ -608,6 +609,19 @@ function FocusOverlay({
     (index) => ingredients[index] && ingredients[index].type !== "heading",
   );
 
+  const aloud = useReadAloud(
+    layout === "step" && step
+      ? {
+          number: current + 1,
+          of: steps.length,
+          name: step.name,
+          text: fillStep(step.text),
+          lines: stepLines.map((index) => pathLines[index].ingredient),
+        }
+      : undefined,
+    `${about} ${current}`,
+  );
+
   return (
     <div
       role="dialog"
@@ -707,6 +721,7 @@ function FocusOverlay({
                   <AlarmClockPlus aria-hidden="true" className="size-5" />
                 </Button>
               )}
+              {layout === "step" && <ReadAloudToggle aloud={aloud} />}
               {small?.supported && (
                 <Button
                   type="button"
@@ -951,43 +966,59 @@ function FocusOverlay({
         {layout === "step" && step && (
           <nav
             aria-label="Steps"
-            className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 border-t border-border bg-card px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
+            className="sticky bottom-0 -mx-4 mt-auto border-t border-border bg-card px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
           >
-            <Button
-              type="button"
-              variant="outline"
-              className="h-14 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={!canGoBack || undefined}
-              onClick={back}
-            >
-              <ArrowLeft aria-hidden="true" />
-              Back
-            </Button>
-            <Button
-              type="button"
-              className="h-14 min-w-0 justify-between gap-3 px-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={!canFinish || undefined}
-              onClick={finish}
-              data-testid="cook-done"
-            >
-              <span className="flex min-w-0 flex-col items-start text-left leading-tight">
-                {/* Full strength: at 85% the small line missed 4.5:1 on
-                    the primary fill (axe, 42c2). */}
-                <span className="text-xs">
-                  {next
-                    ? `Done · step ${current + 2}`
-                    : done.has(current)
-                      ? "Last step done"
-                      : "Done · last step"}
-                </span>
-                {next && (
-                  <span className="max-w-full truncate text-[0.95rem] font-semibold">
-                    {stepPreview(next)}
+            {aloud.on ? (
+              <BigTaps
+                text={fillStep(step.text)}
+                number={current + 1}
+                timerKey={step.timerKey}
+                doneLabel={
+                  next ? "Done, next" : canFinish ? "Done" : "Last step done"
+                }
+                aloud={aloud}
+                onBack={canGoBack ? back : undefined}
+                onDone={canFinish ? finish : undefined}
+              />
+            ) : (
+              <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-14 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-disabled={!canGoBack || undefined}
+                  onClick={back}
+                >
+                  <ArrowLeft aria-hidden="true" />
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  className="h-14 min-w-0 justify-between gap-3 px-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-disabled={!canFinish || undefined}
+                  onClick={finish}
+                  data-testid="cook-done"
+                >
+                  <span className="flex min-w-0 flex-col items-start text-left leading-tight">
+                    {/* Full strength: at 85% the small line missed 4.5:1 on
+                        the primary fill (axe, 42c2). */}
+                    <span className="text-xs">
+                      {next
+                        ? `Done · step ${current + 2}`
+                        : done.has(current)
+                          ? "Last step done"
+                          : "Done · last step"}
+                    </span>
+                    {next && (
+                      <span className="max-w-full truncate text-[0.95rem] font-semibold">
+                        {stepPreview(next)}
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-              <ArrowRight aria-hidden="true" className="size-5" />
-            </Button>
+                  <ArrowRight aria-hidden="true" className="size-5" />
+                </Button>
+              </div>
+            )}
           </nav>
         )}
       </div>

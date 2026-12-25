@@ -214,6 +214,14 @@ export const cookingNow = defineState<CookingDish[]>({
       : undefined,
 });
 
+/** The cook view reads each step aloud: this screen's, for as long as it is
+ * today's cooking. */
+export const readAloud = defineState<boolean>({
+  name: "read-aloud",
+  forMs: HALF_DAY_MS,
+  read: (value) => (value === true ? true : undefined),
+});
+
 /** What this screen shares of its cooking with the others
  * (`util/kitchenLink.ts`). */
 export interface CookingScreen {

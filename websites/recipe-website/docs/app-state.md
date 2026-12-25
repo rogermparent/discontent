@@ -49,6 +49,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `plan-started`   | plan        | 31 days    | yes      | new: what of a plan's make-ahead work is started, on the plan and Home  |
 | `dinner-clock`   | plan~meal   | 31 days    | yes      | new: "Eat at": the time, each dish's own, and the steps started         |
 | `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again                   |
+| `read-aloud`     | –           | 12 hours   | no       | new: the cook view reads each step aloud (`docs/cook-aloud.md`)         |
 | `swaps-today`    | recipe      | 12 hours   | yes      | new: what is used instead of a line today (`docs/ingredient-swaps.md`)  |
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                        |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`)         |
