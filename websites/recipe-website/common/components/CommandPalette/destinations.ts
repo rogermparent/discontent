@@ -17,6 +17,7 @@ import {
   Wrench,
   UserRound,
   FilePlus,
+  Columns2,
   CookingPot,
   ShoppingCart,
   Bot,
@@ -116,6 +117,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     icon: CookingPot,
     group: "Browse",
     keywords: ["make", "inventory", "on hand", "pantry"],
+  },
+  /* Found by name: the way in for most is a button beside the recipes. */
+  {
+    name: "Compare recipes",
+    href: "/compare",
+    icon: Columns2,
+    group: "Browse",
+    typedOnly: true,
+    keywords: ["side by side", "versus", "vs", "difference"],
   },
   /* The editor's shared shopping list (35d): signed-in only, like its page. */
   {

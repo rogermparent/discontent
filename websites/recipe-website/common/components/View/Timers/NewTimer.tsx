@@ -137,7 +137,7 @@ function Fields({
             aria-pressed={minutes === preset}
             onClick={() => setTyped(String(preset))}
             className={cn(
-              "min-h-11 rounded-md border font-mono text-base font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "min-h-11 rounded-md border font-mono text-base font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
               minutes === preset
                 ? "border-primary bg-accent text-accent-foreground"
                 : "border-border bg-card hover:border-primary",
@@ -167,7 +167,7 @@ function Fields({
               setTyped(event.target.value.replace(/\D/g, "").slice(0, 4))
             }
             onFocus={(event) => event.target.select()}
-            className="min-w-0 rounded-md bg-transparent text-right font-mono text-5xl font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="min-w-0 rounded-md bg-transparent text-right font-mono text-5xl font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             style={{ width: `${Math.max(2, typed.length) + 0.3}ch` }}
           />
           <span className="text-lg text-muted-foreground">min</span>
