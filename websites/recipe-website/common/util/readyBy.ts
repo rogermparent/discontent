@@ -12,7 +12,7 @@
  * - **Lengthen one by its own idea.** A start in the middle of the night can
  *   be moved by a longer wait only as far as the step itself allows it: its
  *   range's high end, "or overnight", "at least", or how long it keeps
- *   (`longest`). It is an offer, and off until it is taken.
+ *   (`otherWaits`). It is an offer, and off until it is taken.
  *
  * Pure, and safe in the browser: no clock is read; `now` is passed in. The
  * steps are read on the server (`readyByRead.ts`).
@@ -74,17 +74,22 @@ export const readyKey = (step: number) => stepKey(DISH, step);
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
-/** The most "overnight" is taken to mean. */
-const NIGHT_WAIT = 12 * HOUR;
+/** What "overnight" is taken to mean: never less than the first. */
+const OVERNIGHT = { from: 8 * HOUR, to: 12 * HOUR } as const;
 
 /**
- * The longest a wait may be, in minutes, by the step's own words; `min` when
- * they allow no more. "At least" with no upper end is only as good as
+ * How else a wait may be done, in minutes, by the step's own words: from the
+ * first number to the second, longer than `min` each. "1 hour, or overnight"
+ * is one or the other, so four hours is neither; "at least 4 hours" is
+ * anything from four. "At least" with no upper end is only as good as
  * overnight, and only for what keeps in the cold, dries or soaks: a dough
  * left out or meat in a marinade can go too long.
  */
-export function longest(prep: PrepStep, min: number): number {
-  if (prep.kind === "thaw" || prep.kind === "ahead") return min;
+export function otherWaits(
+  prep: PrepStep,
+  min: number,
+): Array<{ from: number; to: number }> {
+  if (prep.kind === "thaw" || prep.kind === "ahead") return [];
   const open =
     prep.atLeast &&
     !prep.meat &&
@@ -92,12 +97,15 @@ export function longest(prep: PrepStep, min: number): number {
       prep.kind === "freeze" ||
       prep.kind === "set" ||
       prep.kind === "soak");
-  return Math.max(
-    min,
+  const upTo = Math.max(
     prep.max ?? 0,
-    prep.overnight || open ? NIGHT_WAIT : 0,
+    open ? OVERNIGHT.to : 0,
     (prep.keeps ?? 0) * DAY,
   );
+  return [
+    { from: min, to: upTo },
+    ...(prep.overnight ? [OVERNIGHT] : []),
+  ].filter(({ from, to }) => to > Math.max(from, min));
 }
 
 /** Minutes added to a wait, by `step/part`. */
@@ -204,6 +212,18 @@ function nights(placed: readonly PlacedStep[], ready: number): Night[] {
 }
 
 const HALF_HOUR = 30;
+
+/** What may be added to a wait, least first: a day more at most. */
+function added(prep: PrepStep, min: number): number[] {
+  const out = new Set<number>();
+  for (const { from, to } of otherWaits(prep, min)) {
+    for (let all = Math.max(from, min); all <= to; all += HALF_HOUR) {
+      if (all > min && all - min <= DAY) out.add(all - min);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
 /** As late as its first step may be and still be started. */
 const GRACE = 3 * MINUTE;
 
@@ -223,18 +243,18 @@ export function longerWaits(
   let fewest = nights(place(best), ready).length;
   const open = new Map(
     recipe.steps.flatMap((step) =>
-      step.parts.flatMap((part, index): [string, number][] => {
-        const more = part.prep ? longest(part.prep, part.min) - part.min : 0;
-        return more > 0 && started[readyKey(step.step)] === undefined
-          ? [[partKey(step.step, index), Math.min(more, DAY)]]
-          : [];
-      }),
+      started[readyKey(step.step)] !== undefined
+        ? []
+        : step.parts.flatMap(({ prep, min }, index): [string, number[]][] => {
+            const more = prep ? added(prep, min) : [];
+            return more.length > 0 ? [[partKey(step.step, index), more]] : [];
+          }),
     ),
   );
   while (fewest > 0 && open.size > 0) {
     let found: { key: string; more: number; count: number } | undefined;
-    for (const [key, most] of open) {
-      for (let more = HALF_HOUR; more <= most; more += HALF_HOUR) {
+    for (const [key, each] of open) {
+      for (const more of each) {
         const placed = place({ ...best, [key]: more });
         if (placed[0].start < now - GRACE) break;
         const count = nights(placed, ready).length;

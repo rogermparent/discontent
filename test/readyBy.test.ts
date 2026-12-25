@@ -7,9 +7,9 @@ import {
 } from "recipe-website-common/util/dinnerClock";
 import {
   addedTo,
-  longest,
   nextAt,
   onDay,
+  otherWaits,
   readyBlocks,
   readyKey,
   readyList,
@@ -184,17 +184,22 @@ describe("how long a wait may be", () => {
     min: 240,
     ...rest,
   });
+  const to = (rest: Partial<PrepStep>) =>
+    otherWaits(prep(rest), 240).map(({ from, to: end }) => [from, end]);
   it("is only ever what the step says", () => {
-    expect(longest(prep({}), 240)).toBe(240);
-    expect(longest(prep({ max: 1440 }), 240)).toBe(1440);
-    expect(longest(prep({ overnight: true }), 240)).toBe(720);
-    expect(longest(prep({ keeps: 3 }), 240)).toBe(3 * 1440);
-    expect(longest(prep({ atLeast: true }), 240)).toBe(720);
+    expect(to({})).toEqual([]);
+    expect(to({ max: 1440 })).toEqual([[240, 1440]]);
+    expect(to({ keeps: 3 })).toEqual([[240, 3 * 1440]]);
+    expect(to({ atLeast: true })).toEqual([[240, 720]]);
+  });
+  it('is one or the other for "4 hours, or overnight"', () => {
+    /* Six hours is neither of them. */
+    expect(to({ overnight: true })).toEqual([[480, 720]]);
   });
   it("isn't open-ended for a dough left out or meat in a marinade", () => {
-    expect(longest(prep({ kind: "rest", atLeast: true }), 240)).toBe(240);
-    expect(longest(prep({ kind: "marinate", atLeast: true }), 240)).toBe(240);
-    expect(longest(prep({ atLeast: true, meat: true }), 240)).toBe(240);
+    expect(to({ kind: "rest", atLeast: true })).toEqual([]);
+    expect(to({ kind: "marinate", atLeast: true })).toEqual([]);
+    expect(to({ atLeast: true, meat: true })).toEqual([]);
   });
 });
 
@@ -208,7 +213,7 @@ describe("a start in the night", () => {
     expect(plain.longer).toEqual({});
     /* The rolls still have to be shaped at 5:20, whatever the dough does. */
     expect(plain.offer?.night?.step).toBe(3);
-    expect(stamp(plain.offer!.start)).toMatch(/^Sat 22:/);
+    expect(stamp(plain.offer!.start)).toBe("Sat 21:12");
 
     const nine = readyList(recipe, { ready: sun(8) }, sat(12));
     expect(nine.night?.step).toBe(1);
@@ -219,7 +224,8 @@ describe("a start in the night", () => {
     expect(longer.night).toBeUndefined();
     expect(longer.offer).toBeUndefined();
     const added = addedTo(longer.longer, 2, 0);
-    expect(added).toBeGreaterThan(0);
+    /* A whole night: never a short one. */
+    expect(60 + added).toBeGreaterThanOrEqual(480);
     expect(60 + added).toBeLessThanOrEqual(720);
     /* Everything after the longer wait is where it was. */
     expect(lines(longer.placed).slice(2)).toEqual(lines(nine.placed).slice(2));

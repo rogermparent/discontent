@@ -32,8 +32,9 @@ is itself late (11 PM to 3 AM), staying up for it isn't news.
 
 What it then offers, and never does by itself:
 
-1. **A longer wait, only as the step itself allows it** (`longest`): a range's
-   high end; "or overnight", 12 hours at most; how long it keeps. "At least" with
+1. **A longer wait, only as the step itself allows it** (`otherWaits`): up
+   to a range's high end, or as long as it keeps; "or overnight", 8 to 12 hours,
+   since "1 hour, or overnight" doesn't allow four. "At least" with
    no upper end counts as overnight for a chill, a freeze, a soak or icing that
    sets, never for a dough left out or meat in a marinade. The least that keeps
    everyone in bed is used. When there is no longer time for it, it is given up
