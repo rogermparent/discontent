@@ -37,8 +37,8 @@ export interface PlanCooked {
   /** The rows ticked in the log, by plan: this one and its sub-plans. */
   ticks: Record<string, LoggedTick[]>;
   tick: (tick: LoggedTick, date: string) => Promise<PlanWriteResult>;
-  /** Without a row: every tick of the plan ("Start over"). */
-  untick: (row?: string) => Promise<PlanWriteResult>;
+  /** Without a tick: every one of the plan ("Start over"). */
+  untick: (tick?: LoggedTick) => Promise<PlanWriteResult>;
 }
 
 /**
