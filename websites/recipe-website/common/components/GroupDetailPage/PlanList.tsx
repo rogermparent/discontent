@@ -56,7 +56,7 @@ import {
   type PlanDraft,
   type PlanRowView,
 } from "../../util/planPage";
-import { useSearch } from "../SearchForm/SearchContext";
+import { useAllGroups, useAllRecipes } from "../SearchForm/searchCorpus";
 import type { PlanEditor } from "./types";
 import { PlanMerge } from "./PlanMerge";
 
@@ -499,7 +499,8 @@ interface Candidate {
 }
 
 function useCandidates(slug: string): Candidate[] {
-  const { allRecipes, allGroups } = useSearch();
+  const { allRecipes } = useAllRecipes();
+  const allGroups = useAllGroups();
   return useMemo(
     () => [
       ...allRecipes.map((recipe): Candidate => ({

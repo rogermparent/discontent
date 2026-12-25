@@ -13,8 +13,9 @@ curator.
   "All 3 times" lists every entry with Edit, and Edit has Remove.
 - **In the cook view:** the same button once the last step is done, and always
   at the end of "All steps".
-- **Offline:** a kept copy of a page shows the log as it was; the button is
-  off with a reason, as every other write there is. Nothing is queued.
+- **Away from the editor:** a kept copy of a page shows the log as it was. "Made
+  it" is kept on the device and logged once the editor answers
+  ([away-changes.md](away-changes.md)); changing an entry needs the editor.
 
 ## Where it is kept
 
@@ -42,6 +43,8 @@ curator.
 - `editor/controller/actions/cooked.ts`: the page's server actions.
 - `editor/src/cooked/MadeIt.tsx`: the button, form and list, handed to
   `RecipeView` as `cookedLog` and `afterCooking`. The export passes neither.
+- `editor/controller/curation/cookedOnce.ts`: a dish logged under the device's own
+  id, once however often it is sent.
 - `common/util/cookedEntry.ts`: the entry's type and words.
 
 ## Not done
@@ -49,7 +52,6 @@ curator.
 - The planner skipping what was just eaten.
 - A page of everything cooked, and marking a dish made from a meal plan.
 - The CLI, the HTTP API and the MCP tools: no seat reads or writes the log.
-- Logging while offline.
 
 ## Roger to confirm
 

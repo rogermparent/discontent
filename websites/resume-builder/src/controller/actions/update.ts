@@ -9,6 +9,7 @@ import type { Resume, ResumeEntryKey } from "../types";
 import { resumeContentConfig } from "../resumeContentConfig";
 import { SlugConflictError } from "@discontent/cms/content/errors";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { keepOrProposeSlug } from "@discontent/cms/util/proposeSlug";
 import z from "zod";
 
 export default async function updateResume(
@@ -28,12 +29,8 @@ export default async function updateResume(
 
   const { date, slug, ...rest } = validatedFields.data;
 
-  const finalSlug =
-    slug ||
-    resumeContentConfig.createDefaultSlug!({
-      ...rest,
-      date: date || currentDate,
-    });
+  /* A blank slug keeps the resume's address; only a different one renames. */
+  const finalSlug = keepOrProposeSlug(slug, currentSlug);
   const finalDate = date || currentDate;
   const currentIndexKey: ResumeEntryKey = [currentDate, currentSlug];
 

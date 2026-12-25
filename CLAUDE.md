@@ -122,6 +122,11 @@ The same operations exist as a CLI fallback, `pnpm --silent recipes <command>
 `pnpm --silent recipes --help` lists every command, global and environment
 variable.
 
+`pnpm --silent recipes health` answers "is anything broken?": missing photos,
+plan rows and homepage picks that point at nothing, dead links between
+recipes, tags with no record. It reads the data files, changes nothing and has
+no MCP tool (`controller/curation/health.ts`).
+
 ## Slugs
 
 **Slugs are stored identities; the generator only proposes** (dependency
@@ -741,6 +746,14 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   a gone editor from a slow one in about two seconds. The public site is only
   read: no cookies, no scripts of it. A new page field is published only when
   named in `library.ts`.
+- `websites/recipe-website/docs/taken-plans.md` — "Take it with me" on a meal
+  plan (its recipes, a photo of each and its shopping list kept on the device,
+  and what "ready" is said of), and Settings › On this device: what the app
+  keeps, how big and how old.
+- `websites/recipe-website/docs/away-changes.md` — changes made away from home:
+  adding to a list or a plan, Made it and a shared link wait on the device and are
+  sent once the editor answers; how each is made once however often it is sent,
+  how a clash is settled, and what a new kind of change needs.
 - `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
   and Done shopping asks whether what was bought goes on the shelf (what's on
   hand): what is offered, both lists it goes on, and how it waits offline in the
@@ -756,6 +769,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/light-first-visit.md` — search and ⌘K load when
+  they are first used: `useSearch()` needs a `SearchProvider` of its own (the
+  root layout has none), what to use instead on other pages, and what keeps ⌘K
+  working offline.
 - `websites/recipe-website/docs/public-site-offline.md` — the public site on a
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
@@ -773,9 +790,16 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
+- `websites/recipe-website/docs/step-video-times.md` — where each step is in a
+  recipe's video (`recipes video-times <slug>`): guessed from chapters and
+  captions with no model, stored nowhere yet, and what is left.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
+- `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
+  (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
+  and putting a version or a part of it back as a new save, never over a newer
+  change.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
@@ -791,10 +815,16 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/done-temperatures.md` — the USDA's inside
+  temperatures on the step that cooks the meat: the table and its source, which
+  step, when nothing is said, and what the recipe page still needs.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
+  recipe's page and shrinks back on Back: when it runs, why it isn't the
+  browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
