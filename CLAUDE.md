@@ -781,6 +781,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/whats-new.md` — what the app tells after an
+  update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.
@@ -839,6 +841,10 @@ label for `ship-failed` (add `ship` again to retry the same commit).
 gate itself is a change to `.ship-runner.json`, which takes effect only once
 it is on main. A workflow renamed in `.github/workflows` must be renamed in
 `groupChecks` too: a group waits for every workflow named there.
+
+A PR's title is what the app tells its owner after the update, so write it for
+the person using the app. `websites/recipe-website/whats-new/README.md` says how
+to say it better, or say nothing.
 
 ## Worktrees
 

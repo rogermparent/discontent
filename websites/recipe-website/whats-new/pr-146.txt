@@ -1,0 +1,3 @@
+Mistype a word in search and it finds the closest one.
+/search
+public

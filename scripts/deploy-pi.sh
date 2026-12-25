@@ -121,8 +121,13 @@ build_image() {
   base_tag=${base_tag:0:12}
   docker tag recipe-editor-base:building "recipe-editor-base:$base_tag"
   docker image rm recipe-editor-base:building >/dev/null
+  # What changed lately, told after the update (docs/whats-new.md). Without
+  # it the image tells only the lines in whats-new/.
+  local whats_new
+  whats_new=$(node websites/recipe-website/common/whatsNew/readNews.mjs) || whats_new=
   docker buildx build --builder default --platform linux/arm64 \
     -f deploy/editor.Dockerfile --target app \
+    --build-arg "RECIPE_EDITOR_WHATS_NEW=$whats_new" \
     --output "type=tar,dest=$WORK/app.tar" . \
     || die "app build failed (a transient next/font/google fetch error is worth one retry)"
   note "built in $((SECONDS - start)) s: recipe-editor-base:$base_tag" \
