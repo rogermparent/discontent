@@ -65,6 +65,7 @@ const PAGES = {
     "/settings/notifications",
     "/settings/theme",
     "/settings/tools",
+    "/settings/whats-new",
   ],
 };
 

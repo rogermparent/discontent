@@ -1,0 +1,2 @@
+A finished kitchen timer rings until you stop it.
+public

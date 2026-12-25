@@ -3,6 +3,7 @@
  * What is still kept elsewhere, and should come here: `docs/app-state.md`.
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
+import type { PartyPlan } from "../util/partyAmounts";
 import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
@@ -269,6 +270,45 @@ export const drinkRound = defineState<DrinkRoundState>({
   },
 });
 
+const isCount = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 0;
+
+/** The party being shopped for (`/drinks/party`): a month outlasts any. */
+export const drinkParty = defineState<PartyPlan>({
+  name: "drink-party",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { people, sober, hours, toast, items, rules, off } = (value ??
+      {}) as Partial<PartyPlan>;
+    return isCount(people) &&
+      isCount(sober) &&
+      isCount(hours) &&
+      typeof toast === "boolean" &&
+      Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.id === "string" &&
+          (item.count === undefined || isCount(item.count)),
+      ) &&
+      isRecord(rules) &&
+      Object.values(rules).every(
+        (each) => typeof each === "number" && each >= 0,
+      ) &&
+      Array.isArray(off)
+      ? ({
+          people,
+          sober,
+          hours,
+          toast,
+          items,
+          rules,
+          off: words(off),
+        } as PartyPlan)
+      : undefined;
+  },
+});
+
 /** Where guests open the public site, when this device was told otherwise
  * than Settings › Export › Site address (a mirror has no such setting). The
  * drinks menu's code and "Send this recipe" both go by it. */
@@ -356,6 +396,24 @@ export const shoppingLeft = defineState<ShoppingLeft>({
       left! >= 0 &&
       typeof at === "number"
       ? { list, left: left!, at }
+      : undefined;
+  },
+});
+
+/** Which of the app's changes this device was told (`whatsNew/whatsNew.ts`). */
+export interface NewsSeen {
+  /** The changes' ids, newest first. */
+  seen: string[];
+  /** When the list was last read (ms); null: before this device kept count. */
+  at: number | null;
+}
+
+export const newsSeen = defineState<NewsSeen>({
+  name: "news-seen",
+  read(value) {
+    const { seen, at } = (value ?? {}) as Partial<NewsSeen>;
+    return Array.isArray(seen) && (at === null || typeof at === "number")
+      ? { seen: words(seen), at }
       : undefined;
   },
 });

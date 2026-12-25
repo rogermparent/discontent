@@ -52,7 +52,9 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                       |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`)        |
 | `shop-screen-on` | –           | for good   | no       | new: Shop keeps the screen on, unless turned off on this device        |
+| `news-seen`      | –           | for good   | no       | new: which of the app's changes were told here (`docs/whats-new.md`)   |
 | `drink-round`    | –           | 12 hours   | yes      | new: the round being chosen or poured, and its ticks                   |
+| `drink-party`    | –           | 31 days    | yes      | new: the party being shopped for, and any amounts changed              |
 | `public-address` | –           | for good   | no       | new: the public site's address, where Settings has none                |
 | `phone-bar`      | –           | for good   | no       | new: the pages in the phone's bottom bar (`docs/bottom-bar.md`)        |
 | `shopping-left`  | –           | 7 days     | yes      | new: how many things are left to buy, on that bar                      |
