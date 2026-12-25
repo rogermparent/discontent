@@ -12,7 +12,7 @@
 // asked only if stale skips fresh indexes (L3), and a rebuild that fails
 // part-way writes no version.
 
-import { mkdtemp, rm, symlink, writeFile } from "fs-extra";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "fs-extra";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,9 @@ import {
   readIndexVersion,
   writeIndexVersion,
 } from "@discontent/cms/git/indexStamp";
+import { contentGit } from "@discontent/cms/git/client";
+import { readContentIndex } from "@discontent/cms/content/readContentIndex";
+import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
@@ -290,6 +293,62 @@ describe("reindex as a job (39-D2)", () => {
     );
     expect(view.lines.some((line) => line.step === "job.sealed")).toBe(true);
     expect(view.meta.resources).toEqual([repoResource(dir)]);
+  });
+
+  it("reads only what a foreign commit changed, and everything when it must", async () => {
+    const dir = await scratchRepo();
+    const ctx = { contentDirectory: dir };
+    await createRecipe(ctx, { name: "Naan" });
+    await createRecipe(ctx, { name: "Pita" });
+    await reindex(ctx);
+    const run = () =>
+      runSpec({
+        kind: "reindex",
+        contentDirectory: dir,
+        trigger: "instance",
+        onlyChanged: true,
+      });
+    const stepsOf = async () => {
+      const { jobs } = await listJobSummaries({ kind: "reindex" });
+      const { lines } = await getJobView(jobs[0].id);
+      return lines
+        .filter(
+          (line) =>
+            line.step.startsWith("reindex.") &&
+            (line.phase === "end" || line.step === "reindex.full"),
+        )
+        .map((line) => line.step);
+    };
+
+    const file = join(dir, "recipes/data/naan/recipe.json");
+    const edited = JSON.parse(await readFile(file, "utf8"));
+    await writeFile(file, JSON.stringify({ ...edited, name: "Garlic naan" }));
+    const git = contentGit({ baseDir: dir });
+    await git.add(".");
+    await git.commit("From elsewhere");
+
+    expect(await run()).toMatchObject({
+      rebuilt: recipeContentTypes.map((config) => config.contentType),
+      changed: { recipes: 1 },
+    });
+    expect(await stepsOf()).toEqual(["reindex.changed"]);
+    const names = async () =>
+      (
+        await readContentIndex({
+          config: recipeContentConfig,
+          contentDirectory: dir,
+        })
+      ).entries.map(({ value }) => value.name);
+    expect((await names()).sort()).toEqual(["Garlic naan", "Pita"]);
+
+    /* Lists other code built: what changed since is not the question. */
+    await writeIndexVersion(dir, "another");
+    expect(await run()).not.toHaveProperty("changed");
+    expect(await stepsOf()).toEqual([
+      "reindex.changed",
+      "reindex.full",
+      ...recipeContentTypes.map((config) => `reindex.${config.contentType}`),
+    ]);
   });
 
   it("keys the line by repository: a symlink and its target share one", async () => {

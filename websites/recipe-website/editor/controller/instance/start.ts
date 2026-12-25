@@ -229,6 +229,7 @@ export async function reindexWhenForeign(
     contentDirectory,
     trigger: "instance",
     reason,
+    onlyChanged: true,
   });
   if (result.skipped) return false;
   await refreshEditor();

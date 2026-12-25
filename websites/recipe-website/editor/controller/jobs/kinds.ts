@@ -216,6 +216,8 @@ export type JobSpec =
        * instance's own rebuilds always, a deploy's `POST /api/reindex?ifStale=1`.
        */
       ifStale?: boolean;
+      /** Read only the records that changed, where that will do. */
+      onlyChanged?: boolean;
     })
   /**
    * One sync with one mirror, on the workstation (39b; epic 28 D3): the
@@ -688,7 +690,10 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
             return { rebuilt: [], skipped: "fresh" as const };
           }
         }
-        return reindex(corpus, spec.contentType, { job });
+        return reindex(corpus, spec.contentType, {
+          job,
+          onlyChanged: spec.onlyChanged,
+        });
       },
       /* M2: a person's rebuild answers `busy` rather than wait out a sync. */
       {

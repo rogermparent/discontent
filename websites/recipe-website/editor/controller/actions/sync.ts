@@ -167,7 +167,7 @@ export async function rebuildIndexesAction(): Promise<void> {
   const session = await auth();
   if (!session?.user?.email) return;
   try {
-    await rebuildAllIndexes();
+    await rebuildAllIndexes({ onlyChanged: true });
   } catch (error) {
     /*
      * A form action with no message slot: a write holding the lock past the
@@ -303,7 +303,7 @@ async function doPull(
       }
       return { conflict: false, error: normalizeError(e) };
     }
-    await rebuildAllIndexes();
+    await rebuildAllIndexes({ onlyChanged: true });
     return { conflict: false };
   });
 }
@@ -553,7 +553,7 @@ export async function commitMerge(
       await git.commit(MERGE_COMMIT_MESSAGE, {
         "--author": `${email} <${email}>`,
       });
-      await rebuildAllIndexes();
+      await rebuildAllIndexes({ onlyChanged: true });
       return null;
     });
   } catch (e) {
@@ -582,7 +582,7 @@ export async function abortMerge(
   try {
     await locked(contentDirectory, "abort merge", async () => {
       await getGit(contentDirectory).raw(["merge", "--abort"]);
-      await rebuildAllIndexes();
+      await rebuildAllIndexes({ onlyChanged: true });
     });
   } catch (e) {
     return normalizeError(e);
@@ -619,6 +619,8 @@ export async function commitWorkingChanges(
         undefined,
         contentDirectory,
       );
+      /* Every record: these edits were made around the engine, and the commit
+       * moved the stamp past them. */
       await rebuildAllIndexes();
     });
   } catch (e) {

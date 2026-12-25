@@ -1018,7 +1018,8 @@ function authorOption(ctx: CurationContext): Record<string, string> {
 }
 
 /**
- * Rebuild every index, then tell the caller's process its caches are wrong.
+ * Bring every index up to date, then tell the caller's process its caches are
+ * wrong.
  *
  * Both halves, in this order, and neither is optional: the data files on disk
  * moved without the engine's knowledge, so the LMDB indexes are stale until
@@ -1030,7 +1031,10 @@ async function rebuildAfterRewind(
   ctx: CurationContext,
   job?: JobRun,
 ): Promise<string[]> {
-  const { rebuilt } = await reindex(ctx, undefined, job ? { job } : {});
+  const { rebuilt } = await reindex(ctx, undefined, {
+    onlyChanged: true,
+    ...(job ? { job } : {}),
+  });
   ctx.onBulkChange?.();
   return rebuilt;
 }
