@@ -538,6 +538,8 @@ describe("the registry", () => {
         "form-url",
         /* 38e: photos, from the form and from the CLI / API / MCP. */
         "form-photo",
+        /* The "Save recipe" bookmark: a page as the person had it open. */
+        "form-clip",
         /* 50b: "Tidy with the model". */
         "shopping-tidy",
         "import-photo",

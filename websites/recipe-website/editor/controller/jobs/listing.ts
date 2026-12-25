@@ -28,6 +28,8 @@ export const JOB_KIND_NAMES = [
   "form-url",
   "form-text",
   "form-photo",
+  /* The "Save recipe" bookmark: a page as the person had it open. */
+  "form-clip",
   "form-batch",
   /* 39b (epic 39 D2): the repository's own long operations. */
   "reindex",

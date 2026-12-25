@@ -21,7 +21,12 @@ import type { RecipeActionState } from "./common";
 import { capShared } from "@/pwa/shareTarget";
 
 /** The form kinds whose result fills this page (37c). */
-const FORM_KINDS = new Set(["form-url", "form-text", "form-photo"]);
+const FORM_KINDS = new Set([
+  "form-url",
+  "form-text",
+  "form-photo",
+  "form-clip",
+]);
 
 /**
  * One search param as a string: a repeated one (`?import=a&import=b`) is an
