@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { siteAddress } from "../../config/siteAddress";
 import type { Recipe } from "../../controller/types";
 import { getTransformedRecipeImageProps } from "../RecipeImage";
 import { RecipeJsonLD } from "./JsonLD";
@@ -31,6 +32,7 @@ export async function RecipeView({
   | "tagActions"
   | "cookedLog"
   | "afterCooking"
+  | "publicSite"
 >) {
   if (!recipe) {
     throw new Error("Recipe data not found!");
@@ -50,6 +52,7 @@ export async function RecipeView({
     : undefined;
   return (
     <RecipeViewBody
+      publicSite={{ address: siteAddress() }}
       {...rest}
       recipe={recipe}
       slug={slug}

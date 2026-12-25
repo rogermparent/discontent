@@ -246,7 +246,8 @@ export const drinkRound = defineState<DrinkRoundState>({
 });
 
 /** Where guests open the public site, when this device was told otherwise
- * than Settings › Export › Site address (a mirror has no such setting). */
+ * than Settings › Export › Site address (a mirror has no such setting). The
+ * drinks menu's code and "Send this recipe" both go by it. */
 export const publicAddress = defineState<string>({
   name: "public-address",
   read: (value) => (typeof value === "string" ? value : undefined),

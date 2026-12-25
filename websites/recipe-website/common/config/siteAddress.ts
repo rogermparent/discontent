@@ -14,6 +14,15 @@ export const SITE_ADDRESS_ENV = "ROOT_URL";
 export type SiteAddressReading =
   { address: string; problem?: undefined } | { problem: string };
 
+/** Whether an address opens on this network alone, for nobody it is sent to. */
+export function onlyOnThisNetwork({ href, hostname }: URL): boolean {
+  return (
+    isPrivateHost(href) ||
+    !hostname.includes(".") ||
+    /\.(?:local|lan|home|internal|test|localhost)$/.test(hostname)
+  );
+}
+
 /** What someone typed, as an address the public can open, or why it isn't. */
 export function readSiteAddress(text: string): SiteAddressReading {
   const typed = text.trim();
@@ -26,12 +35,7 @@ export function readSiteAddress(text: string): SiteAddressReading {
   } catch {
     return { problem: `“${typed}” is not a web address.` };
   }
-  const { hostname } = url;
-  if (
-    isPrivateHost(url.href) ||
-    !hostname.includes(".") ||
-    /\.(?:local|lan|home|internal|test|localhost)$/.test(hostname)
-  ) {
+  if (onlyOnThisNetwork(url)) {
     return {
       problem: `“${typed}” only works on this network. Use the address visitors open.`,
     };

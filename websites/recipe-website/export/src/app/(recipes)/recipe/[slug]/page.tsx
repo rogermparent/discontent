@@ -25,6 +25,7 @@ import {
   allRecipeFormerSlugs,
   currentRecipeSlug,
 } from "recipe-website-common/controller/data/readFormerSlugs";
+import { siteAddress } from "recipe-website-common/config/siteAddress";
 import { AddRecipeToBrowserList } from "../../../../shopping/AddButtons";
 import { shoppingSourcesFor } from "../../../../shopping/sources";
 import {
@@ -81,6 +82,7 @@ export default async function Recipe({
         <RecipeView
           recipe={recipe}
           slug={slug}
+          publicSite={{ address: siteAddress(), here: true }}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
           ingredientActions={

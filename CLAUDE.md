@@ -761,6 +761,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
+- `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
+  the public site, offered only once that site has the recipe and never the
+  editor's own address, or the whole recipe as text at the amounts on screen.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long
