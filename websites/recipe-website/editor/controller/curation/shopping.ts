@@ -36,8 +36,7 @@ import {
   commitContentChanges,
 } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
-import { ulid, ulidTime } from "@discontent/cms/util/ulid";
-import { contentGit } from "@discontent/cms/git/client";
+import { ulid } from "@discontent/cms/util/ulid";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -54,6 +53,9 @@ import { DEFAULT_STAPLES } from "recipe-website-common/util/makeable";
 import { expandRecipeLines } from "recipe-website-common/util/shoppingLines";
 import type { Picks } from "recipe-website-common/util/alternatives";
 import { parseScale } from "recipe-website-common/util/scale";
+import { rowDays, scheduleRow } from "recipe-website-common/util/planCalendar";
+import { readPrepSteps } from "recipe-website-common/util/prepSteps";
+import { recipeOnPath } from "recipe-website-common/util/readChoices";
 import {
   canonicalShoppingItem,
   normalizeShoppingSettings,
@@ -132,6 +134,7 @@ import {
   type RefreshRemoval,
   type RefreshUpdate,
 } from "recipe-website-common/util/shoppingRefresh";
+import { committedBefore, isChangeId } from "./committedBefore";
 import type { CurationContext } from "./context";
 import {
   NotFoundError,
@@ -1101,58 +1104,19 @@ function newId(): string {
 }
 
 /**
- * How far before a device's id was minted the history is read for it: a
- * device clock a few days fast still finds the commit that added it.
- */
-const CLIENT_ID_SLACK_MS = 7 * 24 * 60 * 60_000;
-
-/**
- * The furthest back the history is ever read for a device's ids (69d
- * review): an id claiming to be older — a device clock far behind, or an
- * id made up — costs no longer a walk than this.
- */
-const CLIENT_ID_MAX_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
-
-/**
  * 64d (D3): of `ids` (a device's own, not on the list now), those whose item
  * file the list's history has — it was added, then removed: removal wins.
  * One `git log` over the paths, read back only to the oldest id's time
  * (a ULID says when it was minted), so a fresh offline add costs a walk of
- * the last few days, and none ever more than 90 days. `--full-history`: a
- * removal on a branch since merged still counts. Not a repository, or git
- * failing: none (the add goes ahead, as before 64d).
+ * the last few days, and none ever more than 90 days (`committedBefore`).
+ * `--full-history`: a removal on a branch since merged still counts.
  */
-async function removedSince(
+function removedSince(
   ctx: CurationContext,
   scope: ShoppingListScope,
   ids: readonly string[],
 ): Promise<string[]> {
-  if (ids.length === 0) return [];
-  const now = Date.now();
-  const oldest = Math.min(...ids.map((id) => Math.min(ulidTime(id), now)));
-  const since = new Date(
-    Math.max(oldest - CLIENT_ID_SLACK_MS, now - CLIENT_ID_MAX_LOOKBACK_MS),
-  ).toISOString();
-  const byPath = new Map(
-    ids.map((id) => [itemFile(scope, id).split(path.sep).join("/"), id]),
-  );
-  try {
-    const out = await contentGit({ baseDir: ctx.contentDirectory }).raw([
-      "log",
-      "--full-history",
-      `--since=${since}`,
-      "--format=",
-      "--name-only",
-      /* Paths as from the content directory, should it sit inside a repo. */
-      "--relative",
-      "--",
-      ...byPath.keys(),
-    ]);
-    const seen = new Set(out.split("\n").map((line) => line.trim()));
-    return [...byPath].flatMap(([file, id]) => (seen.has(file) ? [id] : []));
-  } catch {
-    return [];
-  }
+  return committedBefore(ctx, ids, (id) => itemFile(scope, id));
 }
 
 /** One add's sub-recipe expansion: the switch, and reads shared across it. */
@@ -1161,6 +1125,19 @@ interface Expansion {
   readRecipe(slug: string): Promise<Recipe | null>;
   cache: Map<string, Promise<Recipe | null>>;
   warnings: string[];
+}
+
+/**
+ * The day a dish's shopping has to be home: the day it is eaten, or the day
+ * before for one that marinates overnight (`shoppingTrips.ts`).
+ */
+function neededBy(eat: string, recipe: Recipe, picks?: Picks): string {
+  const waits = readPrepSteps(recipeOnPath(recipe, picks)).filter(
+    (step) => step.kind !== "thaw",
+  );
+  return scheduleRow({ eat, recipe: { slug: "", name: "" }, prep: waits })
+    .filter((task) => !task.easy)
+    .reduce((first, { start }) => (start < first ? start : first), eat);
 }
 
 /**
@@ -1178,6 +1155,8 @@ async function itemsFor(
   picks?: Picks,
   /** 65k2: a plan row's (or the page's) fill-ins. */
   fills?: Record<string, string>,
+  /** The day the plan cooks it for. */
+  eat?: string,
 ): Promise<ShoppingItem[]> {
   const { lines, warnings } = await expandRecipeLines(slug, recipe, {
     readRecipe: expansion.readRecipe,
@@ -1192,6 +1171,7 @@ async function itemsFor(
       expansion.warnings.push(warning);
     }
   }
+  const day = eat && neededBy(eat, recipe, picks);
   return lines.map(({ text, line, optional, factor, for: path, pick, fill }) =>
     canonicalShoppingItem({
       id: newId(),
@@ -1207,6 +1187,7 @@ async function itemsFor(
       pick: path.length === 0 ? pick : undefined,
       /* 65k2: a filled line, so a refresh reads it filled again. */
       fills: path.length === 0 ? fill : undefined,
+      day,
     }),
   );
 }
@@ -1214,23 +1195,43 @@ async function itemsFor(
 /**
  * Put a recipe's lines, a meal plan's (through its nested plans, D6) or
  * typed lines on the list — one commit. Adding the same recipe twice adds
- * it twice: two lots of cooking.
+ * it twice: two lots of cooking. With `change`, a device's id for this add,
+ * the same one sent again adds nothing (`existing`, or `gone` when its lines
+ * have been removed since).
  */
 export async function addToShopping(
   ctx: CurationContext,
   raw: unknown,
+  { change }: { change?: string } = {},
 ): Promise<ShoppingAddResult> {
   const input = parseInput(ShoppingAddSchema, raw);
+  if (change !== undefined && !isChangeId(change)) {
+    throw new ValidationError(`Not a change's id: ${change}`);
+  }
   const scope = await resolveShoppingList(onList(ctx, input.list));
   return withWriteLock(ctx.contentDirectory, "shopping: add", () =>
-    addLocked(ctx, scope, input),
+    addLocked(ctx, scope, input, change),
   );
+}
+
+/**
+ * A line's id in the add a device calls `change` (`docs/away-changes.md`):
+ * the change's own, its last four characters the line's place. The same add
+ * sent twice makes the same ids, so the second is seen and adds nothing.
+ */
+function changeLineId(change: string, at: number): string {
+  let place = "";
+  for (let rest = at, i = 0; i < 4; i++, rest = Math.floor(rest / 32)) {
+    place = "0123456789abcdefghjkmnpqrstvwxyz"[rest % 32] + place;
+  }
+  return change.slice(0, -4) + place;
 }
 
 async function addLocked(
   ctx: CurationContext,
   scope: ShoppingListScope,
   input: ShoppingAddInput,
+  change?: string,
 ): Promise<ShoppingAddResult> {
   /* Refuse mid-merge before any file is written (34-D6). */
   await assertNoMergeInProgress(ctx.contentDirectory);
@@ -1239,13 +1240,22 @@ async function addLocked(
   const { result, warnings } = collected;
   let { added, message } = collected;
   const before = await itemsOf(ctx, scope);
+  if (change !== undefined) {
+    added = added.map((item, at) => ({
+      ...item,
+      id: changeLineId(change, at),
+    }));
+  }
   /*
    * 64d (D2, D3): a device's own ids — a replayed add. One on the list is
    * there already; one that was and has been removed since stays removed.
    */
-  const clientIds = (input.items ?? []).flatMap((line) =>
-    typeof line === "string" ? [] : [line.id],
-  );
+  const clientIds =
+    change !== undefined
+      ? added.map((item) => item.id)
+      : (input.items ?? []).flatMap((line) =>
+          typeof line === "string" ? [] : [line.id],
+        );
   const onList = new Set(before.map((item) => item.id.toLowerCase()));
   const already = clientIds.filter((id) => onList.has(id));
   const gone = await removedSince(
@@ -1254,7 +1264,9 @@ async function addLocked(
     clientIds.filter((id) => !onList.has(id)),
   );
   if (already.length > 0 || gone.length > 0) {
-    const skip = new Set([...already, ...gone]);
+    /* One line of a change here means all of it was added: a recipe edited
+     * since gets no more lines from a second sending. */
+    const skip = new Set(change ? clientIds : [...already, ...gone]);
     added = added.filter((item) => !skip.has(item.id));
     message = describe(added.map((item) => `+${clip(item.text.trim())}`));
     if (already.length > 0) result.existing = already;
@@ -1343,7 +1355,11 @@ async function collectAdd(
       input.group,
       (slug) =>
         slug === input.group ? Promise.resolve(root) : readGroup(ctx, slug),
-      { maxRecipes: MAX_WALKED_RECIPES, maxVisits: MAX_WALKED_GROUPS },
+      {
+        maxRecipes: MAX_WALKED_RECIPES,
+        maxVisits: MAX_WALKED_GROUPS,
+        daysOf: ({ date, items }) => rowDays({ date }, items ?? [], Date.now()),
+      },
     );
     if (walk.truncated) {
       throw new ValidationError(
@@ -1377,6 +1393,7 @@ async function collectAdd(
           walked.picks,
           /* 65k2: and its fill-ins: apricot jam for the apricot batch. */
           walked.fills,
+          walked.day,
         )),
       );
     }
@@ -1552,6 +1569,16 @@ async function patchLocked(
         item,
         { store: store ?? undefined },
         `${labelOf(item)}→${store ?? "any store"}`,
+      );
+    }
+  }
+  if (input.buyOn) {
+    const { day } = input.buyOn;
+    for (const item of lookup(input.buyOn.ids)) {
+      change(
+        item,
+        { buyOn: day ?? undefined },
+        `${labelOf(item)}→${day ?? "this trip"}`,
       );
     }
   }

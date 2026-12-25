@@ -327,7 +327,7 @@ function Way({
       className={cn(
         "relative flex min-h-19 cursor-pointer flex-col items-start gap-1 rounded-lg border border-border bg-background p-3 text-left",
         "has-[:checked]:border-primary has-[:checked]:bg-card has-[:checked]:shadow-[0_0_0_1px_var(--primary)]",
-        "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+        "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring",
         disabled && "cursor-not-allowed opacity-60",
       )}
     >

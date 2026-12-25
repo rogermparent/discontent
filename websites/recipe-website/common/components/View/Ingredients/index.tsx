@@ -29,6 +29,7 @@ import { choiceSetId, offPath, useChoices } from "../Choices";
 import { GramsEstimate, ShowGramsToggle } from "../Grams";
 import { TickBox, useCookAbout } from "../Ticks";
 import { changeProgress, ingredientTicks } from "../Ticks/cookProgress";
+import { SwapRow, useLineSwap } from "../Swaps";
 
 export function IngredientItem({
   ingredient,
@@ -60,6 +61,9 @@ export function IngredientItem({
     fromPlan?: boolean;
   };
 }) {
+  /* What is used instead today ("Out of it?"); never of a picked side, whose
+     line says something else than the one the swap was read from. */
+  const swap = useLineSwap(picked ? undefined : line);
   // If the ingredient is a heading, render it as such
   if (type === "heading") {
     return (
@@ -90,34 +94,43 @@ export function IngredientItem({
 
   // Otherwise, render the standard ingredient item. The Checkbox is a labelable
   // control, so clicking anywhere in the wrapping label toggles it.
+  const label = (
+    <label className="my-2 flex flex-row flex-nowrap items-center gap-2 print:h-auto">
+      <TickBox
+        about={about}
+        list="gathered"
+        tick={tick}
+        className="m-2 shrink-0"
+      />
+      <IngredientLineText ingredient={swap?.text ?? ingredient} />
+      {picked && (
+        <button
+          type="button"
+          data-testid={
+            picked.fromPlan ? "line-fill-as-written" : "line-pick-as-written"
+          }
+          className="shrink-0 rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground print:hidden"
+          onClick={(event) => {
+            /* Inside the line's label: don't tick its box as well. */
+            event.preventDefault();
+            picked.onAsWritten();
+          }}
+        >
+          {`${picked.fromPlan ? "from the plan" : "picked"} · show “${picked.label}”`}
+        </button>
+      )}
+      {line !== undefined && !swap ? <GramsEstimate line={line} /> : null}
+    </label>
+  );
   return (
     <li {...offPath(shown)}>
-      <label className="my-2 flex flex-row flex-nowrap items-center gap-2 print:h-auto">
-        <TickBox
-          about={about}
-          list="gathered"
-          tick={tick}
-          className="m-2 shrink-0"
-        />
-        <IngredientLineText ingredient={ingredient} />
-        {picked && (
-          <button
-            type="button"
-            data-testid={
-              picked.fromPlan ? "line-fill-as-written" : "line-pick-as-written"
-            }
-            className="shrink-0 rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground print:hidden"
-            onClick={(event) => {
-              /* Inside the line's label: don't tick its box as well. */
-              event.preventDefault();
-              picked.onAsWritten();
-            }}
-          >
-            {`${picked.fromPlan ? "from the plan" : "picked"} · show “${picked.label}”`}
-          </button>
-        )}
-        {line !== undefined ? <GramsEstimate line={line} /> : null}
-      </label>
+      {line === undefined || picked ? (
+        label
+      ) : (
+        <SwapRow line={line} about={about} tick={tick}>
+          {label}
+        </SwapRow>
+      )}
     </li>
   );
 }

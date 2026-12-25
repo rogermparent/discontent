@@ -33,7 +33,9 @@ test.describe("Fixture Generation", () => {
       await page.getByRole("button", { name: "Submit" }).click();
 
       await expect(page).toHaveURL(/\/resume\/acme-corp-engineer/);
-      await expect(page.getByText("Software Engineer")).toBeVisible();
+      await expect(
+        page.locator("#resume").getByText("Software Engineer"),
+      ).toBeVisible();
 
       await page.goto("/");
       await expect(page.getByText("Acme Corp")).toBeVisible();

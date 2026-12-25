@@ -14,7 +14,7 @@ import { HeadingNode, QuoteNode } from "@lexical/rich-text";
 import { ListNode, ListItemNode } from "@lexical/list";
 import { CodeNode } from "@lexical/code";
 import { LinkNode } from "@lexical/link";
-import { Errors, FieldWrapper, baseInputStyle } from "../..";
+import { errorProps, Errors, FieldWrapper, baseInputStyle } from "../..";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   PLAIN_MARKDOWN,
@@ -139,10 +139,18 @@ export function LexicalMarkdownInput({
     }
   };
 
+  const problem = errorProps({ id, errors });
+
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
-      <div className="flex flex-col rounded-xs border">
+      <Errors id={id} errors={errors} />
+      {/* The editor has no edge of its own: the frame turns red for it. */}
+      <div
+        className={cn(
+          "flex flex-col rounded-xs border",
+          problem["aria-invalid"] && "border-destructive",
+        )}
+      >
         {mode === "source" ? (
           <>
             <div className="flex items-center justify-end border-b p-1">
@@ -157,6 +165,7 @@ export function LexicalMarkdownInput({
               )}
               value={markdown}
               onChange={(e) => setMarkdown(e.target.value)}
+              {...problem}
             />
           </>
         ) : (
@@ -193,6 +202,7 @@ export function LexicalMarkdownInput({
                     "markdown-body px-2 py-1 outline-none",
                     heightClass,
                   )}
+                  {...problem}
                 />
               }
               ErrorBoundary={LexicalErrorBoundary}

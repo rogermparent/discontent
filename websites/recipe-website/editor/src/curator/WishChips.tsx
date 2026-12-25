@@ -497,7 +497,7 @@ export function WishChips({
                         <span
                           aria-hidden
                           className={cn(
-                            "rounded-full border px-2 text-xs leading-6 font-medium transition-colors group-focus-visible/must:ring-[3px] group-focus-visible/must:ring-ring/50",
+                            "rounded-full border px-2 text-xs leading-6 font-medium transition-colors group-focus-visible/must:ring-[3px] group-focus-visible/must:ring-ring",
                             must
                               ? "border-primary bg-primary text-primary-foreground"
                               : "border-input bg-background group-hover/must:bg-accent group-hover/must:text-accent-foreground",

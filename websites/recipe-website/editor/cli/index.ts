@@ -42,6 +42,7 @@ import {
 } from "./commands/featured";
 import { fillCommand } from "./commands/fill";
 import { readyCommand } from "./commands/ready";
+import { videoTimesCommand } from "./commands/videoTimes";
 import { gramsCommand } from "./commands/grams";
 import { nutritionCommand } from "./commands/nutrition";
 import { nutritionBackfillCommand } from "./commands/nutritionBackfill";
@@ -54,6 +55,7 @@ import { retagCommand } from "./commands/retag";
 import { migrateSlugsCommand } from "./commands/migrateSlugs";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
+import { healthCommand } from "./commands/health";
 import { holidaysCommand } from "./commands/holidays";
 import { pushKeysCommand } from "./commands/pushKeys";
 import { imageCommand } from "./commands/image";
@@ -107,6 +109,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   fill: fillCommand,
   /* "Get ready to cook": groups, step uses and times, written nowhere (65i). */
   ready: readyCommand,
+  /* Where each step is in the recipe's video, written nowhere. */
+  "video-times": videoTimesCommand,
   /* A recipe's lines given grams (51f). */
   grams: gramsCommand,
   /* A recipe's nutrition label, written nowhere (58b). */
@@ -115,6 +119,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   "nutrition-backfill": nutritionBackfillCommand,
   /* "Edit with AI" from the command line, written nowhere (47i). */
   revise: reviseCommand,
+  /* "Is anything broken?": what points at nothing, written nowhere. */
+  health: healthCommand,
   /* Stored lines whose scaling tags read wrong, written nowhere (scale tags). */
   "scaling-check": scalingCheckCommand,
   "scaling-apply": scalingApplyCommand,
@@ -238,8 +244,10 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   fill <slug> --groups [--dry-run] [--yes] [--model auto|local|claude]
        [--out patch.json]
   ready <slug> [--model auto|local|claude] [--out patch.json]
+  video-times <slug>
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
+  health
   scaling-check [--slug s …]
   scaling-apply <corrections.json> [--apply] [--slug s …]
   check-up-apply <check-up.json> [--apply] [--skip-guesses]
@@ -556,6 +564,11 @@ empty prep and cook times, estimated. It prints each part, what the cook
 view shows now and with the changes, and the patch: write it with
 \`update <slug> --file patch.json\` (--out writes it there).
 
+Video times: \`video-times <slug>\` guesses where each step is in the
+recipe's YouTube or Vimeo video, from its chapters and captions, with the
+words each guess rests on and a link that starts there. yt-dlp reads the
+video once, on this machine. No model, and nothing is written.
+
 Nutrition: \`nutrition <slug>\` prints the recipe's label per serving, as the
 recipe page's Nutrition panel works it out (USDA's SR Legacy built in, your
 Settings › Conversions › Nutrition entries over it), what it counted and
@@ -624,6 +637,14 @@ unless --apply, each line changed only while it still reads as reviewed.
 servings, times and tags: a gap is filled only while it is still empty, a
 stored value corrected only while it still says what was reviewed, and a
 link to a site's raw video file becomes "the page has a video".
+
+Is anything broken? \`health\` reads every recipe, plan, homepage pick and tag
+and lists what points at nothing: a photo or video file that is missing, a
+plan row or homepage pick whose recipe is gone, a link to a recipe, plan, tag
+or upload of this site that leads nowhere, a tag with no record, a file that
+can't be read. Each comes with the page to fix it on. Recipes with no photo
+and uploads nothing shows come after, as they break nothing. It changes
+nothing, builds no index and visits no other site.
 
 Tags read again: \`retag <slug…>\` (or --all) reads a recipe's code-read
 tags against its current name, lines and times — vegetarian (a line's

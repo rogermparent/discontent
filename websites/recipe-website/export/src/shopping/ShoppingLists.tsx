@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import Link from "next/link";
-import { Download, Plus, Share2 } from "lucide-react";
+import { Download, Plus, Printer, Share2 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
@@ -74,6 +74,11 @@ function showInLocation(id: string) {
  * recipes and plans added on their pages, merged and sorted by aisle exactly
  * as the editor's list is (`buildShoppingView`, with the built-in rules:
  * water is left off). Kept on this device only; works offline.
+ *
+ * On paper it is the list's name, how many to buy and the lines by aisle,
+ * each with an empty box to tick: everything to press is `print:hidden`, and
+ * `print-paper` (globals.css) makes it dark on white whatever the theme. The
+ * browser's own Print gives the same page as the Print button.
  */
 export function ShoppingLists() {
   const { ready, lists, backend, error: readFailed } = useBrowserLists();
@@ -135,7 +140,7 @@ export function ShoppingLists() {
       {error && (
         <p
           role="alert"
-          className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive"
+          className="rounded-md border border-destructive px-3 py-2 text-sm text-destructive print:hidden"
         >
           {error}
         </p>
@@ -143,7 +148,7 @@ export function ShoppingLists() {
       {readFailed && (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-md border border-destructive px-3 py-2 text-sm text-destructive"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-destructive px-3 py-2 text-sm text-destructive print:hidden"
           data-testid="shopping-read-error"
         >
           <span className="flex-1">
@@ -209,7 +214,7 @@ function ListSwitcher({
     choose(answer.list.id, true);
   };
   return (
-    <nav aria-label="Your lists" className="flex flex-col gap-2">
+    <nav aria-label="Your lists" className="flex flex-col gap-2 print:hidden">
       <ul className="flex flex-wrap gap-2">
         {lists.map((each) => {
           const left = each.items.filter((item) => !item.checked).length;
@@ -370,10 +375,14 @@ function ListBody({
           className="text-sm text-muted-foreground"
           data-testid="shopping-counts"
         >
-          {view.counts.remaining} to buy · {view.counts.checked} checked ·{" "}
-          {backend === "memory"
-            ? "this browser won't keep it after you close the page"
-            : "kept in this browser"}
+          {view.counts.remaining} to buy
+          <span className="print:hidden">
+            {" · "}
+            {view.counts.checked} checked ·{" "}
+            {backend === "memory"
+              ? "this browser won't keep it after you close the page"
+              : "kept in this browser"}
+          </span>
         </p>
       </header>
 
@@ -387,7 +396,7 @@ function ListBody({
 
       {view.checked.length > 0 && (
         <details
-          className="rounded-md border border-border px-3 py-2"
+          className="rounded-md border border-border px-3 py-2 print:hidden"
           data-testid="shopping-checked"
         >
           <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
@@ -434,9 +443,9 @@ function ListBody({
             <section
               key={store.store?.id ?? "all"}
               aria-label="To buy"
-              className="rounded-lg border border-border bg-card px-4 py-3"
+              className="rounded-lg border border-border bg-card px-4 py-3 print:border-0 print:p-0"
             >
-              <div className="xl:columns-2 xl:gap-8">
+              <div className="xl:columns-2 xl:gap-8 print:columns-2 print:gap-8">
                 {store.sections.map((section) => (
                   <section
                     key={section.aisle ?? "all"}
@@ -467,7 +476,7 @@ function ListBody({
 
       {view.leftOff.length > 0 && (
         <p
-          className="text-sm text-muted-foreground"
+          className="text-sm text-muted-foreground print:hidden"
           data-testid="shopping-left-off"
         >
           Left off:{" "}
@@ -477,9 +486,15 @@ function ListBody({
         </p>
       )}
 
-      {!empty && <ExportList name={list.name} text={text} />}
+      {!empty && (
+        <ExportList
+          name={list.name}
+          text={text}
+          canPrint={view.counts.remaining > 0}
+        />
+      )}
 
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground print:hidden">
         Your lists stay on this device, in this browser: nothing is sent
         anywhere, and they work offline. Another browser or device has its own
         lists.
@@ -517,7 +532,7 @@ function AddLine({ add }: { add(line: string): Promise<boolean> }) {
   const id = useId();
   return (
     <form
-      className="flex flex-wrap items-end gap-2"
+      className="flex flex-wrap items-end gap-2 print:hidden"
       onSubmit={(event) => {
         event.preventDefault();
         if (!text.trim()) return;
@@ -610,7 +625,7 @@ function ListMenu({
   if (mode === "rename") {
     return (
       <form
-        className="flex basis-full flex-wrap items-center gap-2"
+        className="flex basis-full flex-wrap items-center gap-2 print:hidden"
         onSubmit={(event) => {
           event.preventDefault();
           void change((current, now) => renameList(current, name, now)).then(
@@ -650,7 +665,7 @@ function ListMenu({
   if (mode === "delete") {
     return (
       <div
-        className="flex basis-full flex-wrap items-center gap-2"
+        className="flex basis-full flex-wrap items-center gap-2 print:hidden"
         role="group"
       >
         <span className="text-sm">
@@ -683,7 +698,7 @@ function ListMenu({
     );
   }
   return (
-    <div className="flex gap-1">
+    <div className="flex gap-1 print:hidden">
       <Button
         type="button"
         variant="ghost"
@@ -709,9 +724,18 @@ function ListMenu({
 
 /**
  * "Export list": the list as text — shared where the device can (a phone's
- * share sheet), copied, or saved as a .txt file.
+ * share sheet), copied, or saved as a .txt file — or the page printed, while
+ * something is left to buy.
  */
-function ExportList({ name, text }: { name: string; text: string }) {
+function ExportList({
+  name,
+  text,
+  canPrint,
+}: {
+  name: string;
+  text: string;
+  canPrint: boolean;
+}) {
   const [said, setSaid] = useState<string>();
   const canShare = useSyncExternalStore(
     noSubscription,
@@ -726,7 +750,7 @@ function ExportList({ name, text }: { name: string; text: string }) {
   return (
     <section
       aria-labelledby="export-list-heading"
-      className="flex flex-col gap-2 border-t border-border pt-4"
+      className="flex flex-col gap-2 border-t border-border pt-4 print:hidden"
     >
       <h2 id="export-list-heading" className="text-sm font-semibold">
         Export list
@@ -783,6 +807,17 @@ function ExportList({ name, text }: { name: string; text: string }) {
           <Download aria-hidden className="size-4" />
           Download .txt
         </Button>
+        {canPrint && (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(CONTROL, "gap-1.5")}
+            onClick={() => window.print()}
+          >
+            <Printer aria-hidden className="size-4" />
+            Print
+          </Button>
+        )}
         <span role="status" className="text-sm text-muted-foreground">
           {said}
         </span>
