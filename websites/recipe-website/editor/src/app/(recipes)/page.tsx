@@ -5,6 +5,8 @@ import { HomeWaitingLink } from "@/curator/HomeWaitingLink";
 import { askAvailable } from "recipe-editor/controller/ask/available";
 import { curatorHref } from "recipe-editor/controller/agent/handoff";
 import { curatorSetup } from "recipe-editor/controller/agent/curator";
+import { curationContextFor } from "recipe-editor/controller/apiContext";
+import { readLookBacks } from "recipe-editor/controller/curation/lookBack";
 import { homepageRoute } from "recipe-website-common/components/Homepage/route";
 
 /**
@@ -25,6 +27,11 @@ import { homepageRoute } from "recipe-website-common/components/Homepage/route";
 export default async function HomePage() {
   const session = await auth();
   const ai = !!session && askAvailable();
+  /* 72b: "How did it go?" and the next plan from it. */
+  const email = session?.user?.email;
+  const lookBacks = email
+    ? await readLookBacks(curationContextFor(email)).catch(() => undefined)
+    : undefined;
   const curator = !!session && !!curatorSetup();
   const withAsk = (field: ReactNode) => (
     <HomeAsk curator={curator}>{field}</HomeAsk>
@@ -33,6 +40,7 @@ export default async function HomePage() {
     showShopping: !!session,
     editor: {
       signedIn: !!session,
+      ...(lookBacks ? { lookBacks } : {}),
       ...(ai ? { ask: withAsk } : {}),
       ...(curator ? { curatorHref, waiting: <HomeWaitingLink /> } : {}),
     },

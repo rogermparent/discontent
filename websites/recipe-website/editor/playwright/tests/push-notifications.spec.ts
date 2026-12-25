@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
 import { signIn } from "../support/helpers";
+import { expectNoViolations } from "../support/a11y";
 
 /*
  * 69n: push notifications — Settings › Notifications (turn on with the
@@ -36,6 +37,13 @@ interface TestPushState {
     endsAt: number;
     run?: string;
     keepRinging?: boolean;
+  }[];
+  dinners: {
+    device: string;
+    about: string;
+    url: string;
+    eat: number;
+    dishes: { key: string; name: string }[];
   }[];
 }
 
@@ -399,6 +407,76 @@ test.describe("Push notifications (69n)", () => {
       /^29:\d\d$|^30:00$/,
     );
     expect((await pushState(request)).timers).toHaveLength(1);
+  });
+
+  test("Eat at on a plan: each step's start is this device's to say, and an answer moves the plan", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    const created = await request.post("/api/groups", {
+      headers: { authorization: `Bearer ${await createApiToken()}` },
+      data: { name: "Pie Night", slug: "pie-night", items: [SLUG] },
+    });
+    expect(created.status()).toBe(201);
+    await turnedOn(page);
+    await page.goto("/group/pie-night?mode=cook");
+    const field = page
+      .getByTestId("dinner-clock")
+      .getByLabel("Eat at", { exact: true });
+    await expectHydrated(field);
+    const clock = (add: number) =>
+      page.evaluate((minutes) => {
+        const date = new Date(Date.now() + minutes * 60_000);
+        return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+      }, add);
+    const time = await clock(180);
+    await field.fill(time);
+    const line = page.getByTestId("dinner-alerts");
+    await expect(line).toContainText(
+      "This device tells you when to start each step.",
+    );
+    const [dinner] = (await pushState(request)).dinners;
+    expect(dinner).toMatchObject({
+      device: deviceIdOf(await endpointOf(page)),
+      about: "pie-night",
+      url: "/group/pie-night?mode=cook",
+      dishes: [{ name: NAME }],
+    });
+    await expectNoViolations(page, { include: ["[data-testid=dinner-clock]"] });
+
+    /* "10 min late", as the service worker sends it and tells the page. */
+    await page.evaluate(
+      async ({ endpoint, about, eat, key }) => {
+        const response = await fetch("/api/push/dinner", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ endpoint, about, eat, did: "late", key }),
+        });
+        const { dinner } = (await response.json()) as { dinner: unknown };
+        navigator.serviceWorker.dispatchEvent(
+          new MessageEvent("message", {
+            data: { type: "dinner-heard", dinner },
+          }),
+        );
+      },
+      {
+        endpoint: await endpointOf(page),
+        about: dinner.about,
+        eat: dinner.eat,
+        key: `${dinner.dishes[0].key}/1`,
+      },
+    );
+    await expect(field).not.toHaveValue(time);
+    await expect
+      .poll(async () => (await pushState(request)).dinners[0]?.eat)
+      .toBe(dinner.eat + 10 * 60_000);
+
+    await line.getByRole("button", { name: "Don’t" }).click();
+    await expect(line).toHaveText("Alert me when to start each step");
+    await expect
+      .poll(async () => (await pushState(request)).dinners)
+      .toEqual([]);
   });
 
   test("Timers off on this device: a timer schedules nothing", async ({

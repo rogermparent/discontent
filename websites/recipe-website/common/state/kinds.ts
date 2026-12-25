@@ -4,6 +4,7 @@
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
 import type { PartyPlan } from "../util/partyAmounts";
+import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -108,6 +109,32 @@ export const planStarted = defineState<string[]>({
       : undefined,
 });
 
+/** "How did it go?" on a finished plan (`planLookBack.ts`), not saved yet. */
+export interface LookBackDraft {
+  /** "Not now": this device stops asking about it. */
+  later?: true;
+  /** By row (`tickKeys`). */
+  answers?: Record<string, DishAnswer>;
+  /** And what each was before it was touched: another device may save since. */
+  was?: Record<string, DishAnswer>;
+}
+
+/** By plan slug, for as long as a plan's page asks. */
+export const lookBackDraft = defineState<LookBackDraft>({
+  name: "look-back",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { later, answers, was } = value as Partial<LookBackDraft>;
+    return {
+      ...(later === true ? { later } : {}),
+      ...(typeof answers === "object" && answers !== null ? { answers } : {}),
+      ...(typeof was === "object" && was !== null ? { was } : {}),
+    };
+  },
+});
+
 /** A meal on the clock ("Eat at", `dinnerClock.ts`). */
 export interface DinnerPlan {
   /** Minutes past midnight of the day it is eaten; past 1440 when it slid. */
@@ -118,6 +145,11 @@ export interface DinnerPlan {
   today?: string[];
   /** By `stepKey`: when it was started, and when it was due (ms). */
   started?: Record<string, { at: number; due: number }>;
+  /**
+   * This device says when to start each step of the meal eaten then (ms), as it
+   * was set here; another day's with the same time says nothing by itself.
+   */
+  alerts?: number | "off";
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -129,7 +161,8 @@ export const dinnerPlan = defineState<DinnerPlan>({
   forMs: 31 * 24 * 60 * 60_000,
   personal: true,
   read(value) {
-    const { at, shifts, today, started } = (value ?? {}) as Partial<DinnerPlan>;
+    const { at, shifts, today, started, alerts } = (value ??
+      {}) as Partial<DinnerPlan>;
     return typeof at === "number" &&
       Number.isFinite(at) &&
       (shifts === undefined ||
@@ -151,6 +184,7 @@ export const dinnerPlan = defineState<DinnerPlan>({
           ...(shifts ? { shifts } : {}),
           ...(today ? { today } : {}),
           ...(started ? { started } : {}),
+          ...(alerts === "off" || typeof alerts === "number" ? { alerts } : {}),
         }
       : undefined;
   },

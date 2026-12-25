@@ -23,7 +23,10 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 const logCooked = vi.hoisted(() => vi.fn());
-vi.mock("recipe-editor/controller/actions/cooked", () => ({}));
+const logWithPhoto = vi.hoisted(() => vi.fn());
+vi.mock("recipe-editor/controller/actions/cooked", () => ({
+  logCooked: logWithPhoto,
+}));
 vi.mock("recipe-editor/controller/actions/cookedOnce", () => ({
   logCookedOnce: logCooked,
 }));
@@ -185,6 +188,35 @@ describe("the recipe page's controls", () => {
       recipe: "pie",
       name: "Pie",
       date: "2026-12-24",
+      note: "Less sugar",
+    });
+  });
+
+  it("send a dish made with a photo to the editor alone, and keep the words without it", async () => {
+    URL.createObjectURL = () => "blob:picked";
+    logWithPhoto.mockRejectedValue(new Error("offline"));
+    show(<CookedLog recipe="pie" name="Pie" entries={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Made it" }));
+    fireEvent.change(screen.getByLabelText(/Note for next time/), {
+      target: { value: "Less sugar" },
+    });
+    fireEvent.change(screen.getByLabelText("Add a photo"), {
+      target: { files: [new File(["x"], "pie.jpg", { type: "image/jpeg" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "a photo can't wait on this device",
+    );
+    expect(logWithPhoto.mock.calls[0][2]).toBeInstanceOf(FormData);
+    expect(await kinds()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Take it off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Kept on this device. It’s logged when you’re home.",
+    );
+    expect((await readOutbox()).waiting[0].change).toMatchObject({
+      kind: "made",
       note: "Less sugar",
     });
   });

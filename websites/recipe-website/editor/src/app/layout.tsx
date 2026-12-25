@@ -30,6 +30,7 @@ import { OutboxProvider } from "@/outbox/OutboxProvider";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
 import { SavedOffline } from "@/pwa/SavedOffline";
+import { DinnerPush } from "@/pwa/DinnerPush";
 import { TakenPlans } from "@/taken/TakenPlans";
 import { TimerPush } from "@/pwa/TimerPush";
 import { pushEnabled } from "recipe-editor/controller/push/config";
@@ -135,10 +136,13 @@ export default async function RootLayout({
           <AskBanner />
         </Suspense>
         {/* 69n: kitchen timers tell the editor when they end, for a push to
-          a device that gets notifications (signed in, push set up). */}
+          a device that gets notifications (signed in, push set up); a
+           meal plan's Eat at, when each dish is to start. */}
         {isOwner && pushEnabled() ? (
           <TimerPush testSeam={!!process.env.TEST_MODE}>
-            <ShellProvider>{children}</ShellProvider>
+            <DinnerPush>
+              <ShellProvider>{children}</ShellProvider>
+            </DinnerPush>
           </TimerPush>
         ) : (
           <ShellProvider>{children}</ShellProvider>

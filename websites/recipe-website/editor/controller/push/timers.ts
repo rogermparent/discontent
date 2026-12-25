@@ -6,13 +6,9 @@
  * resume says it again.
  *
  * The schedule is a file (`<settings>/push/timers.json`), so it survives a
- * restart: at start the editor sends what came due while it was down —
- * unless it is more than `LATE_MS` late, which is dropped (a timer ten
- * minutes gone has done its harm) — and arms a clock for the next. Every
- * change re-reads the file under its lock (`withPushLock`), and what is due
- * is taken out first and sent afterwards, all at once
- * (`Promise.allSettled`), outside the queue of changes: a slow push service
- * never holds up a pause or the next timer.
+ * restart (`pushClock.ts`): what came due while the editor was down is sent
+ * at start, unless it is more than `LATE_MS` late, which is dropped (a timer
+ * ten minutes gone has done its harm).
  *
  * With `keepRinging` (the page's default) a due timer stays in the schedule
  * and goes out again every `RING_EVERY_MS` until the page or the phone's
@@ -29,16 +25,14 @@
  * run it without a real push or a real wait; the editor's one clock is
  * `timerClock()`, started from `src/instrumentation.ts`.
  */
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { RING_MS } from "recipe-website-common/util/kitchenTimers";
-import type { PushMessage, SendResult } from "./send";
+import { PushClock, type DuePush, type PushClockOptions } from "./pushClock";
+import type { PushMessage } from "./send";
 import {
   deviceByEndpoint,
   pushDirectory,
   readDevices,
-  withPushLock,
-  writePrivateJson,
   type PushDevice,
 } from "./store";
 
@@ -52,8 +46,6 @@ export const TIMER_MAX_MS = 48 * 60 * 60 * 1000;
 export const TIMERS_PER_DEVICE_MAX = 30;
 /** Of the runs a timer took over from on its notification, the newest kept. */
 export const WAS_MAX = 20;
-/** The clock is never armed further out than this (a moved system clock catches up). */
-const ARM_MAX_MS = 60 * 60 * 1000;
 
 export interface ScheduledTimer {
   /** The device's id (`store.ts`). */
@@ -158,105 +150,19 @@ export function timerMessage(timer: ScheduledTimer, now: number): PushMessage {
   };
 }
 
-export interface TimerClockOptions {
-  file: string;
-  now?: () => number;
-  /** Send one timer's message to its device (the editor: `sendPush`). */
-  send: (device: PushDevice, message: PushMessage) => Promise<SendResult>;
-  /** The devices as stored now (the editor: `readDevices`). */
-  devices: () => Promise<PushDevice[]>;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (handle: unknown) => void;
-}
-
-/** A due timer, taken out of the schedule, with the device it goes to. */
-interface DueTimer {
-  device: PushDevice;
-  timer: ScheduledTimer;
-}
-
-export class TimerClock {
-  /** The schedule as last read or written (for arming the clock). */
-  private timers: ScheduledTimer[] = [];
-  private handle: unknown;
-  private queue: Promise<unknown> = Promise.resolve();
-  private readonly now: () => number;
-  private readonly setTimer: (fn: () => void, ms: number) => unknown;
-  private readonly clearTimer: (handle: unknown) => void;
-
-  constructor(private readonly options: TimerClockOptions) {
-    this.now = options.now ?? Date.now;
-    this.setTimer =
-      options.setTimer ??
-      ((fn, ms) => {
-        const handle = setTimeout(fn, ms);
-        handle.unref?.();
-        return handle;
-      });
-    this.clearTimer =
-      options.clearTimer ??
-      ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+export class TimerClock extends PushClock<ScheduledTimer> {
+  constructor(options: PushClockOptions) {
+    super(options, "timers", isScheduledTimer);
   }
 
-  /** One change at a time, in order. */
-  private inTurn<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task);
-    this.queue = run.catch(() => undefined);
-    return run;
-  }
-
-  private async read(): Promise<ScheduledTimer[]> {
-    try {
-      const text = await readFile(
-        /*turbopackIgnore: true*/ this.options.file,
-        "utf8",
-      );
-      const parsed = JSON.parse(text) as { timers?: unknown };
-      return Array.isArray(parsed.timers)
-        ? parsed.timers.filter(isScheduledTimer)
-        : [];
-    } catch {
-      return [];
-    }
-  }
-
-  /**
-   * Read the schedule under its lock, let `change` edit it (answering
-   * whether it did), and write it back when it did.
-   */
-  private async change<T>(
-    change: (timers: ScheduledTimer[]) => {
-      timers?: ScheduledTimer[];
-      result: T;
-    },
-  ): Promise<T> {
-    return withPushLock(path.dirname(this.options.file), "timers", async () => {
-      const before = await this.read();
-      const { timers, result } = change(before);
-      this.timers = timers ?? before;
-      if (timers) {
-        await writePrivateJson(this.options.file, { v: 1, timers }).catch(
-          (error) => {
-            console.warn(`[push] could not save the timers: ${String(error)}`);
-          },
-        );
-      }
-      return result;
-    });
+  protected dueAt(timer: ScheduledTimer): number {
+    return dueAt(timer);
   }
 
   /** What waits, soonest first (a copy). */
   async list(): Promise<ScheduledTimer[]> {
     const timers = await this.read();
     return [...timers].sort((a, b) => a.endsAt - b.endsAt);
-  }
-
-  /**
-   * Start: send what came due while the editor was down (dropping what is
-   * over `LATE_MS` late) and arm the clock for the next.
-   */
-  async start(): Promise<void> {
-    await this.send(await this.inTurn(() => this.takeDue()));
   }
 
   /** Put a timer in (replacing the same one) for `device`. */
@@ -328,7 +234,7 @@ export class TimerClock {
         /* Past the cap, the furthest out go (a device with 30 is stuck). */
         const over = new Set(mine.slice(TIMERS_PER_DEVICE_MAX - 1));
         return {
-          timers: [...others.filter((timer) => !over.has(timer)), entry],
+          entries: [...others.filter((timer) => !over.has(timer)), entry],
           result: {
             scheduled: true,
             ...(settled && request.run ? { run: request.run } : {}),
@@ -360,7 +266,7 @@ export class TimerClock {
         );
         return kept.length === timers.length
           ? { result: false }
-          : { timers: kept, result: true };
+          : { entries: kept, result: true };
       });
       this.arm();
       return cancelled;
@@ -372,7 +278,7 @@ export class TimerClock {
    * longer stored), putting back one that keeps ringing for its next time, arm the clock for the next, and answer what to send:
    * due, its device's Timers on, and not over `LATE_MS` late.
    */
-  private async takeDue(): Promise<DueTimer[]> {
+  protected async takeDue(): Promise<DuePush[]> {
     const devices = new Map(
       (await this.options.devices()).map((device) => [device.id, device]),
     );
@@ -384,7 +290,7 @@ export class TimerClock {
         return { result: [] as ScheduledTimer[] };
       }
       return {
-        timers: known.flatMap((timer): ScheduledTimer[] => {
+        entries: known.flatMap((timer): ScheduledTimer[] => {
           if (dueAt(timer) > now) return [timer];
           const againAt = now + RING_EVERY_MS;
           return timer.keepRinging &&
@@ -397,44 +303,12 @@ export class TimerClock {
       };
     });
     this.arm();
-    return due.flatMap((timer): DueTimer[] => {
+    return due.flatMap((timer): DuePush[] => {
       const device = devices.get(timer.device);
       if (!device || !device.kinds.timers) return [];
       if (now - timer.endsAt > LATE_MS) return [];
-      return [{ device, timer }];
+      return [{ device, message: timerMessage(timer, now) }];
     });
-  }
-
-  /** Send these, all at once; never throws. */
-  private async send(due: readonly DueTimer[]): Promise<void> {
-    if (due.length === 0) return;
-    const now = this.now();
-    await Promise.allSettled(
-      due.map(({ device, timer }) =>
-        this.options.send(device, timerMessage(timer, now)),
-      ),
-    );
-  }
-
-  /** The clock, for the soonest timer (or none). */
-  private arm(): void {
-    if (this.handle !== undefined) this.clearTimer(this.handle);
-    this.handle = undefined;
-    if (this.timers.length === 0) return;
-    const soonest = Math.min(...this.timers.map(dueAt));
-    const wait = Math.min(Math.max(0, soonest - this.now()), ARM_MAX_MS);
-    this.handle = this.setTimer(() => {
-      this.handle = undefined;
-      void this.inTurn(() => this.takeDue())
-        .then((due) => this.send(due))
-        .catch(() => undefined);
-    }, wait);
-  }
-
-  /** Stop the clock (tests). */
-  stop(): void {
-    if (this.handle !== undefined) this.clearTimer(this.handle);
-    this.handle = undefined;
   }
 }
 

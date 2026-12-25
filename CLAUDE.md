@@ -819,15 +819,22 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   step, when nothing is said, and what the recipe page still needs.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
-  it runs late (nothing is shortened), and two heats in one oven.
+  it runs late (nothing is shortened), two heats in one oven, and each start
+  said on the phone with Started and 10 min late (`push/dinners.ts`).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
-  `<content>/cooked/`, never indexed and never on the export; the planner does
-  not read it yet.
+  `<content>/cooked/`, never indexed and never on the export. Since 72a a
+  signed-in tick on a meal plan is an entry too, and the planner leaves out
+  what was cooked or planned in the last three weeks. Since 72b a finished
+  plan asks "How did it go?" and the next one starts from the answers
+  (`cooked/plans/<plan>.json`; the notes go in the log, never on the plan,
+  which is public). Since 72c `/made` is the kitchen diary, the log by month
+  with the cook's photos (`cooked/photos/`): signed in only, never through the
+  site's image transforms, never on the public site.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

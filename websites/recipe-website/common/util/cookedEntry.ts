@@ -5,6 +5,8 @@
  * it.
  */
 
+import type { CookedBefore, LoggedTick } from "./planCooked";
+
 export interface CookedEntry {
   /** The file's name: a lowercase ULID. */
   id: string;
@@ -16,10 +18,34 @@ export interface CookedEntry {
   date: string;
   /** What to do differently, or the same, next time. */
   note?: string;
+  /**
+   * The meal plan it was ticked off (72a), by slug, and that plan's row
+   * (`tickKeys`). Together they are the plan's tick, on every device.
+   */
+  plan?: string;
+  row?: string;
+  /**
+   * Only the tick made it: unticking takes it out again. Absent once the
+   * cook logged it by hand or changed it, and then unticking keeps it.
+   */
+  ticked?: true;
+  /** The cook's photo of it (72c): a file's name under `cooked/photos/`. */
+  photo?: string;
+}
+
+/** A photo's name: a lowercase ULID, so a new photo is a new address. */
+export const COOKED_PHOTO = /^[0-9a-hjkmnp-tv-z]{26}\.webp$/;
+
+/** Where the signed-in editor serves a photo, whole or as its small square. */
+export function cookedPhotoHref(photo: string, small = false): string {
+  return `/made/photo/${photo}${small ? "?small=1" : ""}`;
 }
 
 /** The longest note kept. */
 export const COOKED_NOTE_MAX = 1000;
+
+/** The longest plan row key kept. */
+export const COOKED_ROW_MAX = 500;
 
 /** Whether `value` is a real calendar day, `YYYY-MM-DD`. */
 export function isCookedDay(value: string): boolean {
@@ -60,4 +86,116 @@ export function cookedSummary(
   return entries.length === 1
     ? `Made once, on ${day}`
     : `Made ${entries.length} times, last on ${day}`;
+}
+
+/**
+ * `cookedBefore` for `slugs`, from the whole log, newest first. A dish never
+ * made has no key.
+ */
+export function cookedBefore(
+  log: readonly CookedEntry[],
+  slugs: Iterable<string>,
+): Record<string, CookedBefore> {
+  const wanted = new Set(slugs);
+  const found: Record<string, CookedBefore> = {};
+  for (const { recipe, date, note } of log) {
+    if (!wanted.has(recipe)) continue;
+    const before = found[recipe];
+    if (!before)
+      found[recipe] = { last: date, times: 1, ...(note ? { note } : {}) };
+    else {
+      before.times += 1;
+      if (note && !before.note) before.note = note;
+    }
+  }
+  return found;
+}
+
+/**
+ * The ticks each of `plans` has in the log. `plans`: a plan's slug and the
+ * slugs it was renamed from, so a renamed plan keeps its ticks.
+ */
+export function loggedTicks(
+  log: readonly CookedEntry[],
+  plans: ReadonlyArray<{ slug: string; formerSlugs?: readonly string[] }>,
+): Record<string, LoggedTick[]> {
+  const names = new Map(
+    plans.flatMap(({ slug, formerSlugs = [] }) =>
+      [...formerSlugs, slug].map((name) => [name, slug] as const),
+    ),
+  );
+  const found: Record<string, LoggedTick[]> = {};
+  for (const { recipe, plan, row } of log) {
+    const slug = plan === undefined ? undefined : names.get(plan);
+    if (slug === undefined || row === undefined) continue;
+    (found[slug] ??= []).push({ recipe, row });
+  }
+  return found;
+}
+
+/** One cooking in the diary: how many times the dish had been made by then. */
+export interface DiaryEntry extends CookedEntry {
+  times: number;
+}
+
+/** A month of the diary, `YYYY-MM`, and how much was cooked in it. */
+export interface DiaryMonth {
+  month: string;
+  count: number;
+}
+
+/**
+ * The kitchen diary (72c): the whole log, newest first, cut into months. The
+ * month asked for, else the newest with something in it.
+ */
+export function kitchenDiary(
+  log: readonly CookedEntry[],
+  asked?: string,
+): { months: DiaryMonth[]; month?: string; entries: DiaryEntry[] } {
+  const counts = new Map<string, number>();
+  const made = new Map<string, number>();
+  const all: DiaryEntry[] = [];
+  for (const entry of [...log].reverse()) {
+    const times = (made.get(entry.recipe) ?? 0) + 1;
+    made.set(entry.recipe, times);
+    all.push({ ...entry, times });
+  }
+  all.reverse();
+  for (const { date } of all) {
+    const month = date.slice(0, 7);
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  const months = [...counts].map(([month, count]) => ({ month, count }));
+  const month = months.some((each) => each.month === asked)
+    ? asked
+    : months[0]?.month;
+  return {
+    months,
+    ...(month ? { month } : {}),
+    entries: all.filter(({ date }) => date.slice(0, 7) === month),
+  };
+}
+
+/** "December", or "December 2025" outside `year`. */
+export function diaryMonthText(month: string, year?: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    ...(month.slice(0, 4) === year ? {} : { year: "numeric" }),
+  });
+}
+
+/** "Fri, Dec 25" — the diary's days, under their month. */
+export function diaryDayText(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** "first time", "made 3 times". */
+export function diaryTimesText(times: number): string {
+  return times === 1 ? "first time" : `made ${times} times`;
 }

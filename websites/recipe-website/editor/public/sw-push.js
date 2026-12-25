@@ -6,8 +6,8 @@
  * on their notification (`HEARD_CACHE`: ids and times, a day).
  *
  * A push is the editor's JSON (`controller/push/send.ts`):
- * `{v, kind, title, body?, url, tag?, timer?, run?, keepRinging?}`, `kind` one of timers,
- * imports, curator or test. Each becomes one notification, its tag
+ * `{v, kind, title, body?, url, tag?, timer?, run?, keepRinging?, dinner?}`,
+ * `kind` one of timers, dinner, imports, curator or test. Each becomes one notification, its tag
  * replacing an older one of the same tag — except a timer that a window in
  * front still holds, on whatever page (70c): its own alarm rings (42c2), so
  * nothing is doubled. The window is asked ("timer-ringing?", the
@@ -40,6 +40,13 @@
  * rings only with the app open, and the page has the alert shown itself
  * ("timer-done") if it is still awake then.
  *
+ * "Eat at" on a meal plan says when to start each step ("dinner"), with
+ * "Started" and "10 min late". Either is asked of the editor, which has the
+ * whole meal and moves the rest of it, and its answer is kept
+ * (`DINNER_CACHE`) and told to the open windows (`DinnerPush`), so the plan
+ * shows the same. A quiet note says where that leaves dinner when it moved, or
+ * when a late start put it behind; nothing moves then until it is tapped.
+ *
  * What Android leaves to the person: the
  * sound, its volume and whether it pops up are the app's notification
  * settings there (`vibrate` and `requireInteraction` do nothing on Android).
@@ -64,6 +71,8 @@
   var RING_ROUNDS = 3;
   /** The timers answered on their notification (`src/pwa/timerNotifications.ts` reads it). */
   var HEARD_CACHE = "timer-heard-v1";
+  /** Each meal as an answer left it (`src/pwa/dinnerNotifications.ts` reads it). */
+  var DINNER_CACHE = "dinner-heard-v1";
   var HEARD_FOR_MS = 24 * 60 * 60 * 1000;
   /** "+5 min", and how long the editor has to answer it. */
   var MORE_MS = 5 * 60 * 1000;
@@ -127,6 +136,26 @@
       image: text(message.image) && safePath(message.image),
       at: typeof message.at === "number" ? message.at : undefined,
       seen: Array.isArray(message.seen) ? message.seen : [],
+      dinner: dinnerOf(message.dinner),
+    };
+  }
+
+  /** A step to start: which meal's, and what its buttons send back. */
+  function dinnerOf(value) {
+    if (
+      !value ||
+      !text(value.about) ||
+      !text(value.key) ||
+      typeof value.eat !== "number"
+    ) {
+      return undefined;
+    }
+    return {
+      about: value.about,
+      key: value.key,
+      steps: strings(value.steps),
+      eat: value.eat,
+      what: text(value.what) || "It",
     };
   }
 
@@ -367,17 +396,22 @@
     }
   }
 
-  async function keepHeard(heard) {
+  function keepHeard(heard) {
+    return keepAnswer(HEARD_CACHE, heardKey(heard), heard);
+  }
+
+  /** Keep an answer for a page opened later, and drop the old ones. */
+  async function keepAnswer(name, key, answer) {
     try {
-      var cache = await scope.caches.open(HEARD_CACHE);
+      var cache = await scope.caches.open(name);
       var keys = await cache.keys();
       for (var i = 0; i < keys.length; i++) {
         var kept = await (await cache.match(keys[i])).json();
         if (!(Date.now() - kept.at < HEARD_FOR_MS)) await cache.delete(keys[i]);
       }
       await cache.put(
-        heardKey(heard),
-        new Response(JSON.stringify(Object.assign({ at: Date.now() }, heard))),
+        key,
+        new Response(JSON.stringify(Object.assign({ at: Date.now() }, answer))),
       );
     } catch {
       /* Not kept: the editor and the open windows are still told. */
@@ -671,9 +705,147 @@
     }
   }
 
+  /** One of a meal's notifications, with what it was shown with kept in it. */
+  function showDinner(note, trouble) {
+    return scope.registration.showNotification(note.title, {
+      body: [trouble || note.body, note.eatAt].filter(Boolean).join("\n"),
+      icon: ICON,
+      tag: note.tag,
+      actions: note.actions,
+      /* A step to start sounds, and stays up; what an answer did is quiet. */
+      silent: note.quiet === true,
+      renotify: !note.quiet,
+      requireInteraction: !note.quiet,
+      data: {
+        url: note.url,
+        kind: "dinner",
+        dinner: note.dinner,
+        quiet: note.quiet === true,
+        note: note,
+      },
+    });
+  }
+
+  function onDinner(message) {
+    var late = { action: "late", title: "10 min late" };
+    return showDinner({
+      title: message.title,
+      body: message.body,
+      eatAt: "Eat at " + clockTime(message.dinner.eat),
+      tag: message.tag,
+      url: message.url,
+      dinner: message.dinner,
+      /* The oven's dial has no step to tick. */
+      actions:
+        message.dinner.steps.length > 0
+          ? [{ action: "started", title: "Started" }, late]
+          : [late],
+    });
+  }
+
+  /** "Started", "10 min late", and the two that follow a late start. */
+  async function answerDinner(data, did) {
+    var note = data.note;
+    var dinner = data.dinner;
+    var answer;
+    try {
+      var subscription = await scope.registration.pushManager.getSubscription();
+      answer =
+        subscription &&
+        (await send(
+          "/api/push/dinner",
+          {
+            endpoint: subscription.endpoint,
+            about: dinner.about,
+            eat: dinner.eat,
+            did: did,
+            key: dinner.key,
+            steps: dinner.steps,
+          },
+          MORE_WAIT_MS,
+        ));
+    } catch {
+      return showDinner(
+        note,
+        "Not noted: the editor can't be reached. Try again.",
+      );
+    }
+    if (!answer || !answer.ok) {
+      return showDinner(
+        note,
+        answer && answer.status === 401
+          ? "Not noted: sign in to the editor first."
+          : "Not noted. Open the plan to do it there.",
+      );
+    }
+    var now = answer.body && answer.body.dinner;
+    if (!now || typeof now.eat !== "number") {
+      return showDinner(note, "This meal's time has changed. Open the plan.");
+    }
+    await keepAnswer(
+      DINNER_CACHE,
+      scope.location.origin +
+        "/__dinner-heard__?about=" +
+        encodeURIComponent(now.about),
+      { dinner: now },
+    );
+    (await editorWindows()).forEach(function (client) {
+      client.postMessage({ type: "dinner-heard", dinner: now });
+    });
+    var next = Object.assign({}, note, {
+      quiet: true,
+      body: undefined,
+      eatAt: undefined,
+      dinner: Object.assign({}, dinner, { eat: now.eat }),
+    });
+    if (did === "late" || did === "move") {
+      /* Everything not started moved with it, and is said again at its time. */
+      await closeDinner(now.about);
+      return showDinner(
+        Object.assign(next, {
+          title: "Moved: eat at " + clockTime(now.eat),
+          body:
+            typeof now.next === "number"
+              ? dinner.what +
+                " is at " +
+                clockTime(now.next) +
+                " now, and the rest moved with it."
+              : "Everything not started moved with it.",
+          actions: [],
+        }),
+      );
+    }
+    if (did === "started" && now.late) {
+      return showDinner(
+        Object.assign(next, {
+          title: "About " + now.late.minutes + " min behind",
+          body:
+            "With every cooking time kept whole, the earliest to eat is " +
+            clockTime(now.late.eat) +
+            ".",
+          actions: [
+            { action: "move", title: "Move to " + clockTime(now.late.eat) },
+            { action: "on-time", title: "Started on time" },
+          ],
+        }),
+      );
+    }
+  }
+
+  /** The meal's notifications go: their times are the ones before. */
+  async function closeDinner(about) {
+    (await scope.registration.getNotifications()).forEach(
+      function (notification) {
+        var dinner = notification.data && notification.data.dinner;
+        if (dinner && dinner.about === about) notification.close();
+      },
+    );
+  }
+
   async function onPush(event) {
     var message = readMessage(event.data);
     if (message.kind === "timers") return onTimer(message);
+    if (message.dinner) return onDinner(message);
     var options = notificationOptions(message);
     var image = await loadedImage(message.image);
     if (image) options.image = image;
@@ -694,7 +866,7 @@
     for (var i = 0; i < windows.length; i++) {
       var client = windows[i];
       var same =
-        kind === "timers"
+        kind === "timers" || kind === "dinner"
           ? pathOf(client.url) === path
           : safePath(client.url) === url;
       if (same) return client.focus();
@@ -729,6 +901,10 @@
       return;
     }
     event.notification.close();
+    if (data && data.dinner && event.action) {
+      event.waitUntil(answerDinner(data, event.action));
+      return;
+    }
     if (event.action === "stop") {
       event.waitUntil(answered(data, true));
       return;

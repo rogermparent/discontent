@@ -51,13 +51,19 @@ export async function register() {
   /*
    * 69n: kitchen timers' pushes survive a restart — what came due while the
    * editor was down is sent now (not over ten minutes late), and the clock
-   * is armed for the next. Only with push set up.
+   * is armed for the next. The same for a dinner's steps to start. Only with
+   * push set up. So is the watch for imports a terminal finishes.
    */
   try {
     const { pushEnabled } = await import("../controller/push/config");
     if (pushEnabled()) {
       const { timerClock } = await import("../controller/push/timers");
       await timerClock().start();
+      const { dinnerPushes } = await import("../controller/push/dinners");
+      await dinnerPushes().start();
+      const { watchTerminalImports } =
+        await import("../controller/push/terminalImports");
+      await watchTerminalImports();
     }
   } catch (error) {
     console.error("[push] timer clock failed to start:", error);

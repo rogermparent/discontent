@@ -688,6 +688,99 @@ test.describe("Meal plan: cook through it @mobile", () => {
 const sheetRows = (page: Page) =>
   page.getByTestId("sheet-table").getByTestId("sheet-row");
 
+/*
+ * 72a: the signed-in cook's ticks are the Made it log's, so another device
+ * has them, and a dish's note for next time shows on the plan. The clock is
+ * not frozen: under `next dev` a frozen one lost the Sign In click.
+ */
+test.describe("Meal plan: ticks in the Made it log (72a)", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a tick is on the cook's other phone, and in the recipe's log", async ({
+    page,
+    browser,
+    baseURL,
+    request,
+    resetData,
+    createApiToken,
+    initializeContentGit,
+    getContentGitLog,
+  }) => {
+    await resetData("drinks-bar");
+    await writeTray(request, await createApiToken());
+    await initializeContentGit();
+    const FAR = { timeout: 20_000 };
+
+    /* A note left on the recipe, before the plan is cooked. */
+    await page.goto("/recipe/plan-gingerbread");
+    await signInHydrated(page);
+    await page.goto("/recipe/plan-gingerbread");
+    await expectHydrated(page.getByTestId("made-it"));
+    await page.getByTestId("made-it").click();
+    await page.getByLabel("Day you made it").fill("2026-01-05");
+    await page.getByLabel("Note for next time (optional)").fill("Less clove.");
+    await page
+      .getByTestId("cooked-log")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await expect(page.getByTestId("next-time")).toBeVisible(FAR);
+
+    await page.goto(`/group/${PLAN}?mode=cook`);
+    const count = page.getByTestId("plan-made-count");
+    await expect(count).toHaveText("0 of 4 made");
+    await expect(page.getByText("ticks go in your Made it log")).toBeVisible();
+    await expect(page.getByTestId("plan-next-time")).toHaveText([
+      "Next time: Less clove.",
+    ]);
+    await expectNoViolations(page);
+    const next = page.getByTestId("plan-up-next");
+    const mark = next.getByRole("button", { name: "Mark made" });
+    await expectHydrated(mark);
+    await mark.click();
+    await expect(count).toHaveText("1 of 4 made");
+    await expect
+      .poll(async () => (await getContentGitLog())[0], FAR)
+      .toContain("Made it: Spritz Cookies");
+    expect(
+      await page.evaluate(
+        (key) => localStorage.getItem(key),
+        `plan-made:${PLAN}`,
+      ),
+    ).toBeNull();
+
+    /* Another device, signed in as the same cook; and a guest. */
+    const other = await browser.newContext({
+      baseURL,
+      storageState: { ...(await page.context().storageState()), origins: [] },
+    });
+    const phone = await other.newPage();
+    await phone.goto(`/group/${PLAN}?mode=cook`);
+    await expect(phone.getByTestId("plan-made-count")).toHaveText(
+      "1 of 4 made",
+    );
+    await phone.goto("/recipe/plan-spritz");
+    await expect(phone.getByTestId("cooked-log")).toContainText("Made once");
+    await other.close();
+    const guest = await browser.newContext({ baseURL });
+    const guestPage = await guest.newPage();
+    await guestPage.goto(`/group/${PLAN}?mode=cook`);
+    await expect(guestPage.getByTestId("plan-made-count")).toHaveText(
+      "0 of 4 made",
+    );
+    expect(await guestPage.content()).not.toContain("Less clove");
+    await guest.close();
+
+    /* Taken back: the log forgets it. */
+    await page.getByRole("button", { name: "Unmark Spritz Cookies" }).click();
+    await expect(count).toHaveText("0 of 4 made");
+    await expect
+      .poll(async () => (await getContentGitLog())[0], FAR)
+      .toContain("Untick made it: Spritz Cookies");
+    await page.reload();
+    await expect(count).toHaveText("0 of 4 made");
+  });
+});
+
 test.describe("Meal plan: the run sheet", () => {
   test.beforeEach(async ({ resetData, request, createApiToken }) => {
     await resetData("drinks-bar");
