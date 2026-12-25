@@ -1,0 +1,83 @@
+name: Demo clips
+# Records the clips in `demos/clips` (its README). Only by hand: nothing waits
+# for it, and it takes a runner for a few minutes.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Clips to record, comma-separated"
+        default: "import,post,build,publish"
+      theme:
+        description: "Themes, comma-separated"
+        default: "light,dark"
+  # TEMPORARY, while the clips are being made.
+  push:
+    branches: [claude/project-thread-tppktr]
+    paths: ["demos/**", ".github/workflows/demo-clips.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-clips-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: Record
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      # The suites' own image (playwright.yml).
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
+      - name: Enable pnpm
+        run: npm install -g corepack@0.37.0 && corepack enable
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install ffmpeg and a typeface
+        run: apt-get update -q && apt-get install -yq --no-install-recommends ffmpeg fonts-inter
+
+      # The import clip's made-up baking site is on this machine.
+      - name: Name the sample baking site
+        run: echo "127.0.0.1 sunday-baking.example" >> /etc/hosts
+
+      - name: Record
+        env:
+          ONLY: ${{ inputs.only || 'import,post,build,publish' }}
+          THEME: ${{ inputs.theme || 'light,dark' }}
+        run: pnpm --filter discontent-demo-clips record --only "$ONLY" --theme "$THEME"
+
+      # TEMPORARY, while the clips are being made.
+      - name: Print the clips
+        if: always()
+        working-directory: demos/clips
+        run: |
+          for file in out/*; do
+            echo "@@FILE $(basename "$file")"
+            base64 -w 8000 "$file"
+            echo "@@END"
+          done
+
+      - name: Upload the clips
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-clips
+          path: demos/clips/out

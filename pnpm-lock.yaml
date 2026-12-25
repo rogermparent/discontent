@@ -106,6 +106,70 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/ui@5.1.2)(jsdom@31.3.0(@noble/hashes@2.2.0))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  demos/blog:
+    dependencies:
+      '@discontent/cms':
+        specifier: ^1.0.0
+        version: link:../../packages/cms
+      '@discontent/component-library':
+        specifier: ^1.0.0
+        version: link:../../packages/component-library
+      lmdb:
+        specifier: ^3.5.12
+        version: 3.5.12
+      next:
+        specifier: 16.5.3
+        version: 16.5.3(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next-themes:
+        specifier: ^0.4.6
+        version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      tw-animate-css:
+        specifier: ^1.5.0
+        version: 1.5.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@tailwindcss/postcss':
+        specifier: ^4.3.5
+        version: 4.3.5
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      tailwindcss:
+        specifier: ^4.3.5
+        version: 4.3.5
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  demos/clips:
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.66.1
+        version: 1.66.1
+      serve:
+        specifier: ^14.2.8
+        version: 14.2.8
+      sharp:
+        specifier: 0.35.6
+        version: 0.35.6(@types/node@26.6.12)
+
   packages/auth:
     dependencies:
       '@discontent/component-library':

@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "../../../packages/component-library/styles/theme.css";
+@source "../node_modules/@discontent/component-library/components";
+
+/* The blog's own colours, over the library's: a cool paper and a pine green. */
+:root {
+  --background: oklch(0.985 0.005 170);
+  --card: oklch(1 0 0);
+  --foreground: oklch(0.24 0.02 190);
+  --primary: oklch(0.46 0.09 170);
+  --accent: oklch(0.94 0.025 170);
+  --ring: oklch(0.55 0.09 170);
+  --ff-display: ui-serif, Georgia, "Liberation Serif", serif;
+}
+
+.dark {
+  --background: oklch(0.2 0.015 190);
+  --card: oklch(0.24 0.018 190);
+  --foreground: oklch(0.95 0.008 170);
+  --primary: oklch(0.78 0.11 165);
+  --primary-foreground: oklch(0.2 0.03 180);
+  --accent: oklch(0.32 0.035 175);
+  --ring: oklch(0.7 0.1 165);
+}
+
+.post p {
+  margin-block: 1em;
+}
+
+.post strong {
+  color: var(--primary);
+}

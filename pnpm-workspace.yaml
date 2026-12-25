@@ -15,6 +15,8 @@ packages:
   - packages/cms
   - packages/auth
   - packages/cms/demo
+  - demos/blog
+  - demos/clips
 onlyBuiltDependencies:
   - "@parcel/watcher"
   - "@tailwindcss/oxide"

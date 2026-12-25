@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <style>
+    :root {
+      --desk: #dfe5e4;
+      --bar: #f7f9f9;
+      --field: #e6ebeb;
+      --quiet: #4f5b5d;
+      --words: #17201f;
+      --edge: #0002;
+      --pointer: #12716a;
+    }
+    .dark {
+      --desk: #121817;
+      --bar: #27302f;
+      --field: #38423f;
+      --quiet: #b9c6c3;
+      --words: #f2f7f5;
+      --edge: #fff2;
+      --pointer: #5fd6c4;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+    }
+    body {
+      width: 1200px;
+      height: 900px;
+      overflow: hidden;
+      background: var(--desk);
+      color: var(--words);
+      font-family: "Inter", "Noto Sans", "Liberation Sans", sans-serif;
+    }
+    #window {
+      position: absolute;
+      inset: 24px 30px auto;
+      height: 758px;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow:
+        0 0 0 1px var(--edge),
+        0 18px 44px #0004;
+    }
+    #bar {
+      height: 53px;
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--edge);
+    }
+    #bar i {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--quiet);
+      opacity: 0.35;
+    }
+    #address {
+      margin-left: 14px;
+      flex: 1;
+      padding: 6px 18px;
+      border-radius: 99px;
+      background: var(--field);
+      color: var(--quiet);
+      font-size: 20px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #view {
+      position: relative;
+      width: 1140px;
+      height: 705px;
+      overflow: hidden;
+    }
+    #view img {
+      position: absolute;
+      transform-origin: 0 0;
+      width: 1140px;
+      height: 705px;
+    }
+    #hand {
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+    #hand svg {
+      position: absolute;
+      left: -5px;
+      top: -4px;
+      filter: drop-shadow(0 3px 4px #0006);
+    }
+    #ring {
+      position: absolute;
+      left: -45px;
+      top: -45px;
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      border: 7px solid var(--pointer);
+    }
+    #caption {
+      position: absolute;
+      inset: 782px 0 0;
+      display: grid;
+      place-items: center;
+      padding-bottom: 4px;
+      font-size: 45px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+    }
+  </style>
+  <body>
+    <div id="window">
+      <div id="bar"><i></i><i></i><i></i><span id="address"></span></div>
+      <div id="view">
+        <img id="page" alt="" />
+        <div id="hand">
+          <div id="ring"></div>
+          <svg width="44" height="54" viewBox="0 0 22 27">
+            <path
+              d="M2 1.5V21l4.9-4.4 3.3 7.7 3.9-1.7-3.3-7.5 6.7-.5Z"
+              fill="#fff"
+              stroke="#111"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div id="caption"></div>
+    <script>
+      const get = (id) => document.getElementById(id);
+      const kept = new Map();
+      function load(file) {
+        if (!kept.has(file)) {
+          const image = new Image();
+          image.src = file;
+          kept.set(
+            file,
+            image.decode().then(() => image),
+          );
+          if (kept.size > 12) kept.delete(kept.keys().next().value);
+        }
+        return kept.get(file);
+      }
+      /* One frame of the clip, as `compose.mjs` works it out. */
+      window.draw = async ({
+        file,
+        next,
+        view,
+        hand,
+        press,
+        words,
+        address,
+      }) => {
+        if (next) void load(next);
+        const image = await load(file);
+        image.id = "page";
+        image.alt = "";
+        if (get("page") !== image) get("page").replaceWith(image);
+        image.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+        get("hand").style.transform = `translate(${hand.x}px, ${hand.y}px)`;
+        get("ring").style.opacity = press === null ? 0 : 1 - press;
+        get("ring").style.transform = `scale(${0.35 + (press ?? 0) * 0.65})`;
+        get("address").textContent = address;
+        get("caption").textContent = words.text;
+        get("caption").style.opacity = words.opacity;
+        await new Promise((done) => requestAnimationFrame(() => done()));
+      };
+    </script>
+  </body>
+</html>

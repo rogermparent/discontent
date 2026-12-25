@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# First on the editor's PATH while the publish clip is recorded. `pnpm run
+# deploy`, what the Deploy button runs, talks to the practice host; every other
+# command is the real pnpm's.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PATH="${PATH//"$here:"/}"
+if [ "$*" = "run deploy" ]; then
+  export NODE_OPTIONS="--import=$here/../preload.mjs"
+fi
+exec pnpm "$@"
