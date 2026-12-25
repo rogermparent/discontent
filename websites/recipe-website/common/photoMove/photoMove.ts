@@ -183,10 +183,13 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
     const photo = photoOf(src);
     const box = boxOf(img);
     if (!photo || !visible(img, box)) return;
-    const copy = doc.createElement("img");
-    copy.alt = "";
-    copy.decoding = "sync";
-    copy.src = src;
+    /* The copy already on the page goes on; a new one could load again. */
+    const copy = img === standIn ? img : doc.createElement("img");
+    if (copy !== img) {
+      copy.alt = "";
+      copy.decoding = "sync";
+      copy.src = src;
+    }
     leaving = {
       ...photo,
       into,
@@ -289,7 +292,7 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
       to.removeEventListener("load", fade);
       to.removeEventListener("error", done);
       win.removeEventListener("resize", done);
-      flight.cancel();
+      for (const running of copy.getAnimations()) running.cancel();
       hidden.cancel();
       layer.remove();
       if (standIn === copy) standIn = null;
@@ -333,7 +336,9 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
    */
   const seek = (from: Leaving, looks: number) => {
     look = win.requestAnimationFrame(() => {
-      const target = targetOf(from);
+      /* From memory, so there at once; else a frame or two later. */
+      const { complete, naturalWidth } = from.copy;
+      const target = complete && naturalWidth ? targetOf(from) : undefined;
       if (target) {
         const photo = photoOf(target.img.currentSrc || target.img.src);
         /* Another photo by now: a cut, as before. */
@@ -356,7 +361,6 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
       if (
         !from ||
         still.matches ||
-        !from.copy.complete ||
         !inView(from.box, win.innerWidth, win.innerHeight) ||
         win.performance.now() - from.at > LATE_MS ||
         (from.into === "page" && recipeOf(path) !== from.slug)
