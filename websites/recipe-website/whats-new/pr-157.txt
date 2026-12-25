@@ -1,0 +1,3 @@
+On a shopping list, tap anywhere on a line to tick it.
+/shopping
+public

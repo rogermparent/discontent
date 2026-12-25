@@ -30,6 +30,7 @@ import {
   readShopping,
   readShoppingLists,
   readShoppingPlanNames,
+  readShoppingVersion,
   readTidyRuns,
   resolveShoppingList,
 } from "recipe-editor/controller/curation/shopping";
@@ -98,6 +99,8 @@ export default async function ShoppingListPage({
   }
   const listId = scope.id;
   const ctx = { ...base, shoppingList: listId };
+  /* Before the list: a write while it is read is then still to come. */
+  const version = await readShoppingVersion(ctx);
   const [{ items, settings, merges, layers, rules, list }, inventory, grams] =
     await Promise.all([
       readShopping(ctx),
@@ -153,6 +156,7 @@ export default async function ShoppingListPage({
           initial={{
             /* 64d: when this was read, against the copy the device kept. */
             at: readAt(),
+            version,
             items,
             settings,
             inventory: inventory.items,

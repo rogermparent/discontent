@@ -1,11 +1,10 @@
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import { keptFileResponse } from "@discontent/cms/fs/keptFileResponse";
 import { resolveWithin } from "@discontent/cms/fs/resolveWithin";
 import { uploadHeaders } from "@discontent/cms/fs/uploadHeaders";
 import { projectContentConfig } from "@discontent/projects-collection/controller/projectContentConfig";
-import { ReadStream } from "fs";
-import { open } from "fs/promises";
 import { notFound } from "next/navigation";
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { resolve } from "path";
 
 /**
@@ -23,9 +22,11 @@ import { resolve } from "path";
  * because a guard on the filename alone still lets the slug walk out of the
  * tree. A refusal is reported as 404, not 500: this is an unauthenticated read
  * endpoint, and a distinct status would confirm the guard had fired.
+ *
+ * A video player gets the part it asks for, so a video can be skipped through.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ slug: string; filename: string }> },
 ) {
   const { slug, filename } = await params;
@@ -46,11 +47,11 @@ export async function GET(
   }
 
   try {
-    const handle = await open(uploadFilePath);
-    const stream = ReadStream.toWeb(
-      handle.createReadStream(),
-    ) as ReadableStream;
-    return new NextResponse(stream, { headers: uploadHeaders(filename) });
+    return await keptFileResponse(
+      request,
+      uploadFilePath,
+      uploadHeaders(filename),
+    );
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();
