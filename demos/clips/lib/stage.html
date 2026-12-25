@@ -170,7 +170,11 @@
         image.alt = "";
         if (get("page") !== image) get("page").replaceWith(image);
         image.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
-        get("hand").style.transform = `translate(${hand.x}px, ${hand.y}px)`;
+        /* None on a poster. */
+        get("hand").hidden = !hand;
+        if (hand) {
+          get("hand").style.transform = `translate(${hand.x}px, ${hand.y}px)`;
+        }
         get("ring").style.opacity = press === null ? 0 : 1 - press;
         get("ring").style.transform = `scale(${0.35 + (press ?? 0) * 0.65})`;
         get("address").textContent = address;

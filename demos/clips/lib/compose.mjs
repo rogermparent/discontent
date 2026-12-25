@@ -134,7 +134,7 @@ export async function compose(browser, take, { name, theme, out }) {
   const poster = join(out, `${name}-${theme}.jpg`);
   await writeFile(
     poster,
-    await sharp(await draw({ ...still, press: null }))
+    await sharp(await draw({ ...still, press: null, hand: null }))
       .jpeg({ quality: 84, mozjpeg: true })
       .toBuffer(),
   );
