@@ -239,6 +239,14 @@ test.describe("The editor's service worker (64b)", () => {
       await expect(
         main.getByRole("heading", { name: "Spanish Omelette" }),
       ).toBeVisible();
+      /* A typo is read as offline as the rest of it. */
+      await searchFor(page, "omlette");
+      await expect(main.getByTestId("search-correction")).toContainText(
+        "Showing omelette.",
+      );
+      await expect(
+        main.getByRole("heading", { name: "Spanish Omelette" }),
+      ).toBeVisible();
       await expect(page.getByTestId("kept-copy")).toBeVisible();
       await expect(page.getByTestId("search-select-toggle")).toHaveCount(0);
     } finally {

@@ -77,11 +77,15 @@ export interface TextSearch {
   retry: () => void;
 }
 
-/** Search the steps and notes for the query's words, when `on`. */
-export function useTextSearch(on: boolean): TextSearch {
+/**
+ * Search the steps and notes for the query's words, when `on` — or for
+ * `instead` in place of the free text (a typo's correction).
+ */
+export function useTextSearch(on: boolean, instead?: string): TextSearch {
   const { parsedQuery, allRecipes, allTerms, isSearching, status } =
     useSearch();
-  const { text, filter } = parsedQuery;
+  const { filter } = parsedQuery;
+  const text = instead ?? parsedQuery.text;
   const words = useMemo(() => freeTextWords(text), [text]);
   const wanted = on && words.length > 0;
   const texts = useQuery({
@@ -92,6 +96,7 @@ export function useTextSearch(on: boolean): TextSearch {
   });
   const entries = useMemo(
     () =>
+      wanted &&
       texts.data &&
       new Map(
         Object.entries(texts.data).map(([slug, each]) => [
@@ -99,7 +104,7 @@ export function useTextSearch(on: boolean): TextSearch {
           textEntry(each),
         ]),
       ),
-    [texts.data],
+    [wanted, texts.data],
   );
   const resolver = useMemo(() => buildTagExpansion(allTerms), [allTerms]);
   /* Not while the engine still works: `allRecipes` may lack the ingredients

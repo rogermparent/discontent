@@ -624,7 +624,7 @@ export function RecipeFormRail(props: RecipeFormRailProps) {
       {slot ? createPortal(rail, slot) : null}
       {wide ? null : (
         <div
-          className="sticky-chrome bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 flex flex-col gap-2 border-t border-border bg-card px-4 py-2.5 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)] sm:bottom-0 lg:hidden print:hidden"
+          className="sticky-chrome bottom-[calc(3.5rem+var(--timer-tray,0px)+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 flex flex-col gap-2 border-t border-border bg-card px-4 py-2.5 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)] sm:bottom-[var(--timer-tray,0px)] lg:hidden print:hidden"
           data-testid="recipe-form-savebar"
         >
           {notice}

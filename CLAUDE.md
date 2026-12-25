@@ -729,8 +729,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   and tags; a dry run unless `--apply`) and `pageVideo`, "the page has a
   video" beside a recipe's source; 71d, "Re-read tags" on the recipe page and
   in `/search`'s Select (`retag`'s reading, ticked by a person, one commit),
-  picks kept across searches, Select on tag pages; the phases proposed after
-  it.
+  picks kept across searches, Select on tag pages; 71i, a search whose words
+  are nowhere shows the closest word's recipes and says so (`closeWord.ts`,
+  `SearchContext`'s `correction`); the phases proposed after it.
 - `websites/recipe-website/docs/agent-epic-72.md` — epic 72, every recipe
   wherever you are: 72a, the installed editor with the editor out of reach
   draws any recipe, plan, tag, holiday or list (`/away`, `src/away/`) from one
@@ -760,6 +761,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   it counts, what sign-out clears, and what is still to move there (picks,
   settings). Add a kind there rather than another `localStorage` key; a new
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
+- `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
+  cook view, the strip on every other page (it shares the timers' tray and its
+  `--timer-tray` room), and a timer for anything.
 - `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
