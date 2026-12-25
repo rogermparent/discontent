@@ -25,6 +25,11 @@ export interface RowHandlers {
   split?(id: string): void;
   /** 49b: a merged row's "Ask the model about this" (its decision's id). */
   askAbout?(id: string): void;
+  /**
+   * A second trip is planned: the row's menu moves the row to it, or, for a
+   * row that `waits` for it, onto this one (`docs/shopping-trips.md`).
+   */
+  trip?: { day: string; name: string; waits?: boolean };
 }
 
 /** 49a: "1 cup white flour (Pancakes) · 2 cups all-purpose flour (Bread)". */
@@ -315,6 +320,25 @@ function RowMenu({
             onClick={() => handlers.askAbout?.(row.merge!.id)}
           >
             Ask the model about this
+          </Button>
+        )}
+        {handlers.trip && !row.checked && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              handlers.update({
+                buyOn: {
+                  ids: row.ids,
+                  day: handlers.trip!.waits ? null : handlers.trip!.day,
+                },
+              })
+            }
+          >
+            {handlers.trip.waits
+              ? "Buy it on this trip"
+              : `Buy it on ${handlers.trip.name}`}
           </Button>
         )}
         <Button

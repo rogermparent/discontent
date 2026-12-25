@@ -58,7 +58,7 @@ export function AccentPicker({
               onClick={() => onChange(s.hue)}
               className={cn(
                 "size-8 rounded-full border transition-[box-shadow,transform] outline-none",
-                "focus-visible:ring-ring/50 focus-visible:ring-[3px] hover:scale-105",
+                "focus-visible:ring-ring focus-visible:ring-[3px] hover:scale-105",
                 active
                   ? "border-foreground ring-ring/50 ring-2"
                   : "border-border",

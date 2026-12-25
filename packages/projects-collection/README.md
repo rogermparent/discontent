@@ -42,6 +42,7 @@ The parts to show are in `components/`:
 | `Form/ProjectFormShell`  | The `<form>` itself. The fields go inside it                                                |
 | `Form/Create`, `/Update` | The fields for a new or an existing project                                                 |
 | `View`                   | A project's page: name, summary, role, client, year, status, tags, picture, story and links |
+| `View/Clip`              | A short video inside the story, played once and silently when it comes into view            |
 | `TagPage/routes`         | The pages at `/tags` and `/tags/<tag>`, ready to export from a Next.js route                |
 
 There are no server actions here. Each site writes its own, so that it can check who is signed in before anything is saved. The portfolio's are in [`actions/projects.ts`](../../websites/portfolio/editor/controller/actions/projects.ts).

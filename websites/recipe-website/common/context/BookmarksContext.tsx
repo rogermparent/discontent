@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MassagedRecipeEntry } from "../controller/data/read";
-import { recipesCorpusQuery } from "../components/SearchForm/SearchContext";
+import { recipesCorpusQuery } from "../components/SearchForm/searchCorpus";
 import {
   bookmarkSnapshot,
   datesIn,
@@ -91,9 +91,10 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
   );
 
   /*
-   * 68b: the corpus `SearchProvider` already holds (one cache entry, never
-   * a second fetch). It follows the content (67r), so the bookmarks follow
-   * it too. Before it lands, or if its fetch failed, there is nothing to
+   * 68b: the corpus the search reads (one cache entry, never a second
+   * fetch), asked for only by a browser with something saved: a first visit
+   * has nothing to compare. It follows the content (67r), so the bookmarks
+   * follow it too. Before it lands, or if its fetch failed, there is nothing to
    * read them against: they are shown as saved and nothing is written.
    * Offline too, though the export's worker would answer with its last
    * copy of the corpus: that copy may be older than a bookmark, and offline
@@ -104,7 +105,10 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
     getOnline,
     getServerOnline,
   );
-  const corpusQuery = useQuery(recipesCorpusQuery);
+  const corpusQuery = useQuery({
+    ...recipesCorpusQuery,
+    enabled: bookmarks.length > 0,
+  });
   const corpus = online && corpusQuery.isSuccess ? corpusQuery.data : undefined;
   /* When the corpus on hand was read: a bookmark saved after it is not
    * judged by it (a stale tab would follow a rename backwards). */

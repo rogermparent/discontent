@@ -3,6 +3,8 @@
  * What is still kept elsewhere, and should come here: `docs/app-state.md`.
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
+import type { ReadyPlan } from "../util/readyBy";
+import type { PartyPlan } from "../util/partyAmounts";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -74,6 +76,24 @@ export const cookProgress = defineState<CookProgress>({
       ...(layout === "step" || layout === "list" ? { layout } : {}),
     };
   },
+});
+
+/**
+ * What is used instead today, by recipe ("Out of it?", `View/Swaps`): the
+ * line's name among the recipe's lines (`tickKeys`) → the swap's id. 12
+ * hours, as its scale and ticks.
+ */
+export const swapsToday = defineState<Record<string, string>>({
+  name: "swaps-today",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read: (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((id) => typeof id === "string")
+      ? (value as Record<string, string>)
+      : undefined,
 });
 
 /** "Show grams" on every recipe (51f): this device's. */
@@ -149,6 +169,33 @@ export const dinnerPlan = defineState<DinnerPlan>({
           at,
           ...(shifts ? { shifts } : {}),
           ...(today ? { today } : {}),
+          ...(started ? { started } : {}),
+        }
+      : undefined;
+  },
+});
+
+/** When one recipe should be ready ("Ready by", `readyBy.ts`), by recipe and
+ * path (`cookAbout`), since a step's number is its path's. */
+export const readyBy = defineState<ReadyPlan>({
+  name: "ready-by",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { ready, longer, started } = (value ?? {}) as Partial<ReadyPlan>;
+    return typeof ready === "number" &&
+      Number.isFinite(ready) &&
+      (started === undefined ||
+        (isRecord(started) &&
+          Object.values(started).every(
+            (each) =>
+              isRecord(each) &&
+              typeof each.at === "number" &&
+              typeof each.due === "number",
+          )))
+      ? {
+          ready,
+          ...(longer === true ? { longer } : {}),
           ...(started ? { started } : {}),
         }
       : undefined;
@@ -245,6 +292,45 @@ export const drinkRound = defineState<DrinkRoundState>({
   },
 });
 
+const isCount = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 0;
+
+/** The party being shopped for (`/drinks/party`): a month outlasts any. */
+export const drinkParty = defineState<PartyPlan>({
+  name: "drink-party",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { people, sober, hours, toast, items, rules, off } = (value ??
+      {}) as Partial<PartyPlan>;
+    return isCount(people) &&
+      isCount(sober) &&
+      isCount(hours) &&
+      typeof toast === "boolean" &&
+      Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.id === "string" &&
+          (item.count === undefined || isCount(item.count)),
+      ) &&
+      isRecord(rules) &&
+      Object.values(rules).every(
+        (each) => typeof each === "number" && each >= 0,
+      ) &&
+      Array.isArray(off)
+      ? ({
+          people,
+          sober,
+          hours,
+          toast,
+          items,
+          rules,
+          off: words(off),
+        } as PartyPlan)
+      : undefined;
+  },
+});
+
 /** Where guests open the public site, when this device was told otherwise
  * than Settings › Export › Site address (a mirror has no such setting). The
  * drinks menu's code and "Send this recipe" both go by it. */
@@ -332,6 +418,24 @@ export const shoppingLeft = defineState<ShoppingLeft>({
       left! >= 0 &&
       typeof at === "number"
       ? { list, left: left!, at }
+      : undefined;
+  },
+});
+
+/** Which of the app's changes this device was told (`whatsNew/whatsNew.ts`). */
+export interface NewsSeen {
+  /** The changes' ids, newest first. */
+  seen: string[];
+  /** When the list was last read (ms); null: before this device kept count. */
+  at: number | null;
+}
+
+export const newsSeen = defineState<NewsSeen>({
+  name: "news-seen",
+  read(value) {
+    const { seen, at } = (value ?? {}) as Partial<NewsSeen>;
+    return Array.isArray(seen) && (at === null || typeof at === "number")
+      ? { seen: words(seen), at }
       : undefined;
   },
 });

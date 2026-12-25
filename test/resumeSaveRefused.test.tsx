@@ -84,10 +84,24 @@ describe("a resume save that is refused", () => {
       1,
       "acme-engineer",
       EMPTY,
-      resumeForm({ company: "Acme", job: "Engineer", slug: "../elsewhere" }),
+      resumeForm({ company: "Acme", job: "Engineer", slug: "///" }),
     );
     expect(state.message).toContain("can't be a resume's address");
     expect(await pathExists(resumeFile("acme-engineer"))).toBe(true);
+  });
+
+  it("keeps the address when the slug is left blank", async () => {
+    await storeResume("acme-engineer", "First");
+    await updateResume(
+      1,
+      "acme-engineer",
+      EMPTY,
+      resumeForm({ company: "Globex", job: "Manager", slug: "" }),
+    );
+    expect((await readJson(resumeFile("acme-engineer"))).company).toBe(
+      "Globex",
+    );
+    expect(redirects).toEqual(["/resume/acme-engineer"]);
   });
 
   it("still saves at a free address", async () => {

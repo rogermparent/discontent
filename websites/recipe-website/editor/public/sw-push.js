@@ -24,12 +24,21 @@
  * way and for an app opened later.
  *
  * Its "+5 min" button asks the editor first: the timer goes on there as a new
- * run ending five minutes from now, once however often it is asked. Then the
+ * run ending five minutes later (from now, once it is done), once however
+ * often it is asked. Then the
  * windows are told and it is kept, both with that run (`next`), so the page
- * counts to the same end, and a silent notification says when it rings again.
+ * counts to the same end, and its counting note says when it rings.
  * When the editor can't be reached nothing moves anywhere: the alert comes
  * back saying so, and says so for as long as it rings. An iPhone shows no
  * buttons: a tap opens the app, whose own row has them.
+ *
+ * A timer still counting has a note too, once the app is left
+ * ("timer-counting" from `TimerPush`): silent, the time it rings (a page can't
+ * draw a countdown there), with the same two buttons. The alert takes its
+ * place when it rings. A tap opens the app and leaves the note; a swipe takes
+ * the note away and nothing else. A timer the editor doesn't have says it
+ * rings only with the app open, and the page has the alert shown itself
+ * ("timer-done") if it is still awake then.
  *
  * What Android leaves to the person: the
  * sound, its volume and whether it pops up are the app's notification
@@ -59,6 +68,12 @@
   /** "+5 min", and how long the editor has to answer it. */
   var MORE_MS = 5 * 60 * 1000;
   var MORE_WAIT_MS = 8000;
+  /** The runs before it a timer names (`WAS_MAX` in `controller/push/timers.ts`). */
+  var WAS_MAX = 20;
+  /** The longest a timer runs (`TIMER_LONGEST_MS` in `kitchenTimers.ts`). */
+  var LONGEST_MS = 24 * 60 * 60 * 1000;
+  /** A name longer than this would push the time off a lock screen. */
+  var NAME_MAX = 24;
   /** How long a picture has to load before its alert goes without it. */
   var IMAGE_WAIT_MS = 3000;
 
@@ -152,6 +167,107 @@
     return Object.assign({}, options, {
       body: trouble,
       data: Object.assign({}, options.data, { trouble: trouble }),
+    });
+  }
+
+  /** When a timer ends: a run is named by it. */
+  function endOf(run) {
+    var end = Number(run);
+    return Number.isFinite(end) ? end : 0;
+  }
+
+  /** "6:42 PM", and the day when it isn't today. */
+  function clockTime(at) {
+    var date = new Date(at);
+    var time = date.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return date.toDateString() === new Date().toDateString()
+      ? time
+      : time + " on " + date.toLocaleDateString([], { weekday: "long" });
+  }
+
+  /** A page's timer, as the push for it would say it; null when it isn't one. */
+  function timerOfPage(value) {
+    if (
+      !value ||
+      !text(value.timer) ||
+      !text(value.label) ||
+      !endOf(value.run)
+    ) {
+      return null;
+    }
+    var url = safePath(value.url);
+    return {
+      kind: "timers",
+      title: "Timer done: " + value.label,
+      body: text(value.recipe),
+      url: url,
+      /* `timerMessage`'s, so that each takes the other's place. */
+      tag: "timer:" + pathOf(url) + ":" + value.timer,
+      timer: value.timer,
+      run: String(value.run),
+      was: [],
+      label: value.label,
+      recipe: text(value.recipe),
+      keepRinging: value.keepRinging === true,
+      lost: value.lost === true,
+    };
+  }
+
+  /** The note of a timer still counting. */
+  function showCounting(message, trouble) {
+    var name = message.recipe || message.label;
+    var long = name.length > NAME_MAX;
+    var lines = [
+      [message.recipe && message.label, long && name]
+        .filter(Boolean)
+        .join(" · "),
+      trouble || (message.lost && "Rings only while the app is open."),
+    ].filter(Boolean);
+    return scope.registration.showNotification(
+      (long ? name.slice(0, NAME_MAX - 1).trimEnd() + "…" : name) +
+        " rings at " +
+        clockTime(endOf(message.run)),
+      {
+        body: lines.join("\n"),
+        icon: ICON,
+        tag: message.tag,
+        silent: true,
+        actions: [
+          { action: "stop", title: "Stop" },
+          { action: "more", title: "+5 min" },
+        ],
+        data: {
+          url: message.url,
+          kind: "timers",
+          timer: message.timer,
+          run: message.run,
+          message: message,
+          counting: true,
+        },
+      },
+    );
+  }
+
+  /** The app was left with these counting. */
+  async function onCounting(timers) {
+    for (var i = 0; i < timers.length; i++) {
+      var message = timerOfPage(timers[i]);
+      if (!message || (await wasHeard(message))) continue;
+      /* Its alert is there already, or due now. */
+      if (endOf(message.run) <= Date.now()) continue;
+      if ((await shownRun(message)).length > 0) continue;
+      await showCounting(message);
+    }
+  }
+
+  async function closeCounting(tag) {
+    if (!tag) return;
+    var shown = await scope.registration.getNotifications({ tag: tag });
+    shown.forEach(function (notification) {
+      if (notification.data && notification.data.counting) notification.close();
     });
   }
 
@@ -360,7 +476,11 @@
         return { trouble: failed + ". Open the app to add them there." };
       }
       /* The page names a run by its end, on this device's clock. */
-      var endsAt = Date.now() + MORE_MS;
+      var now = Date.now();
+      var endsAt = Math.min(
+        Math.max(now, endOf(message.run)) + MORE_MS,
+        now + LONGEST_MS,
+      );
       answer = await send(
         "/api/push/timer",
         {
@@ -373,7 +493,7 @@
           run: String(endsAt),
           from: message.run,
           was: message.was,
-          remainingMs: MORE_MS,
+          remainingMs: endsAt - now,
         },
         MORE_WAIT_MS,
       );
@@ -419,6 +539,9 @@
     var message = data.message;
     var answer = await askForMore(data);
     if (answer.trouble) {
+      if (data.counting && endOf(message.run) > Date.now()) {
+        return showCounting(message, answer.trouble);
+      }
       await scope.registration.showNotification(
         message.title,
         withTrouble(notificationOptions(message), answer.trouble),
@@ -431,29 +554,22 @@
     );
     /* A window in front shows it counting. */
     if (inFront(windows).length > 0) return;
-    await scope.registration.showNotification(
-      "Rings again at " +
-        new Date(Number(answer.next)).toLocaleTimeString([], {
-          hour: "numeric",
-          minute: "2-digit",
-        }),
-      {
-        body: [message.label, message.recipe].filter(Boolean).join(" · "),
-        icon: ICON,
-        /* The alert that rings then takes its place. */
-        tag: message.tag,
-        silent: true,
-        /* No `timer`: a tap or a swipe answers nothing. */
-        data: { url: message.url, kind: "timers" },
-      },
+    /* The alert that rings then takes its place. */
+    await showCounting(
+      Object.assign({}, message, {
+        run: answer.next,
+        was: strings(message.was).concat(message.run).slice(-WAS_MAX),
+        lost: false,
+      }),
     );
   }
 
-  /** This run's alerts on the phone now: its tag is every run's. */
+  /** This run's alerts on the phone now (its tag is every run's), not its note. */
   async function shownRun(message) {
     var shown = await scope.registration.getNotifications({ tag: message.tag });
     return shown.filter(function (notification) {
-      return notification.data && notification.data.run === message.run;
+      var data = notification.data;
+      return data && data.run === message.run && !data.counting;
     });
   }
 
@@ -526,7 +642,9 @@
     if (message.run) await adding.get(runKey(message));
     if (await wasHeard(message)) return stopPushes(message);
     /* Chrome lets a push show nothing only while a window is in focus. */
-    if (await ringsInFront(await editorWindows(), message)) return;
+    if (await ringsInFront(await editorWindows(), message)) {
+      return closeCounting(message.tag);
+    }
     var options = notificationOptions(message);
     var trouble = message.tag && troubleOf(await shownRun(message));
     await scope.registration.showNotification(
@@ -592,8 +710,24 @@
     event.waitUntil(onPush(event));
   });
 
+  scope.addEventListener("message", function (event) {
+    var data = event.data;
+    if (!data) return;
+    if (data.type === "timer-counting" && Array.isArray(data.timers)) {
+      event.waitUntil(onCounting(data.timers));
+    } else if (data.type === "timer-done") {
+      var message = timerOfPage(data.timer);
+      if (message) event.waitUntil(onTimer(message));
+    }
+  });
+
   scope.addEventListener("notificationclick", function (event) {
     var data = event.notification.data;
+    /* Still counting: the note stays for the next look. */
+    if (data && data.counting && !event.action) {
+      event.waitUntil(openFor(data));
+      return;
+    }
     event.notification.close();
     if (event.action === "stop") {
       event.waitUntil(answered(data, true));
@@ -614,6 +748,7 @@
 
   /* Swiped away: only the person does that, never `close()` or a newer one. */
   scope.addEventListener("notificationclose", function (event) {
+    if (event.notification.data && event.notification.data.counting) return;
     event.waitUntil(
       Promise.all([
         answered(event.notification.data, false),

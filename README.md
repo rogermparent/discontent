@@ -89,16 +89,18 @@ Then open <http://localhost:3000>. To sign in, use the email and password you ga
 
 ## Packages
 
-| Package                                                           | What it does                                                                                                |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`@discontent/cms`](packages/cms)                                 | The engine: saves content as files, keeps sorted lists, tags and links between items, and commits to git    |
-| [`@discontent/component-library`](packages/component-library)     | React parts for editors and sites: form fields, a Markdown editor, dialogs, video and themes                |
-| [`@discontent/auth`](packages/auth)                               | Password sign-in for an editor, built on Better Auth, with users kept as files and sessions kept apart      |
-| [`@discontent/url-guard`](packages/url-guard)                     | A `fetch` for addresses people type in, which refuses anything on the server's own machine or network       |
-| [`@discontent/next-static-image`](packages/next-static-image)     | Photos resized while a static Next.js site is built, which Next.js can't do for pictures it finds in a file |
-| [`@discontent/projects-collection`](packages/projects-collection) | Ready-made portfolio projects: the content type, its form, its page and its tags                            |
-| [`@discontent/pages-collection`](packages/pages-collection)       | Ready-made plain pages, such as an About page: the content type, its form and its page                      |
-| [`@discontent/menus-collection`](packages/menus-collection)       | Navigation menus that are edited in the app                                                                 |
+| Package                                                           | What it does                                                                                                    |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [`@discontent/cms`](packages/cms)                                 | The engine: saves content as files, keeps sorted lists, tags and links between items, and commits to git        |
+| [`@discontent/component-library`](packages/component-library)     | React parts for editors and sites: form fields, a Markdown editor, dialogs, video and themes                    |
+| [`@discontent/auth`](packages/auth)                               | Password sign-in for an editor, built on Better Auth, with users kept as files and sessions kept apart          |
+| [`@discontent/url-guard`](packages/url-guard)                     | A `fetch` for addresses people type in, which refuses anything on the server's own machine or network           |
+| [`@discontent/next-static-image`](packages/next-static-image)     | Photos resized while a static Next.js site is built, which Next.js can't do for pictures it finds in a file     |
+| [`@discontent/projects-collection`](packages/projects-collection) | Ready-made portfolio projects: the content type, its form, its page and its tags                                |
+| [`@discontent/pages-collection`](packages/pages-collection)       | Ready-made plain pages, such as an About page: the content type, its form and its page                          |
+| [`@discontent/menus-collection`](packages/menus-collection)       | Navigation menus that are edited in the app                                                                     |
+| [`@discontent/content-tools`](packages/content-tools)             | The parts for giving a site a command line and an MCP server: list, read, create, copy and update, never delete |
+| [`@discontent/publish`](packages/publish)                         | Puts a finished site on Cloudflare Pages, and checks the public address it is built with                        |
 
 Only `@discontent/cms` is on npm, and that copy (1.1.0, from April 2026) is much older than this repository. For now, use the packages from a clone, the way the websites here do.
 
@@ -107,7 +109,7 @@ Only `@discontent/cms` is on npm, and that copy (1.1.0, from April 2026) is much
 | Website                                     | What it is                                                                                         |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [`recipe-website`](websites/recipe-website) | The recipe book above, and the most complete site here                                             |
-| [`portfolio`](websites/portfolio)           | A portfolio whose front page is the list of your work, with search, three layouts and themes       |
+| [`portfolio`](websites/portfolio)           | A portfolio built around the list of your work, with search, four layouts and themes               |
 | [`resume-builder`](websites/resume-builder) | One resume per job you apply for, copied from a base one and printed to PDF. It has no public site |
 
 ## Reading further

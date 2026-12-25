@@ -34,7 +34,8 @@ import { drinkYieldBase, isDrinkRecipe } from "../../util/drinkCount";
 import { cleanNotes } from "../../util/recipeNotes";
 import { TimersProvider, TimerTray } from "./Timers";
 import { RecipeNotes } from "./Notes";
-import { ViewGramsProvider } from "./Grams";
+import { LineExtrasProvider } from "./Swaps";
+import { swapsForLines } from "../../util/swaps";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
 import {
@@ -45,6 +46,9 @@ import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
 import { SendRecipe, type PublicSite } from "./SendRecipe";
 import { recipeShareText } from "../../util/shareText";
+import { ReadyBy } from "./ReadyBy";
+import { readReadyBy } from "../../util/readyByRead";
+import { RECIPE_PHOTO_ATTR } from "../../photoMove/photoMove";
 
 /* An odd recipe makes no panel rather than a broken page or export build; said once per recipe. */
 const nutritionWarned = new Set<string>();
@@ -165,6 +169,8 @@ export function RecipeViewBody({
   /* 45e: every heads-up sentence, where it was found; the notes on the
      reader's path are chosen in the browser (`PathHeadsUpNotes`). */
   const headsUps = headsUpCandidates(instructions, timelines);
+  /* "Ready by": the steps read here, laid out in the browser. */
+  const readyRecipes = readReadyBy(recipe);
   /* 45e (G1): the recipe's sets of alternatives, as a model the browser
      can read without the matcher. */
   /* 65k: and its "X or Y" lines, so a plan row's `?pick=` of a side
@@ -209,6 +215,11 @@ export function RecipeViewBody({
   });
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);
+  /* "Out of it?": what each line can be swapped for. Not on a drink, whose
+     lines the table wasn't written for. */
+  const swaps = isDrink
+    ? []
+    : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
 
   return (
@@ -219,7 +230,12 @@ export function RecipeViewBody({
         lines={(ingredients ?? []).map(({ ingredient }) => ingredient)}
         drink={isDrink}
       >
-        <ViewGramsProvider grams={gramsShown}>
+        <LineExtrasProvider
+          slug={slug}
+          ingredients={ingredients}
+          grams={gramsShown}
+          swaps={swaps}
+        >
           <VideoPlayerProvider>
             {/* 42c2: timers in step text, shared by the page and the cook
               view, so a running one survives the view opening and closing. */}
@@ -234,7 +250,13 @@ export function RecipeViewBody({
                     {(image || video) && (
                       <div className="aspect-[16/10] w-full lg:aspect-auto lg:h-96 lg:max-w-96 lg:mr-4 print:hidden relative">
                         {photo ? (
-                          <img {...photo} alt={`Photo of ${name}`} />
+                          <img
+                            {...photo}
+                            alt={`Photo of ${name}`}
+                            /* Where a card's photo moves to; a video covers
+                               its own. */
+                            {...(video ? {} : { [RECIPE_PHOTO_ATTR]: slug })}
+                          />
                         ) : (
                           image &&
                           !video && (
@@ -366,6 +388,7 @@ export function RecipeViewBody({
                       />
                       <DrinkSpecBar drink={recipe.drink} />
                       {cookedLog}
+                      <ReadyBy slug={slug} recipes={readyRecipes} />
                       {/* 45e: its count follows the reader's path, as the
                         steps do; the server renders the default's. */}
                       <PathJumpLinks
@@ -443,7 +466,7 @@ export function RecipeViewBody({
               </ChoicesProvider>
             </TimersProvider>
           </VideoPlayerProvider>
-        </ViewGramsProvider>
+        </LineExtrasProvider>
       </UnitProvider>
     </MultiplierProvider>
   );
