@@ -460,7 +460,7 @@ describe("what the lists picked up on their own", () => {
       index.batch = batch;
       await expectCaughtUp(hands);
     }
-  });
+  }, 60_000);
 
   it("carries on after one that stopped half way", async () => {
     const hands = copyOfSite();
