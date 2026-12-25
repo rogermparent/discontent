@@ -26,6 +26,15 @@ export const dishPage = ({ slug }: Pick<CookingDish, "slug">) =>
 export const dishHref = (dish: Pick<CookingDish, "slug" | "query">) =>
   `${dishPage(dish)}?${dish.query ? `${dish.query}&` : ""}${COOK_VIEW_PARAM}=1`;
 
+/** The cook view of the recipe at `page`, as it is being cooked if it is. */
+export function cookHref(
+  page: string,
+  list: readonly CookingDish[] = dishes(),
+): string {
+  const dish = list.find((each) => dishPage(each) === page);
+  return dish ? dishHref(dish) : `${page}?${COOK_VIEW_PARAM}=1`;
+}
+
 /** What of a recipe page's address goes back with the dish. */
 export function dishQuery(search: string): string {
   const all = new URLSearchParams(search);
@@ -45,8 +54,10 @@ function keep(next: CookingDish[]) {
 /**
  * Says where a dish is. The cook view being open puts it on the list; the
  * recipe's page alone (its ticks are the same ones) only moves on a dish that
- * is there, on the same path through the recipe's alternatives. A finished
- * one comes off.
+ * is there, on the same path through the recipe's alternatives, and never
+ * changes the address it goes back to: the page may have been opened plain,
+ * from a search, with the dish cooking at a plan's scale. A finished one comes
+ * off.
  */
 export function moveDish(
   dish: Omit<CookingDish, "at">,
@@ -60,13 +71,14 @@ export function moveDish(
   const had = list.find(({ slug }) => slug === dish.slug);
   if (!open && had?.about !== dish.about) return;
   if (finished) return dropDish(dish.slug);
+  const where = open || !had ? dish : { ...dish, query: had.query };
   const { at, ...before } = had ?? { at: 0 };
-  const same = (Object.keys(dish) as (keyof typeof dish)[]).every(
-    (key) => (before as Partial<CookingDish>)[key] === dish[key],
+  const same = (Object.keys(where) as (keyof typeof where)[]).every(
+    (key) => (before as Partial<CookingDish>)[key] === where[key],
   );
   /* Opened again counts as touched, but not on every render. */
   if (same && (!open || now - at < 60_000)) return;
-  const moved = { ...dish, at: now };
+  const moved = { ...where, at: now };
   const next = had
     ? list.map((each) => (each === had ? moved : each))
     : [...list, moved];
