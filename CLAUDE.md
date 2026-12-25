@@ -755,9 +755,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.
-- `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
-  recipe's page and shrinks back on Back: when it runs, why it isn't the
-  browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
   see) and `/drinks/round`, several drinks made at once.
@@ -784,6 +781,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
+  recipe's page and shrinks back on Back: when it runs, why it isn't the
+  browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
