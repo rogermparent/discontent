@@ -139,7 +139,10 @@ The recipe site's forms then compare three versions, the one opened, the one
 typed and the one stored: `common/util/threeWayMerge.ts` takes what one side
 changed, joins what both changed where it can and asks about the rest, and
 `ChangedSinceOpened` shows it. The merge only fills the form; the person still
-presses Save, now over the newer version.
+presses Save, now over the newer version. Pages, terms and homepage features do
+it through one hook, `useVersionedForm`, given how the form reads
+(`termMerge.ts`, `featureMerge.ts`, `drafts/pageFields.ts`). A write path of
+its own, as the term form's, answers with `staleState` (`content/staleState.ts`).
 
 ## Sub-modules
 

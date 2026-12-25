@@ -1,4 +1,5 @@
 import getPageBySlug from "@discontent/pages-collection/controller/data/read";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./form";
 import { notFound } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
@@ -33,7 +34,7 @@ export default async function Page({
     <PageMain>
       <PageSection maxWidth="xl" grow>
         <PageHeading as="h1">Editing Page: {name}</PageHeading>
-        <EditForm page={page} slug={slug} />
+        <EditForm page={page} slug={slug} version={contentVersion(page)} />
       </PageSection>
     </PageMain>
   );
