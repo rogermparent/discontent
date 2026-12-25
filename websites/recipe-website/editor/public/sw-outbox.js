@@ -1,7 +1,7 @@
 /*
  * The editor's service worker: the changes made while the editor is out of
  * reach (`docs/away-changes.md`). A classic script loaded by `sw.js` through
- * `importScripts`, and by `test/awayOutboxWorker.test.ts` in a sandbox.
+ * `importScripts`, and by `test/awayOutbox.test.ts` in a sandbox.
  *
  * The page keeps each change in IndexedDB (`recipe-outbox`,
  * `src/outbox/store.ts`) and sends them itself. Two things only a worker can

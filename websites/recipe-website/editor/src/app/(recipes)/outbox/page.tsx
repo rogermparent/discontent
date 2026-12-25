@@ -9,7 +9,7 @@ import { OUTBOX_PATH } from "@/pwa/shareTarget";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Waiting to be sent",
+  title: "Done away from home",
   robots: { index: false },
 };
 

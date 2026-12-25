@@ -85,8 +85,9 @@ import { AwayPhoto, useRecipePhoto } from "./photos";
  * components the server's pages use. What a page changes in the editor (edit,
  * delete, plan) is not here: `AwayBar` says so once. Adding to a list or a
  * plan and "Made it" are: they wait on the device until the editor is back
- * (`docs/away-changes.md`). What it keeps in this browser (the scale, the cook view, ticks, timers, saved recipes)
- * works as ever, in the same places, so nothing is lost either way.
+ * (`docs/away-changes.md`). What it keeps in this browser (the scale, the cook
+ * view, ticks, timers, saved recipes) works as ever, in the same places, so
+ * nothing is lost either way.
  */
 
 const today = () => dayKey(localDay(new Date()));
@@ -717,7 +718,7 @@ function HomeAway({ library }: { library: Library }) {
 
 /** What was done here and waits, which needs no library. */
 export function OutboxAway() {
-  useTitle("Waiting to be sent");
+  useTitle("Done away from home");
   return (
     <PageMain>
       <PageSection grow>
