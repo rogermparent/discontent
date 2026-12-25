@@ -63,6 +63,7 @@ test("each step is said as it comes up, with buttons for a palm", async ({
       (window as unknown as { said: string[] }).said.join(" "),
     );
 
+  await page.goto("/");
   await signIn(page);
   await page.goto(`/recipe/${TART.slug}?cook=1`);
   const view = page.getByRole("dialog", { name: `Cook view: ${TART.name}` });

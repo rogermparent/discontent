@@ -44,6 +44,7 @@ test("a dish is carried on on another screen, and one Stop is for both", async (
   browser,
 }) => {
   test.slow();
+  await page.goto("/");
   await signIn(page);
   await page.goto(`/recipe/${TART.slug}?scale=2&cook=1`);
   const first = cookView(page);
@@ -56,6 +57,7 @@ test("a dish is carried on on another screen, and one Stop is for both", async (
   });
   try {
     const second = await other.newPage();
+    await second.goto("/");
     await signIn(second);
     const card = offer(second);
     await expect(card).toContainText("Lemon Tart is going on your", {

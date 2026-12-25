@@ -36,6 +36,7 @@ test("a side picked on the page goes to the cook view", async ({
     data: PUNCH,
   });
   expect(made.status()).toBe(201);
+  await page.goto("/");
   await signIn(page);
 
   await page.goto(`/recipe/${SLUG}`);
