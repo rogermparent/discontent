@@ -767,6 +767,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
   workstation/mirror roles.
+- `websites/recipe-website/docs/shopping-trips.md` — a dated plan as two trips on
+  one list: which lines won't keep, the two fields on an item (`day`, `buyOn`),
+  and how what waits comes back by itself.
 - `websites/recipe-website/docs/deploy-export.md` — the public site
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo

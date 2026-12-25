@@ -13,6 +13,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   aisleIsDone,
+  allRows,
   markAisle,
   rowsHolding,
   shopAisles,
@@ -43,6 +44,7 @@ import {
 } from "./PutAway";
 import { ScreenPill } from "./ScreenPill";
 import type { RowHandlers } from "./ShoppingRowView";
+import { WaitingRows, type LaterTrip } from "./Trips";
 import { useDoneAisles, type ShoppingMode } from "./shopState";
 import type { ShoppingList } from "./useShoppingList";
 
@@ -373,6 +375,7 @@ function DoneAisle({
 export function ShopView({
   list,
   fullView,
+  later,
   view,
   held,
   expired,
@@ -388,6 +391,8 @@ export function ShopView({
 }: {
   list: ShoppingList;
   fullView: ShoppingView;
+  /** What waits for a second trip: folded under this one. */
+  later?: LaterTrip;
   /** The list at the chosen store (or all of it). */
   view: ShoppingView;
   held: number;
@@ -513,9 +518,10 @@ export function ShopView({
         const fresh = list.items.filter(
           (item) => wanted.has(item.id) && !item.checked,
         );
-        const label = aisles
-          .flatMap((aisle) => aisle.rows)
-          .find((each) => each.ids.some((id) => wanted.has(id)))?.label;
+        const label = [
+          ...aisles.flatMap((aisle) => aisle.rows),
+          ...(later ? allRows(later.view) : []),
+        ].find((each) => each.ids.some((id) => wanted.has(id)))?.label;
         setLastTick(
           fresh.length > 0
             ? { ids: fresh.map((item) => item.id), label: label ?? "the line" }
@@ -701,6 +707,7 @@ export function ShopView({
             store={store}
             title={exportTitle}
             compact={storesOn}
+            {...(later ? { later } : {})}
           />
           {!storesOn && total > 0 && <ScreenPill className="ml-auto" />}
           {storesOn && (
@@ -862,6 +869,15 @@ export function ShopView({
             )}
           </section>
         ))}
+        {later && (
+          <WaitingRows
+            later={later}
+            store={store}
+            list={list}
+            handlers={handlers}
+            shop
+          />
+        )}
       </div>
 
       <div
