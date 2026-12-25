@@ -374,6 +374,33 @@ test.describe("Push notifications (69n)", () => {
       .toHaveLength(0);
   });
 
+  test("the editor out of reach: the tray says to keep the app open, until it has the timer", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    await page.route("**/api/push/timer", (route) => route.abort());
+    await page.goto(`/recipe/${SLUG}`);
+    const timer = page.getByRole("button", {
+      name: /^Start timer: 30 minutes/,
+    });
+    await expectHydrated(timer);
+    await timer.click();
+    const lost = page.getByTestId("timer-lost");
+    await expect(lost).toHaveText(
+      "Keep the app open to hear Step 1 · 30 minutes: the editor couldn’t set its alert.",
+    );
+    expect((await pushState(request)).timers).toEqual([]);
+
+    await page.unroute("**/api/push/timer");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(lost).toHaveCount(0);
+    await expect(page.getByTestId("timer-tray").getByRole("timer")).toHaveText(
+      /^29:\d\d$|^30:00$/,
+    );
+    expect((await pushState(request)).timers).toHaveLength(1);
+  });
+
   test("Timers off on this device: a timer schedules nothing", async ({
     page,
     request,
