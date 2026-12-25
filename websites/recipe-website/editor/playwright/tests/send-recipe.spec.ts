@@ -101,7 +101,11 @@ test("sends the public site's link, at the scale on the screen", async ({
       { title: "Sending Cookies", url: `${SITE}/recipe/${SLUG}?scale=2` },
     ]);
 
-  await sheet.getByRole("radio", { name: "The recipe as text" }).check();
+  /* The label covers its row, the radio with it, so it takes the press. */
+  await sheet.getByText("The recipe as text", { exact: true }).click();
+  await expect(
+    sheet.getByRole("radio", { name: "The recipe as text" }),
+  ).toBeChecked();
   await expect(sheet.getByTestId("send-preview")).toContainText(
     "Makes 48 cookies",
   );
