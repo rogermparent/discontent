@@ -18,6 +18,9 @@ import {
 import { featuredLines } from "./makeMath";
 import { FOCUS } from "./Tape";
 
+/** Reached by keyboard, a control stops clear of the phone's bottom bar. */
+const CLEAR = "max-sm:scroll-mb-[calc(6rem+var(--timer-tray,0px))]";
+
 /** Things asked about at once, and recipes offered for them. */
 const ITEMS = 6;
 const RECIPES = 3;
@@ -165,6 +168,7 @@ export function UseFirst({
               onClick={() => onFeature(entry.item)}
               className={cn(
                 "min-h-7 font-semibold underline underline-offset-4",
+                CLEAR,
                 FOCUS,
               )}
             >
@@ -180,6 +184,7 @@ export function UseFirst({
             type="button"
             size="sm"
             variant="outline"
+            className={CLEAR}
             disabled={busy}
             aria-label={`Used up the ${entry.item}`}
             onClick={() => onUsedUp(entry.item, entry.since)}
@@ -190,6 +195,7 @@ export function UseFirst({
             type="button"
             size="sm"
             variant="ghost"
+            className={CLEAR}
             disabled={busy}
             aria-label={`Got more ${entry.item}`}
             onClick={() => onGotMore(entry.item, entry.since)}
@@ -225,6 +231,7 @@ export function UseFirst({
                 href={`/recipe/${recipe.slug}`}
                 className={cn(
                   "font-semibold underline-offset-4 hover:underline",
+                  CLEAR,
                   FOCUS,
                 )}
               >

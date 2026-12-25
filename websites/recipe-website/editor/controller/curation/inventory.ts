@@ -209,7 +209,7 @@ async function writeInventory(
   added: string[],
   message: string,
 ): Promise<void> {
-  /* What is new is there from today; what went takes its day with it. */
+  /* What is new, or bought again, is there from today; what went takes its day with it. */
   const held = await readInventoryDays(ctx);
   const fresh = new Set(added.map(itemKey));
   const now = await today();
@@ -228,6 +228,30 @@ async function writeInventory(
     message,
     ctx.author,
     [INVENTORY_FILE, INVENTORY_DAYS_FILE],
+    ctx.contentDirectory,
+  );
+}
+
+/** Things bought again, alone: today's day for them, one commit, or none. */
+async function restartInventoryDays(
+  ctx: CurationContext,
+  items: string[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const held = await readInventoryDays(ctx);
+  const now = await today();
+  const moved = items.filter((item) => held[itemKey(item)] !== now);
+  if (moved.length === 0) return;
+  await writeInventoryDays(ctx, {
+    ...held,
+    ...Object.fromEntries(moved.map((item) => [itemKey(item), now])),
+  });
+  await commitContentChanges(
+    `Inventory: ${moved.slice(0, 3).join(", ")}${
+      moved.length > 3 ? ` (+${moved.length - 3} more)` : ""
+    } from ${now}`,
+    ctx.author,
+    [INVENTORY_DAYS_FILE],
     ctx.contentDirectory,
   );
 }
@@ -268,20 +292,25 @@ export async function setInventoryDay(
  * The read, the diff, the write and the commit are one write-lock scope (34d,
  * epic 34 D6): a read-modify-write of one shared file, so two saves at once —
  * `/make` and an agent's `inventory_add` — must not both read the old list.
+ *
+ * With `bought` (Done shopping), a thing to add that is there already is a new
+ * one of it, so its day is today again. Without it, it stays as it is.
  */
 export async function patchInventory(
   ctx: CurationContext,
   raw: unknown,
+  { bought = false }: { bought?: boolean } = {},
 ): Promise<InventoryWriteResult> {
   const input = parseInput(InventoryPatchSchema, raw);
   return withWriteLock(ctx.contentDirectory, "inventory: update", () =>
-    patchInventoryLocked(ctx, input),
+    patchInventoryLocked(ctx, input, bought),
   );
 }
 
 async function patchInventoryLocked(
   ctx: CurationContext,
   input: ReturnType<typeof InventoryPatchSchema.parse>,
+  bought: boolean,
 ): Promise<InventoryWriteResult> {
   /*
    * Mid-merge, every engine commit refuses (`dirty_tree`); refuse before the
@@ -299,9 +328,11 @@ async function patchInventoryLocked(
   const removed = current.filter((item) => removeKeys.has(itemKey(item)));
   const kept = current.filter((item) => !removeKeys.has(itemKey(item)));
   const keptKeys = new Set(kept.map(itemKey));
-  const added = dedupeItems(canonicalItems(input.add ?? [])).filter(
-    (item) => !keptKeys.has(itemKey(item)),
-  );
+  const asked = dedupeItems(canonicalItems(input.add ?? []));
+  const added = asked.filter((item) => !keptKeys.has(itemKey(item)));
+  const again = bought
+    ? asked.filter((item) => keptKeys.has(itemKey(item)))
+    : [];
   /* Removed and re-added in one patch: neither, as far as the list goes. */
   const readded = new Set(added.map(itemKey));
   const netRemoved = removed.filter((item) => !readded.has(itemKey(item)));
@@ -310,6 +341,7 @@ async function patchInventoryLocked(
   );
 
   if (netAdded.length === 0 && netRemoved.length === 0) {
+    await restartInventoryDays(ctx, again);
     return {
       items: current,
       path: file,
@@ -322,7 +354,7 @@ async function patchInventoryLocked(
   await writeInventory(
     ctx,
     items,
-    netAdded,
+    [...netAdded, ...again],
     `Update inventory: ${describe(netAdded, netRemoved)}`,
   );
   return {

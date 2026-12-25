@@ -38,8 +38,13 @@ import { analyzeMakeable } from "recipe-website-common/util/makeable";
 vi.mock("recipe-editor/controller/apiContext", () => ({
   requireCurationContext: async () => ctx,
 }));
+vi.mock("../websites/recipe-website/editor/src/pwa/ownerRefusal", () => ({
+  ownerRefusal: async () => undefined,
+}));
 const { GET: makeRoute } =
   await import("../websites/recipe-website/editor/src/app/api/inventory/make/route");
+const { PATCH: patchRoute } =
+  await import("../websites/recipe-website/editor/src/app/api/inventory/route");
 
 let contentDirectory: string;
 let settingsDirectory: string;
@@ -139,6 +144,45 @@ describe("the day each thing went on the list", () => {
     expect(days.spinach).toBe("2026-12-01");
     await patchInventory(ctx, { remove: ["spinach"] });
     expect(await readInventoryDays(ctx)).not.toHaveProperty("spinach");
+  });
+
+  it("starts over for what was bought again", async () => {
+    await patchInventory(ctx, { add: ["milk", "lime"] });
+    for (const item of ["milk", "lime"]) {
+      await setInventoryDay(ctx, { item, day: "2026-12-01" });
+    }
+    /* A shopping trip's outbox says whose it is; nothing else does. */
+    const patch = (add: string[], headers = {}) =>
+      patchRoute(
+        new Request("http://editor.test/api/inventory", {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ add }),
+        }),
+      );
+    const bought = { "x-shopping-owner": "a-cook" };
+    await patch(["Milk"]);
+    expect((await readInventoryDays(ctx)).milk).toBe("2026-12-01");
+
+    const count = (await messages()).length;
+    expect(await (await patch(["Milk"], bought)).json()).toMatchObject({
+      items: ["lime", "milk"],
+      added: [],
+    });
+    const { milk, lime } = await readInventoryDays(ctx);
+    expect(milk).toMatch(DAY);
+    expect(milk).not.toBe("2026-12-01");
+    expect(lime).toBe("2026-12-01");
+    expect((await messages())[0]).toBe(`Inventory: Milk from ${milk}`);
+    /* Sent twice: one commit. */
+    await patch(["milk"], bought);
+    expect(await messages()).toHaveLength(count + 1);
+
+    /* With something new, in the new thing's own commit. */
+    await patch(["lime", "eggs"], bought);
+    expect((await messages())[0]).toBe("Update inventory: +eggs");
+    expect((await readInventoryDays(ctx)).lime).toBe(milk);
+    expect(await messages()).toHaveLength(count + 2);
   });
 
   it("is set again for a new one, today without a day", async () => {

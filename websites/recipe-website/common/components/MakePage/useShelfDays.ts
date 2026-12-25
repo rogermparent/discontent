@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { shelfKey } from "../../util/freshKeeps";
 import type { InventoryDiff } from "./SavedInventory";
 import type { ShelfDays } from "./UseFirst";
 
@@ -54,6 +55,12 @@ export function useShelfDays(
           toast(FAILED);
           return;
         }
+        /* Its day goes too: put on again by hand, it is a new one. */
+        setSince((current) => {
+          const next = { ...(current ?? held) };
+          delete next[shelfKey(item)];
+          return next;
+        });
         toast(
           `Used up the ${item}.`,
           () =>

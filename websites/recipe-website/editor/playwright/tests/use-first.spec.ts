@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
@@ -61,6 +61,19 @@ test.describe("Use first @mobile", () => {
     await expect(
       panel(page).getByRole("link", { name: "Chicken Fried Rice" }),
     ).toBeVisible();
+    /* Tabbed to, the lowest button stops above the phone's bottom bar. */
+    const last = panel(page).getByRole("button").last();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await last.focus();
+    const bottomBar = await page.getByTestId("phone-tab-bar").boundingBox();
+    const button = (await last.boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(bottomBar!.y);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    /* With the chrome released (41f's Tf2): the pinned bar covers whatever
+     * straddles the fold until it is scrolled, which target-size counts. */
+    await page.evaluate(() => {
+      document.documentElement.dataset.stickyChrome = "off";
+    });
     await expectNoViolations(page);
     await expectPageFits(page, "/make");
 
@@ -83,6 +96,36 @@ test.describe("Use first @mobile", () => {
     await page.reload();
     await expect(panel(page)).toContainText("milk", FAR);
     await expect(panel(page)).not.toContainText("strawberries");
+  });
+
+  test("milk bought again counts from today", async ({ page }) => {
+    await signIn(page);
+    const added = await page.request.post("/api/shopping", {
+      data: { items: ["1 cup milk"] },
+    });
+    expect(added.ok()).toBe(true);
+    await page.goto("/shopping");
+    const shopping = page.getByTestId("shopping-page");
+    await expect(shopping).toHaveAttribute("data-ready", "true", FAR);
+    await expect(shopping).toHaveAttribute("data-mode", "shop");
+    await page.getByLabel("1 cup milk", { exact: true }).click();
+    await page
+      .getByTestId("shopping-done")
+      .getByRole("button", { name: "Done shopping" })
+      .click();
+    /* On the shelf already: nothing to ask, and it goes once Undo is past. */
+    await expect(page.getByTestId("shopping-put-away")).toHaveCount(0);
+    const since = async () =>
+      JSON.parse(
+        await readFile(
+          resolve(workerDir("content"), "inventory/since.json"),
+          "utf8",
+        ),
+      ).since.milk;
+    await expect.poll(since, { timeout: 30_000 }).not.toBe(daysAgo(5));
+    await page.goto("/make");
+    await expect(panel(page)).toContainText("scallions", FAR);
+    await expect(panel(page)).not.toContainText("milk");
   });
 
   test("a guest sees none of it", async ({ page }) => {

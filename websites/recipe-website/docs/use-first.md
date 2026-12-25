@@ -8,6 +8,9 @@ whoever is signed in to the editor.
 - **The day is remembered.** Each thing put on the shared list of what's on
   hand (by hand, by Done shopping's "Put it on your shelf?", by the curator or
   the CLI) keeps the day it went on.
+- **Bought again, it starts over.** Done shopping sets today on what was ticked
+  and is on the shelf already, by the same name, once the list's Undo is past.
+  Any other way of adding what is there already leaves its day alone.
 - **"Use first" opens the page** when something is pressing: "milk · 5 days
   here. Clemson Extension says 5 to 7 days." Pressing a name asks for its
   recipes, as the shelf's labels do. Under it, up to three recipes that use

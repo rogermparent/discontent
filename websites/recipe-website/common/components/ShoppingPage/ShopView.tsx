@@ -637,12 +637,16 @@ export function ShopView({
     if (!asks) focusNext.current = UNDO_CLEAR;
     list.startClear(
       checkedIds,
-      () =>
+      () => {
         setDone((current) => {
           const next = { ...current };
           delete next[scope];
           return next;
-        }),
+        });
+        /* Bought again: its day on the shelf starts over (`use-first.md`),
+         * once the lines are gone for good and Undo can't take it back. */
+        if (bought.again.length > 0) list.shelve(bought.again);
+      },
       { wait: asks },
     );
     if (asks) putAway.ask(bought);
