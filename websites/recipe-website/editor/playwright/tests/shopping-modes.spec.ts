@@ -149,6 +149,47 @@ test.describe("Shopping list: in the store @mobile", () => {
     );
   });
 
+  test("a tap anywhere on a line ticks it, but not on its fold or menu", async ({
+    page,
+  }) => {
+    await openWith(page, [PLAN]);
+    const dairy = list(page).getByRole("region", { name: "Dairy & eggs" });
+    const row = dairy
+      .getByTestId("shopping-row")
+      .filter({ hasText: "10 eggs" });
+    const box = row.getByRole("checkbox");
+    const undo = page
+      .getByTestId("shopping-done")
+      .getByRole("button", { name: "Undo tick: 10 eggs" });
+    const { width, height } = (await row.boundingBox())!;
+    const menu = row.getByRole("button", { name: /^Options for/ });
+    const menuWidth = (await menu.boundingBox())!.width;
+    const spots = {
+      "above the words": { x: width / 2, y: 2 },
+      "between the box and the words": { x: 31, y: height / 2 },
+      "under the box": { x: 10, y: height - 3 },
+      "beside the fold": { x: width - menuWidth - 6, y: height - 26 },
+    };
+    for (const [where, position] of Object.entries(spots)) {
+      await test.step(where, async () => {
+        await row.click({ position });
+        await expect(row).toHaveCount(0);
+        await undo.click();
+        await expect(box).not.toBeChecked();
+      });
+    }
+
+    /* What has a tap of its own keeps it, and ticks nothing. */
+    await row.getByText(/^from \d+ recipes$/).click();
+    await expect(row.getByTestId("shopping-sources")).toBeVisible();
+    await expect(box).not.toBeChecked();
+    await menu.click();
+    await expect(
+      page.getByRole("button", { name: "Remove from list" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("shopping-ticked")).toHaveCount(0);
+  });
+
   test("an aisle with every line ticked leaves the list by itself", async ({
     page,
   }) => {
