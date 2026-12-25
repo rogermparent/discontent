@@ -51,7 +51,13 @@ const PAGES = {
     "/pages",
     "/pages/new",
   ],
-  planning: ["/groups", "/group/week-of-oct-19", "/shopping", "/jobs"],
+  planning: [
+    "/groups",
+    "/group/week-of-oct-19",
+    "/shopping",
+    "/jobs",
+    "/duplicates",
+  ],
   settings: [
     "/git",
     "/export",

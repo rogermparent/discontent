@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useId, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
@@ -50,7 +51,8 @@ export interface SelectToGroup {
 
 /**
  * The sticky bar while Select is on: the count, Select all shown, Clear,
- * Re-read tags, Add to a group and Make a group.
+ * Re-read tags, Add to a group and Make a group; and, with two picked, the
+ * pair's page on `/duplicates`, for a copy the list there doesn't find.
  */
 export function SelectBar({
   select,
@@ -163,6 +165,17 @@ export function SelectBar({
       >
         Make a group
       </Button>
+      {count === 2 && (
+        <Button asChild variant="outline" className="min-h-11">
+          <Link
+            href={`/duplicates?${new URLSearchParams({ keep: slugs[0], fold: slugs[1] })}`}
+            prefetch={false}
+            data-testid="search-select-twins"
+          >
+            Same recipe?
+          </Link>
+        </Button>
+      )}
       {rereading && (
         <RereadTagsDialog
           slugs={rereading}

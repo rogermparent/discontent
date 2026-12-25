@@ -42,6 +42,8 @@ export type MassagedRecipeEntry = {
   /** For the `source:` filter (27d). Ride on `/search/all`; never tokenized. */
   sourceName?: string;
   sourceHost?: string;
+  /** What it was renamed away from, or had folded into it: Saved follows these. */
+  formerSlugs?: string[];
 };
 
 export interface ReadRecipeIndexResult {
@@ -111,6 +113,7 @@ export async function getRecipes({
         ingredientAlternates,
         sourceName,
         sourceHost,
+        formerSlugs,
       },
     }) => ({
       date,
@@ -128,6 +131,7 @@ export async function getRecipes({
       ingredientAlternates,
       sourceName,
       sourceHost,
+      formerSlugs,
     }),
   });
 

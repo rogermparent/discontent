@@ -22,6 +22,7 @@ import {
   Bot,
   Sparkles,
   History,
+  CopyMinus,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
@@ -144,6 +145,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Content",
     ownerOnly: true,
     keywords: ["create", "add"],
+  },
+  /* Now and then, not every day: found by name. */
+  {
+    name: "Recipes you have twice",
+    href: "/duplicates",
+    icon: CopyMinus,
+    group: "Content",
+    ownerOnly: true,
+    typedOnly: true,
+    keywords: ["duplicates", "duplicate recipes", "copies", "merge", "same"],
   },
   {
     name: "Site details",

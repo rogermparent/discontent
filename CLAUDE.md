@@ -772,6 +772,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
+- `websites/recipe-website/docs/recipes-twice.md` — `/duplicates`: which recipes
+  look like copies of each other, folding one into the other (one commit, links
+  and plans following, the old address kept) by a person's press only, and an
+  Undo that works file by file.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
