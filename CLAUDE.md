@@ -739,6 +739,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   a gone editor from a slow one in about two seconds. The public site is only
   read: no cookies, no scripts of it. A new page field is published only when
   named in `library.ts`.
+- `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
+  and Done shopping asks whether what was bought goes on the shelf (what's on
+  hand): what is offered, both lists it goes on, and how it waits offline in the
+  shopping outbox.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -763,10 +767,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
-- `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
-  and Done shopping asks whether what was bought goes on the shelf (what's on
-  hand): what is offered, both lists it goes on, and how it waits offline in the
-  shopping outbox.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
