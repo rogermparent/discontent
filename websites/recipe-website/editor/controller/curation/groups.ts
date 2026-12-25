@@ -52,6 +52,7 @@ import {
   groupUrl,
   type CurationContext,
 } from "./context";
+import { releaseDeletedPlan } from "./cooked";
 import {
   GroupCycleError,
   NotFoundError,
@@ -1173,5 +1174,6 @@ export async function deleteGroup(
     slug,
   });
   const unfeatured = await unfeatureTarget(ctx, { group: slug });
+  await releaseDeletedPlan(ctx, [slug, ...(current.formerSlugs ?? [])]);
   return { slug, deleted: true, unfeatured };
 }

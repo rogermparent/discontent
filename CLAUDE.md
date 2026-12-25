@@ -820,8 +820,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
-  `<content>/cooked/`, never indexed and never on the export; the planner does
-  not read it yet.
+  `<content>/cooked/`, never indexed and never on the export. Since 72a a
+  signed-in tick on a meal plan is an entry too, and the planner leaves out
+  what was cooked or planned in the last three weeks.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
