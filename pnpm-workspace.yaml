@@ -11,7 +11,9 @@ packages:
   - packages/projects-collection
   - packages/pages-collection
   - packages/menus-collection
+  - packages/publish
   - packages/url-guard
+  - packages/content-tools
   - packages/cms
   - packages/auth
   - packages/cms/demo

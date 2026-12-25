@@ -28,9 +28,14 @@ import {
   buildShoppingView,
   subRecipeGroups,
   viewForStore,
+  type ShoppingView,
 } from "../../util/shoppingView";
 import { PlanView } from "./PlanView";
 import { ShopView } from "./ShopView";
+import type { LaterTrip } from "./Trips";
+import { useToday } from "../Homepage/useToday";
+import { splitTrips, tripDayName } from "../../util/shoppingTrips";
+import type { ShoppingItem } from "../../util/shoppingTypes";
 import type { RowHandlers } from "./ShoppingRowView";
 import { useShoppingMode, type ShoppingMode } from "./shopState";
 import {
@@ -228,30 +233,20 @@ export function ShoppingPage({
     () => (bank?.length ? gramsPerCupTable(gramsTableOf(bank)) : undefined),
     [bank],
   );
-  const fullView = useMemo(
-    () =>
-      asWritten
-        ? buildShoppingView(
-            list.items,
-            list.settings,
-            list.inventory,
-            DEFAULT_STAPLES,
-            [],
-            undefined,
-            grams,
-          )
-        : buildShoppingView(
-            list.items,
-            list.settings,
-            list.inventory,
-            DEFAULT_STAPLES,
-            list.merges,
-            { layers: list.layers, rules: list.rules },
-            grams,
-          ),
+  const today = useToday(null);
+  const build = useCallback(
+    (items: ShoppingItem[]) =>
+      buildShoppingView(
+        items,
+        list.settings,
+        list.inventory,
+        DEFAULT_STAPLES,
+        asWritten ? [] : list.merges,
+        asWritten ? undefined : { layers: list.layers, rules: list.rules },
+        grams,
+      ),
     [
       asWritten,
-      list.items,
       list.settings,
       list.inventory,
       list.merges,
@@ -259,6 +254,35 @@ export function ShoppingPage({
       list.rules,
       grams,
     ],
+  );
+  /*
+   * Two trips (`shoppingTrips.ts`): `fullView` is this one, `later` what
+   * waits for its day, `whole` both, for what counts a plan's lines.
+   */
+  const trips = useMemo(
+    () =>
+      splitTrips(list.items, today, {
+        layers: list.layers,
+        merges: list.merges,
+      }),
+    [list.items, today, list.layers, list.merges],
+  );
+  const fullView = useMemo(() => build(trips.now), [build, trips]);
+  const later = useMemo<LaterTrip | undefined>(
+    () =>
+      trips.day
+        ? {
+            day: trips.day,
+            name: tripDayName(trips.day, today),
+            ids: trips.later.map((item) => item.id),
+            view: build(trips.later),
+          }
+        : undefined,
+    [build, trips, today],
+  );
+  const whole = useMemo(
+    () => (later ? build(list.items) : fullView),
+    [build, later, list.items, fullView],
   );
   /* The bottom bar's Shopping says what this page says, once it is left. */
   const left = asWritten ? undefined : fullView.counts.remaining;
@@ -281,10 +305,15 @@ export function ShoppingPage({
   const storesOn = list.settings.features.stores;
   const known = fullView.stores.some((each) => each.store?.id === store);
   const chosen = storesOn && known ? store : "all";
-  const view = useMemo(
-    () => (chosen !== "all" ? viewForStore(fullView, chosen) : fullView),
-    [fullView, chosen],
-  );
+  const view = useMemo(() => {
+    const inStore = (all: ShoppingView) =>
+      chosen !== "all" ? viewForStore(all, chosen) : all;
+    const now = inStore(fullView);
+    if (!later) return now;
+    /* Between the trips the list isn't empty: what waits is on it too. */
+    const items = now.counts.items + inStore(later.view).counts.items;
+    return { ...now, counts: { ...now.counts, items } };
+  }, [fullView, later, chosen]);
   /* Rows with a tick not yet saved (38d: the "Done shopping" count). */
   const held = useMemo(
     () => rowsHolding(fullView, list.pending),
@@ -342,6 +371,9 @@ export function ShoppingPage({
     update: (patch) => void list.update(patch),
     saveSettings: (patch) => void list.saveSettings(patch),
     /* 64d (D1): merges and the model need the editor — not offline. */
+    ...(later && !list.offline
+      ? { trip: { day: later.day, name: later.name } }
+      : {}),
     ...(list.canMerge && !list.offline
       ? { split: (id: string) => void split(id) }
       : {}),
@@ -369,6 +401,10 @@ export function ShoppingPage({
         <PlanView
           list={list}
           fullView={fullView}
+          whole={whole}
+          today={today}
+          build={build}
+          {...(later ? { later } : {})}
           view={view}
           exportTitle={exportTitle}
           held={held}
@@ -392,6 +428,7 @@ export function ShoppingPage({
         <ShopView
           list={list}
           fullView={fullView}
+          {...(later ? { later } : {})}
           view={view}
           held={held}
           expired={expired}

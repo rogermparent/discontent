@@ -25,6 +25,12 @@ import { AsWrittenSwitch, ChangesPanel, LeftOffPanel } from "./Layers";
 import { ExportList } from "./ExportList";
 import { RefreshFromRecipes } from "./Refresh";
 import type { ShoppingTidySurface } from "./Tidy";
+import {
+  Trips,
+  WaitingRows,
+  type BuildShoppingView,
+  type LaterTrip,
+} from "./Trips";
 import { Walkthrough } from "./Walkthrough";
 import {
   AddBox,
@@ -359,6 +365,10 @@ function StartShopping({
 export function PlanView({
   list,
   fullView,
+  whole,
+  later,
+  today,
+  build,
   view,
   exportTitle,
   held,
@@ -379,7 +389,12 @@ export function PlanView({
   usuals,
 }: {
   list: ShoppingList;
+  /** This trip's list; `whole` with what waits for a second one. */
   fullView: ShoppingView;
+  whole: ShoppingView;
+  later?: LaterTrip;
+  today: string | null;
+  build: BuildShoppingView;
   view: ShoppingView;
   /** What the exported text is headed: the list's name. */
   exportTitle: string;
@@ -430,6 +445,7 @@ export function PlanView({
               data-testid="shopping-counts"
             >
               {view.counts.remaining} to buy
+              {later && ` · ${later.view.counts.remaining} on ${later.name}`}
               {list.settings.features.onHand &&
                 ` · ${view.counts.onHand} probably on hand`}
               {` · ${view.counts.checked} checked`}
@@ -444,7 +460,12 @@ export function PlanView({
           </div>
           <ModeSwitch mode={mode} onChange={setMode} />
           <div className="flex gap-2 print:hidden">
-            <ExportList view={fullView} store={store} title={exportTitle} />
+            <ExportList
+              view={fullView}
+              store={store}
+              title={exportTitle}
+              {...(later ? { later } : {})}
+            />
             <Button
               type="button"
               variant="outline"
@@ -488,7 +509,7 @@ export function PlanView({
               proposals={proposals}
               {...(asker ? { asker } : {})}
               {...(tidy && list.canLayer ? { tidy } : {})}
-              view={fullView}
+              view={whole}
             />
           )}
           {usuals && <Usuals list={list} state={usuals} />}
@@ -499,12 +520,18 @@ export function PlanView({
               hint="Plans and recipes add from their own pages."
             />
           </section>
+          <Trips
+            list={list}
+            today={today}
+            build={build}
+            {...(later ? { later } : {})}
+          />
           <ChangesPanel list={list} />
           {origins.length > 0 && (
-            <Origins origins={origins} view={fullView} list={list} />
+            <Origins origins={origins} view={whole} list={list} />
           )}
           {subRecipes.length > 0 && (
-            <SubRecipes groups={subRecipes} view={fullView} list={list} />
+            <SubRecipes groups={subRecipes} view={whole} list={list} />
           )}
           <Switches
             list={list}
@@ -610,6 +637,14 @@ export function PlanView({
                   </div>
                 </section>
               ),
+            )}
+            {later && (
+              <WaitingRows
+                later={later}
+                store={store}
+                list={list}
+                handlers={handlers}
+              />
             )}
           </div>
 

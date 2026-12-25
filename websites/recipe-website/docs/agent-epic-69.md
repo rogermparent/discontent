@@ -65,13 +65,22 @@ Full section: `agent-epic-64.md`, "69n — Push notifications".
 
 ### Alerts you can answer (2026-12-25)
 
-- **+5 min** is on a timer's alert beside **Stop** (alone on one that rings once). The worker asks the editor first (`POST /api/push/timer` with `from`, the run on the alert). The editor puts a new run in its place, ending five minutes from now (`TimerClock.extend`), and the worker then tells the open windows and keeps it in `timer-heard-v1` (`next`), so the page's timer moves to the same end, at once or when it is next opened. A silent "Rings again at 7:19 PM" stands in the alert's place until it rings.
+- **+5 min** is on a timer's alert beside **Stop** (alone on one that rings once). The worker asks the editor first (`POST /api/push/timer` with `from`, the run on the alert). The editor puts a new run in its place, ending five minutes later than it would have, or five from now once it is done (`TimerClock.extend`), and the worker then tells the open windows and keeps it in `timer-heard-v1` (`next`), so the page's timer moves to the same end, at once or when it is next opened. A silent "Onion Soup rings at 7:19 PM" stands in the alert's place until it rings (the note below).
 - **Once however often it is asked.** The worker handles a run once. The editor keeps the runs a timer took over from (`was`), so a repeat, or a try again after a lost answer, answers the run that already waits. A timer started again or given time on the page since answers `moved`, and nothing changes. `was` also goes with each push, so a page that slept through several is still matched.
 - **The editor out of reach** (8 s with no answer): nothing moves on either side. The alert comes back saying "Couldn't add 5 minutes: the editor can't be reached.", with both buttons, and says so for as long as it rings. Nothing is queued: five minutes added later would be wrong. Signed out, or Timers off, says that instead.
 - **Two buttons is the most Android shows,** and Firefox has them since 152. Safari has none, on an iPhone or a Mac: a tap opens the app and quiets the timer, whose row there has "Add time".
 - **An imported recipe's alert shows its photo** (`image`, 640 px, Chrome only). The worker loads it first and gives it 3 s, so away from home the alert comes without one instead of late.
 - **Import and curator alerts seen on one device leave the others** (`controller/push/seen.ts`, `src/pwa/seenAlerts.ts`): opened, swiped away, or their page opened in the app. A browser lets no push only close a notification, so another device closes its own with its next import or curator alert, or when the app is opened there. With nothing left waiting on you, the curator's alert goes the same way. A timer's alert is on one device only.
 - **Untested on a phone:** the buttons on a lock screen, and how the photo looks.
+
+### Timers still counting, on the lock screen
+
+- **When.** Leaving the app (another one, or the phone locked) with timers counting has the worker show a silent note for each: "Rice rings at 6:42 PM", or the recipe's name with the step under it, and **Stop** and **+5 min**. Never while the app is in view, so starting a timer on a computer pops up nothing. A page can't draw a countdown there, so it is the time.
+- **Who.** The page asks (`TimerPush` posts `timer-counting`), the worker shows (`sw-push.js`), with no push and no word to the editor. Only on a device that has notifications and Timers on, in a browser with two buttons.
+- **Once for each run,** under the tag its alert will have, so the alert takes its place. Swiped away, it stays away. A tap opens the app and leaves it. Pause, cancel and a timer done in view take it away.
+- **The editor can't be told** (away from home, 8 s with no answer, or signed out): the timer is marked `alert: "lost"`. The tray, in the cook view too, says "Keep the app open to hear Rice: the editor couldn't set its alert.", and the note says "Rings only while the app is open." The page asks again every 30 s, on `online` and when it comes back into view, and both go once the editor has it. If the timer ends first with the app behind another, the page has the worker show the alert (`timer-done`).
+- **Not covered.** With the app closed or frozen by the phone, a lost timer doesn't ring, and its note can still name a time gone by until the app is opened. A timer paused or given more time while the editor is out of reach keeps the push the editor had.
+- **Untested on a phone:** whether Android shows silent notes on its lock screen is also the phone's own setting ("Silent notifications" under lock screen notifications).
 
 ## 69c — Saved recipes offline (PR #81)
 

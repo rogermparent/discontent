@@ -1095,7 +1095,8 @@ export const ShoppingSourceSchema = z
  * `names` ticks every unticked item of that ingredient ("I bought eggs") and
  * `uncheckNames` unticks; `removeSource` drops what a recipe or plan added,
  * or what a sub-recipe expanded into (39c);
- * `set` puts items on one store (`null` clears it).
+ * `set` puts items on one store (`null` clears it); `buyOn` has them wait
+ * for a later trip (`null`: buy them now).
  */
 export const ShoppingPatchSchema = z
   .strictObject({
@@ -1113,6 +1114,12 @@ export const ShoppingPatchSchema = z
         store: z.string().min(1).nullable(),
       })
       .optional(),
+    buyOn: z
+      .strictObject({
+        ids: ShoppingIds.min(1),
+        day: z.iso.date().nullable(),
+      })
+      .optional(),
     /* 50d: the list these items are on. */
     list: ShoppingListRefSchema.optional(),
   })
@@ -1126,7 +1133,8 @@ export const ShoppingPatchSchema = z
         (data.names?.length ?? 0) +
         (data.uncheckNames?.length ?? 0) +
         (data.removeSource ? 1 : 0) +
-        (data.set ? 1 : 0) >
+        (data.set ? 1 : 0) +
+        (data.buyOn ? 1 : 0) >
       0,
     { message: "Name at least one change", path: ["check"] },
   );

@@ -42,6 +42,10 @@
  *   or list with no kept page is drawn from it by `/away`, which the shell
  *   keeps beside `/offline`. The public site's copy stands in when newer.
  *
+ * - Plans taken along (`taken-v1`, `sw-taken.js`, `docs/taken-plans.md`): a
+ *   photo of each recipe in a plan the owner asked to take, which stands in
+ *   wherever a saved recipe's does.
+ *
  * What is done meanwhile is kept outside these caches, in IndexedDB
  * (`sw-outbox.js`, `docs/away-changes.md`): a purge leaves it for its owner.
  *
@@ -90,6 +94,9 @@ importScripts("/sw-away.js?build=" + encodeURIComponent(BUILD));
 const { LIBRARY_CACHE, pageVersion } = self.swAway;
 /* What is done while the editor is out of reach, and its Background Sync. */
 importScripts("/sw-outbox.js?build=" + encodeURIComponent(BUILD));
+/* Plans taken along, and what this device keeps. */
+importScripts("/sw-taken.js?build=" + encodeURIComponent(BUILD));
+const { TAKEN_CACHE } = self.swTaken;
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";
@@ -106,12 +113,14 @@ const KNOWN = [
   SAVED_CACHE,
   SEARCH_CACHE,
   LIBRARY_CACHE,
+  TAKEN_CACHE,
 ];
 /**
  * The caches this worker makes, in any version: what activate and a purge
  * may delete. Anything else in Cache Storage is someone else's.
  */
-const OWN = /^(?:(?:static|pages|meta|saved|search|library)-v\d+|shell-.+)$/;
+const OWN =
+  /^(?:(?:static|pages|meta|saved|search|library|taken)-v\d+|shell-.+)$/;
 const OFFLINE_URL = "/offline";
 /** 72a: the page that draws the others from the library. */
 const AWAY_URL = "/away";
@@ -150,10 +159,32 @@ const away = self.swAway.create({
   fetchWithin,
   currentGeneration: () => generation,
   connection: () => self.navigator && self.navigator.connection,
-  tellPages: async (message) => {
-    const pages = await self.clients.matchAll({ includeUncontrolled: true });
-    for (const page of pages) page.postMessage(message);
-  },
+  tellPages,
+});
+
+async function tellPages(message) {
+  const pages = await self.clients.matchAll({ includeUncontrolled: true });
+  for (const page of pages) page.postMessage(message);
+}
+
+/** The plans taken along. */
+const taken = self.swTaken.create({
+  sessionUntil,
+  fetchWithin,
+  keepable,
+  currentGeneration: () => generation,
+  tellPages,
+  photoWidth,
+  nearestPhoto,
+  keepPageOf: (path, freshMs) => keepByUrl(path, freshMs),
+  keptPageAt: (path) => keptPage(new URL(path, self.location.origin)),
+  hasShell: async () =>
+    Boolean(
+      await (
+        await caches.open(SHELL_CACHE)
+      ).match(AWAY_URL, { ignoreVary: true }),
+    ),
+  libraryAsOf: away.keptAsOf,
 });
 
 /* When nothing else is there: a plain page in the editor's dark colours. */
@@ -334,7 +365,7 @@ async function keepPage(url, response, gen) {
       await cache.delete(key);
       return;
     }
-    await trim(PAGES_CACHE, PAGE_LIMIT);
+    await trim(PAGES_CACHE, PAGE_LIMIT, taken.spared);
     await cacheStatics(html, gen);
     /* 64c: a saved page's saved copy is this visit too. */
     if (!url.search) await refreshSaved(url.pathname, html, headers, gen);
@@ -542,8 +573,11 @@ async function softNavigation(event) {
   return answered;
 }
 
-/** "keep": a kept page reached by a soft navigation, fetched as a page. */
-async function keepByUrl(href) {
+/**
+ * "keep": a kept page reached by a soft navigation, fetched as a page, unless
+ * its copy is younger than `freshMs`. "gone" when there is no such page.
+ */
+async function keepByUrl(href, freshMs = KEEP_FRESH_MS) {
   let url;
   try {
     url = new URL(href, self.location.origin);
@@ -557,7 +591,7 @@ async function keepByUrl(href) {
     const cache = await caches.open(PAGES_CACHE);
     const recent = await cache.match(pageKey(url), { ignoreVary: true });
     const at = Number((recent && recent.headers.get(KEPT_AT)) || 0);
-    if (at && Date.now() - at < KEEP_FRESH_MS) return;
+    if (at && Date.now() - at < freshMs) return;
   } catch {
     /* Fetch it then. */
   }
@@ -572,7 +606,10 @@ async function keepByUrl(href) {
     return; /* Offline: nothing to keep. */
   }
   if (keepable(response)) await keepPage(url, response, gen);
-  else if (gone(response)) await dropPage(url);
+  else if (gone(response)) {
+    await dropPage(url);
+    return "gone";
+  }
 }
 
 async function cacheFirst(event) {
@@ -1118,15 +1155,16 @@ async function savedPhoto(url) {
 }
 
 /**
- * A photo: the network's. When the network fails, a saved recipe's kept one,
- * else the public site's (72a) — and at once on a page that is itself a kept
- * copy, or while the editor is out of reach (no wait on a network that is
- * not there).
+ * A photo: the network's. When the network fails, a saved recipe's or a taken
+ * plan's kept one, else the public site's (72a) — and at once on a page that
+ * is itself a kept copy, or while the editor is out of reach (no wait on a
+ * network that is not there).
  */
 async function photo(event) {
   const url = new URL(event.request.url);
-  const saved = () =>
-    photoFamily(url.pathname) ? savedPhoto(url).catch(() => null) : null;
+  const saved = async () =>
+    (photoFamily(url.pathname) && (await savedPhoto(url).catch(() => null))) ||
+    taken.photo(url).catch(() => null);
   const isAway = await away.isAway();
   if (isAway || (event.clientId && servedKept.has(event.clientId))) {
     const hit = (await saved()) || (isAway && (await away.sitePhoto(url)));
@@ -1308,6 +1346,31 @@ async function newerPages() {
   return [...new Set(await away.newerThanLibrary(pages))];
 }
 
+/** What this device keeps, by kind, for Settings › On this device. */
+async function keptHere() {
+  const recipe = (path) => recipeSlug(path) !== "";
+  const kinds = await self.swTaken.measure(
+    {
+      library: { cache: LIBRARY_CACHE, counts: () => false },
+      search: { cache: SEARCH_CACHE },
+      saved: { cache: SAVED_CACHE, counts: recipe },
+      taken: { cache: TAKEN_CACHE, counts: (p) => p.startsWith("/image/") },
+      pages: { cache: PAGES_CACHE },
+      files: { cache: STATIC_CACHE },
+      shell: { cache: SHELL_CACHE },
+    },
+    KEPT_AT,
+  );
+  return {
+    ...kinds,
+    library: {
+      ...kinds.library,
+      count: await away.keptCount(),
+      newest: (await away.keptAsOf()) || null,
+    },
+  };
+}
+
 /* The newest saved set not yet run, and the task that will run it. */
 let savedNext = null;
 let savedWaiting = null;
@@ -1416,6 +1479,36 @@ self.addEventListener("message", (event) => {
       newerPages().then(
         (slugs) => reply({ slugs }),
         () => reply({ slugs: [] }),
+      ),
+    );
+  } else if (data.type === "take-library") {
+    /* A plan about to be taken: the library as the editor has it now. */
+    event.waitUntil(
+      away
+        .keepEditorLibrary({ now: true })
+        .then(
+          () => true,
+          () => false,
+        )
+        .then((kept) => reply({ kept })),
+    );
+  } else if (data.type === "take-plan") {
+    event.waitUntil(taken.take(data.plan, data.quiet === true));
+  } else if (data.type === "leave-plan") {
+    event.waitUntil(taken.leave(data.slug).then(() => reply({ left: true })));
+  } else if (data.type === "taken") {
+    event.waitUntil(
+      Promise.all([taken.list(), away.keptAsOf(), away.isAway()]).then(
+        ([plans, libraryAsOf, isAway]) =>
+          reply({ plans, libraryAsOf, away: isAway }),
+        () => reply({ plans: [], libraryAsOf: 0, away: false }),
+      ),
+    );
+  } else if (data.type === "kept-here") {
+    event.waitUntil(
+      keptHere().then(
+        (kinds) => reply({ kinds }),
+        () => reply({ kinds: null }),
       ),
     );
   } else if (data.type === "kept-at") {
