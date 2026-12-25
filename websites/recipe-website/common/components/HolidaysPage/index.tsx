@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { HolidayEntry } from "../../controller/holidaysPage";
 import { HOLIDAYS_ROOT } from "../../controller/holidaysPage";
+import { IN_SEASON_HREF } from "../InSeason/shared";
 import { EmptyState } from "../EmptyState";
 import { TermPicture } from "../Homepage/TermPicture";
 import { PageMain } from "../PageLayout";
@@ -65,8 +66,14 @@ export function HolidaysPage({
             />
           </>
         )}
-        {lookBack && (
-          <p className="mt-14 mb-0 border-t border-border pt-5">
+        <p className="mt-14 mb-0 flex flex-wrap gap-x-8 gap-y-2 border-t border-border pt-5">
+          <Link
+            href={IN_SEASON_HREF}
+            className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            What’s in season this month
+          </Link>
+          {lookBack && (
             <Link
               href={lookBack}
               className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -74,8 +81,8 @@ export function HolidaysPage({
             >
               Look back at the year in the kitchen
             </Link>
-          </p>
-        )}
+          )}
+        </p>
       </div>
     </PageMain>
   );

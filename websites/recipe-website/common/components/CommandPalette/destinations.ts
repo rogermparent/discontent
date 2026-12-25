@@ -22,7 +22,9 @@ import {
   Bot,
   Sparkles,
   History,
+  Carrot,
 } from "lucide-react";
+import { IN_SEASON_HREF } from "../InSeason/shared";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
 
@@ -108,6 +110,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     icon: CalendarHeart,
     group: "Browse",
     keywords: ["almanac", "holiday", "seasonal", "calendar", "menus"],
+  },
+  /* The month's produce; the Plans and Holidays pages link it. */
+  {
+    name: "In season",
+    href: IN_SEASON_HREF,
+    icon: Carrot,
+    group: "Browse",
+    typedOnly: true,
+    keywords: ["season", "seasonal", "produce", "fruit", "vegetables", "fresh"],
   },
   {
     name: "What can I make?",

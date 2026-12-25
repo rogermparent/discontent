@@ -11,6 +11,7 @@ import { groupItems } from "../../controller/data/readGroupItem";
 import { readPlanHoliday } from "../../controller/data/readPlanPage";
 import { groupCountLabel } from "../../util/groupCountLabel";
 import { groupKindLabel } from "../../util/groupKindLabel";
+import { IN_SEASON_HREF } from "../InSeason/shared";
 import { EmptyState } from "../EmptyState";
 import { PlanHolidayWhen } from "../GroupDetailPage/PlanHead";
 import { PlanStrip } from "../GroupThumbnail/PlanStrip";
@@ -173,6 +174,14 @@ export function GroupIndexPageWrapper({
               </Button>
             )}
           </div>
+          <p className="m-0 -mt-2 text-sm">
+            <Link
+              href={IN_SEASON_HREF}
+              className={`inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline ${FOCUS}`}
+            >
+              What’s in season this month
+            </Link>
+          </p>
           {page.items.length > 0 ? (
             <>
               <ul data-testid="group-list" className="flex flex-col gap-3">
