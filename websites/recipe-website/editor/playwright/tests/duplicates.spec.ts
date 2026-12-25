@@ -162,3 +162,22 @@ test("Search's Select opens any two picked recipes side by side", async ({
     page.getByRole("heading", { level: 1, name: "Keep First Recipe" }),
   ).toBeVisible({ timeout: 30_000 });
 });
+
+test("Compare opens the two it has side by side as one fold, signed in", async ({
+  page,
+  resetData,
+  initializeContentGit,
+}) => {
+  await resetData("three-recipes");
+  await initializeContentGit();
+  const compare = "/compare?r=second-recipe,first-recipe";
+  await page.goto(compare);
+  await expect(page.getByTestId("compare-summary")).toBeVisible();
+  await expect(page.getByTestId("compare-twins")).toHaveCount(0);
+  await signIn(page);
+  await page.goto(compare);
+  await page.getByTestId("compare-twins").click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Keep Second Recipe" }),
+  ).toBeVisible({ timeout: 30_000 });
+});

@@ -3,9 +3,9 @@
 > **Durable doc**: `/duplicates`, where two copies of a recipe are found and
 > folded into one: what makes a pair, what a fold moves, and how Undo works.
 
-Signed in only. Open it from ⌘K ("Recipes you have twice"), or pick two
-recipes in Search's Select and press "Same recipe?" for a pair the list
-doesn't find.
+Signed in only. Open it from ⌘K ("Recipes you have twice"). For a pair the list
+doesn't find, press "Same recipe?" with two recipes picked in Search's Select,
+or with two side by side on `/compare`.
 
 Every fold is a person's press, one pair at a time. No tool of the curator's,
 the CLI's or MCP's folds anything, on purpose: the same name is no proof (of
