@@ -70,7 +70,12 @@ import { getContentDirectory } from "../fs/getContentDirectory";
 import { ulid } from "../util/ulid";
 import { addIndexedSince } from "./indexedSince";
 import { advanceIndexedHead } from "./indexStamp";
-import { ATOMIC_TEMP, settleWrites, type TellsWhatIsLeft } from "./journal";
+import {
+  ATOMIC_TEMP,
+  PENDING_NAME,
+  settleWrites,
+  type TellsWhatIsLeft,
+} from "./journal";
 import { noteOwnCommit } from "./ownCommits";
 import {
   directoryIsGitRepo,
@@ -89,7 +94,6 @@ import {
 
 export { directoryIsGitRepo };
 
-const PENDING_NAME = "discontent-index-pending";
 const CAS_RETRIES = 3;
 /** An `index.lock` older than this is not a command that will finish soon. */
 const OLD_INDEX_LOCK_MS = 5_000;
