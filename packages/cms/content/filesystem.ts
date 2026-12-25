@@ -4,7 +4,8 @@ import { Readable } from "node:stream";
 import { ReadableStream, TransformStream } from "node:stream/web";
 import { writeJsonAtomic, writeStreamAtomic } from "../fs/atomicWrite";
 import { getContentDirectory } from "../fs/getContentDirectory";
-import { UploadImportError } from "./errors";
+import { NewerRecordError, UploadImportError } from "./errors";
+import { isNewerRecord, recordToStore, upgradeRecord } from "./schema";
 import { isContentSlug } from "./slugShape";
 import type {
   ContentTypeConfig,
@@ -147,6 +148,9 @@ export function getUploadFilePath(
 /**
  * Write content data to the filesystem — atomically (epic 34, D8): a temp
  * file renamed over the data file, the same bytes `outputJSON` wrote.
+ *
+ * Every write of a record goes through here, so here is where it gets its
+ * version (`schema.ts`) and where one is never written over a newer shape.
  */
 export async function writeContentToFilesystem<TData>(
   config: ContentTypeConfig<TData>,
@@ -160,15 +164,38 @@ export async function writeContentToFilesystem<TData>(
     slug,
     contentDirectory,
   );
+  await assertWritable(config as ContentTypeConfig, slug, contentDirectory);
+  const record = recordToStore(config, slug, data);
   await ensureDir(itemDirectory);
-  await writeJsonAtomic(join(itemDirectory, config.dataFilename), data, {
+  await writeJsonAtomic(join(itemDirectory, config.dataFilename), record, {
     spaces: 2,
   });
   return relative(baseDir, join(itemDirectory, config.dataFilename));
 }
 
 /**
- * Read content data from the filesystem
+ * Throw `NewerRecordError` when newer code wrote what is stored at `slug`.
+ * Nothing there, or nothing readable, is no reason to refuse. A write checks
+ * this before it touches anything, uploads and a rename included.
+ */
+export async function assertWritable(
+  config: ContentTypeConfig,
+  slug: string,
+  contentDirectory?: string,
+): Promise<void> {
+  const stored: unknown = await readJson(
+    getContentFilePath(config, slug, contentDirectory),
+    "utf-8",
+  ).catch(() => undefined);
+  if (isNewerRecord(config, stored)) {
+    throw new NewerRecordError(config.contentType, slug);
+  }
+}
+
+/**
+ * Read content data from the filesystem, in the shape this code knows: every
+ * read of a record goes through here, so an older one is upgraded for all of
+ * them (`schema.ts`).
  */
 export async function readContentFromFilesystem<TData>(
   config: ContentTypeConfig<TData>,
@@ -180,7 +207,7 @@ export async function readContentFromFilesystem<TData>(
     slug,
     contentDirectory,
   );
-  return readJson(filePath, "utf-8");
+  return upgradeRecord(config, slug, await readJson(filePath, "utf-8"));
 }
 
 /**
