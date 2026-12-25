@@ -35,8 +35,7 @@
   }
 
   a {
-    @apply underline visited:text-purple-200;
-    hover: text-cyan-200;
+    @apply underline;
   }
 }
 
@@ -185,5 +184,32 @@ body {
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/*
+ * The printed resume: US Letter with half-inch margins (the page count beside
+ * Save as PDF is worked out for the same page, Checks/countPages.ts). A job,
+ * a project or a school stays on one page, and a heading stays with what is
+ * under it.
+ */
+@page {
+  size: letter;
+  margin: 0.5in;
+}
+
+@media print {
+  html,
+  body {
+    min-height: 0;
+    background: white;
+  }
+
+  [data-print="heading"] {
+    break-after: avoid;
+  }
+
+  [data-print="entry"] {
+    break-inside: avoid;
   }
 }
