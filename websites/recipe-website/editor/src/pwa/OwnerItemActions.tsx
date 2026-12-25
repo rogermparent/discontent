@@ -8,7 +8,13 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { ListPlusIcon, ShoppingCartIcon } from "lucide-react";
+import {
+  ListPlusIcon,
+  PencilIcon,
+  ShoppingCartIcon,
+  StarIcon,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   addRecipeToGroup,
   groupChoicesFor,
@@ -317,6 +323,7 @@ function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
   );
 }
 
+const NONE: readonly ItemAction[] = [];
 const ACTIONS: readonly ItemAction[] = [
   {
     id: "add-to-group",
@@ -340,6 +347,34 @@ const ACTIONS: readonly ItemAction[] = [
  * owner only; the actions check the session themselves.
  */
 export function OwnerItemActions() {
+  const offline = useOffline();
+  const router = useRouter();
+  const latest = useRef(router);
+  useEffect(() => {
+    latest.current = router;
+  });
+  /* The forms the recipe's page opens. They need the editor. */
+  const [forms] = useState<readonly ItemAction[]>(() => [
+    {
+      id: "edit",
+      label: "Edit",
+      icon: PencilIcon,
+      kinds: ["recipe"],
+      run: ({ slug }) =>
+        latest.current.push(`/recipe/${encodeURIComponent(slug)}/edit`),
+    },
+    {
+      id: "feature",
+      label: "Feature on the homepage",
+      icon: StarIcon,
+      kinds: ["recipe"],
+      run: ({ slug }) =>
+        latest.current.push(
+          `/featured-recipe/new?recipe=${encodeURIComponent(slug)}`,
+        ),
+    },
+  ]);
   useRegisterItemActions(ACTIONS);
+  useRegisterItemActions(offline ? NONE : forms);
   return null;
 }

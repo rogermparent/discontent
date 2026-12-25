@@ -63,6 +63,8 @@ test.describe("70i: the menu on a link", () => {
     await expect(rows(page)).toHaveText([
       "Open in new tab",
       "Open in new window",
+      "Start cooking",
+      "Save",
       "Copy link",
     ]);
     await expect(rows(page).first()).toBeFocused();
@@ -111,6 +113,52 @@ test.describe("70i: the menu on a link", () => {
     await expect
       .poll(async () => new URL(await copied()).pathname)
       .toBe("/recipes");
+  });
+
+  test("saves a recipe, cooks it, and offers to carry on", async ({
+    page,
+    context,
+    resetData,
+  }) => {
+    await resetData("shopping");
+    await openRecipes(context, page);
+    await recipe(page, "Onion Soup").click({ button: "right" });
+    await menuRow(page, "Save").click();
+    await expect(notice(page)).toContainText("Saved Onion Soup");
+    await recipe(page, "Onion Soup").click({ button: "right" });
+    await expect(menuRow(page, "Take off Saved")).toBeVisible();
+    await menuRow(page, "Start cooking").click();
+    /* Cold `next dev` compiles the recipe page on this click. */
+    const view = page.getByRole("dialog", { name: /Cook view/ });
+    await expect(view).toBeVisible({ timeout: 30_000 });
+    await page.goto("/recipes");
+    await shellReady(page);
+    await recipe(page, "Onion Soup").click({ button: "right" });
+    await expect(menuRow(page, "Carry on cooking")).toBeVisible();
+  });
+
+  test("an owner edits or features the recipe from its link", async ({
+    page,
+    context,
+  }) => {
+    await openRecipes(context, page, true);
+    await recipe(page, "Third Recipe").click({ button: "right" });
+    await expect(rows(page)).toHaveText([
+      "Open in new tab",
+      "Open in new window",
+      "Start cooking",
+      "Save",
+      "Add to a plan or group…",
+      "Add to shopping list",
+      "Edit",
+      "Feature on the homepage",
+      "Copy link",
+    ]);
+    await expectNoViolations(page);
+    await menuRow(page, "Edit").click();
+    await expect(page).toHaveURL(/\/recipe\/third-recipe\/edit$/, {
+      timeout: 30_000,
+    });
   });
 
   test("an owner adds the recipe to a plan without opening it", async ({
