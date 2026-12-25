@@ -25,8 +25,12 @@ import {
 import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
-import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
+import {
+  curationContextFor,
+  readContext,
+} from "recipe-editor/controller/apiContext";
+import { hasRecipeHistory } from "recipe-editor/controller/recipeHistory";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +115,7 @@ export default async function Recipe({
           ).catch(() => [])
         ).find(({ id }) => id === search.note)?.note
       : undefined;
+  const history = await hasRecipeHistory(readContext(), slug);
   return (
     <PageMain>
       {/* 43e1: the form draws its own frame — heading, rail and sections. */}
@@ -118,6 +123,7 @@ export default async function Recipe({
         recipe={recipe}
         slug={slug}
         version={contentVersion(recipe)}
+        history={history}
         defaultImage={defaultImage}
         tagPicker={tagPicker}
         fillSource={fillSource}

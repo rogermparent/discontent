@@ -57,6 +57,7 @@ import {
   newestCookedFirst,
   type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
+import { isChangeId } from "./committedBefore";
 import type { CurationContext } from "./context";
 import { cookedPhotoFiles, type CookedPhoto } from "./cookedPhoto";
 import { NotFoundError, UnknownRecipeError } from "./errors";
@@ -96,6 +97,8 @@ const CookedMinutesSchema = z
   .max(COOKED_MINUTES_MAX, "That is over two days");
 
 export const CookedAddSchema = z.strictObject({
+  /** A device's own: `logCookedOnce`'s (`cookedOnce.ts`). */
+  id: z.string().refine(isChangeId, "Not an entry's id").optional(),
   recipe: z.string().min(1),
   date: CookedDaySchema,
   note: CookedNoteSchema.optional(),
@@ -395,7 +398,7 @@ export async function addCooked(
       return noted;
     }
     const entry: CookedEntry = {
-      id: ulid().toLowerCase(),
+      id: input.id ?? ulid().toLowerCase(),
       recipe: input.recipe,
       name: recipe.name,
       date: input.date,

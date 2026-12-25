@@ -6,6 +6,7 @@ import {
   Errors,
   FieldWrapper,
   baseInputStyle,
+  errorProps,
 } from "@discontent/component-library/components/Form";
 import { groupKindLabel } from "../../../../util/groupKindLabel";
 import type { GroupSearchEntry } from "../../../../controller/data/readGroupSearchCorpus";
@@ -74,12 +75,13 @@ export function GroupSelectInput({
 
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <select
         name={name}
         id={id}
         required={required}
         className={clsx(baseInputStyle, "px-2 py-1")}
+        {...errorProps({ id, errors })}
         value={value}
         onChange={(event) => setValue(event.target.value)}
       >

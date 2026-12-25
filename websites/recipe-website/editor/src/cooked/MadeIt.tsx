@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { CookingPot } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -10,6 +10,7 @@ import {
   logCooked,
   type CookedFields,
 } from "recipe-editor/controller/actions/cooked";
+import { logCookedOnce } from "recipe-editor/controller/actions/cookedOnce";
 import {
   cookedDayText,
   cookedMinutes,
@@ -18,13 +19,16 @@ import {
   newestNoted,
   type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
+import {
+  isKept,
+  useAwayAdds,
+} from "recipe-website-common/context/AwayAddsContext";
 import { formatDurationLong } from "recipe-website-common/util/formatDuration";
 import type { NoteWish } from "recipe-website-common/util/noteChanges";
 import { useCookAbout } from "recipe-website-common/components/View/Ticks";
 import { clockMinutes } from "recipe-website-common/components/View/Ticks/cookClock";
 import { appState } from "recipe-website-common/state/appState";
 import { cookClock, cookProgress } from "recipe-website-common/state/kinds";
-import { OfflineGate } from "@/pwa/OfflineGate";
 import { useOffline } from "@/pwa/offlineState";
 import { CookedForm, useFocusBack, type TickedTime } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
@@ -37,13 +41,21 @@ export interface RecipePace {
   says?: number;
 }
 
-/** The button, its form, and the word it leaves. */
+const PHOTO_WAITS =
+  "Couldn't reach the editor, and a photo can't wait on this device. Take it off to keep the rest, and add it later.";
+
+/**
+ * The button, its form, and the word it leaves. With the editor out of reach
+ * the entry waits on the device (`docs/away-changes.md`).
+ */
 function MadeItButton({
   recipe,
+  name,
   pace,
   size = "sm",
 }: {
   recipe: string;
+  name: string;
   pace?: RecipePace;
   size?: "sm" | "default";
 }) {
@@ -54,15 +66,40 @@ function MadeItButton({
   const about = useCookAbout(recipe);
   const [said, setSaid] = useState<string>();
   const button = useFocusBack(form !== undefined);
+  const adds = useAwayAdds();
+  const kept = useRef<string>(undefined);
   if (form) {
     return (
       <CookedForm
         start={form}
         ticked={ticked}
-        save={(fields, photo) => logCooked(recipe, fields, photo)}
+        save={async (fields, photo) => {
+          kept.current = undefined;
+          if (!adds) return logCooked(recipe, fields, photo);
+          /* A device keeps the words, not the picture. */
+          if (photo) {
+            return logCooked(recipe, fields, photo).catch(() => ({
+              error: PHOTO_WAITS,
+            }));
+          }
+          const answer = await adds.through(
+            {
+              kind: "made",
+              recipe,
+              name,
+              date: fields.date,
+              note: fields.note,
+              ...(fields.minutes ? { minutes: fields.minutes } : {}),
+            },
+            (id) => logCookedOnce(recipe, fields, id),
+          );
+          if (!isKept(answer)) return answer;
+          kept.current = answer.kept;
+          return { ok: true };
+        }}
         onClose={(what) => {
           setForm(undefined);
-          setSaid(what);
+          setSaid(what && (kept.current ?? what));
         }}
       />
     );
@@ -181,11 +218,13 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
  */
 export function CookedLog({
   recipe,
+  name,
   entries,
   wishes,
   pace,
 }: {
   recipe: string;
+  name: string;
   entries: CookedEntry[];
   /** What the newest note asks of the recipe (`noteChanges.ts`). */
   wishes?: NoteWish[];
@@ -218,9 +257,7 @@ export function CookedLog({
           wishes={wishes ?? []}
         />
       )}
-      <OfflineGate reason="Offline: logging what you made needs the editor.">
-        <MadeItButton recipe={recipe} pace={pace} />
-      </OfflineGate>
+      <MadeItButton recipe={recipe} name={name} pace={pace} />
       {entries.length > 0 && (
         <details>
           <summary className="min-h-6 cursor-pointer text-sm font-medium">
@@ -248,9 +285,11 @@ export function CookedLog({
 /** The same button at the end of the cook view. */
 export function MadeItAfterCooking({
   recipe,
+  name,
   pace,
 }: {
   recipe: string;
+  name: string;
   pace?: RecipePace;
 }) {
   return (
@@ -259,9 +298,7 @@ export function MadeItAfterCooking({
       data-testid="made-it-after"
       className="border-t border-border pt-4"
     >
-      <OfflineGate reason="Offline: logging what you made needs the editor.">
-        <MadeItButton recipe={recipe} pace={pace} size="default" />
-      </OfflineGate>
+      <MadeItButton recipe={recipe} name={name} pace={pace} size="default" />
     </section>
   );
 }
