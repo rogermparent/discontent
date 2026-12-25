@@ -119,9 +119,9 @@ const FOODS: ReadonlyArray<[DoneKind, RegExp]> = [
   ],
 ];
 
-/** Named for a meat and made of something else, or an egg. */
+/** Named for a meat and made of something else, an egg, or bought made up. */
 const NOT_MEAT_RE =
-  /\b(?:cauliflower|cabbage|eggplant|tofu|tempeh|seitan|jackfruit|impossible|beyond|imitation|eggs?|stuffed)\b/i;
+  /\b(?:cauliflower|cabbage|eggplant|tofu|tempeh|seitan|jackfruit|impossible|beyond|imitation|eggs?|stuffed|fries|lettuce|rinds?|demi|nuggets?|fingers|sticks|dumplings?|ravioli|tortellini|potstickers?|gyoza|wontons?|crackers?)\b/i;
 /** Cut too small to put a thermometer in. */
 const SMALL_RE =
   /\b(?:strips|dice[ds]?|cube[ds]?|chunks|sliced|slices|thinly|shaved|bite[- ]?sized?|stir[- ]?fry|stew(?:ing)?|crumbled|julienned?|minute)\b/i;

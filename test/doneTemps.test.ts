@@ -91,6 +91,10 @@ describe("readRawPiece", () => {
     "1 lb venison loin",
     "For the chicken:",
     "4 plant-based burger patties",
+    "1 bag frozen steak fries",
+    "1 lb fish sticks",
+    "2 cups lamb's lettuce",
+    "20 pork dumplings",
   ])("reads nothing in %j", (line) => {
     expect(readRawPiece(line)).toBeUndefined();
   });
