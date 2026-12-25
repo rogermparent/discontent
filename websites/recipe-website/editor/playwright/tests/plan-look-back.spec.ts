@@ -16,6 +16,24 @@ const lookBack = (page: Page) => page.getByTestId("look-back");
 const dish = (page: Page, name: string) =>
   page.getByTestId("look-back-dish").filter({ hasText: name });
 
+/** Axe with the chrome released (41f's Tf2): the pinned tab bar covers
+ * whatever straddles the fold, which axe's target-size counts. Put back
+ * after, so what follows and the pictures are the page as it is used. */
+async function expectAccessible(page: Page) {
+  const before = await page.evaluate(() => {
+    const { dataset } = document.documentElement;
+    const was = dataset.stickyChrome;
+    dataset.stickyChrome = "off";
+    return was;
+  });
+  await expectNoViolations(page);
+  await page.evaluate((was) => {
+    const { dataset } = document.documentElement;
+    if (was === undefined) delete dataset.stickyChrome;
+    else dataset.stickyChrome = was;
+  }, before);
+}
+
 test.describe("How did it go? (72b) @mobile", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -71,7 +89,7 @@ test.describe("How did it go? (72b) @mobile", () => {
     await page.goto("/");
     const ask = page.getByTestId("home-look-back");
     await expect(ask).toContainText("How did Christmas go?");
-    await expectNoViolations(page);
+    await expectAccessible(page);
     await testInfo.attach("home-asks", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -99,7 +117,7 @@ test.describe("How did it go? (72b) @mobile", () => {
       .click();
     for (const mode of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: mode });
-      await expectNoViolations(page);
+      await expectAccessible(page);
       await testInfo.attach(`questions-${mode}`, {
         body: await lookBack(page).screenshot(),
         contentType: "image/png",
@@ -151,7 +169,7 @@ test.describe("How did it go? (72b) @mobile", () => {
     await expect(card).toContainText(
       "2 dishes, half the Mashed Potatoes, no Green Bean Casserole.",
     );
-    await expectNoViolations(page);
+    await expectAccessible(page);
     await testInfo.attach("home-starts-from-it", {
       body: await card.screenshot(),
       contentType: "image/png",
