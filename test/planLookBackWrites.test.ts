@@ -200,6 +200,42 @@ describe("saveLookBack", () => {
     ]);
   });
 
+  it("keeps a note written that day beside the one typed now", async () => {
+    const own = await addCooked(ctx, {
+      recipe: "roast",
+      date: "2026-12-20",
+      note: "Out at 125F",
+    });
+    const save = (note: string) =>
+      saveLookBack(
+        ctx,
+        answers([{ row: "recipe:roast", answer: "again", note }]),
+      );
+    await save("More salt");
+    const both = "Out at 125F\nMore salt";
+    expect(await readCookedLog(ctx)).toEqual([
+      expect.objectContaining({ id: own.id, note: both, plan: "dinner" }),
+    ]);
+    /* The form shows both from then on, and saves what it shows. */
+    await save(both);
+    expect((await readCookedLog(ctx))[0].note).toBe(both);
+    await save("More salt");
+    expect((await readCookedLog(ctx))[0].note).toBe("More salt");
+  });
+
+  it("logs its own entry when the two notes are too long for one", async () => {
+    const [first, second] = ["a".repeat(900), "b".repeat(900)];
+    await addCooked(ctx, { recipe: "roast", date: "2026-12-20", note: first });
+    await saveLookBack(
+      ctx,
+      answers([{ row: "recipe:roast", answer: "again", note: second }]),
+    );
+    expect((await readCookedLog(ctx)).map(({ note }) => note).sort()).toEqual([
+      first,
+      second,
+    ]);
+  });
+
   it("dates a holiday's plan by the holiday, and never after the answer", async () => {
     await createTerm(ctx, { label: "Holidays" });
     await createTerm(ctx, { label: "Christmas", parent: "holidays" });
