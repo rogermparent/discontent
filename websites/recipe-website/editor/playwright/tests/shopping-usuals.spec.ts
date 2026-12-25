@@ -26,27 +26,32 @@ test("usuals are kept, added with one tap, and not again the week they were boug
       timeout: 30_000,
     });
   await ready();
+  /* The first from its row's menu, in the store; the next in the panel. */
+  await page.getByRole("button", { name: "Add an item" }).click();
+  await page.getByTestId("shopping-add").fill("1 gallon milk");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: /^Options for .*milk/ }).click();
+  await page.getByRole("button", { name: "Make it a usual" }).click();
+  await expect(page.getByText("One of your usuals")).toBeVisible();
+  await page.getByRole("button", { name: "Remove from list" }).click();
   await page
     .getByRole("group", { name: "Mode" })
     .getByRole("button", { name: "Plan" })
     .click();
-
-  await expect(panel(page)).toContainText("What you buy most weeks");
-  for (const line of ["1 gallon milk", "sandwich bread"]) {
-    const details = panel(page).getByText("Change your usuals");
-    if (
-      (await details.count()) > 0 &&
-      !(await panel(page).getByLabel("A new usual").isVisible())
-    ) {
-      await details.click();
-    }
-    await panel(page).getByLabel("A new usual").fill(line);
-    await panel(page).getByRole("button", { name: "Make it a usual" }).click();
-    await expect(panel(page).getByRole("status")).toHaveText(
-      `${line} is a usual now.`,
-    );
-  }
-  expect((await getContentGitLog()).slice(0, 2)).toEqual([
+  await expect(
+    panel(page).getByRole("checkbox", { name: "1 gallon milk" }),
+  ).toBeChecked();
+  await panel(page).getByText("Change your usuals").click();
+  await panel(page).getByLabel("A new usual").fill("sandwich bread");
+  await panel(page).getByRole("button", { name: "Make it a usual" }).click();
+  await expect(panel(page).getByRole("status")).toHaveText(
+    "sandwich bread is a usual now.",
+  );
+  expect(
+    (await getContentGitLog()).filter((subject) =>
+      subject.startsWith("Update shopping usuals"),
+    ),
+  ).toEqual([
     "Update shopping usuals: +sandwich bread",
     "Update shopping usuals: +milk",
   ]);

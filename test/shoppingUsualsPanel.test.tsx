@@ -143,8 +143,27 @@ describe("Your usuals", () => {
     expect(screen.queryAllByTestId("shopping-usual-offer")).toEqual([]);
   });
 
+  it("shows nothing until there is one, made from a row's menu", async () => {
+    const change = open(
+      { items: [], declined: [] },
+      { onList: ["2 lb coffee"] },
+    );
+    expect(screen.queryByTestId("shopping-usuals")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Options for 2 lb coffee" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Make it a usual" }),
+    );
+    await waitFor(() =>
+      expect(panel()).toHaveTextContent("On the list already: 2 lb coffee."),
+    );
+    expect(change).toHaveBeenCalledExactlyOnceWith({ add: ["2 lb coffee"] });
+    expect(screen.getByText("One of your usuals")).toBeInTheDocument();
+  });
+
   it("keeps what was typed when the editor refuses it", async () => {
-    const change = open({ items: [], declined: [] });
+    const change = open({ items: ["eggs"], declined: [] });
     change.mockResolvedValueOnce({ error: "At most 100 usuals." } as never);
     const box = within(panel()).getByLabelText("A new usual");
     fireEvent.change(box, { target: { value: "milk" } });

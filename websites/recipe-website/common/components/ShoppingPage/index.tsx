@@ -40,7 +40,7 @@ import {
 } from "./useShoppingList";
 import { useShoppingAsk, type ShoppingAskSurface } from "./useShoppingAsk";
 import type { ShoppingTidySurface } from "./Tidy";
-import type { ShoppingUsualsSurface } from "./Usuals";
+import { useUsuals, usualHandler, type ShoppingUsualsSurface } from "./Usuals";
 
 export type { ShoppingPageActions, ShoppingListState };
 export type {
@@ -125,7 +125,7 @@ export function ShoppingPage({
   tidy,
   lists,
   listNamed = true,
-  usuals,
+  usuals: usualsSurface,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -336,6 +336,7 @@ export function ShoppingPage({
     }
   }, [splitFocus]);
 
+  const usuals = useUsuals(usualsSurface, mode);
   const handlers: RowHandlers = {
     tick: list.tick,
     update: (patch) => void list.update(patch),
@@ -344,6 +345,7 @@ export function ShoppingPage({
     ...(list.canMerge && !list.offline
       ? { split: (id: string) => void split(id) }
       : {}),
+    ...(usuals && !list.offline ? { usual: usualHandler(usuals, list) } : {}),
     /* 49b: a merged row's "Ask the model about this", at home (Plan). */
     ...(asker.available && mode === "plan" && !list.offline
       ? { askAbout: (id: string) => asker.askAbout(id) }

@@ -21,6 +21,14 @@ export interface RowHandlers {
   tick(ids: readonly string[], checked: boolean): void;
   update(patch: unknown): void;
   saveSettings(patch: unknown): void;
+  /** Buy this row most weeks (`docs/shopping-usuals.md`). */
+  usual?: {
+    is(row: ShoppingRow): boolean;
+    make(row: ShoppingRow): void;
+    saving: boolean;
+    /** Why the last one was refused. */
+    note: string;
+  };
   /** 49a: Split a merged row (delete its decision); absent where unsupported. */
   split?(id: string): void;
   /** 49b: a merged row's "Ask the model about this" (its decision's id). */
@@ -297,6 +305,27 @@ function RowMenu({
             Buy even if on hand
           </label>
         )}
+        {handlers.usual &&
+          (handlers.usual.is(row) ? (
+            <p className="text-sm text-muted-foreground">One of your usuals</p>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={handlers.usual.saving}
+                onClick={() => handlers.usual?.make(row)}
+              >
+                Make it a usual
+              </Button>
+              {handlers.usual.note && (
+                <p className="text-xs text-muted-foreground">
+                  {handlers.usual.note}
+                </p>
+              )}
+            </>
+          ))}
         {row.merge && handlers.split && (
           <Button
             type="button"

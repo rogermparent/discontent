@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Repeat } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
@@ -13,11 +20,15 @@ import {
   USUAL_WEEKS,
   usualKey,
   usualRows,
+  NO_USUALS,
   type ShoppingUsuals,
   type UsualLine,
   type UsualOffer,
 } from "../../util/shoppingUsuals";
+import type { ShoppingRow } from "../../util/shoppingView";
 import { panelClass } from "./parts";
+import type { ShoppingMode } from "./shopState";
+import type { RowHandlers } from "./ShoppingRowView";
 import type { ShoppingList } from "./useShoppingList";
 
 /** The usuals and their actions, where the editor serves the page. */
@@ -47,33 +58,43 @@ function sentence(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+interface UsualsPatch {
+  add?: string[];
+  remove?: string[];
+  decline?: string[];
+}
+
+/** The usuals as Plan holds them: its panel and its rows' menus change them. */
+export interface UsualsState {
+  usuals: ShoppingUsuals;
+  offers: UsualOffer[];
+  bought: UsualLine[];
+  /** When `bought` was read, ms. */
+  at: number;
+  saving: boolean;
+  note: string;
+  setNote(note: string): void;
+  /** One change; `false` when it was refused, and `note` says why. */
+  change(patch: UsualsPatch, said: string): Promise<boolean>;
+}
+
 /**
- * "Your usuals" (`docs/shopping-usuals.md`), at home: what is bought every
- * week, ticked and added with one tap. What is on the list already is left
- * out, and what was bought this week starts unticked. Under it, what was typed
- * in most of the last weeks is offered as a usual. Adding works offline, as a
- * typed line does; changing the usuals needs the editor.
+ * Nothing where the page has no usuals (`surface` missing). What was typed and
+ * bought is read each time Plan is opened: after a trip it has changed.
  */
-export function Usuals({
-  list,
-  surface,
-}: {
-  list: ShoppingList;
-  surface: ShoppingUsualsSurface;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const ids = { heading: useId(), add: useId() };
-  const [usuals, setUsuals] = useState(surface.usuals);
+export function useUsuals(
+  surface: ShoppingUsualsSurface | undefined,
+  mode: ShoppingMode,
+): UsualsState | undefined {
+  const [usuals, setUsuals] = useState(surface?.usuals ?? NO_USUALS);
   const [learned, setLearned] = useState(NOTHING);
-  /* Ticks changed by hand, by key; else a row is ticked unless just bought. */
-  const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
 
   /* Read after the page has shown: it looks through six weeks of history. */
-  const { load } = surface;
+  const load = mode === "plan" ? surface?.load : undefined;
   useEffect(() => {
+    if (!load) return;
     let live = true;
     load().then(
       (answer) => {
@@ -93,17 +114,97 @@ export function Usuals({
     };
   }, [load]);
 
+  const save = surface?.change;
+  const change = useCallback(
+    async (patch: UsualsPatch, said: string) => {
+      if (!save) return false;
+      setSaving(true);
+      setNote("");
+      try {
+        const answer = await save(patch);
+        if (isActionError(answer)) {
+          setNote(answer.error);
+          return false;
+        }
+        setUsuals(answer.usuals);
+        setNote(said);
+        return true;
+      } catch {
+        setNote("Couldn’t reach the editor. Nothing was changed.");
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [save],
+  );
+  const known = new Set([...usuals.items, ...usuals.declined].map(usualKey));
+  return surface
+    ? {
+        usuals,
+        ...learned,
+        offers: learned.offers.filter(({ text }) => !known.has(usualKey(text))),
+        saving,
+        note,
+        setNote,
+        change,
+      }
+    : undefined;
+}
+
+/**
+ * A row's menu, at home and in the store, makes the row a usual: its line as
+ * typed, or its name when it adds up several.
+ */
+export function usualHandler(
+  { usuals, saving, note, change }: UsualsState,
+  list: ShoppingList,
+): NonNullable<RowHandlers["usual"]> {
+  const keys = new Set(usuals.items.map(usualKey));
+  const lineOf = (row: ShoppingRow) =>
+    list.items.find(
+      (item) => item.manual && row.ids.length === 1 && item.id === row.ids[0],
+    )?.text ?? row.name;
+  return {
+    is: (row) => keys.has(usualKey(lineOf(row))),
+    make: (row) => {
+      const line = lineOf(row);
+      void change({ add: [line] }, `${line} is a usual now.`);
+    },
+    saving,
+    note,
+  };
+}
+
+/**
+ * "Your usuals" (`docs/shopping-usuals.md`), at home: what is bought every
+ * week, ticked and added with one tap. What is on the list already is left
+ * out, and what was bought this week starts unticked. Under it, what was typed
+ * in most of the last weeks is offered as a usual. Adding works offline, as a
+ * typed line does; changing the usuals needs the editor. Nothing shows until
+ * there is a usual or a question: a row's menu makes the first one too.
+ */
+export function Usuals({
+  list,
+  state,
+}: {
+  list: ShoppingList;
+  state: UsualsState;
+}) {
+  const { usuals, offers, bought, at, saving, note, setNote, change } = state;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const ids = { heading: useId(), add: useId() };
+  /* Ticks changed by hand, by key; else a row is ticked unless just bought. */
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [text, setText] = useState("");
+
   const rows = useMemo(
-    () => usualRows(usuals.items, list.items, learned.bought, learned.at),
-    [usuals.items, list.items, learned],
+    () => usualRows(usuals.items, list.items, bought, at),
+    [usuals.items, list.items, bought, at],
   );
   const open = rows.filter((row) => !row.onList);
   const ticked = open.filter((row) => picked[row.key] ?? !row.bought);
   const onList = rows.filter((row) => row.onList);
-  const known = new Set([...usuals.items, ...usuals.declined].map(usualKey));
-  const offers = learned.offers.filter(
-    (offer) => !known.has(usualKey(offer.text)),
-  );
 
   const addTicked = async () => {
     const result = await list.add({ items: ticked.map((row) => row.text) });
@@ -112,28 +213,6 @@ export function Usuals({
     setNote(`Added ${sentence(ticked.map((row) => row.text))}.`);
     /* The button may be gone: nothing left to add. */
     heading.current?.focus();
-  };
-  const change = async (
-    patch: { add?: string[]; remove?: string[]; decline?: string[] },
-    said: string,
-  ): Promise<boolean> => {
-    setSaving(true);
-    setNote("");
-    try {
-      const answer = await surface.change(patch);
-      if (isActionError(answer)) {
-        setNote(answer.error);
-        return false;
-      }
-      setUsuals(answer.usuals);
-      setNote(said);
-      return true;
-    } catch {
-      setNote("Couldn’t reach the editor. Nothing was changed.");
-      return false;
-    } finally {
-      setSaving(false);
-    }
   };
   /* An answered question or a removed usual goes, its buttons with it. */
   const answer = async (...args: Parameters<typeof change>) => {
@@ -175,6 +254,7 @@ export function Usuals({
     </form>
   );
 
+  if (rows.length === 0 && offers.length === 0 && !note) return null;
   return (
     <section
       className={cn(panelClass, "flex flex-col gap-2")}

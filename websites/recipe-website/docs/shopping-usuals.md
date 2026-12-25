@@ -8,6 +8,8 @@ Milk, eggs, bread and coffee were typed onto the shopping list every week.
 - **One tap adds what is ticked.** What is on this list already, from a recipe
   or typed, is left out and named. What was bought this week starts unticked,
   and says so.
+- **The first one** comes from a row's menu, "Make it a usual", or from
+  an offer. Until there is one, nothing new is on the page.
 - **It offers.** "You've added milk in 5 of the last 6 weeks", with "Make it a
   usual" and "No". No is remembered: it isn't asked again.
 - **A usual is a line**, so "1 gallon milk" goes on as that. Two usuals of one
