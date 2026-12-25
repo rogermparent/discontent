@@ -20,7 +20,7 @@ import { TabList } from "./TabList";
 import { tabName, useShell } from "./useShell";
 
 const ICON_BUTTON =
-  "inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-11";
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-11";
 
 function StripButton({
   label,
@@ -118,7 +118,7 @@ function Strip({ shell }: { shell: ShellSnapshot }) {
                 type="button"
                 aria-current={current ? "page" : undefined}
                 title={`${name}\n${page.url}`}
-                className="min-w-0 flex-1 self-stretch truncate px-3 text-left text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset aria-[current=page]:font-medium"
+                className="min-w-0 flex-1 self-stretch truncate px-3 text-left text-sm focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset aria-[current=page]:font-medium"
                 onClick={() => appShell()?.go(page.id)}
               >
                 {name}
@@ -127,7 +127,7 @@ function Strip({ shell }: { shell: ShellSnapshot }) {
                 <button
                   type="button"
                   aria-label={`Close ${name}`}
-                  className="mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:size-9"
+                  className="mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-9"
                   onClick={() => close(page.id)}
                 >
                   <XIcon aria-hidden="true" className="size-3.5" />

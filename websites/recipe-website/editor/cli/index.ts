@@ -54,6 +54,7 @@ import { retagCommand } from "./commands/retag";
 import { migrateSlugsCommand } from "./commands/migrateSlugs";
 import { gitCommands } from "./commands/git";
 import { groupCommands } from "./commands/group";
+import { healthCommand } from "./commands/health";
 import { holidaysCommand } from "./commands/holidays";
 import { pushKeysCommand } from "./commands/pushKeys";
 import { imageCommand } from "./commands/image";
@@ -115,6 +116,8 @@ const COMMANDS: Record<string, CommandDef<unknown>> = {
   "nutrition-backfill": nutritionBackfillCommand,
   /* "Edit with AI" from the command line, written nowhere (47i). */
   revise: reviseCommand,
+  /* "Is anything broken?": what points at nothing, written nowhere. */
+  health: healthCommand,
   /* Stored lines whose scaling tags read wrong, written nowhere (scale tags). */
   "scaling-check": scalingCheckCommand,
   "scaling-apply": scalingApplyCommand,
@@ -240,6 +243,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   ready <slug> [--model auto|local|claude] [--out patch.json]
   revise <slug> "<request>" [--claude] [--model auto|local|claude]
          [--out patch.json] [--verbose]
+  health
   scaling-check [--slug s …]
   scaling-apply <corrections.json> [--apply] [--slug s …]
   check-up-apply <check-up.json> [--apply] [--skip-guesses]
@@ -624,6 +628,14 @@ unless --apply, each line changed only while it still reads as reviewed.
 servings, times and tags: a gap is filled only while it is still empty, a
 stored value corrected only while it still says what was reviewed, and a
 link to a site's raw video file becomes "the page has a video".
+
+Is anything broken? \`health\` reads every recipe, plan, homepage pick and tag
+and lists what points at nothing: a photo or video file that is missing, a
+plan row or homepage pick whose recipe is gone, a link to a recipe, plan, tag
+or upload of this site that leads nowhere, a tag with no record, a file that
+can't be read. Each comes with the page to fix it on. Recipes with no photo
+and uploads nothing shows come after, as they break nothing. It changes
+nothing, builds no index and visits no other site.
 
 Tags read again: \`retag <slug…>\` (or --all) reads a recipe's code-read
 tags against its current name, lines and times — vegetarian (a line's
