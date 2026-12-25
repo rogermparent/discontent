@@ -220,6 +220,10 @@ survives a cleared context.
   2026-12-25: one empty box, asks that run on a tap, "From your own recipes, or
   new ones online?" when the words don't say, and "How I read it" as parts to
   tap and change. Nothing there may ever write in the box for the person.
+- `websites/recipe-website/docs/curator-follow-through.md` — what happens to a
+  run's result: a plan onto the shopping list (the button, "put them on my
+  list", an add that waits for its plan), a list replaced with a before and
+  after, and the curator-only writes behind it.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.

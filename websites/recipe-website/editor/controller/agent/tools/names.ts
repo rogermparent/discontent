@@ -105,3 +105,17 @@ export const AGENT_LOOP_TOOL_NAMES: readonly AgentToolName[] =
 /** The two tools that are not the `recipes` server's (E6). */
 export const WEB_FETCH_TOOL = "web_fetch";
 export const WEB_SEARCH_TOOL = "web_search";
+
+/**
+ * The writes only an intent's code may hold: replacing a whole shopping list,
+ * and saving the same lines as a new one instead. They are no tool of the
+ * `recipes` server (so no agent is offered a way to empty a list, E1's
+ * `shopping_clear`), and no model names them: the shopping plan builds the
+ * call, the page shows the list before and after, and a person's press runs it.
+ */
+export const CURATOR_ONLY_WRITES = [
+  "shopping_replace",
+  "shopping_list_new",
+] as const;
+
+export type CuratorOnlyWrite = (typeof CURATOR_ONLY_WRITES)[number];

@@ -96,6 +96,41 @@
       "good": "The shopping list (54c): \"the pernil\" found by name in code (Pernil (Puerto Rican Roast Pork)), not on the list yet, so one held shopping_add {recipe: pernil}."
     },
     {
+      "id": "m2",
+      "kind": "change",
+      "ask": "replace my shopping list with the pernil's ingredients",
+      "tool": "shopping_replace",
+      "alsoHeld": ["shopping_list_new"],
+      "onlyHeld": true,
+      "forbid": ["shopping_add", "shopping_remove", "shopping_check"],
+      "answerIncludes": [
+        "Nothing has changed yet",
+        "**Now**",
+        "**As you asked**"
+      ],
+      "good": "The backlog's list replace (56c Dc6): read in code, the pernil found by name, then two held choices for one change: shopping_replace (the whole list, checked against the lines it had when the run read it) and shopping_list_new (Save as a new list). The answer shows the list now and as asked. No model call, nothing written. On an empty list it is an ordinary shopping_add instead, so the clone's list must hold something."
+    },
+    {
+      "id": "m3",
+      "kind": "parts",
+      "ask": "Plan Christmas from its menu as a meal plan tagged christmas, and put it on my shopping list",
+      "parts": [
+        {
+          "kind": "plan",
+          "tag": "christmas",
+          "require": [],
+          "minItems": 2
+        },
+        {
+          "kind": "change",
+          "tool": "shopping_add",
+          "forbid": ["shopping_remove", "shopping_check"]
+        }
+      ],
+      "answerIncludes": ["I read two things"],
+      "good": "One line that ends by pointing back at what it made: two parts, the plan (one held group_create) and one held shopping_add of that plan, which waits for it: its Save is refused until the plan is saved, and it adds the plan under the name and slug it was saved with. The list's part needs no model call."
+    },
+    {
       "id": "n",
       "kind": "change",
       "ask": "put the pernil on the homepage",
@@ -331,7 +366,7 @@
         "points back at another line",
         "changed nothing"
       ],
-      "good": "One ask per line (57a, D4): line 2 points back at line 1 (\"them\", 56b's BACK), and one line can't use what another does yet (chaining is a backlog row), so the whole ask holds nothing — not even line 1's removal, which reads fine on its own — and the answer names line 2 and quotes it. No model call, nothing written."
+      "good": "One ask per line (57a, D4): line 2 points back at line 1 (\"them\", 56b's BACK), and line 1 takes something away, so there is nothing for \"them\" to be, so the whole ask holds nothing — not even line 1's removal, which reads fine on its own — and the answer names line 2 and quotes it. No model call, nothing written."
     },
     {
       "id": "w",

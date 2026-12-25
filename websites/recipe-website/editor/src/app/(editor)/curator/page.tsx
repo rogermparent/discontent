@@ -17,7 +17,10 @@ import {
   createSavedShoppingList,
 } from "recipe-editor/controller/actions/shopping";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
-import { readShoppingLists } from "recipe-editor/controller/curation/shopping";
+import {
+  plansOnLists,
+  readShoppingLists,
+} from "recipe-editor/controller/curation/shopping";
 import { readMyDays } from "recipe-editor/controller/agent/myDays";
 import { recipeTagReads } from "recipe-website-common/controller/data/readRecipeTagIndex";
 import { tagTermReads } from "recipe-website-common/controller/data/readTagTerms";
@@ -83,16 +86,20 @@ export default async function CuratorPage({
   }
   /* 51d: a mine card adds a recipe to a list (50d's picker, as the recipe
    * page's); a failed read offers the main list. Read beside the runs. */
-  const [runs, lists, { myDays }, byRecipeTag, termTree] = await Promise.all([
-    listCuratorRuns({ limit: RECENT_RUNS }),
-    readShoppingLists(curationContextFor(session.user.email)).catch(
-      () => undefined,
-    ),
-    /* 66e: the ready asks' people, and Tonight's ideas. */
-    readMyDays(),
-    recipeTagReads.byTerm.read(),
-    tagTermReads.tree.read(),
-  ]);
+  const [runs, lists, plansListed, { myDays }, byRecipeTag, termTree] =
+    await Promise.all([
+      listCuratorRuns({ limit: RECENT_RUNS }),
+      readShoppingLists(curationContextFor(session.user.email)).catch(
+        () => undefined,
+      ),
+      plansOnLists(curationContextFor(session.user.email)).catch(
+        () => undefined,
+      ),
+      /* 66e: the ready asks' people, and Tonight's ideas. */
+      readMyDays(),
+      recipeTagReads.byTerm.read(),
+      tagTermReads.tree.read(),
+    ]);
   const intent = param(query.intent);
   const handed =
     prompt && isAgentIntent(intent) && intent !== "any" ? intent : undefined;
@@ -125,6 +132,7 @@ export default async function CuratorPage({
             add: addToShoppingList,
             createList: createSavedShoppingList,
             ...(lists ? { lists } : {}),
+            ...(plansListed ? { plans: plansListed } : {}),
           }}
         />
       </PageSection>
