@@ -780,7 +780,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   `common/components/WayBack/`), and `/test-crash` to see them.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
-  see), `/drinks/round`, several drinks made at once, and `/drinks/party`,
+  see), `/drinks/bar`, guests' orders in line at home (a small server of its
+  own, never the editor's pages), `/drinks/round`, several drinks made at once, and `/drinks/party`,
   people and hours as bottles, limes and ice on the shopping list.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
