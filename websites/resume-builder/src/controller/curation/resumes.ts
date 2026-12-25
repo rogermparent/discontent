@@ -81,19 +81,37 @@ const isFilled = (value: unknown) =>
   value !== "" &&
   !(Array.isArray(value) && value.length === 0);
 
+/** Whether a read may show this field: known, and not a contact detail. */
+const isShown = (field: string) =>
+  (RESUME_FIELDS as string[]).includes(field) &&
+  !(CONTACT_FIELDS as readonly string[]).includes(field);
+
+/**
+ * The version a caller sees, of the fields a caller sees. One made from the
+ * whole record would give the rest away: with everything else in the hash
+ * known, a phone number is only as many guesses as it has digits. A change to
+ * a withheld field alone is no conflict anyway, since an update keeps it.
+ */
+const shownVersion = (stored: Resume) =>
+  contentVersion(
+    Object.fromEntries(
+      Object.entries(stored).filter(
+        ([field]) => field === "date" || isShown(field),
+      ),
+    ),
+  );
+
 /**
  * The resume without its contact details, and without any field this version
  * of the tools doesn't know: a field added later is withheld until
  * `schema.ts` says what it is.
  */
 export function readable(slug: string, stored: Resume): ReadableResume {
-  const contact: readonly string[] = CONTACT_FIELDS;
-  const known: readonly string[] = RESUME_FIELDS;
   const resume: Record<string, unknown> = {};
   const withheld: string[] = [];
   for (const [field, value] of Object.entries(stored)) {
     if (field === "date" || !isFilled(value)) continue;
-    if (known.includes(field) && !contact.includes(field)) {
+    if (isShown(field)) {
       resume[field] = value;
     } else {
       withheld.push(field);
@@ -101,7 +119,7 @@ export function readable(slug: string, stored: Resume): ReadableResume {
   }
   return {
     slug,
-    version: contentVersion(stored),
+    version: shownVersion(stored),
     date: stored.date,
     resume: resume as Partial<Resume>,
     withheld,
@@ -114,7 +132,7 @@ function written(slug: string, data: Resume): ResumeWritten {
     company: data.company,
     job: data.job,
     date: data.date,
-    version: contentVersion(data),
+    version: shownVersion(data),
     path: `/resume/${slug}`,
   };
 }
@@ -292,9 +310,8 @@ export async function updateResume(
 ): Promise<ResumeWritten> {
   const patch = ResumePatchSchema.parse(changes);
   const stored = await readStored(ctx, slug);
-  const version = contentVersion(stored);
-  if (expectVersion !== undefined && expectVersion !== version) {
-    throw new ContentChangedError(slug, version, stored);
+  if (expectVersion !== undefined && expectVersion !== shownVersion(stored)) {
+    throw new ContentChangedError(slug, shownVersion(stored), stored);
   }
   /* The stored slug as it is, even one the generator wouldn't make: the app's
    * form takes a typed address verbatim. */
@@ -324,7 +341,7 @@ export async function updateResume(
     currentIndexKey: [stored.date, slug],
     data,
     /* Always, not only when asked: what was merged into is what was read. */
-    expectVersion: version,
+    expectVersion: contentVersion(stored),
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Update resume: ${target}`,

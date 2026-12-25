@@ -86,6 +86,22 @@ describe("reading", () => {
     expect(JSON.stringify(read)).not.toContain(EMAIL);
   });
 
+  it("doesn't give a contact detail away in the version", async () => {
+    /* With all else known, a hash of it is a phone number to be guessed. */
+    const versions = new Set<string>();
+    for (const phone of [PHONE, "555-0101"]) {
+      await createResume(ctx, { ...JANE, phone });
+      await outputJson(file("acme-engineer"), {
+        ...(await stored("acme-engineer")),
+        date: 1,
+      });
+      versions.add((await getResume(ctx, "acme-engineer")).version);
+      await rm(join(ctx.contentDirectory, "resumes"), { recursive: true });
+      await closeCachedEnvironments();
+    }
+    expect(versions.size).toBe(1);
+  });
+
   it("withholds a field it doesn't know, whatever it is", async () => {
     await createResume(ctx, JANE);
     await outputJson(file("acme-engineer"), {

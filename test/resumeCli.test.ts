@@ -57,6 +57,10 @@ describe("which folder", () => {
     );
   });
 
+  it("refuses a flag with nothing in it, instead of the real folder", () => {
+    expect(() => at({}, "")).toThrow(/given nothing/);
+  });
+
   it("refuses a folder that isn't there", () => {
     expect(() => at({}, "typo")).toThrow(/no folder at .*typo/);
   });

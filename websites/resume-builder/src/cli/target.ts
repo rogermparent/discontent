@@ -64,6 +64,10 @@ export function resolveTarget(
   env: Record<string, string | undefined> = process.env,
   appDirectory = APP_DIRECTORY,
 ): CurationContext {
+  if (overrides.contentDir?.trim() === "") {
+    /* `--content-dir "$EMPTY"` meant some other folder, not the real one. */
+    throw new ResumeError("usage", "--content-dir was given nothing.");
+  }
   const named =
     given(overrides.contentDir) ?? given(env.RESUME_CONTENT_DIRECTORY);
   const contentDirectory = named
