@@ -35,9 +35,13 @@ Form utilities in `components/Form/` include `Label`, `FieldWrapper`, and the sh
 | `VideoPlayer`       | `react-player` wrapper with a React context for shared player state       |
 | `StickyVideoPlayer` | `VideoPlayer` with a mode toggle for sticky/floating positioning          |
 
-## UI Primitives (`ui/`)
+## UI Primitives (`components/ui/`)
 
-shadcn/ui components including `button`, `dialog`, and `slot`. Styled with Tailwind CSS and `tw-animate-css`.
+shadcn/ui components such as `button`, `dialog`, `select`, `sheet` and `tabs`. Styled with Tailwind CSS and `tw-animate-css`.
+
+## Theming (`theming/`, `components/theming/`)
+
+A theme is a few choices (accent hue, neutral, corner radius, fonts), and `deriveTheme` works out light and dark colors from them. `components/theming/` has the editor for it and the light and dark switch.
 
 ## Utilities (`lib/`)
 

@@ -1,7 +1,7 @@
 {
   "name": "@discontent/next-static-image",
   "version": "0.0.1",
-  "description": "",
+  "description": "Photos resized while a static Next.js site is built, for pictures whose names come from data.",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"

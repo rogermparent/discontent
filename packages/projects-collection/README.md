@@ -1,56 +1,49 @@
 # @discontent/projects-collection
 
-A content module for managing portfolio projects. Provides a `ContentTypeConfig`-driven controller with CRUD server actions, form data parsing, and React components for creating, editing, and viewing projects.
+Ready-made portfolio projects for a Discontent site: the content type, its form, its page and its tags. The [portfolio](../../websites/portfolio) is built on it. It isn't on npm.
 
-## Types
+## A project
 
-```ts
-interface Project {
-  name: string;
-  date: number; // Unix timestamp
-  content: string; // Markdown description
-}
-```
+| Field      | What it is                                                                |
+| ---------- | ------------------------------------------------------------------------- |
+| `name`     | The project's name                                                        |
+| `date`     | When it was, as a number of milliseconds. Lists run from newest to oldest |
+| `content`  | The full story, in Markdown                                               |
+| `summary`  | A line or two for lists                                                   |
+| `image`    | The file name of its picture                                              |
+| `tags`     | A list of tags, which make the tag pages                                  |
+| `role`     | What you did on it                                                        |
+| `client`   | Who it was for                                                            |
+| `status`   | `shipped`, `wip` or `archived`                                            |
+| `featured` | Whether to mark it as one of the best                                     |
+| `links`    | A list of `{ label, url }`                                                |
 
-## Controller (`controller/`)
+Only `name`, `date` and `content` are required. Lists carry everything but `content` and `links`, so showing a list never loads the full stories.
 
-### Filesystem utilities
+## What's in it
 
-| Export                             | Description                                    |
-| ---------------------------------- | ---------------------------------------------- |
-| `projectsBaseDirectory`            | Absolute path to the projects data directory   |
-| `getProjectDirectory(slug)`        | Path to a specific project's directory         |
-| `getProjectFilePath(slug)`         | Path to a specific project's JSON data file    |
-| `getProjectUploadsDirectory(slug)` | Path to a specific project's uploads directory |
+The content type and what reads it are in `controller/`:
 
-### Data
+| Module                                     | What it holds                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `projectContentConfig`                     | The `ContentTypeConfig` to hand to `@discontent/cms`, with its numbered pages and its tags |
+| `types`                                    | `Project`, `ProjectLink`, and the shape of a list entry                                    |
+| `data/read`                                | `getProjectBySlug(slug)`                                                                   |
+| `data/readIndex`                           | The list of projects, newest first, whole or a page at a time                              |
+| `data/readAllProjectIds`                   | Every slug, for `generateStaticParams`                                                     |
+| `data/readTagIndex`                        | The tags and the projects under each one                                                   |
+| `parseFormData`, `formState`, `createSlug` | Checking a submitted form, what it answers, and the first guess at a slug                  |
+| `uploadUrl`                                | `getProjectUploadUrl(slug, filename)`, the address of a project's picture                  |
 
-| Export                   | Description                                             |
-| ------------------------ | ------------------------------------------------------- |
-| `getProjectBySlug(slug)` | Reads and returns the `Project` data for the given slug |
+The parts to show are in `components/`:
 
-### Server actions
+| Module                   | What it holds                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `Form/ProjectFormShell`  | The `<form>` itself. The fields go inside it                                                |
+| `Form/Create`, `/Update` | The fields for a new or an existing project                                                 |
+| `View`                   | A project's page: name, summary, role, client, year, status, tags, picture, story and links |
+| `TagPage/routes`         | The pages at `/tags` and `/tags/<tag>`, ready to export from a Next.js route                |
 
-| Export                    | Description                                                       |
-| ------------------------- | ----------------------------------------------------------------- |
-| `updateProject(formData)` | Persists changes to an existing project and triggers revalidation |
-| `deleteProject(slug)`     | Deletes a project's directory and index entry                     |
-
-### Utilities
-
-| Export                    | Description                                    |
-| ------------------------- | ---------------------------------------------- |
-| `createSlug(data)`        | Derives a default slug from the project name   |
-| `parseFormData(formData)` | Parses and validates a project form submission |
-
-## Components (`components/`)
-
-| Component           | Description                                                              |
-| ------------------- | ------------------------------------------------------------------------ |
-| `ProjectForm`       | Base form wrapper for project data                                       |
-| `ProjectFields`     | Field inputs for name, date, and markdown content                        |
-| `CreateProjectForm` | Standalone form for creating a new project                               |
-| `UpdateProjectForm` | Standalone form for editing an existing project                          |
-| `ProjectView`       | Display component that renders the project name and markdown description |
+There are no server actions here. Each site writes its own, so that it can check who is signed in before anything is saved. The portfolio's are in [`actions/projects.ts`](../../websites/portfolio/editor/controller/actions/projects.ts).
 
 ## Part of [Discontent](https://github.com/rogermparent/discontent)

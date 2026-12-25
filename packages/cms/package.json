@@ -1,7 +1,7 @@
 {
   "name": "@discontent/cms",
   "version": "1.1.0",
-  "description": "",
+  "description": "The content engine: saves content as files, keeps sorted lists, tags and links between items, and commits to git.",
   "main": "index.js",
   "files": [
     "README.md",

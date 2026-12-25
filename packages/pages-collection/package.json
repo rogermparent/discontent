@@ -1,7 +1,7 @@
 {
   "name": "@discontent/pages-collection",
   "version": "1.0.0",
-  "description": "",
+  "description": "Ready-made plain pages for a Discontent site: the content type, its form and its page.",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
