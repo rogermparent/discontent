@@ -77,9 +77,20 @@ describe("the questions", () => {
     fireEvent.click(save);
     await waitFor(() => expect(savePlanLookBack).toHaveBeenCalledOnce());
     expect(savePlanLookBack).toHaveBeenCalledWith("christmas", localDay(), [
-      { row: "recipe:roast", answer: "again", note: "40 minutes longer" },
-      { row: "recipe:potatoes", answer: "change", amount: "less", note: "" },
-      { row: "recipe:beans", answer: "skip" },
+      {
+        row: "recipe:roast",
+        answer: "again",
+        note: "40 minutes longer",
+        was: {},
+      },
+      {
+        row: "recipe:potatoes",
+        answer: "change",
+        amount: "less",
+        note: "",
+        was: {},
+      },
+      { row: "recipe:beans", answer: "skip", was: {} },
     ]);
     await waitFor(() =>
       expect(appState().get(lookBackDraft, "christmas")).toBeUndefined(),
@@ -99,6 +110,37 @@ describe("the questions", () => {
       "Your answers are kept here",
     );
     expect(skip()).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says what each dish was opened on, however old its draft", async () => {
+    const opened = props({
+      answers: { "recipe:roast": { answer: "again", note: "Hotter" } },
+      opened: true,
+    });
+    const { unmount } = render(<LookBack {...opened} />);
+    press("Prime Rib", "Change");
+    unmount();
+    /* Reloaded once another phone has saved. */
+    const newer = { answer: "again" as const, note: "Hotter, and longer" };
+    render(
+      <LookBack
+        {...opened}
+        answers={{ "recipe:roast": newer, "recipe:beans": newer }}
+      />,
+    );
+    press("Prime Rib", "Too much");
+    fireEvent.click(screen.getByRole("button", { name: "Save for next year" }));
+    await waitFor(() => expect(savePlanLookBack).toHaveBeenCalledOnce());
+    expect(savePlanLookBack.mock.calls[0][2]).toEqual([
+      {
+        row: "recipe:roast",
+        answer: "change",
+        amount: "less",
+        note: "Hotter",
+        was: { answer: "again", note: "Hotter" },
+      },
+      { row: "recipe:beans", ...newer, was: newer },
+    ]);
   });
 
   it("shows what was saved and the log's note, and says what comes next", () => {

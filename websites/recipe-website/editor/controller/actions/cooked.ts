@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { DishAnswer } from "recipe-website-common/util/planLookBack";
+import type { SentAnswer } from "recipe-website-common/util/planLookBack";
 import { curationContextFor } from "../apiContext";
 import {
   addCooked,
@@ -99,7 +99,7 @@ export async function tickPlanRow(
 export async function savePlanLookBack(
   plan: string,
   at: string,
-  dishes: Array<{ row: string } & DishAnswer>,
+  dishes: SentAnswer[],
 ): Promise<CookedResult> {
   const saved = await cookedWrite(`/group/${plan}`, (ctx) =>
     saveLookBack(ctx, { plan, at, dishes }),

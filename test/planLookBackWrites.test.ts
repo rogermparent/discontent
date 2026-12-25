@@ -177,7 +177,14 @@ describe("saveLookBack", () => {
     expect(await head()).toBe(before);
     await saveLookBack(
       ctx,
-      answers([{ row: "recipe:roast", answer: "change", note: "" }]),
+      answers([
+        {
+          row: "recipe:roast",
+          answer: "change",
+          note: "",
+          was: { answer: "again", note: "Hotter" },
+        },
+      ]),
     );
     expect(await readCookedLog(ctx)).toEqual([
       expect.objectContaining({ id: entry.id }),
@@ -206,10 +213,12 @@ describe("saveLookBack", () => {
       date: "2026-12-20",
       note: "Out at 125F",
     });
-    const save = (note: string) =>
+    const save = (note: string, seen?: string) =>
       saveLookBack(
         ctx,
-        answers([{ row: "recipe:roast", answer: "again", note }]),
+        answers([
+          { row: "recipe:roast", answer: "again", note, was: { note: seen } },
+        ]),
       );
     await save("More salt");
     const both = "Out at 125F\nMore salt";
@@ -217,10 +226,139 @@ describe("saveLookBack", () => {
       expect.objectContaining({ id: own.id, note: both, plan: "dinner" }),
     ]);
     /* The form shows both from then on, and saves what it shows. */
-    await save(both);
+    await save(both, both);
     expect((await readCookedLog(ctx))[0].note).toBe(both);
-    await save("More salt");
+    await save("More salt", both);
     expect((await readCookedLog(ctx))[0].note).toBe("More salt");
+  });
+
+  it("keeps what another phone saved since the form was opened", async () => {
+    await saveLookBack(
+      ctx,
+      answers([
+        { row: "recipe:roast", answer: "again", note: "Salt it", was: {} },
+      ]),
+    );
+    /* Both phones open the plan now. The first one says more. */
+    const seen = { answer: "again", note: "Salt it" };
+    await saveLookBack(
+      ctx,
+      answers(
+        [
+          {
+            row: "recipe:roast",
+            answer: "change",
+            amount: "less",
+            note: "Salt it well",
+            was: seen,
+          },
+          { row: "recipe:potatoes", answer: "skip", was: {} },
+        ],
+        "2026-12-22",
+      ),
+    );
+    /* The second, not reloaded, changes nothing but the beans. */
+    await saveLookBack(
+      ctx,
+      answers([
+        { row: "recipe:roast", ...seen, was: seen },
+        { row: "recipe:beans", answer: "again", note: "", was: {} },
+      ]),
+    );
+    expect(await readLookBacks(ctx)).toEqual([
+      {
+        plan: "dinner",
+        at: "2026-12-22",
+        dishes: [
+          {
+            row: "recipe:roast",
+            recipe: "roast",
+            answer: "change",
+            amount: "less",
+          },
+          { row: "recipe:potatoes", recipe: "potatoes", answer: "skip" },
+          { row: "recipe:beans", recipe: "beans", answer: "again" },
+        ],
+      },
+    ]);
+    const roast = async () =>
+      (await readCookedLog(ctx)).filter(({ recipe }) => recipe === "roast");
+    expect((await roast()).map(({ note }) => note)).toEqual(["Salt it well"]);
+
+    /* Then it changes the note it shows: both are kept, once each. */
+    const third = answers([
+      { row: "recipe:roast", answer: "again", note: "Out at 125F", was: seen },
+    ]);
+    await saveLookBack(ctx, third);
+    await saveLookBack(ctx, third);
+    expect((await roast()).map(({ note }) => note)).toEqual([
+      "Salt it well\nOut at 125F",
+    ]);
+    /* Emptied there, on a note it never showed: the note stays. */
+    await saveLookBack(
+      ctx,
+      answers([{ row: "recipe:roast", answer: "again", note: "", was: seen }]),
+    );
+    expect((await roast())[0].note).toBe("Salt it well\nOut at 125F");
+  });
+
+  it("refuses two notes too long for one, and writes nothing", async () => {
+    const save = (note: string) =>
+      saveLookBack(
+        ctx,
+        answers([{ row: "recipe:roast", answer: "again", note, was: {} }]),
+      );
+    await save("a".repeat(900));
+    const before = await head();
+    await expect(save("b".repeat(900))).rejects.toThrow(
+      "Roast has a newer note",
+    );
+    expect(await head()).toBe(before);
+  });
+
+  it("keeps a dish made when it is noted here and skipped elsewhere", async () => {
+    const seen = { answer: "again" };
+    await saveLookBack(ctx, answers([{ row: "recipe:roast", answer: "skip" }]));
+    await saveLookBack(
+      ctx,
+      answers([{ row: "recipe:roast", ...seen, note: "Lovely", was: seen }]),
+    );
+    expect((await readLookBacks(ctx))[0].dishes[0].answer).toBe("again");
+    expect((await readCookedLog(ctx))[0].note).toBe("Lovely");
+  });
+
+  it("keeps an undated plan's answers when another dish is ticked after", async () => {
+    await createGroup(ctx, {
+      name: "Week",
+      slug: "week",
+      date: Date.UTC(2026, 11, 13, 15),
+      items: [
+        { recipe: "roast", label: "Mon" },
+        { recipe: "beans", label: "Wed" },
+      ],
+    });
+    const save = (dish: object, at: string) =>
+      saveLookBack(ctx, { plan: "week", at, dishes: [{ was: {}, ...dish }] });
+    await save(
+      { row: "recipe:roast", answer: "change", amount: "less" },
+      "2026-12-15",
+    );
+    await tickCooked(ctx, {
+      recipe: "beans",
+      plan: "week",
+      row: "recipe:beans",
+      date: "2026-12-16",
+    });
+    await save({ row: "recipe:beans", answer: "again" }, "2026-12-16");
+    expect((await readLookBacks(ctx))[0].dishes).toEqual([
+      {
+        row: "recipe:roast",
+        recipe: "roast",
+        answer: "change",
+        amount: "less",
+      },
+      { row: "recipe:beans", recipe: "beans", answer: "again" },
+    ]);
   });
 
   it("logs its own entry when the two notes are too long for one", async () => {
@@ -270,6 +408,14 @@ describe("saveLookBack", () => {
       recipe: "prime-rib",
     });
     await updateGroup(ctx, "dinner", { slug: "feast" });
+    expect((await git.status()).isClean()).toBe(true);
+    /* A plan made later at the old address starts with neither. */
+    expect((await readLookBacks(ctx)).map(({ plan }) => plan)).toEqual([
+      "feast",
+    ]);
+    expect((await readCookedLog(ctx)).map(({ plan }) => plan)).toEqual([
+      "feast",
+    ]);
     await saveLookBack(ctx, {
       ...answers([{ row: "recipe:beans", answer: "skip" }]),
       plan: "feast",

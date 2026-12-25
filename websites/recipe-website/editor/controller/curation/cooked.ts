@@ -583,3 +583,31 @@ export async function repointCooked(
   }
   return written;
 }
+
+/** A plan rename's follow-through, as `repointCooked` is a recipe's: every
+ * entry ticked off `previousSlug` is `slug`'s. */
+export async function repointCookedPlan(
+  contentDirectory: string,
+  previousSlug: string,
+  slug: string,
+  warn: (message: string) => void = () => {},
+): Promise<string[]> {
+  if (previousSlug === slug) return [];
+  const written: string[] = [];
+  try {
+    for (const entry of await readCookedLog({ contentDirectory })) {
+      if (entry.plan !== previousSlug) continue;
+      const relative = cookedFile(entry.id);
+      await writeFileAtomic(
+        absolute(contentDirectory, relative),
+        serializeCooked({ ...entry, plan: slug }),
+      );
+      written.push(relative);
+    }
+  } catch (error) {
+    warn(
+      `Could not rewrite all of the cooked log, so some of it still names the plan ${previousSlug}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return written;
+}

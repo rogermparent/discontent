@@ -35,9 +35,9 @@ plan asks how it went.
 - **"Next time: …"** shows under each dish with a note, in Plan and Cook.
 
 - **A deleted plan** lets go of its entries, which stay in the log, so a new
-  plan at its address opens with nothing ticked. A known limit: give another
-  plan a renamed plan's old address, and ticks made before the rename show
-  there instead.
+  plan at its address opens with nothing ticked. **A renamed plan** takes its
+  entries with it, in the rename's own commit (`followPlanRename`), so neither
+  does one made at its old address.
 
 ## How did it go? (72b)
 
@@ -58,15 +58,26 @@ plan asks how it went.
 - **The answers** are `<content>/cooked/plans/<plan>.json`:
   `{ "at": "YYYY-MM-DD", "dishes": [{ "row", "recipe", "answer", "amount"? }] }`,
   one file a plan and one commit a save, notes included. A recipe's rename
-  rewrites them; a plan's is followed through its former slugs. A plan moved
-  to another year is asked about again. A deleted plan's answers go with it;
-  the notes stay in the log.
+  rewrites them, a plan's moves them. A plan moved to another year is asked
+  about again: its answers count only from its own last day (`planLastDay`),
+  never from a tick's, since a plan with no date may have a dish ticked after
+  the others were answered. A deleted plan's answers go with it; the notes
+  stay in the log.
+- **A form may be days old** (a tab left open, a draft, a second phone), so
+  each dish is sent with what it was opened on (`was`), and the save is merged
+  into what is stored now: a dish the form says nothing of, or didn't change,
+  keeps what was saved since. Two different notes are both kept, the newer
+  under the other; if they are too long for one, the save is refused and says
+  which dish.
 - **Never public.** A plan's rows and description are on the public site, so
   no answer or note is written on the plan.
 - **The next plan** is `/group/new?from=<plan>&year=<year>`: the same rows with
   their labels, notes, picks and scales, less the dishes skipped (and their
   leftovers), too much at half the scale and too little at one and a half. It
-  takes the holiday's day in that year. Nothing is saved until the form is.
+  starts as many days from the holiday as this one did, and weekday labels are
+  the new year's (`planInYear`): a plan from 23 December still has its
+  Christmas dinner on the 25th. One dated more than two weeks away, or not at
+  all, starts on the holiday. Nothing is saved until the form is.
   The homepage offers it beside "Start a 2027 plan" when the holiday has no
   plan that year, with what changes once the last one was looked back on.
 - Answers not saved yet are kept in the browser (`look-back`, `app-state.md`).
