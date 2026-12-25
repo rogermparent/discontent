@@ -24,7 +24,11 @@ import {
   type MakeableAnalysis,
 } from "../../util/makeable";
 import { EmptyState } from "../EmptyState";
-import { fetchIngredients, useSearch } from "../SearchForm/SearchContext";
+import {
+  ingredientsCorpusQuery,
+  useAllRecipesInGroups,
+  useAllTerms,
+} from "../SearchForm/searchCorpus";
 import {
   fold,
   parseQuery,
@@ -138,8 +142,8 @@ const KIND_TAGS = new Set(
 /**
  * `/make` — "What can I make with…" (25c), redesigned in 41h.
  *
- * Everything happens in the browser, over the corpus `SearchProvider` already
- * holds plus the ingredient lines (the same `["recipe-ingredients"]` query, so
+ * Everything happens in the browser, over the corpus the search reads
+ * (`searchCorpus.ts`) plus the ingredient lines (one shared query, so
  * a search that fetched them first shares the fetch). The scope is the search
  * language — every recipe on a first visit — kept in its own `?q=`, so a term
  * page can deep-link to `/make?q=tag:<slug>` without touching the search
@@ -264,12 +268,10 @@ export function MakePage({
   const settings = useSavedStaples(useMakeSettings(), savedStaples);
   const { show: showToast, element: toastElement } = useUndoToast(inputRef);
 
-  const { allRecipes, status, error, retry } = useSearch();
-  const ingredientsQuery = useQuery({
-    queryKey: ["recipe-ingredients"],
-    queryFn: fetchIngredients,
-    staleTime: Infinity,
-  });
+  const { allRecipes, status, error, retry } = useAllRecipesInGroups();
+  /* For a card's tag chip, which reads them on its click. */
+  useAllTerms();
+  const ingredientsQuery = useQuery(ingredientsCorpusQuery);
   const ingredientsBySlug = ingredientsQuery.data;
 
   const corpus = useMemo<MassagedRecipeEntry[]>(() => {

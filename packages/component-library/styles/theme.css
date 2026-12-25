@@ -38,6 +38,11 @@
   --accent-foreground: oklch(0.3 0.04 50);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0.005 85);
+  /* Red words: what `text-destructive` paints (see `--text-color-destructive`
+     below), apart from the red of fills and edges. >= 4.5:1 on the page, a
+     card and a muted or secondary panel; `--destructive` itself is 4.50 on the
+     page and 4.00 on a panel. `test/theming.test.ts` sweeps both modes. */
+  --destructive-text: oklch(0.53 0.215 27.325);
   /* Semantic status colors (PR 15). WCAG-checked like --destructive: L=0.53
      clears 4.5:1 both as text on the light background and as a fill under
      near-white foreground. Used for form/git/timeline status messages. */
@@ -171,6 +176,9 @@
      Dark-only, so light visual baselines are untouched. See ui-overhaul.md PR 7. */
   --destructive: oklch(0.577 0.191 22.216);
   --destructive-foreground: oklch(0.98 0.005 85);
+  /* Lighter than the fill above, which as words was 3.95:1 on the page, 3.62
+     on a card and 3.19 on a panel; this is 6.9, 6.4 and 5.6. */
+  --destructive-text: oklch(0.72 0.165 22.216);
   /* Status colors — dark. Lightened to L≈0.7–0.75 (like --primary dark) so they
      clear AA as text on the charcoal background and take a dark foreground when
      used as a fill. */
@@ -218,6 +226,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* Tailwind's `text-*` colours look in `--text-color-*` before `--color-*`,
+     so `text-destructive` is the red made for words everywhere it is used,
+     and `bg-`, `border-` and `ring-destructive` keep the red of the buttons. */
+  --text-color-destructive: var(--destructive-text);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -258,7 +270,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground font-sans;

@@ -49,7 +49,7 @@ function NarrowRow({
       data-focus-key={focusKey}
       className={cn(
         "flex min-h-[30px] w-full items-center gap-2 rounded-md px-2 py-[3px] text-left text-sm transition-colors",
-        "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
         pressed
           ? "bg-primary text-primary-foreground"
           : "hover:bg-accent hover:text-accent-foreground",
@@ -141,7 +141,7 @@ function NarrowGroup({
             setExpandedFor(resetKey);
           }}
           aria-label={`${hidden} more in ${group.label}`}
-          className="flex min-h-[30px] w-full items-center rounded-md px-2 text-left text-[0.8125rem] text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex min-h-[30px] w-full items-center rounded-md px-2 text-left text-[0.8125rem] text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           {hidden} more
         </button>

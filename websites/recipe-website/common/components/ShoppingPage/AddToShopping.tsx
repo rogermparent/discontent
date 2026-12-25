@@ -19,6 +19,7 @@ import {
 import { useMultiplier } from "../View/Multiplier/Provider";
 import { useChoices } from "../View/Choices";
 import { hasVariations } from "../../util/alternatives";
+import { useAwayAdds } from "../../context/AwayAddsContext";
 import {
   addAndSay,
   type AddToList,
@@ -184,6 +185,7 @@ function targetOf(
  */
 export function AddGroupToShopping({
   group,
+  name,
   add,
   lists,
   createList,
@@ -192,6 +194,8 @@ export function AddGroupToShopping({
   touch = false,
 }: {
   group: string;
+  /** The plan's name, for an add kept until the editor is back. */
+  name?: string;
   add: AddToList;
   /** 50d: the lists not deleted (a picker shows with more than one). */
   lists?: ShoppingListSummary[];
@@ -211,6 +215,7 @@ export function AddGroupToShopping({
 }) {
   const router = useRouter();
   const [scale, setScale] = useState("");
+  const adds = useAwayAdds();
   const [said, setSaid] = useState<{ message: string; list: string }>();
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState("");
@@ -236,12 +241,13 @@ export function AddGroupToShopping({
                 ...(scale.trim() ? { scale: scale.trim() } : {}),
               },
               target,
+              { adds, name: name ?? group },
             );
             setSaid(answer);
             if (answer.ok) {
               setPicked(undefined);
               setNewName("");
-              onAdded?.(answer.list);
+              if (!answer.kept) onAdded?.(answer.list);
             }
             /* A list made here joins the picker (the server reads them). */
             if (answer.created && !listsLive) router.refresh();
@@ -278,7 +284,7 @@ export function AddGroupToShopping({
             pick={setPicked}
             newName={newName}
             setNewName={setNewName}
-            canCreate={Boolean(createList)}
+            canCreate={Boolean(createList) && !adds?.away}
             touch={touch}
           />
         )}
@@ -298,6 +304,7 @@ export function AddGroupToShopping({
  */
 export function AddRecipeToShopping({
   recipe,
+  recipeName,
   add,
   lists,
   createList,
@@ -305,6 +312,8 @@ export function AddRecipeToShopping({
   touch = false,
 }: {
   recipe: string;
+  /** The recipe's name, for an add kept until the editor is back. */
+  recipeName?: string;
   add: AddToList;
   /** 50d: the lists not deleted (a picker shows with more than one). */
   lists?: ShoppingListSummary[];
@@ -339,6 +348,7 @@ export function AddRecipeToShopping({
   return (
     <AddRecipeToList
       recipe={recipe}
+      {...(recipeName ? { recipeName } : {})}
       add={add}
       {...(lists ? { lists } : {})}
       {...(createList ? { createList } : {})}
@@ -360,6 +370,7 @@ export function AddRecipeToShopping({
 export function AddRecipeToList({
   recipe,
   name,
+  recipeName = name,
   add,
   lists,
   createList,
@@ -374,6 +385,8 @@ export function AddRecipeToList({
   recipe: string;
   /** The recipe's name: the button's accessible name says it, in a list of them. */
   name?: string;
+  /** The name an add kept until the editor is back goes by; `name` if none. */
+  recipeName?: string;
   add: AddToList;
   lists?: ShoppingListSummary[];
   createList?: CreateList;
@@ -398,6 +411,7 @@ export function AddRecipeToList({
   touch?: boolean;
 }) {
   const router = useRouter();
+  const adds = useAwayAdds();
   const [said, setSaid] = useState<{ message: string; list: string }>();
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState("");
@@ -428,6 +442,7 @@ export function AddRecipeToList({
                   ...(fills ? { fills } : {}),
                 },
                 target,
+                { adds, name: recipeName ?? recipe },
               );
               setSaid(answer);
               if (answer.ok) {
@@ -450,7 +465,7 @@ export function AddRecipeToList({
             pick={setPicked}
             newName={newName}
             setNewName={setNewName}
-            canCreate={Boolean(createList)}
+            canCreate={Boolean(createList) && !adds?.away}
             touch={touch}
           />
         )}
@@ -460,6 +475,76 @@ export function AddRecipeToList({
           Set a scale above 0 to add this recipe.
         </p>
       )}
+      <AddResult
+        message={said?.message}
+        list={said?.list ?? MAIN_SHOPPING_LIST}
+      />
+    </div>
+  );
+}
+
+/**
+ * Lines worked out on a page ("3 bottles gin") onto a shopping list: the
+ * party page's button. An add of its own, so the recipe's keeps its scale.
+ */
+export function AddLinesToList({
+  items,
+  label,
+  add,
+  lists,
+  createList,
+}: {
+  items: string[];
+  label: string;
+  add: AddToList;
+  lists?: ShoppingListSummary[];
+  createList?: CreateList;
+}) {
+  const router = useRouter();
+  const [said, setSaid] = useState<{ message: string; list: string }>();
+  const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState("");
+  const { chosen, setPicked, ordered } = useListChoice(lists);
+  const target = targetOf(chosen, newName, lists, createList);
+  const send = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const answer = await addAndSay(add, { items }, target);
+      setSaid(answer);
+      if (answer.ok) {
+        setPicked(undefined);
+        setNewName("");
+      }
+      if (answer.created) router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          className="min-h-11"
+          disabled={busy || !target || items.length === 0}
+          onClick={send}
+        >
+          <ShoppingCart aria-hidden className="size-4" />
+          {label}
+        </Button>
+        {lists && lists.length > 1 && (
+          <ListPicker
+            ordered={ordered}
+            chosen={chosen}
+            pick={setPicked}
+            newName={newName}
+            setNewName={setNewName}
+            canCreate={Boolean(createList)}
+            touch
+          />
+        )}
+      </div>
       <AddResult
         message={said?.message}
         list={said?.list ?? MAIN_SHOPPING_LIST}

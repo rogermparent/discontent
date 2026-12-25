@@ -17,7 +17,8 @@ import {
 } from "@discontent/component-library/components/ui/popover";
 import { cn } from "@discontent/component-library/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { fetchIngredients, useSearch } from "./SearchContext";
+import { ingredientsCorpusQuery } from "./searchCorpus";
+import { useSearch } from "./SearchContext";
 import type { GroupSearchEntry } from "../../controller/data/readGroupSearchCorpus";
 import type { SearchTerm } from "../../controller/data/readTermPage";
 import type { MassagedRecipeEntry } from "../../controller/data/read";
@@ -542,10 +543,8 @@ export function useQueryAutocomplete({
   const wantsIngredients =
     completion?.kind === "operand" && completion.field === "ingredient";
   const ingredientsQuery = useQuery({
-    queryKey: ["recipe-ingredients"],
-    queryFn: fetchIngredients,
+    ...ingredientsCorpusQuery,
     enabled: wantsIngredients,
-    staleTime: Infinity,
   });
   const ingredientsBySlug = ingredientsQuery.data;
   const ingredients = useMemo(

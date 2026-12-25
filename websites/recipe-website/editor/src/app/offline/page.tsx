@@ -1,3 +1,4 @@
+import { PaletteFiles } from "recipe-website-common/components/CommandPalette/loadPalette";
 import {
   PageMain,
   PageSection,
@@ -9,7 +10,8 @@ import {
  * (`public/sw.js`). Fetched with its styles when a worker installs, and again
  * after signing out or in, so it wears the owner's theme. Served signed out
  * too: it says nothing private. The pages it links are the ones the worker
- * keeps when visited online, by a full load or a soft navigation.
+ * keeps when visited online, by a full load or a soft navigation. It names
+ * ⌘K's files, which no other page does, so the worker keeps them too.
  */
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,7 @@ const KEPT = [
 export default function OfflinePage() {
   return (
     <PageMain>
+      <PaletteFiles />
       <PageSection maxWidth="xl" grow>
         <PageHeading>You&apos;re offline</PageHeading>
         <div
