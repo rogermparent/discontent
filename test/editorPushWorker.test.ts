@@ -192,7 +192,17 @@ function loadWorker(
     await Promise.all(pending);
   }
 
-  return { push, click, swipe, shown, showing, fetched, opened, self };
+  /** What a page posts to the worker. */
+  async function tell(data: unknown) {
+    const pending: Promise<unknown>[] = [];
+    listeners.get("message")!({
+      data,
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    });
+    await Promise.all(pending);
+  }
+
+  return { push, click, swipe, tell, shown, showing, fetched, opened, self };
 }
 
 const timerPush = {
@@ -498,9 +508,9 @@ describe("+5 min on a timer's alert", () => {
     expect(worker.opened).toEqual([]);
     expect(worker.shown).toHaveLength(2);
     const { title, options } = worker.shown[1];
-    expect(title).toMatch(/^Rings again at \d{1,2}:\d{2}/);
+    expect(title).toMatch(/^Onion Soup rings at \d{1,2}:\d{2}/);
     expect(options).toMatchObject({
-      body: "Step 5 · 25 minutes · Onion Soup",
+      body: "Step 5 · 25 minutes",
       tag,
       silent: true,
     });
@@ -593,7 +603,7 @@ describe("+5 min on a timer's alert", () => {
     away = false;
     await worker.click(worker.shown.at(-1)!.options.data, "more", tag);
     expect(page.told).toHaveLength(1);
-    expect(worker.shown.at(-1)!.title).toMatch(/^Rings again at/);
+    expect(worker.shown.at(-1)!.title).toMatch(/^Onion Soup rings at/);
   });
 
   it("stays stopped when the lost answer was a yes", async () => {
@@ -631,6 +641,199 @@ describe("+5 min on a timer's alert", () => {
       await worker.click(data, "more", tag);
       expect(worker.shown[1]?.options.body).toBe(body);
     }
+  });
+});
+
+describe("a timer still counting, once the app is left", () => {
+  const T0 = new Date(2026, 11, 25, 18, 20).getTime();
+  const MINUTE = 60_000;
+  const run = String(T0 + 22 * MINUTE);
+  const rice = {
+    timer: "own-1",
+    url: "/",
+    label: "Rice",
+    run,
+    keepRinging: true,
+    lost: false,
+  };
+  const tag = "timer:/:own-1";
+  const step = {
+    ...rice,
+    timer: "step-5-0",
+    url: "/recipe/onion-soup?cook=1",
+    label: "Step 5 · 25 minutes",
+    recipe: "Onion Soup",
+  };
+  const counting = (...timers: object[]) => ({
+    type: "timer-counting",
+    timers,
+  });
+  const added: Answer = ({ body }) =>
+    Response.json({ scheduled: true, run: (body as { run?: string }).run });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is a silent note each, with when it rings and both buttons", async () => {
+    const worker = loadWorker();
+    await worker.tell(
+      counting(
+        rice,
+        step,
+        {
+          ...step,
+          timer: "step-6-0",
+          recipe: "The Best Chocolate Chip Cookies",
+        },
+        { ...rice, timer: "own-2", run: String(T0 + 20 * 60 * MINUTE) },
+      ),
+    );
+    expect(
+      worker.shown.map(({ title, options }) => [title, options.body]),
+    ).toEqual([
+      ["Rice rings at 6:42 PM", ""],
+      ["Onion Soup rings at 6:42 PM", "Step 5 · 25 minutes"],
+      [
+        "The Best Chocolate Chip… rings at 6:42 PM",
+        "Step 5 · 25 minutes · The Best Chocolate Chip Cookies",
+      ],
+      ["Rice rings at 2:20 PM on Saturday", ""],
+    ]);
+    const [{ options }] = worker.shown;
+    expect(options).toMatchObject({
+      tag,
+      silent: true,
+      actions: [
+        { action: "stop", title: "Stop" },
+        { action: "more", title: "+5 min" },
+      ],
+    });
+    /* Chrome refuses a silent one that vibrates; the same tag stays quiet. */
+    expect(options.vibrate).toBeUndefined();
+    expect(options.renotify).toBeUndefined();
+    /* The tag its alert has (`timerMessage`). */
+    expect(worker.shown[1].options.tag).toBe(timerPush.tag);
+  });
+
+  it("gives way to the alert, and never takes its place", async () => {
+    const worker = loadWorker();
+    await worker.tell(counting(rice));
+    vi.setSystemTime(T0 + 22 * MINUTE - 500);
+    void worker.push({ ...timerPush, ...rice, tag });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown).toHaveLength(2);
+    expect(worker.shown[1].options).toMatchObject({ tag, renotify: true });
+    await worker.tell(counting(rice));
+    vi.setSystemTime(T0 + 23 * MINUTE);
+    await worker.tell(counting(rice));
+    expect(worker.shown).toHaveLength(2);
+  });
+
+  it("goes when the page in front rings the timer itself", async () => {
+    const page = client("/", {
+      focused: true,
+      visibilityState: "visible",
+      ringing: true,
+    });
+    const worker = loadWorker([page]);
+    await worker.tell(counting(rice));
+    await worker.push({ ...timerPush, ...rice, tag });
+    expect(worker.shown).toHaveLength(1);
+    expect(worker.showing.size).toBe(0);
+  });
+
+  it("a tap opens the app and leaves it; a swipe stops nothing", async () => {
+    const page = client("/recipe/onion-soup");
+    const worker = loadWorker([page]);
+    await worker.tell(counting(step));
+    const { data } = worker.shown[0].options;
+    const close = await worker.click(data, "", timerPush.tag);
+    expect(close).not.toHaveBeenCalled();
+    expect(page.focus).toHaveBeenCalled();
+    await worker.swipe(data, timerPush.tag);
+    expect(page.told).toEqual([]);
+    expect(worker.fetched).toEqual([]);
+  });
+
+  it("Stop takes the timer off the page and the editor", async () => {
+    const page = client("/shopping");
+    const worker = loadWorker([page]);
+    await worker.tell(counting(rice));
+    await worker.click(worker.shown[0].options.data, "stop", tag);
+    expect(page.told).toEqual([
+      { type: "timer-heard", timer: "own-1", url: "/", run, gone: true },
+    ]);
+    expect(worker.fetched).toMatchObject([{ method: "DELETE", body: { run } }]);
+    /* A page that slept through it asks for the note again. */
+    await worker.tell(counting(rice));
+    expect(worker.shown).toHaveLength(1);
+  });
+
+  it("+5 min adds to its end, not to now, as often as it is asked", async () => {
+    const page = client("/shopping");
+    const worker = loadWorker([page], added);
+    await worker.tell(counting(rice));
+    await worker.click(worker.shown[0].options.data, "more", tag);
+    const next = String(T0 + 27 * MINUTE);
+    expect(worker.fetched).toMatchObject([
+      { body: { run: next, from: run, remainingMs: 27 * MINUTE } },
+    ]);
+    expect(page.told).toMatchObject([{ run, gone: false, next }]);
+    expect(worker.shown[1].title).toBe("Rice rings at 6:47 PM");
+    await worker.click(worker.shown[1].options.data, "more", tag);
+    expect(worker.fetched.at(-1)).toMatchObject({
+      body: { run: String(T0 + 32 * MINUTE), from: next, was: [run] },
+    });
+    expect(worker.shown[2].title).toBe("Rice rings at 6:52 PM");
+  });
+
+  it("+5 min with the editor out of reach leaves the time and says so", async () => {
+    const worker = loadWorker([], () => Promise.reject(new Error("away")));
+    await worker.tell(counting({ ...rice, lost: true }));
+    expect(worker.shown[0].options.body).toBe(
+      "Rings only while the app is open.",
+    );
+    await worker.click(worker.shown[0].options.data, "more", tag);
+    expect(worker.shown[1]).toMatchObject({
+      title: "Rice rings at 6:42 PM",
+      options: {
+        body: "Couldn't add 5 minutes: the editor can't be reached.",
+        silent: true,
+      },
+    });
+    /* Its alert doesn't say so again. */
+    vi.setSystemTime(T0 + 22 * MINUTE);
+    void worker.push({ ...timerPush, ...rice, tag });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown[2].options.body).toBe("Onion Soup");
+  });
+
+  it("rings when the page says so, for a timer no push will come for", async () => {
+    const worker = loadWorker();
+    await worker.tell(counting({ ...step, lost: true }));
+    vi.setSystemTime(T0 + 22 * MINUTE);
+    void worker.tell({ type: "timer-done", timer: { ...step, lost: true } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown[1]).toMatchObject({
+      title: "Timer done: Step 5 · 25 minutes",
+      options: { body: "Onion Soup", tag: timerPush.tag, renotify: true },
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(worker.shown).toHaveLength(4);
+  });
+
+  it("shows nothing for what isn't a timer", async () => {
+    const worker = loadWorker();
+    await worker.tell(null);
+    await worker.tell({ type: "skip-waiting" });
+    await worker.tell(counting({}, { ...rice, run: "soon" }));
+    await worker.tell({ type: "timer-done" });
+    expect(worker.shown).toEqual([]);
   });
 });
 
