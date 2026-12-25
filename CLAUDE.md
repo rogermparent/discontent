@@ -781,6 +781,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/done-temperatures.md` — the USDA's inside
+  temperatures on the step that cooks the meat: the table and its source, which
+  step, when nothing is said, and what the recipe page still needs.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
