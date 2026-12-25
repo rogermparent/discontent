@@ -111,7 +111,7 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     keywords: ["almanac", "holiday", "seasonal", "calendar", "menus"],
   },
-  /* The month's produce; the Plans and Holidays pages link it. */
+  /* The month's produce; Plans, and the public footer, link it. */
   {
     name: "In season",
     href: IN_SEASON_HREF,

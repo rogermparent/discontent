@@ -109,6 +109,8 @@ test.describe("In season", () => {
   });
 
   test("fits a phone, and Plans leads to it @mobile", async ({ page }) => {
+    await page.goto("/");
+    await signIn(page);
     await page.goto("/groups");
     await page
       .getByRole("link", { name: "What’s in season this month" })

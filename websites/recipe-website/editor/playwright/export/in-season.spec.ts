@@ -13,7 +13,12 @@ test.describe("In season on the public site", () => {
   test("is for the reader's month", async ({ page, request }) => {
     serveBuild("a");
     await page.clock.setFixedTime(new Date(2026, 6, 10, 12));
-    await page.goto("/in-season");
+    await page.goto("/");
+    await page
+      .getByRole("contentinfo")
+      .getByRole("link", { name: "In season" })
+      .click();
+    await expect(page).toHaveURL(/\/in-season$/);
     await expect(
       page.getByRole("heading", { name: /^In season in/ }),
     ).toHaveText("In season in July");

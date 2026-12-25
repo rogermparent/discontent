@@ -6,8 +6,8 @@
 `/in-season` is a page for the month: what is grown in the owner's region now,
 what is in season farther away, and what next month brings, each with up to
 four of the book's recipes. Any other month is a press away. It is in both
-apps; the ways in are a line on `/groups`, one beside the look back at the foot
-of `/holidays` (so signed in, or where the years are public), and ⌘K by name.
+apps. The ways in: ⌘K by name; signed in, a line on `/groups`; a line beside the
+look back at the foot of `/holidays`; and the public site's footer.
 
 ## The seasons
 
