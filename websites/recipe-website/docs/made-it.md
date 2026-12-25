@@ -33,6 +33,11 @@ plan asks how it went.
   made before 72a stay where they are and aren't logged.
 - **"Next time: …"** shows under each dish with a note, in Plan and Cook.
 
+- **A deleted plan** lets go of its entries, which stay in the log, so a new
+  plan at its address opens with nothing ticked. A known limit: give another
+  plan a renamed plan's old address, and ticks made before the rename show
+  there instead.
+
 ## How did it go? (72b)
 
 - **The questions** are on the plan's own page from the day after it was eaten,
@@ -52,7 +57,8 @@ plan asks how it went.
   `{ "at": "YYYY-MM-DD", "dishes": [{ "row", "recipe", "answer", "amount"? }] }`,
   one file a plan and one commit a save, notes included. A recipe's rename
   rewrites them; a plan's is followed through its former slugs. A plan moved
-  to another year is asked about again.
+  to another year is asked about again. A deleted plan's answers go with it;
+  the notes stay in the log.
 - **Never public.** A plan's rows and description are on the public site, so
   no answer or note is written on the plan.
 - **The next plan** is `/group/new?from=<plan>&year=<year>`: the same rows with

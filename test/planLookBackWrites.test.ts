@@ -21,6 +21,7 @@ import {
 } from "../websites/recipe-website/editor/controller/curation/cooked";
 import {
   createGroup,
+  deleteGroup,
   updateGroup,
 } from "../websites/recipe-website/editor/controller/curation/groups";
 import {
@@ -240,6 +241,19 @@ describe("saveLookBack", () => {
     expect((await readLookBacks(ctx)).map(({ plan }) => plan)).toEqual([
       "feast",
     ]);
+  });
+
+  it("goes with a deleted plan; the notes stay in the log", async () => {
+    await saveLookBack(
+      ctx,
+      answers([{ row: "recipe:roast", answer: "again", note: "Hotter" }]),
+    );
+    await deleteGroup(ctx, "dinner");
+    expect(await readLookBacks(ctx)).toEqual([]);
+    const log = await readCookedLog(ctx);
+    expect(log).toEqual([expect.objectContaining({ note: "Hotter" })]);
+    expect(log[0].plan).toBeUndefined();
+    expect((await git.status()).isClean()).toBe(true);
   });
 
   it("reads past a file that is no look back", async () => {

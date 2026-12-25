@@ -259,6 +259,32 @@ export async function saveLookBack(
 }
 
 /**
+ * A deleted plan's answers go with it, so a new plan at its slug is asked
+ * about afresh. The notes stay, in the log. `plans`: its slug, then the ones
+ * it was renamed from.
+ */
+export async function forgetLookBack(
+  ctx: CurationContext,
+  plans: readonly string[],
+): Promise<void> {
+  await withWriteLock(ctx.contentDirectory, "look back: forget", async () => {
+    const changes: CookedFileChange[] = [];
+    for (const plan of plans) {
+      const file = lookBackFile(plan);
+      const before = await readText(ctx.contentDirectory, file);
+      if (before !== null) changes.push({ file, before, after: null });
+    }
+    if (changes.length === 0) return;
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    await commitCookedFiles(
+      ctx,
+      changes,
+      `Delete group: ${plans[0]}: how it went goes with it`,
+    );
+  });
+}
+
+/**
  * A recipe rename's follow-through on the answers, as `repointCooked` is on
  * the log: inside the rename's own write, so it neither locks nor commits.
  */
