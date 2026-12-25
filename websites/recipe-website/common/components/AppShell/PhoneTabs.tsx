@@ -55,7 +55,8 @@ export function PhoneTabs() {
       <SheetContent
         side="bottom"
         aria-describedby={undefined}
-        className="max-h-[85dvh] gap-2 overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        panelClassName="rounded-t-xl"
+        className="gap-2 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
       >
         <SheetTitle>Tabs</SheetTitle>
         <div className="grid grid-cols-3 gap-2">

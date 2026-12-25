@@ -9,7 +9,10 @@
  *   done: <label>", and with `keepRinging` again every 30 seconds until it
  *   is stopped, ten minutes at most. Answers
  *   `{scheduled}` — false when the device has Timers off, or is not this
- *   user's;
+ *   user's. With `from` (and `was`) it is "+5 min" on the notification, sent
+ *   by the service worker: `run` in place of the run `from`, once however
+ *   often it is sent; answers `{scheduled, run}`, or `reason: "moved"` when
+ *   the timer has gone on since;
  * - `DELETE {endpoint, timer, url, run?}` — paused, cancelled, cleared, or
  *   stopped on its notification (the service worker sends that one). With
  *   `run`, only that run: the timer started again since is left alone.
@@ -21,6 +24,7 @@ import {
 import { ValidationError } from "recipe-editor/controller/curation/errors";
 import { requirePushUser } from "recipe-editor/controller/push/request";
 import {
+  parseExtendRequest,
   parseTimerRequest,
   timerClock,
   timerDevice,
@@ -33,11 +37,16 @@ const NO_STORE = { "cache-control": "no-store" };
 export async function POST(request: Request) {
   try {
     const { user } = await requirePushUser(request);
-    const body = (await readJsonBody(request)) as { endpoint?: unknown };
-    const timer = parseTimerRequest(body);
+    const body = (await readJsonBody(request)) as {
+      endpoint?: unknown;
+      from?: unknown;
+    };
+    const more = body?.from !== undefined;
+    const extend = more ? parseExtendRequest(body) : undefined;
+    const timer = more ? extend : parseTimerRequest(body);
     if (typeof body?.endpoint !== "string" || !timer) {
       throw new ValidationError(
-        "endpoint, timer, url (a path), label and remainingMs (up to 48 hours) are required",
+        "endpoint, timer, url (a path), label and remainingMs (up to 48 hours) are required, and with from a run of its own",
       );
     }
     const device = await timerDevice(user, body.endpoint);
@@ -47,9 +56,13 @@ export async function POST(request: Request) {
         { headers: NO_STORE },
       );
     }
-    return Response.json(await timerClock().schedule(device, timer), {
-      headers: NO_STORE,
-    });
+    const clock = timerClock();
+    return Response.json(
+      await (extend
+        ? clock.extend(device, extend)
+        : clock.schedule(device, timer)),
+      { headers: NO_STORE },
+    );
   } catch (error) {
     return errorResponse(error);
   }

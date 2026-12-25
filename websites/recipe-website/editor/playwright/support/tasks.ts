@@ -293,6 +293,11 @@ export async function removeRecipeUpload(
   await remove(
     resolve(testContentDir, "uploads", "recipe", slug, "uploads", filename),
   );
+  await removePhotoCopies(slug);
+}
+
+/** Delete the resized copies of a recipe's photos, as if it were just saved. */
+export async function removePhotoCopies(slug: string): Promise<void> {
   await remove(
     resolve(testContentDir, "transformed-images", "uploads", "recipe", slug),
   );

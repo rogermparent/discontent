@@ -3,6 +3,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { ListFilter } from "lucide-react";
 import { useSearch } from "./SearchContext";
+import { CorrectionNote } from "./CorrectionNote";
 import { EmptyState } from "../EmptyState";
 import { SearchSkeleton } from "./SearchSkeleton";
 import { GroupRail } from "./GroupRail";
@@ -13,6 +14,7 @@ import { SearchTicker } from "./SearchTicker";
 import { NarrowColumn, hasNarrowRows } from "./NarrowColumn";
 import {
   KindBands,
+  NO_RESULTS_ID,
   NoResults,
   ResultGrid,
   SeasonBands,
@@ -85,7 +87,8 @@ export function SearchResultsPage({
   const {
     query,
     parsedQuery,
-    displayedRecipes,
+    displayedRecipes: asTyped,
+    correction: closest,
     allRecipes,
     isSearching,
     status,
@@ -103,7 +106,21 @@ export function SearchResultsPage({
    * some of the words moves to the band when a step holds the rest.
    */
   const [textOn, setTextOn] = useTextSearchOn();
-  const text = useTextSearch(textOn);
+  const typedText = useTextSearch(textOn);
+  /*
+   * A typo's search shows the book's closest word instead, under a note —
+   * unless the steps or notes say the word as typed, or are still to be read.
+   */
+  const correction =
+    typedText.loading || typedText.found?.size ? undefined : closest;
+  const correctedText = useTextSearch(
+    textOn && !!correction,
+    correction?.text ?? "",
+  );
+  const text = correction ? correctedText : typedText;
+  const displayedRecipes = correction?.recipes ?? asTyped;
+  const shownText = correction?.text ?? parsedQuery.text;
+  const shownQuery = correction?.query ?? query;
   const textToggle = useRef<HTMLButtonElement>(null);
   const found = text.found?.size ? text.found : undefined;
   const results = useMemo(() => {
@@ -145,7 +162,7 @@ export function SearchResultsPage({
     [model, allRecipes],
   );
   const subject = useMemo(() => subjectOf(model, query), [model, query]);
-  const words = useMemo(() => queryWords(parsedQuery.text), [parsedQuery]);
+  const words = useMemo(() => queryWords(shownText), [shownText]);
   /* The layouts, once per results (the reveal and the sheet re-render). */
   const layout = useMemo(() => {
     if (!indexed || indexed.length === 0) return undefined;
@@ -169,6 +186,17 @@ export function SearchResultsPage({
   const pendingFocus = useRef<{ target: FocusTarget; from: string } | null>(
     null,
   );
+  /* "Search for … anyway" goes with its note: focus moves to what it found. */
+  const focusNothing = useRef(false);
+  useEffect(() => {
+    if (!focusNothing.current) return;
+    const heading = mainRef.current?.querySelector<HTMLElement>(
+      `#${NO_RESULTS_ID}`,
+    );
+    if (!heading) return;
+    focusNothing.current = false;
+    heading.focus();
+  });
   useEffect(() => {
     const press = pendingFocus.current;
     if (!press || press.from === query) return;
@@ -237,11 +265,11 @@ export function SearchResultsPage({
     model,
     // The *free text*, never the raw query: `tag:dessert` must not go on to
     // <mark> the word "dessert" inside names and descriptions.
-    highlightQuery: parsedQuery.text,
+    highlightQuery: shownText,
     words,
     // Opening a result is a commit: the query clearly worked, so it earns
-    // its place in RECENT (typing alone never does).
-    onOpen: () => recordSearch(query),
+    // its place in RECENT (typing alone never does) — as the book spells it.
+    onOpen: () => recordSearch(shownQuery),
     focusAfter: (target) => {
       pendingFocus.current = { target, from: query };
     },
@@ -310,11 +338,20 @@ export function SearchResultsPage({
 
   const page = (
     <div className={SEARCH_MARKS}>
+      {correction && !isSearching && (
+        <CorrectionNote
+          correction={correction}
+          textRead={textOn && !text.failed}
+          onAsTyped={() => {
+            focusNothing.current = true;
+          }}
+        />
+      )}
       <div className="my-2 flex flex-row flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <SearchTicker
             count={total}
-            query={query}
+            query={shownQuery}
             filterCount={filterCount}
             isSearching={isSearching}
             kinds={
@@ -339,8 +376,9 @@ export function SearchResultsPage({
             <SheetContent
               side="bottom"
               /* `pt-12`: the column's head ("Clear tags") clears the
-                 sheet's 16 px close button by its 24 px spacing (2.5.8). */
-              className="max-h-[85vh] overflow-y-auto rounded-t-xl p-4 pt-12"
+                 sheet's close button. */
+              panelClassName="rounded-t-xl"
+              className="p-4 pt-12"
             >
               <SheetTitle className="sr-only">Narrow these results</SheetTitle>
               {narrow}
@@ -434,7 +472,7 @@ export function SearchResultsPage({
           }
         >
           {/* Matching groups sit above the results; the ticker counts recipes. */}
-          <GroupResults />
+          <GroupResults correction={correction} />
           {subject && hasResults && !isSearching && (
             <TermCard
               model={model}
@@ -472,7 +510,7 @@ export function SearchResultsPage({
               new Map(allRecipes.map((recipe) => [recipe.slug, recipe.name]))
             }
             defaultName={groupNameFromQuery(
-              parsedQuery.text,
+              shownText,
               subject ? model.terms.get(subject)?.label : undefined,
             )}
           />

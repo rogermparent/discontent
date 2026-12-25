@@ -272,6 +272,30 @@ describe("sw-shopping.js replay", () => {
     expect(announce).toHaveBeenCalled();
   });
 
+  it("puts what was bought on the shelf, after the lists' changes", async () => {
+    const { store, sw } = await signedIn([
+      { kind: "stock", items: ["lemons", "heavy cream"] },
+      { kind: "check", ids: ["eggs"] },
+    ]);
+    const { calls, fetch } = server(() => Response.json(LIST));
+    expect(await worker.replay({ store: sw, fetch })).toBe("ok");
+    expect(calls).toEqual([
+      {
+        method: "PATCH",
+        url: "/api/shopping",
+        body: { check: ["eggs"] },
+        owner: "a",
+      },
+      {
+        method: "PATCH",
+        url: "/api/inventory",
+        body: { add: ["heavy cream", "lemons"] },
+        owner: "a",
+      },
+    ]);
+    expect((await store.readOutbox()).size).toBe(0);
+  });
+
   it("sends nothing for an outbox that isn't the signed-in account's", async () => {
     const { store, sw } = await signedIn([{ kind: "check", ids: ["eggs"] }]);
     await bindShoppingSession(store, null);

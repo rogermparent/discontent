@@ -58,12 +58,14 @@ const PAGES = {
     "/settings",
     "/settings/account",
     "/settings/account/password",
+    "/settings/bottom-bar",
     "/settings/conversions",
     "/settings/maintenance",
     "/settings/my-days",
     "/settings/notifications",
     "/settings/theme",
     "/settings/tools",
+    "/settings/whats-new",
   ],
 };
 
@@ -156,9 +158,11 @@ test.describe("Page width on a phone @mobile", () => {
     await expect(picker.getByRole("listitem").first()).toBeVisible({
       timeout: 20_000,
     });
-    expect(
-      await picker.evaluate((each) => each.scrollWidth - each.clientWidth),
-    ).toBeLessThanOrEqual(0);
+    for (const part of [picker, page.getByTestId("recipe-picker-results")]) {
+      expect(
+        await part.evaluate((each) => each.scrollWidth - each.clientWidth),
+      ).toBeLessThanOrEqual(0);
+    }
     await expectPageFits(page, "the page under the picker");
   });
 });

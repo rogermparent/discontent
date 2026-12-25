@@ -8,6 +8,7 @@ import {
   saveCurrentShoppingList,
   type ShoppingListSummary,
 } from "./shoppingLists";
+import { tellShoppingAdded } from "./shoppingLeft";
 
 /*
  * An add to a shopping list and the line that says what it did, apart from
@@ -75,6 +76,7 @@ export async function addAndSay(
     return { message: result.error, list, ...made };
   }
   saveCurrentShoppingList(list);
+  tellShoppingAdded();
   const n = result.added.length;
   const where =
     list === MAIN_SHOPPING_LIST ? "the shopping list" : JSON.stringify(name);

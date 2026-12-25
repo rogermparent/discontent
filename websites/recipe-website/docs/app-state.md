@@ -44,14 +44,21 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | ---------------- | ----------- | ---------- | -------- | ---------------------------------------------------------------------- |
 | `recipe-scale`   | recipe      | 12 hours   | yes      | the page's visit, in the shell's session                               |
 | `cook-progress`  | recipe+path | 12 hours   | yes      | the cook view's alone, as `cook-view`; the page's nowhere              |
+| `cooking-now`    | –           | 12 hours   | yes      | new: the dishes on the go in the cook view (`docs/cooking-now.md`)     |
 | `plan-started`   | plan        | 31 days    | yes      | new: what of a plan's make-ahead work is started, on the plan and Home |
 | `dinner-clock`   | plan~meal   | 31 days    | yes      | new: "Eat at": the time, each dish's own, and the steps started        |
 | `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again                  |
 | `swaps-today`    | recipe      | 12 hours   | yes      | new: what is used instead of a line today (`docs/ingredient-swaps.md`) |
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                       |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`)        |
+| `shop-screen-on` | –           | for good   | no       | new: Shop keeps the screen on, unless turned off on this device        |
+| `news-seen`      | –           | for good   | no       | new: which of the app's changes were told here (`docs/whats-new.md`)   |
 | `drink-round`    | –           | 12 hours   | yes      | new: the round being chosen or poured, and its ticks                   |
+| `drink-party`    | –           | 31 days    | yes      | new: the party being shopped for, and any amounts changed              |
 | `public-address` | –           | for good   | no       | new: the public site's address, where Settings has none                |
+| `phone-bar`      | –           | for good   | no       | new: the pages in the phone's bottom bar (`docs/bottom-bar.md`)        |
+| `shopping-left`  | –           | 7 days     | yes      | new: how many things are left to buy, on that bar                      |
+| `install-hidden` | –           | 90 days    | no       | new: "Not now" to installing the public site                           |
 
 A plan row's link (`?scale=2`) opens at the link's scale until the reader
 changes it there; from then on that is the recipe's scale, and the link opens

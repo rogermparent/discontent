@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -45,6 +46,7 @@ import {
   LATE_MS,
   RING_EVERY_MS,
   TimerClock,
+  parseExtendRequest,
   parseTimerRequest,
   timerMessage,
 } from "../websites/recipe-website/editor/controller/push/timers";
@@ -52,6 +54,12 @@ import {
   alertJobEnded,
   importAlert,
 } from "../websites/recipe-website/editor/controller/push/alerts";
+import {
+  SEEN_MAX,
+  markSeen,
+  parseSeen,
+  seenAlerts,
+} from "../websites/recipe-website/editor/controller/push/seen";
 import {
   allowedPushEndpoint,
   guardedLookup,
@@ -679,6 +687,109 @@ describe("the kitchen timers' clock", () => {
     expect(await timers.list()).toEqual([]);
   });
 
+  it("+5 min on the notification: the next run in its place, once", async () => {
+    const phone = await device(1);
+    const timers = clock();
+    await timers.schedule(
+      phone,
+      request({ keepRinging: true, run: "r1", endsAt: now }),
+    );
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    const more = (from: string, run: string, was: string[] = []) =>
+      timers.extend(phone, {
+        ...request({ keepRinging: true, run, was, endsAt: now + 5 * 60_000 }),
+        run,
+        from,
+      });
+    expect(await more("r1", "r2")).toEqual({ scheduled: true, run: "r2" });
+    const [moved] = await timers.list();
+    expect(moved).toMatchObject({
+      run: "r2",
+      was: ["r1"],
+      endsAt: now + 5 * 60_000,
+    });
+    /* It no longer rings for the old end. */
+    expect(moved.againAt).toBeUndefined();
+    expect(armed?.ms).toBe(5 * 60_000);
+
+    /* The same tap sent again, a minute later: still the first end. */
+    now += 60_000;
+    expect(await more("r1", "r2-late")).toEqual({ scheduled: true, run: "r2" });
+    expect(await timers.list()).toEqual([moved]);
+
+    /* It rings with what the next "+5 min" needs. */
+    now += 4 * 60_000;
+    await timers.start();
+    expect(timerMessage((await timers.list())[0], now)).toMatchObject({
+      run: "r2",
+      was: ["r1"],
+      label: "Step 5 · 25 minutes",
+      recipe: "Onion Soup",
+    });
+    expect(await more("r2", "r3", ["r1"])).toEqual({
+      scheduled: true,
+      run: "r3",
+    });
+    expect((await timers.list())[0].was).toEqual(["r1", "r2"]);
+    /* Stopping the run it was leaves it; stopping this one takes it out. */
+    const url = "/recipe/onion-soup";
+    expect(await timers.cancel(phone.id, "step-5-0", url, "r2")).toBe(false);
+    expect(await timers.cancel(phone.id, "step-5-0", url, "r3")).toBe(true);
+  });
+
+  it("+5 min puts back a timer that alerted once, and leaves one that moved on", async () => {
+    const phone = await device(1);
+    const timers = clock();
+    const more = (from: string) =>
+      timers.extend(phone, {
+        ...request({ endsAt: now + 5 * 60_000 }),
+        run: "late",
+        from,
+      });
+    await timers.schedule(phone, request({ run: "r1", endsAt: now }));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(await timers.list()).toEqual([]);
+    expect(await more("r1")).toEqual({ scheduled: true, run: "late" });
+
+    /* Started again on the page: a tap on the old alert changes nothing. */
+    await timers.schedule(phone, request({ run: "r9" }));
+    expect(await more("r1")).toEqual({ scheduled: false, reason: "moved" });
+    expect((await timers.list()).map(({ run }) => run)).toEqual(["r9"]);
+
+    const quiet = await device(2, { timers: false });
+    expect(
+      await timers.extend(quiet, { ...request(), run: "b", from: "a" }),
+    ).toEqual({ scheduled: false, reason: "timers-off" });
+  });
+
+  it("checks what +5 min sends", () => {
+    const ok = {
+      timer: "step-1-0",
+      url: "/recipe/x?cook=1",
+      label: "Step 1 · 5 minutes",
+      remainingMs: 5 * 60_000,
+      run: "2000",
+      from: "1000",
+      was: ["500"],
+    };
+    expect(parseExtendRequest(ok)).toMatchObject({
+      run: "2000",
+      from: "1000",
+      was: ["500"],
+    });
+    for (const bad of [
+      { run: undefined },
+      { from: "2000" },
+      { from: "a b" },
+      { was: "500" },
+      { was: ["a b"] },
+      { was: Array.from({ length: 21 }, String) },
+      { remainingMs: -1 },
+    ]) {
+      expect(parseExtendRequest({ ...ok, ...bad })).toBeUndefined();
+    }
+  });
+
   it("goes on ringing over a restart, and not on a device with Timers turned off", async () => {
     const phone = await device(1);
     const before = clock();
@@ -870,6 +981,29 @@ describe("the job alerts", () => {
     );
   });
 
+  it("sends the recipe's photo, when it was sent and what was seen since", async () => {
+    setEnv({ ...KEYS, CONTENT_DIRECTORY: settings });
+    await device(1);
+    const recipe = path.join(settings, "recipes", "data", "onion-soup");
+    mkdirSync(recipe, { recursive: true });
+    writeFileSync(
+      path.join(recipe, "recipe.json"),
+      JSON.stringify({ name: "Onion Soup", date: 1, image: "the soup.jpg" }),
+    );
+    await markSeen([{ tag: "import:00JOB", at: 5 }]);
+    const before = Date.now();
+    await alertJobEnded(
+      settings,
+      job({ result: { slug: "onion-soup", name: "Onion Soup" } }),
+    );
+    const sent = JSON.parse(webPush.sendNotification.mock.calls[0][1]);
+    expect(sent.image).toBe(
+      "/image/uploads/recipe/onion-soup/uploads/the%20soup.jpg/the%20soup-w640q75.webp",
+    );
+    expect(sent.at).toBeGreaterThanOrEqual(before);
+    expect(sent.seen).toContainEqual({ tag: "import:00JOB", at: 5 });
+  });
+
   it("never throws, whatever the sender does", async () => {
     setEnv(KEYS);
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -878,6 +1012,48 @@ describe("the job alerts", () => {
     await expect(
       alertJobEnded(settings, job({ result: { slug: "x", name: "X" } })),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("alerts seen on another device", () => {
+  const T = 1_766_000_000_000;
+
+  it("keeps the latest time for each, never one still to come", async () => {
+    expect(await seenAlerts(settings, T)).toEqual([
+      /* Nothing waits on the curator here, so its count so far is seen. */
+      { tag: "curator-waiting", at: T },
+    ]);
+    await markSeen([{ tag: "import:01JOB", at: T - 500 }], T);
+    await markSeen(
+      [
+        { tag: "import:01JOB", at: T - 900 },
+        { tag: "import:02JOB", at: T + 60_000 },
+      ],
+      T,
+    );
+    expect(await seenAlerts(settings, T + 1)).toEqual([
+      { tag: "curator-waiting", at: T + 1 },
+      { tag: "import:02JOB", at: T },
+      { tag: "import:01JOB", at: T - 500 },
+    ]);
+  });
+
+  it("takes only its own tags, and so many", () => {
+    expect(
+      parseSeen([
+        { tag: "import:01JOB", at: 1, more: "x" },
+        { tag: "timer:/recipe/x:step-1-0", at: 1 },
+        { tag: "import:../x", at: 1 },
+        { tag: "import:01JOB", at: "1" },
+        null,
+      ]),
+    ).toEqual([{ tag: "import:01JOB", at: 1 }]);
+    expect(parseSeen("x")).toEqual([]);
+    const many = Array.from({ length: 50 }, (_, at) => ({
+      tag: `import:${at}`,
+      at,
+    }));
+    expect(parseSeen(many)).toHaveLength(SEEN_MAX);
   });
 });
 

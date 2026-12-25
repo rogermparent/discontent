@@ -136,8 +136,10 @@ export function buildRecipeJsonLD(
   if (recipe.source?.author) {
     jsonLD.author = { "@type": "Person", name: recipe.source.author };
   }
-  if (recipe.nutrition && Object.keys(recipe.nutrition.perServing).length) {
-    jsonLD.nutrition = buildJsonLDNutrition(recipe.nutrition);
+  /* Recipes from before 58c can hold a scraped `{ calories }` here, which is
+     no page label and must not break the page. */
+  if (Object.keys(recipe.nutrition?.perServing ?? {}).length > 0) {
+    jsonLD.nutrition = buildJsonLDNutrition(recipe.nutrition!);
   }
 
   if (recipe.recipeYield) jsonLD.recipeYield = recipe.recipeYield;

@@ -10,7 +10,7 @@ import React, {
   type ReactNode,
 } from "react";
 import { FocusScope } from "@radix-ui/react-focus-scope";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { AlarmClockPlus, ArrowLeft, ArrowRight } from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
@@ -31,9 +31,16 @@ import { MultiplierInput } from "../Multiplier";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { HALF_DAY_MS, useKeptState } from "../../../context/PageKeeper";
-import { cookProgress, type CookLayout } from "../../../state/kinds";
+import { appState } from "../../../state/appState";
+import {
+  cookProgress,
+  type CookLayout,
+  type CookProgress,
+} from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
-import { StepText, TimerAnnouncer, TimerTray } from "../Timers";
+import { DishSwitch, useTimersOnChips } from "../../CookingNow";
+import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
+import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
@@ -79,6 +86,10 @@ import {
  * it), re-acquired on `visibilitychange` because the browser drops the lock
  * whenever the tab is hidden, and released on close. Esc, the close button
  * and a phone's Back exit. Hidden in print — the page underneath is what prints.
+ *
+ * With another dish on the go (`CookingNow`), a row under the name goes from
+ * one to the other; each has its own step, ticks, scale and timers. A bar view
+ * shows the row and is no dish itself: a drink is poured in two minutes.
  */
 interface FocusViewProps {
   name: string;
@@ -163,6 +174,112 @@ function flattenSteps(
           },
         ];
   });
+}
+
+/**
+ * What there is to cook on the reader's path, and how far it has got: the
+ * view's own, and what keeps the dish on the list (`KeptDish`).
+ */
+function useCook({
+  slug,
+  ingredients,
+  instructions,
+  uses,
+}: Pick<FocusViewProps, "slug" | "instructions" | "uses"> & {
+  ingredients: Ingredient[];
+}) {
+  /* 45e: one path to cook — the page's pick, an "All" read as the default
+     (G2) — and the compact picker here changes it for the page too. */
+  const context = useChoices();
+  const choices = useMemo(
+    () => context?.choices ?? plainChoices(instructions, ingredients.length),
+    [context?.choices, instructions, ingredients.length],
+  );
+  const pagePicks = context?.picks;
+  const picks = useMemo(
+    () => cookPicks(choices, pagePicks),
+    [choices, pagePicks],
+  );
+  /* 65k2: a plan row's fill-ins, in the lines and the steps. */
+  const fills = context?.fills;
+  const path = useMemo(
+    () => shownPath(choices, picks, fills),
+    [choices, picks, fills],
+  );
+  const steps = useMemo(
+    () => flattenSteps(instructions, uses, path),
+    [instructions, uses, path],
+  );
+  const about = cookAbout(slug, choices, picks);
+  const [kept] = useAppState(cookProgress, about);
+  return {
+    context,
+    choices,
+    picks,
+    path,
+    steps,
+    about,
+    progress: kept ?? NO_PROGRESS,
+  };
+}
+
+/** The places in `ticks` that are ticked. */
+const ticked = (list: string[], ticks: string[]) =>
+  new Set(ticks.flatMap((tick, i) => (list.includes(tick) ? [i] : [])));
+
+/** Which steps are done, and the one the cook view is on. */
+function cookPlace(progress: CookProgress, steps: FlatStep[]) {
+  const done = ticked(
+    progress.done,
+    steps.map(({ tick }) => tick),
+  );
+  const current = Math.min(
+    progress.step ?? firstOpenStep(done, steps.length),
+    Math.max(0, steps.length - 1),
+  );
+  return { done, current };
+}
+
+const NO_INGREDIENTS: Ingredient[] = [];
+
+/**
+ * Keeps the recipe among the dishes on the go: from the cook view's opening
+ * until its last step is done. Ticks on the page alone move it on, and never
+ * put it there.
+ */
+function KeptDish({
+  name,
+  slug,
+  ingredients = NO_INGREDIENTS,
+  instructions,
+  uses,
+  open,
+}: FocusViewProps & { open: boolean }) {
+  const { steps, about, progress } = useCook({
+    slug,
+    ingredients,
+    instructions,
+    uses,
+  });
+  useEffect(() => {
+    if (steps.length === 0) return;
+    /* Read now: a page the server rendered first draws with nothing kept. */
+    const kept = appState().get(cookProgress, about) ?? NO_PROGRESS;
+    const { done, current } = cookPlace(kept, steps);
+    moveDish(
+      {
+        slug,
+        name,
+        about,
+        query: dishQuery(window.location.search),
+        step: current,
+        of: steps.length,
+        started: current > 0 || kept.done.length + kept.gathered.length > 0,
+      },
+      { open, finished: done.has(steps.length - 1), now: Date.now() },
+    );
+  }, [name, slug, about, steps, progress, open]);
+  return null;
 }
 
 /** A step as a short line for the Done button: its title, or its words. */
@@ -267,7 +384,7 @@ function FocusOverlay({
   name,
   slug,
   drink,
-  ingredients = [],
+  ingredients = NO_INGREDIENTS,
   instructions,
   uses,
   notes,
@@ -284,25 +401,13 @@ function FocusOverlay({
   /* Set by Done: once the next step renders, focus moves to it. */
   const focusStep = useRef(false);
   const awake = useScreenWakeLock();
-  /* 45e: one path to cook — the page's pick, an "All" read as the default
-     (G2) — and the compact picker here changes it for the page too. */
-  const context = useChoices();
-  const choices = useMemo(
-    () => context?.choices ?? plainChoices(instructions, ingredients.length),
-    [context?.choices, instructions, ingredients.length],
-  );
-  const pagePicks = context?.picks;
-  const picks = useMemo(
-    () => cookPicks(choices, pagePicks),
-    [choices, pagePicks],
-  );
-  /* 65k2: a plan row's fill-ins, in the lines and the steps. */
-  const fills = context?.fills;
+  const { context, choices, picks, path, steps, about, progress } = useCook({
+    slug,
+    ingredients,
+    instructions,
+    uses,
+  });
   const fillStep = useFillStep();
-  const path = useMemo(
-    () => shownPath(choices, picks, fills),
-    [choices, picks, fills],
-  );
   /* 65k: a picked side of an "X or Y" line reads alone here too. */
   /* And what is used instead today ("Out of it?" on the page). */
   const swapLines = useSwapLines();
@@ -310,13 +415,6 @@ function FocusOverlay({
     () => swapLines(pathIngredients(ingredients, path)),
     [swapLines, ingredients, path],
   );
-  const steps = useMemo(
-    () => flattenSteps(instructions, uses, path),
-    [instructions, uses, path],
-  );
-  const about = cookAbout(slug, choices, picks);
-  const [kept] = useAppState(cookProgress, about);
-  const progress = kept ?? NO_PROGRESS;
   const lineTicks = useMemo(() => ingredientTicks(ingredients), [ingredients]);
 
   useCloseOnBack(true, onClose);
@@ -337,23 +435,19 @@ function FocusOverlay({
     };
   }, [onClose]);
 
-  const ticked = (list: string[], ticks: string[]) =>
-    new Set(ticks.flatMap((tick, i) => (list.includes(tick) ? [i] : [])));
-  const done = ticked(
-    progress.done,
-    steps.map(({ tick }) => tick),
-  );
+  const { done, current } = cookPlace(progress, steps);
   const gathered = ticked(progress.gathered, lineTicks);
   /* No steps, no step to show: the checklist alone. */
   const layout: CookLayout =
     steps.length === 0 ? "list" : (progress.layout ?? defaultLayout);
-  const current = Math.min(
-    progress.step ?? firstOpenStep(done, steps.length),
-    Math.max(0, steps.length - 1),
-  );
   const step = steps[current];
   const last = current === steps.length - 1;
   const next = steps[current + 1];
+  /* The other dishes on the go, and the timers their row already shows. */
+  const kitchen = useTimers();
+  const timers = kitchen?.timers ?? [];
+  const now = kitchen?.now ?? 0;
+  const onChips = useTimersOnChips(slug, timers, now);
 
   useEffect(() => {
     if (!focusStep.current) return;
@@ -431,6 +525,20 @@ function FocusOverlay({
           </Button>
         </div>
 
+        <DishSwitch
+          slug={slug}
+          name={name}
+          words={
+            steps.length === 0
+              ? "ingredients"
+              : done.has(steps.length - 1)
+                ? "last step done"
+                : `step ${current + 1} of ${steps.length}`
+          }
+          timers={timers}
+          now={now}
+        />
+
         <DrinkSpecBar drink={drink} />
 
         {context && hasChoices(choices) && (
@@ -452,7 +560,7 @@ function FocusOverlay({
 
         {steps.length > 0 && (
           <div className="flex flex-col gap-2">
-            <div className="flex flex-row flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex flex-row flex-wrap items-center gap-x-2 gap-y-2">
               <p
                 className="font-mono text-sm text-muted-foreground"
                 data-testid="cook-progress"
@@ -470,6 +578,18 @@ function FocusOverlay({
                   `${done.size} of ${steps.length} steps done`
                 )}
               </p>
+              {kitchen?.newTimer && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="size-10 p-0"
+                  aria-label="New timer"
+                  title="New timer"
+                  onClick={kitchen.newTimer}
+                >
+                  <AlarmClockPlus aria-hidden="true" className="size-5" />
+                </Button>
+              )}
               <div
                 role="group"
                 aria-label="Layout"
@@ -529,6 +649,7 @@ function FocusOverlay({
         <TimerAnnouncer />
         <TimerTray
           variant="inline"
+          without={onChips}
           className="sticky top-0 z-10 -mx-4 bg-background px-4 py-2"
         />
 
@@ -792,6 +913,7 @@ export function FocusViewButton({
       >
         {label}
       </Button>
+      {!bar && <KeptDish {...props} open={open} />}
       {open && (
         /* Focus starts on Close, stays in the view and goes back to where it
            was. Out of the row's flow, and `absolute`: `fixed` would hold the

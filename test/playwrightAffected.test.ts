@@ -41,6 +41,7 @@ const SPECS: Record<string, string> = {
   "tests/make.spec.ts": 'await page.goto("/make");',
   "tests/drinks.spec.ts": 'await page.goto("/drinks");',
   "tests/holidays.spec.ts": 'await page.goto("/holidays/christmas");',
+  "tests/whats-new.spec.ts": 'await page.goto("/settings/whats-new");',
 };
 const io = {
   specFiles: Object.keys(SPECS).sort(),
@@ -142,6 +143,17 @@ describe("affectedSpecs", () => {
     ]) {
       expect(affected(path), path).toMatchObject({ full: true });
     }
+  });
+
+  it("runs one spec for a What's new line, which any pull request may add", () => {
+    const line = "websites/recipe-website/whats-new/tick-a-line.txt";
+    expect(affected(line)).toMatchObject({
+      full: false,
+      specs: ["tests/whats-new.spec.ts"],
+    });
+    expect(affected("websites/recipe-website/whats-new/README.md")).toEqual(
+      expect.objectContaining({ full: false, specs: [] }),
+    );
   });
 
   it("runs no spec for the shard timings", () => {

@@ -10,6 +10,8 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@discontent/component-library/lib/utils";
+import { appState } from "../../state/appState";
+import { shoppingLeft } from "../../state/kinds";
 import { DEFAULT_STAPLES } from "../../util/makeable";
 import {
   MAIN_SHOPPING_LIST,
@@ -253,6 +255,16 @@ export function ShoppingPage({
       grams,
     ],
   );
+  /* The bottom bar's Shopping says what this page says, once it is left. */
+  const left = asWritten ? undefined : fullView.counts.remaining;
+  useEffect(() => {
+    if (left === undefined || current.archived) return;
+    appState().set(shoppingLeft, "", {
+      list: current.id,
+      left,
+      at: Date.now(),
+    });
+  }, [left, current.id, current.archived]);
   /* 49a: the open "same thing, different names" proposals (Da8). */
   const proposals = useMemo(
     () =>
