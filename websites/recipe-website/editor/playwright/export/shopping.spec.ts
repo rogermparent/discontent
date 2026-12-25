@@ -269,4 +269,46 @@ test.describe("Shopping lists in the browser (66d2)", () => {
     );
     expect(stored).toContain("string");
   });
+
+  test("on paper: the list by aisle with boxes to tick, dark on white, and nothing to press", async ({
+    page,
+  }) => {
+    /* The dialog itself can't be driven: say when it is asked for. */
+    await page.addInitScript(() => {
+      window.print = () => {
+        document.documentElement.dataset.printed = "true";
+      };
+    });
+    await openShopping(page);
+    const print = page.getByRole("button", { name: "Print", exact: true });
+    await expect(print).toHaveCount(0);
+    await addLine(page, "2 lemons");
+    await addLine(page, "foil");
+    await row(page, "foil").getByRole("checkbox").click();
+    await expect(page.getByTestId("shopping-checked")).toContainText("foil");
+    await print.click();
+    await expect(page.locator("html")).toHaveAttribute("data-printed", "true");
+
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByTestId("shopping-list-name")).toBeVisible();
+    await expect(row(page, "2 lemons")).toBeVisible();
+    await expect(row(page, "2 lemons").getByRole("checkbox")).toBeVisible();
+    /* What is ticked is bought: it stays off the paper. */
+    await expect(page.getByTestId("shopping-checked")).toBeHidden();
+    await expect(page.getByTestId("shopping-add")).toBeHidden();
+    await expect(
+      page.getByRole("navigation", { name: "Your lists" }),
+    ).toHaveCount(0);
+    await expect(page.locator("main").getByRole("button")).toHaveCount(0);
+    /* The site is dark by default; the paper isn't. */
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      "rgb(255, 255, 255)",
+    );
+    await expect(row(page, "2 lemons").locator("label")).toHaveCSS(
+      "color",
+      "rgb(0, 0, 0)",
+    );
+  });
 });
