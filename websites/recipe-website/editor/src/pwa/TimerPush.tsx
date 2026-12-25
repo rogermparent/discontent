@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import {
   TimerEventsContext,
-  type HeardTimer,
   type TimerEvents,
 } from "recipe-website-common/components/View/Timers";
 import { cookHref } from "recipe-website-common/components/CookingNow/cookingNow";
 import {
   timerKey,
   timerOnPage,
+  type HeardTimer,
   type KitchenTimer,
 } from "recipe-website-common/util/kitchenTimers";
 import {
@@ -18,6 +19,7 @@ import {
   currentSubscription,
   scheduleTimerPush,
 } from "./pushClient";
+import { clearSeenAlerts } from "./seenAlerts";
 import {
   closeTimerNotifications,
   heardTimer,
@@ -44,7 +46,11 @@ import {
  * timer is stopped, on the page or on the notification. A stop on the page
  * takes the push back and closes the notification; one on the notification
  * ("timer-heard", or kept by the worker while the page was away) quiets the
- * page.
+ * page, and "+5 min" there, once the editor has it, moves the page's timer to
+ * the same end.
+ *
+ * It also closes this device's import and curator alerts once they are seen,
+ * here or on another device (`seenAlerts.ts`).
  */
 export function TimerPush({
   children,
@@ -170,6 +176,14 @@ export function TimerPush({
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [settle]);
+
+  const pathname = usePathname();
+  useEffect(() => {
+    void clearSeenAlerts();
+    const onShow = () => void clearSeenAlerts();
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [pathname]);
 
   return (
     <TimerEventsContext.Provider value={events}>

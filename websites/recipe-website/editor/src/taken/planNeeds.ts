@@ -1,7 +1,7 @@
+import { photoProps } from "recipe-website-common/components/LibraryPages/photos";
 import type { Library } from "recipe-website-common/library/library";
 import { findGroup, findRecipe } from "recipe-website-common/library/views";
 import { linkedRecipeSlugs } from "recipe-website-common/util/shoppingAdd";
-import { photoProps } from "../away/photos";
 
 /*
  * What a plan needs away from home that the library doesn't hold: the address

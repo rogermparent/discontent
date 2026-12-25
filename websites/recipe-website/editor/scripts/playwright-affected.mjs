@@ -273,7 +273,8 @@ export const RULES = [
     importedFrom: [
       /^websites\/recipe-website\/export\//,
       /^websites\/recipe-website\/common\/components\/MakePage\/(index|MakeSuggestions)\.tsx$/,
-      /^websites\/recipe-website\/common\/components\/(DrinksPage|HolidaysPage)\//,
+      // `LibraryPages/`: both apps' pages drawn from the library (72a).
+      /^websites\/recipe-website\/common\/components\/(DrinksPage|HolidaysPage|LibraryPages)\//,
       /^websites\/recipe-website\/editor\/src\/app\/\(recipes\)\/(make|drinks|holidays)\//,
       /^websites\/recipe-website\/editor\/src\/(away|app\/away)\//,
     ],

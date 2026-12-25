@@ -4,48 +4,41 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
-import ClientRecipeList, {
-  ClientListItem,
-} from "recipe-website-common/components/ClientList";
-import { DrinksPage } from "recipe-website-common/components/DrinksPage";
-import { EmptyState } from "recipe-website-common/components/EmptyState";
-import { PlanPage } from "recipe-website-common/components/GroupDetailPage/PlanPage";
-import { Almanac } from "recipe-website-common/components/HolidaysPage/Almanac";
+import ClientRecipeList, { ClientListItem } from "../ClientList";
+import { DrinksPage } from "../DrinksPage";
+import { EmptyState } from "../EmptyState";
+import { PlanPage } from "../GroupDetailPage/PlanPage";
+import { Almanac } from "../HolidaysPage/Almanac";
 import {
   HolidayMenuFromUrl,
   type HolidayMenuProps,
-} from "recipe-website-common/components/HolidaysPage/HolidayMenu";
-import { Monogram } from "recipe-website-common/components/Homepage/Monogram";
+} from "../HolidaysPage/HolidayMenu";
+import { Monogram } from "../Homepage/Monogram";
 import {
   RecipeCardPlaceholder,
   RecipeGrid,
   cardTime,
   recipeCardImageClassName,
-} from "recipe-website-common/components/List/shared";
-import { MAKE_KINDS } from "recipe-website-common/components/MakePage/kinds";
-import {
-  PageActions,
-  PageHeading,
-  PageMain,
-  PageSection,
-} from "recipe-website-common/components/PageLayout";
-import { TagBoard } from "recipe-website-common/components/TagPage/Board";
-import { TermRecipes } from "recipe-website-common/components/TagPage/TermRecipes";
-import { AppearsInList } from "recipe-website-common/components/View/AppearsInList";
-import { RecipeViewBody } from "recipe-website-common/components/View/Body";
-import type { GroupListEntry } from "recipe-website-common/controller/groupPaginationConfig";
+} from "../List/shared";
+import { MAKE_KINDS } from "../MakePage/kinds";
+import { PageActions, PageHeading, PageMain, PageSection } from "../PageLayout";
+import { TagBoard } from "../TagPage/Board";
+import { TermRecipes } from "../TagPage/TermRecipes";
+import { AppearsInList } from "../View/AppearsInList";
+import { RecipeViewBody } from "../View/Body";
+import type { GroupListEntry } from "../../controller/groupPaginationConfig";
 import {
   MENU_LEAD_CARDS,
   recipesOfKind,
   type HolidayEntry,
-} from "recipe-website-common/controller/holidaysPage";
+} from "../../controller/holidaysPage";
 import {
   TERM_NARROW_ROW_LIMIT,
   plural,
   spelledTagQuery,
-} from "recipe-website-common/controller/tagBoardPage";
-import type { TermPageData } from "recipe-website-common/controller/tagVocabulary";
-import type { Library } from "recipe-website-common/library/library";
+} from "../../controller/tagBoardPage";
+import type { TermPageData } from "../../controller/tagVocabulary";
+import type { Library } from "../../library/library";
 import {
   findGroup,
   findRecipe,
@@ -61,34 +54,23 @@ import {
   libraryTagBoard,
   libraryTerm,
   recipeAppearsIn,
-} from "recipe-website-common/library/views";
-import { groupCountLabel } from "recipe-website-common/util/groupCountLabel";
-import { groupKindLabel } from "recipe-website-common/util/groupKindLabel";
-import { dayKey, localDay } from "recipe-website-common/util/holidays";
-import type { PlanPageData } from "recipe-website-common/util/planPage";
-import { addRecipeToGroup } from "recipe-editor/controller/actions/groups";
-import { addToShoppingList } from "recipe-editor/controller/actions/shopping";
-import { GroupPicker } from "recipe-website-common/components/GroupPicker";
-import {
-  AddGroupToShopping,
-  AddRecipeToShopping,
-} from "recipe-website-common/components/ShoppingPage/AddToShopping";
-import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
-import { CookedLog, MadeItAfterCooking } from "../cooked/MadeIt";
-import { OutboxView } from "../outbox/OutboxView";
-import { TakeWithMe } from "../taken/TakeWithMe";
-import { groupChoicesFrom } from "./groupChoices";
+} from "../../library/views";
+import { groupCountLabel } from "../../util/groupCountLabel";
+import { groupKindLabel } from "../../util/groupKindLabel";
+import { dayKey, localDay } from "../../util/holidays";
+import type { PlanPageData } from "../../util/planPage";
 import type { AwayPage } from "./pages";
+import { useLibraryPagesExtras } from "./extras";
 import { AwayPhoto, useRecipePhoto } from "./photos";
 
 /*
- * 72a: the editor's pages, drawn in the browser from the library, with the
- * components the server's pages use. What a page changes in the editor (edit,
- * delete, plan) is not here: `AwayBar` says so once. Adding to a list or a
- * plan and "Made it" are: they wait on the device until the editor is back
- * (`docs/away-changes.md`). What it keeps in this browser (the scale, the cook
- * view, ticks, timers, saved recipes) works as ever, in the same places, so
- * nothing is lost either way.
+ * 72a: the recipe pages, drawn in the browser from the library, with the
+ * components the server's pages use: the editor's while it is out of reach
+ * (`editor/src/away/`), the public site's with no signal (`export/src/kept/`).
+ * What a page changes in the editor (edit, delete, plan) is not here.
+ * What one of the apps has of its own is in `extras.ts`. What a page keeps
+ * in this browser (the scale, the cook view, ticks, timers, saved recipes)
+ * works as ever, in the same places, so nothing is lost either way.
  */
 
 const today = () => dayKey(localDay(new Date()));
@@ -102,13 +84,14 @@ function useTitle(title: string) {
 /** Nothing at this address in the library. */
 function NotHere({ what }: { what: string }) {
   useTitle("Not here");
+  const { notHere } = useLibraryPagesExtras();
   return (
     <PageMain>
       <PageSection grow>
         <div data-testid="away-not-here">
           <EmptyState
             title={`This ${what} isn’t in this copy`}
-            message="It may be newer than the copy. It opens when the editor is back."
+            message={notHere}
             action={
               <Button asChild variant="outline">
                 <Link href="/recipes">All recipes</Link>
@@ -146,8 +129,9 @@ function RecipePage({
 } & NonNullable<ReturnType<typeof findRecipe>>) {
   useTitle(recipe.name);
   const photo = useRecipePhoto(slug, recipe.name, recipe.image);
-  /* None for a guest: the lists, plans and log are the owner's. */
-  const owner = useAwayAdds() !== undefined;
+  const { recipeActions, cookedLog, afterCooking, pageActions, publicSite } =
+    useLibraryPagesExtras();
+  const actions = pageActions?.(slug, recipe.name);
   return (
     <PageMain>
       <PageSection maxWidth="none" className="py-0" grow>
@@ -158,37 +142,14 @@ function RecipePage({
           nutritionBank={library.nutrition}
           tagLabels={library.tree}
           photo={photo}
+          publicSite={publicSite}
+          ingredientActions={recipeActions?.(slug, recipe.name)}
+          cookedLog={cookedLog?.(slug, recipe.name)}
+          afterCooking={afterCooking?.(slug, recipe.name)}
           appearsIn={<AppearsInList groups={recipeAppearsIn(library, slug)} />}
-          {...(owner
-            ? {
-                ingredientActions: (
-                  <AddRecipeToShopping
-                    recipe={slug}
-                    recipeName={recipe.name}
-                    add={addToShoppingList}
-                  />
-                ),
-                /* The log itself is on the editor alone. */
-                cookedLog: (
-                  <CookedLog recipe={slug} name={recipe.name} entries={[]} />
-                ),
-                afterCooking: (
-                  <MadeItAfterCooking recipe={slug} name={recipe.name} />
-                ),
-              }
-            : {})}
         />
       </PageSection>
-      {owner && (
-        <PageActions>
-          <GroupPicker
-            recipe={slug}
-            name={recipe.name}
-            groups={groupChoicesFrom(library, slug)}
-            add={addRecipeToGroup}
-          />
-        </PageActions>
-      )}
+      {actions && <PageActions>{actions}</PageActions>}
     </PageMain>
   );
 }
@@ -196,7 +157,7 @@ function RecipePage({
 function PlanAway({ library, slug }: { library: Library; slug: string }) {
   const found = findGroup(library, slug);
   const at = found?.slug;
-  const owner = useAwayAdds() !== undefined;
+  const { planShopping, planTakeAway } = useLibraryPagesExtras();
   useMoved(at && `/group/${at}`);
   useTitle(found?.group.name ?? "Plan");
   const [plan, setPlan] = useState<{ of: Library; data: PlanPageData }>();
@@ -256,6 +217,8 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
           data={plan.data}
           serverDay={today()}
           images={images}
+          takeAway={planTakeAway?.(found.slug, group.name)}
+          shoppingPanel={planShopping?.(found.slug, group.name)}
           description={
             group.description ? (
               <Markdown>{group.description}</Markdown>
@@ -281,24 +244,6 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
           }
           appearsIn={
             <AppearsInList groups={groupAppearsIn(library, found.slug)} />
-          }
-          takeAway={owner ? <TakeWithMe slug={found.slug} /> : undefined}
-          shoppingPanel={
-            owner ? (
-              <section
-                aria-label="Shopping list"
-                className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-card-foreground"
-              >
-                <p className="text-sm text-muted-foreground">
-                  Add the whole plan, sub-plans included:
-                </p>
-                <AddGroupToShopping
-                  group={found.slug}
-                  name={group.name}
-                  add={addToShoppingList}
-                />
-              </section>
-            ) : undefined
           }
         />
       </PageSection>
@@ -708,23 +653,13 @@ function HomeAway({ library }: { library: Library }) {
             <Link href="/recipes">All recipes</Link>
           </Button>
           <Button asChild variant="outline">
+            {/* A full load: the worker has that page, and no payload of it. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a href="/search">Search</a>
           </Button>
         </div>
         <PageHeading>Plans</PageHeading>
         <PlanRows plans={libraryGroups(library).slice(0, 6)} />
-      </PageSection>
-    </PageMain>
-  );
-}
-
-/** What was done here and waits, which needs no library. */
-export function OutboxAway() {
-  useTitle("Done away from home");
-  return (
-    <PageMain>
-      <PageSection grow>
-        <OutboxView />
       </PageSection>
     </PageMain>
   );

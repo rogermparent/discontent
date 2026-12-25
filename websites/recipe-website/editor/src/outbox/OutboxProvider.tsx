@@ -92,9 +92,12 @@ export function OutboxProvider({
   const [seenAt, setSeenAt] = useState(0);
   const away = useOffline();
   const busy = useRef(false);
+  /* A read or a send can outlive the page it was for. */
+  const here = useRef(false);
 
   const refresh = useCallback(async () => {
     const next = await readOutbox().catch(() => NOTHING);
+    if (!here.current) return next;
     setSeenAt((at) => Math.max(at, readSeen()));
     setState({
       waiting: next.waiting.filter(
@@ -108,25 +111,28 @@ export function OutboxProvider({
   const attempt = useCallback(async () => {
     if (!owner || busy.current) return;
     busy.current = true;
+    const say = (how: Outbox["status"]) => {
+      if (here.current) setStatus(how);
+    };
     try {
       const before = await readOutbox();
       if (!before.waiting.some((kept) => !kept.why)) return;
       if (!navigator.onLine || !(await editorReachable())) {
-        setStatus("later");
+        say("later");
         return;
       }
-      setStatus("sending");
+      say("sending");
       const outcome = await sendOutbox(owner);
       const after = await refresh();
       const known = new Set(before.sent.map(({ id }) => id));
-      setStatus(outcome);
+      say(outcome);
       if (after.sent.every(({ id }) => known.has(id))) return;
       /* An open list or recipe shows what has just been added. */
       tellShoppingAdded();
       announceShoppingChange();
-      if (!isOffline()) router.refresh();
+      if (here.current && !isOffline()) router.refresh();
     } catch {
-      setStatus("later");
+      say("later");
     } finally {
       busy.current = false;
     }
@@ -134,6 +140,7 @@ export function OutboxProvider({
 
   useEffect(() => {
     let stopped = false;
+    here.current = true;
     const go = () => {
       if (!stopped && document.visibilityState === "visible") void attempt();
     };
@@ -157,6 +164,7 @@ export function OutboxProvider({
     const timer = setInterval(go, EVERY_MS);
     return () => {
       stopped = true;
+      here.current = false;
       stopListening();
       container?.removeEventListener("message", onMessage);
       window.removeEventListener("online", go);
