@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { AwayApp } from "@/away/AwayApp";
-import { Drawing } from "@/away/views";
+import { Drawing } from "recipe-website-common/components/LibraryPages/views";
 
 /*
  * 72a: the page the service worker answers with while the editor is out of

@@ -23,9 +23,9 @@
  * the manifest (`src/app/manifest.ts`) names the three under `public/icons/`.
  *
  * 66d: the static export is installable too, with the same mark. Every file
- * above but the shortcuts is also written at the same path under `export/`
- * (`EXPORT_SHARED`), byte for byte — `test/exportPwa.test.ts` checks they
- * match.
+ * above but the owner's shortcuts is also written at the same path under
+ * `export/` (`EXPORT_SHARED`), byte for byte — `test/exportPwa.test.ts` checks
+ * they match. Its own two shortcuts, Search and Saved, are written there alone.
  *
  * At 32 px and below the mark's stroke is 2.4 (its own 24-unit grid) instead
  * of 2, so the lines stay legible.
@@ -72,6 +72,12 @@ export const SHORTCUT_GLYPHS = {
   shopping: `<path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18"/><path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25"/><circle cx="18" cy="20" r="2"/><circle cx="8" cy="20" r="2"/>`,
   curator: `<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>`,
   import: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
+} as const;
+
+/** The public site's own shortcuts: its nav's `Search` and `Bookmark`. */
+export const EXPORT_SHORTCUT_GLYPHS = {
+  search: `<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>`,
+  saved: `<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>`,
 } as const;
 
 /** The shortcut icons' side: the size Chrome asks a shortcut icon for. */
@@ -167,10 +173,13 @@ function ico(entries: { px: number; data: Buffer }[]): Buffer {
   return Buffer.concat([header, ...entries.map((e) => e.data)]);
 }
 
-async function write(file: string, data: Buffer | string) {
-  const roots = (EXPORT_SHARED as readonly string[]).includes(file)
+async function write(
+  file: string,
+  data: Buffer | string,
+  roots = (EXPORT_SHARED as readonly string[]).includes(file)
     ? [EDITOR, EXPORT]
-    : [EDITOR];
+    : [EDITOR],
+) {
   for (const root of roots) {
     const out = path.join(root, file);
     await mkdir(path.dirname(out), { recursive: true });
@@ -195,16 +204,23 @@ async function main() {
   );
   await write("src/app/favicon.ico", ico(favicons));
   await write("src/app/icon.svg", faviconSvg());
-  for (const [name, paths] of Object.entries(SHORTCUT_GLYPHS)) {
-    const colors = LEDGER_COLORS.light;
-    await write(
-      `public/icons/shortcut-${name}-${SHORTCUT_PX}.png`,
-      await png(iconSvg(SHORTCUT_PX, ANY, colors, paths)),
-    );
-    await write(
-      `public/icons/shortcut-${name}-maskable-${SHORTCUT_PX}.png`,
-      await png(iconSvg(SHORTCUT_PX, MASKABLE, colors, paths)),
-    );
+  for (const [glyphs, roots] of [
+    [SHORTCUT_GLYPHS, undefined],
+    [EXPORT_SHORTCUT_GLYPHS, [EXPORT]],
+  ] as const) {
+    for (const [name, paths] of Object.entries(glyphs)) {
+      const colors = LEDGER_COLORS.light;
+      await write(
+        `public/icons/shortcut-${name}-${SHORTCUT_PX}.png`,
+        await png(iconSvg(SHORTCUT_PX, ANY, colors, paths)),
+        roots && [...roots],
+      );
+      await write(
+        `public/icons/shortcut-${name}-maskable-${SHORTCUT_PX}.png`,
+        await png(iconSvg(SHORTCUT_PX, MASKABLE, colors, paths)),
+        roots && [...roots],
+      );
+    }
   }
 }
 
