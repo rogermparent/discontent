@@ -26,6 +26,7 @@
  *
  * Pure and browser-safe: 51d's intent row reads the labels and the guess.
  */
+import { asksUseUp } from "./useUpAsk";
 import { listFollowAsk, listRefTail, saysReplaceList } from "./listRef";
 import { readyAsk } from "./readyAsk";
 import { readAskLines, type AskLine } from "./lines";
@@ -173,6 +174,18 @@ const ONLINE_WORDS =
  */
 const isReadyAsk = (words: string) => readyAsk(words) !== undefined;
 
+/**
+ * R15: meals planned round what's on hand ("5 dinners this week that use up
+ * what's on hand", "a week of dinners from what I have") — a plan, though its
+ * words are the pantry's. "What can I make tonight" stays the pantry's.
+ */
+const plansRoundShelf = (words: string): boolean =>
+  /\bplan\b|\bmeal ?plans?\b|\b(?:this|next|my|the|a) week\b|\b(?:dinners|lunches|breakfasts|suppers|meals)\b/.test(
+    words,
+  ) &&
+  !/\bwhat (?:can|could) (?:i|we)\b/.test(words) &&
+  asksUseUp(words) !== undefined;
+
 const RULES: readonly IntentRule[] = [
   {
     /* "Replace my shopping list with the Christmas menu": the whole list is
@@ -229,7 +242,9 @@ const RULES: readonly IntentRule[] = [
     test: (words) =>
       /\bbought\b|\bpicked up\b|\bon hand\b|\bpantry\b|\bin stock\b|\b(?:ran|run|running|i'?m|we'?re|i am|we are|all) out of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/.test(
         words,
-      ) && !FINDING_RECIPES.test(words),
+      ) &&
+      !FINDING_RECIPES.test(words) &&
+      !plansRoundShelf(words),
     id: "pantry",
     why: "it's about what's on hand",
   },
@@ -243,7 +258,11 @@ const RULES: readonly IntentRule[] = [
     why: "it's about the homepage",
   },
   {
-    test: /\bplan\b|\bmeal ?plans?\b|\bmenu\b|\b(?:this|next) week\b|\b(?:dinners?|lunches|meals) for\b|\bweek of\b/,
+    test: (words) =>
+      /\bplan\b|\bmeal ?plans?\b|\bmenu\b|\b(?:this|next) week\b|\b(?:dinners?|lunches|meals) for\b|\bweek of\b/.test(
+        words,
+      ) ||
+      (!FINDING_RECIPES.test(words) && plansRoundShelf(words)),
     id: "plan",
     why: "it sounds like a plan",
   },

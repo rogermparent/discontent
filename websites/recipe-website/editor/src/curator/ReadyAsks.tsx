@@ -15,9 +15,14 @@ export interface ReadyAsk {
  * Each is a composer's `AskSpec` (66b), so its words are ones the curator's
  * code reads; what it read is then there to change ("How I read it").
  * Without web search there are no new recipes to find, so that one is left
- * out.
+ * out; with nothing on hand, so is the week that uses it up.
  */
-export function readyAsks(people: number, search: boolean): ReadyAsk[] {
+export function readyAsks(
+  people: number,
+  search: boolean,
+  /** Something is on hand: a plan can start from it. */
+  shelf = false,
+): ReadyAsk[] {
   const spec = (change: Partial<AskSpec> & Pick<AskSpec, "what">): AskSpec => ({
     count: 1,
     people,
@@ -32,6 +37,14 @@ export function readyAsks(people: number, search: boolean): ReadyAsk[] {
       words: `5 dinners this week for ${people}`,
       spec: spec({ what: "week", count: 5 }),
     },
+    ...(shelf
+      ? [
+          {
+            words: "5 dinners that use up what I have",
+            spec: spec({ what: "week", count: 5, useUp: true }),
+          },
+        ]
+      : []),
     ...(search
       ? [
           {

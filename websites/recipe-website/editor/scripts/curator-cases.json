@@ -819,6 +819,17 @@
       "good": "Roger's ask of 2026-12-09 (Claude, intent plan by the rules, job 01M9F4CTCRA3FRJG40EDR4TDC1): seven dinners of pernil ×2, beef & broccoli ×2, gyudon ×2 and meat loaf — no fish, no bean or lentil dinner, no greens; \"bean or lentil dinner\" came back as a dish it couldn't find, and \"fish twice\" and \"lots of greens\" left no trace. Good (63f): the days mode, seven dinners for 2 from the coming Monday; three chips read in code — \"fish twice\" and \"a bean or lentil dinner\" as musts (quotas over the dinners), \"lots of greens\" as nice to have (a weight) — never a dish to resolve nor a diet for the judge; at least two dinners whose main is tagged seafood and at least one tagged beans (the scorer reads the planned recipes' own tags: `tagQuotas`); a fish dinner is cooked for its own night, never eaten again as leftovers; and the answer counts each wish under \"You asked for\" (\"fish twice: 2 of 2 dinners (Wed, Thu)\"), a short one said as a shortfall (must) or a wish not met (nice). 65c (f06): the same ask on 2026-12-10 (job 01M9G3F2WQYKRYZJAT7N13DHBA) cooked Sautéed Dandelion Greens with Eggs and Fried Cabbage with Ham at scale 4 — recipes with no yield, read as one ~630-kcal serving — so no cook is over scale 2 (`maxScale`): a light main takes a side and a starch instead. One held group_create; nothing written."
     },
     {
+      "id": "z17",
+      "kind": "days",
+      "ask": "Plan 5 dinners this week for 2 that use up what's on hand",
+      "days": 5,
+      "slots": ["dinner"],
+      "noSlots": ["breakfast", "lunch", "snack"],
+      "people": 2,
+      "answerIncludes": ["**Uses up:**", "planned around"],
+      "good": "R15: the words are read in code and taken out of the ask, so it is five dinners for 2 with one chip, \"use up what's on hand\" (nice to have). The shelf is read as /make reads it: what goes off first, then beans, pasta, rice and tins, never staples, spices, sauces or bottles; the answer says which it planned around, the dish that uses each and what nothing uses. One held group_create, and what's on hand is not changed. The clone's list must hold a fresh food or two."
+    },
+    {
       "id": "z9",
       "kind": "new-imports",
       "ask": "3 weeknight salmon or white fish dinners I don't already have",

@@ -128,10 +128,13 @@ export function CuratorApp({
   maxTurns,
   shopping,
   people = 1,
+  shelf = false,
   ideas,
 }: {
   /** 66e: My days' people: a ready plan's "for N", and the picker's. */
   people?: number;
+  /** R15: something is on hand, so a ready plan can use it up. */
+  shelf?: boolean;
   /** 66e: Tonight's ideas (server-drawn), under the ask. */
   ideas?: ReactNode;
   /**
@@ -545,7 +548,11 @@ export function CuratorApp({
               </PromptForm>
             </section>
             <ReadyAsks
-              asks={readyAsks(people, chosen ? chosen.search : setup.search)}
+              asks={readyAsks(
+                people,
+                chosen ? chosen.search : setup.search,
+                shelf,
+              )}
               onStart={tap}
               busy={starting}
               {...(starting && tapped ? { starting: tapped } : {})}

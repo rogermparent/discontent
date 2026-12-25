@@ -69,6 +69,7 @@ import {
 } from "./intents/plan";
 import { cleanText } from "./intents/text";
 import type { IntentChoice } from "./intents/guess";
+import { readShelf, shelfLines } from "./intents/useUp";
 import { recipeAgentTools } from "./tools";
 import { transcriptWriter } from "./transcript";
 import type { AgentStopReason } from "./types";
@@ -133,6 +134,8 @@ async function pickAndHold(
     new Map(rows.map((row) => [row.slug, row.name])),
   ).filter((row) => row.recent !== undefined);
   const book = readBook(rows, terms);
+  /* R15: the foods on hand, and which recipes use them. */
+  const shelf = built.useUp ? await readShelf(run.ctx) : undefined;
   const result = suggest(book, {
     what: "week",
     count: built.count,
@@ -141,6 +144,7 @@ async function pickAndHold(
     wishes: [],
     seed,
     recent: new Map(marked.map((row) => [row.slug, row.recent!.weight])),
+    ...(shelf ? { useUp: shelf.users } : {}),
   });
   run.job.log.info(
     "picker",
@@ -209,6 +213,12 @@ async function pickAndHold(
       ? [pickerShortfall(items.length, built.count)]
       : []),
     ...(kinds.length > 0 ? [`**You asked for:** ${kinds.join("; ")}.`] : []),
+    ...(shelf && items.length > 0
+      ? shelfLines(
+          shelf,
+          items.map((item) => item.slug),
+        )
+      : []),
     ...lately.warnings,
     ...recentNotes(
       marked.filter((row) => dinners.has(row.slug)),

@@ -382,7 +382,7 @@ export async function readMakeCorpus(ctx: CurationContext): Promise<MakeRow[]> {
  * workstation editor uses). A missing, unreadable or malformed value reads
  * as "nothing saved".
  */
-async function readSavedStaples(): Promise<string[] | undefined> {
+export async function readSavedStaples(): Promise<string[] | undefined> {
   const { makeStaples } = await readSettings<{ makeStaples?: unknown }>();
   if (!Array.isArray(makeStaples)) return undefined;
   const items = makeStaples.filter(

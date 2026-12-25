@@ -149,11 +149,17 @@ describe("the ask", () => {
 
 describe("the ready asks", () => {
   it("are ones the curator reads as the kind they run as, and can send as they are", () => {
-    for (const { words, spec } of readyAsks(2, true)) {
+    for (const { words, spec } of readyAsks(2, true, true)) {
       const { prompt, intent } = composeAsk(spec);
       expect(guessAsk(prompt)?.id, words).toBe(intent);
       expect(checkBuilt(spec), words).toEqual(spec);
     }
+  });
+
+  it("offer a week that uses up what's on hand only when something is (R15)", () => {
+    const words = "5 dinners that use up what I have";
+    expect(readyAsks(2, true, true).map((ask) => ask.words)).toContain(words);
+    expect(readyAsks(2, true).map((ask) => ask.words)).not.toContain(words);
   });
 
   it("offer no new recipes where nothing can search the web", () => {

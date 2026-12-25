@@ -24,6 +24,9 @@
  *    `readPlanKind`) as a chip — a quota or a weight over the meals
  *    (`planKindWishes`), counted on the recipes' own tags — never a dish to
  *    find by name, nor a diet for the judge.
+ *    R15: **foods to use up** ("use up the spinach", "from what I have")
+ *    are read before anything else and taken out of the words: chips, each
+ *    food a quota of one dish that uses it (`useUp.ts`).
  * 4. **The planner** (`planDays`, pure, seeded by the ask).
  * 5. **One held `group_create`**: items with `day`, `meal`, `portions`,
  *    `cook` / `from` and a cook's `scale`, labelled "Sun · Dinner", named
@@ -73,6 +76,14 @@ import {
   readPlanKind,
   type PlanKindRead,
 } from "recipe-website-common/util/planKinds";
+import {
+  findUseUp,
+  readUseUp,
+  sameFood,
+  unusedWords,
+  wishesToUseUp,
+  type PlanUseUp,
+} from "recipe-website-common/util/planUseUp";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
 import { getGroup } from "../../curation/groups";
 import {
@@ -98,6 +109,8 @@ import {
   servingsFor,
   type PlanOutcome,
 } from "./plan";
+import { readUseUpFoods, splitUseUp } from "./useUp";
+import { asksUseUp } from "./useUpAsk";
 import { holidayList } from "../../curation/holidays";
 import {
   SERVINGS_MAX,
@@ -171,9 +184,17 @@ export function isDaysAsk(
   ) {
     return true;
   }
-  if (wishes?.some((wish) => readPlanKind(wish.text) !== undefined)) {
+  if (
+    wishes?.some(
+      (wish) =>
+        readPlanKind(wish.text) !== undefined ||
+        readUseUp(wish.text) !== undefined,
+    )
+  ) {
     return true;
   }
+  /* R15: "a dinner that uses up the spinach": the days planner weighs it. */
+  if (asksUseUp(ask)) return true;
   return (
     span ||
     SLOT_WORDS.test(text) ||
@@ -383,6 +404,10 @@ function kindOwnClauses(ask: string): string[] {
   );
 }
 
+/** "A dinner", "dinner tonight": one day, when no span is said. */
+const ONE_MEAL =
+  /\b(?:a|one) (?:[a-z-]+ ){0,2}?(?:dinner|supper|lunch|breakfast|meal)\b|\b(?:tonight|tomorrow)\b/;
+
 /** 63f: kind-of-dish wishes, and a count of meals said apart from them. */
 function kindCountSaid(ask: string, text: string): boolean {
   return (
@@ -579,6 +604,9 @@ export function wordsKind(text: string): WishKind {
    * number ("lots of greens") is weighed. */
   const kind = readPlanKind(text);
   if (kind) return kind.count === undefined ? "nice" : "must";
+  /* R15: a food named is a must; the shelf as a whole is weighed. */
+  const useUp = readUseUp(text);
+  if (useUp) return "onHand" in useUp ? "nice" : "must";
   const read = readWish(text);
   if (read.about !== "nutrient") return "must";
   return nutrientWithNumber(read) ? "must" : "nice";
@@ -613,11 +641,15 @@ function mealsADay(n: number, base: readonly string[]): string[] {
  * `defaults` (58e2, My days) stand in for what neither says.
  */
 export function readDaysWords(
-  ask: string,
+  asked: string,
   now: Date,
   given?: readonly Wish[],
   defaults: DaysDefaults = {},
 ): DaysRead {
+  /* R15: the foods to use up are read first and taken out of the words, so
+   * "the chicken" is no dish and "my fridge" no meal. */
+  const useUp = asksUseUp(asked);
+  const ask = useUp ? useUp.rest : asked;
   const folded = fold(ask).replace(/[’‘]/g, "'");
   /* 60a: how many meals a cook feeds ("each cook should last 3 meals") —
    * its words left out of the rest of the read, so "3 meals" is no count
@@ -636,6 +668,7 @@ export function readDaysWords(
       (wish) =>
         wish.about === about &&
         wish.state !== "proposed-drop" &&
+        readUseUp(wish.text) === undefined &&
         /* 63f: a kind chip ("a bean or lentil dinner") shapes no slot. */
         readPlanKind(wish.text) === undefined,
     );
@@ -664,7 +697,7 @@ export function readDaysWords(
   } else if (/\bweek\b|\bweekly\b/.test(text)) {
     days = 7;
     startWeekday = 1;
-  }
+  } else if (useUp && ONE_MEAL.test(text)) days = 1;
   /* 58e2: a days chip ("5 days", "weekdays") over the words. */
   const daysChip = givenOf("days")[0]?.value;
   if (daysChip?.amount !== undefined) {
@@ -695,16 +728,18 @@ export function readDaysWords(
   };
   const wishes: Wish[] = given
     ? [...given]
-    : clauses
-        .map(withoutPeople)
-        .filter((clause) => clause && chip(clause))
-        .map((clause, index) =>
-          makeWish(clause.slice(0, 80), {
-            id: `w${index + 1}`,
-            kind: wordsKind(clause),
-            by: "ask",
-          }),
-        );
+    : [
+        ...clauses
+          .map(withoutPeople)
+          .filter((clause) => clause && chip(clause)),
+        ...(useUp ? wishesToUseUp(useUp) : []),
+      ].map((clause, index) =>
+        makeWish(clause.slice(0, 80), {
+          id: `w${index + 1}`,
+          kind: wordsKind(clause),
+          by: "ask",
+        }),
+      );
   /* 60a (Da4): the cap as said — from the chips when given (a leftovers
    * chip that says it), else the ask's words; its chip shapes the plan. */
   const capSaid = given
@@ -925,11 +960,18 @@ export function settleDaysRead(
       kindTexts.push(text);
     }
   }
+  /* R15: a food to use up ("spinach") is no dish to find by name. */
+  const foods = read.wishes.flatMap((wish) => {
+    const useUp = readUseUp(wish.text);
+    return useUp && "food" in useUp ? [useUp.food] : [];
+  });
+  const isFood = (name: string) =>
+    readUseUp(name) !== undefined || foods.some((food) => sameFood(food, name));
   for (const item of Array.isArray(value.dishes) ? value.dishes : []) {
     if (!item || typeof item !== "object") continue;
     const entry = item as Record<string, unknown>;
     const name = cleanText(entry.name, 60);
-    if (!name) continue;
+    if (!name || isFood(name)) continue;
     if (read.components.some((each) => fold(each.name) === fold(name)))
       continue;
     const weekday =
@@ -971,7 +1013,7 @@ export function settleDaysRead(
   }
   const components = [...read.components];
   const named = cleanText(value.component, 40);
-  if (components.length === 0 && named) {
+  if (components.length === 0 && named && !isFood(named)) {
     components.push({ name: named, dishes: 2 });
   }
   const wishes = [...read.wishes];
@@ -986,8 +1028,8 @@ export function settleDaysRead(
     for (const raw of value.wishes) {
       const text = cleanText(raw, 80);
       if (!text) continue;
-      /* 63f: a kind-of-dish wish is read above. */
-      if (readPlanKind(text)) continue;
+      /* 63f: a kind-of-dish wish is read above; R15: so are the foods. */
+      if (readPlanKind(text) || findUseUp(text)) continue;
       const settled = readWish(text);
       if (!["nutrient", "diet"].includes(settled.about)) continue;
       const key =
@@ -1176,6 +1218,8 @@ export interface PlanDaysOutcome {
    * dinners, Mon and Thu) — a short one is also a shortfall or `unmet`.
    */
   kinds?: PlanKindReport[];
+  /** R15: the foods it was asked to use up, and the dishes that do. */
+  useUp?: PlanUseUp;
   /** What the plan took as said when the ask didn't (people 1, the start). */
   assumed: string[];
   /**
@@ -2166,6 +2210,7 @@ export function daysOutcome({
 } {
   const poolBySlug = new Map(pool.map((dish) => [dish.slug, dish]));
   const { items, scales } = daysGroupItems(plan, poolBySlug);
+  const { kinds, useUp } = splitUseUp(plan);
   const outcome: PlanOutcome & { days: PlanDaysOutcome } = {
     kind: "plan",
     name,
@@ -2221,7 +2266,8 @@ export function daysOutcome({
       targets,
       shortfalls: plan.shortfalls,
       ...(plan.unmet && plan.unmet.length > 0 ? { unmet: plan.unmet } : {}),
-      ...(plan.kinds && plan.kinds.length > 0 ? { kinds: plan.kinds } : {}),
+      ...(kinds.length > 0 ? { kinds } : {}),
+      ...(useUp ? { useUp } : {}),
       assumed,
       basis,
     },
@@ -2282,8 +2328,10 @@ export async function runPlanDays(
   ]);
   /* 72a: what was had lately, marked, so the week is a new one; and a seed
    * of the run's own, so the same ask asked again is another week. */
+  /* R15: the foods to use up, on the dishes that use them. */
+  const useUp = await readUseUpFoods(run.ctx, read.wishes);
   const candidates = markRecent(
-    read3.pool,
+    useUp.mark(read3.pool),
     lately.recent,
     new Map(rows.map((row) => [row.slug, row.name])),
   );
@@ -2316,7 +2364,7 @@ export async function runPlanDays(
     noRepeatDays: Math.min(7, read.days),
     seed,
     nice: niceDiets(read.wishes),
-    kinds: planKindWishes(read.wishes, read),
+    kinds: [...planKindWishes(read.wishes, read), ...useUp.wishes],
   };
   run.say(
     `Planning ${read.days} day${read.days === 1 ? "" : "s"}: ${read.slots.join(", ")}${read.weekendSlots ? `; ${read.weekendSlots.join(", ")} on weekends` : ""}.`,
@@ -2332,6 +2380,7 @@ export async function runPlanDays(
     targets,
     unresolved,
     assumed: [
+      ...useUp.notes,
       ...daysAssumed(read, plan, pool, [...read3.warnings, ...lately.warnings]),
       ...daysRecentNotes(plan, candidates, read.slots, [
         ...fixed.map((dish) => dish.slug),
@@ -2508,6 +2557,22 @@ export function daysAnswer(
       "**You asked for:**",
       ...days.kinds.map((kind) => `- ${kindReportLine(kind)}`),
     );
+  }
+  /* R15: what it uses up, each food with its dishes, and what it doesn't. */
+  if (days?.useUp && outcome.items.length > 0) {
+    lines.push(
+      "",
+      "**Uses up:**",
+      ...days.useUp.used.map(
+        (each) =>
+          `- ${each.food}: ${each.dishes.map((dish) => `${link(dish.slug, dish.name)} (${dish.where})`).join(", ")}`,
+      ),
+      ...(days.useUp.used.length === 0
+        ? ["- Nothing you asked to use up."]
+        : []),
+    );
+    const unused = unusedWords(days.useUp);
+    if (unused) lines.push(`- ${unused}`);
   }
   const heads: string[] = [];
   if (failed) heads.push(failed);

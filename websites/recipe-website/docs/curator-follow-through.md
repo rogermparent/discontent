@@ -62,3 +62,32 @@ to leave the run one short. Now the run looks for another dish in its place
 
 The cards also list the pages left out as not what was asked for (`offAsk`),
 each with why, which only the answer's text said before.
+
+## Plans that use up what's on hand
+
+"Plan 5 dinners that use up what's on hand", "a week from what I have", "plan
+a dinner that uses up the spinach and half a cabbage". Nothing is weighed that
+way unless the ask says so. No model reads any of it.
+
+- **The words** (`common/util/planUseUp.ts`, `intents/useUpAsk.ts`) are read
+  before the rest of the ask and taken out of it, so "the chicken" is never a
+  dish to find by name. A list of foods ends where another wish starts ("… and
+  fish twice"). "Use up the leftovers" is the planner's own leftovers.
+- **Chips.** Each food named is its own must ("use up spinach"); the shelf is
+  one nice-to-have ("use up what's on hand"). A must that nothing uses is a
+  shortfall; the shelf's foods are only said.
+- **The shelf** is `/make`'s list, read and never changed. What counts
+  (`shelfFoods`): produce, meat and fish, dairy and bread first, then the
+  freezer, tins, beans, pasta and rice at `KEEPS_WEIGHT`; at most 15. Staples,
+  spices, sauces and bottles never count. How long a thing has been there isn't
+  known, so nothing here says what is oldest.
+- **The planner** takes each food as a quota of one dish that uses it, any meal,
+  main or side (`PlanKindWish.food`), so a dish that uses two is worth two.
+  Whether a recipe uses a food is `/make`'s own test, plus cuts ("chicken" is in
+  chicken thighs).
+- **The answer and the card** list each food with its dishes, then what was left:
+  "Not used" is one this plan passed over, "No recipe of yours …" one none uses.
+- A follow-up takes it too ("use up the cabbage as well"), and frees a kept
+  dinner for a named food. A holiday's menu doesn't weigh it, and says so.
+- With no model, the picker has the same choice (`AskSpec.useUp`). The ready ask
+  "5 dinners that use up what I have" shows only with something on hand.

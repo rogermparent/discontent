@@ -16,7 +16,9 @@ import { fold } from "recipe-website-common/util/fold";
 import { sameDish } from "recipe-website-common/util/dishNames";
 import type { PlanCell, PlanTarget } from "recipe-website-common/util/planDays";
 import { activeWishes, readWish, wishKey, type Wish } from "../wishes";
+import { asksUseUp } from "./useUpAsk";
 import { readPlanKind } from "recipe-website-common/util/planKinds";
+import { wishesToUseUp } from "recipe-website-common/util/planUseUp";
 import type { PlanDaysOutcome } from "./planDays";
 
 /** What a follow-up asks of the plan (58e2). */
@@ -399,6 +401,10 @@ const MOVE_HINT =
 const DAY_TARGET_HINT =
   "A target holds for every day, so I can't set one for a single day: say it without the day (“less sodium”) to change it for the whole plan.";
 
+/** "… for one more meal", "… in two more lunches": more of a cook. */
+const MORE_MEALS =
+  /\bmore\s+(?:meals?|lunch(?:es)?|dinners?|breakfasts?|days?|times?)\b/;
+
 /**
  * A follow-up to a days plan, read in code (58e2): each clause a change to
  * the wishes or an edit of meals, else unread. Pure.
@@ -424,8 +430,18 @@ export function readPlanFollow(
   };
   const wishes = activeWishes(plan.wishes);
   const targets = plan.targets;
-  for (const clause of followClauses(text)) {
-    if (FILLER.test(clause)) continue;
+  /* R15: "use up the spinach and the yogurt too", read before the clauses are
+   * cut — never a cook of the plan's own ("use up the chili in two more
+   * lunches" is more of it). */
+  const asked = asksUseUp(text);
+  const moreOfIt = asked?.foods.some((food) =>
+    plan.cooks.some((cook) => sameDish(cook.name, food)),
+  );
+  const useUp = moreOfIt || MORE_MEALS.test(fold(text)) ? undefined : asked;
+  if (useUp) out.wishes.push(...wishesToUseUp(useUp));
+  for (const clause of followClauses(useUp ? useUp.rest : text)) {
+    if (FILLER.test(clause) || (useUp && /^(?:too|also|as well)$/.test(clause)))
+      continue;
     const named = daysNamed(clause, plan);
     const saysDay = weekdaysIn(clause).size > 0;
     /* "for 2 now", "it's 3 of us now". */

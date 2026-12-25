@@ -21,6 +21,8 @@ import {
   plansOnLists,
   readShoppingLists,
 } from "recipe-editor/controller/curation/shopping";
+import { readInventory } from "recipe-editor/controller/curation/inventory";
+import { shelfFoods } from "recipe-website-common/util/planUseUp";
 import { readMyDays } from "recipe-editor/controller/agent/myDays";
 import { recipeTagReads } from "recipe-website-common/controller/data/readRecipeTagIndex";
 import { tagTermReads } from "recipe-website-common/controller/data/readTagTerms";
@@ -86,7 +88,7 @@ export default async function CuratorPage({
   }
   /* 51d: a mine card adds a recipe to a list (50d's picker, as the recipe
    * page's); a failed read offers the main list. Read beside the runs. */
-  const [runs, lists, plansListed, { myDays }, byRecipeTag, termTree] =
+  const [runs, lists, plansListed, shelf, { myDays }, byRecipeTag, termTree] =
     await Promise.all([
       listCuratorRuns({ limit: RECENT_RUNS }),
       readShoppingLists(curationContextFor(session.user.email)).catch(
@@ -94,6 +96,11 @@ export default async function CuratorPage({
       ),
       plansOnLists(curationContextFor(session.user.email)).catch(
         () => undefined,
+      ),
+      /* R15: a ready plan starts from what's on hand, if anything is. */
+      readInventory(curationContextFor(session.user.email)).then(
+        ({ items }) => shelfFoods(items).length > 0,
+        () => false,
       ),
       /* 66e: the ready asks' people, and Tonight's ideas. */
       readMyDays(),
@@ -117,6 +124,7 @@ export default async function CuratorPage({
             ? { view: "waiting" as const }
             : {})}
           people={myDays.people}
+          shelf={shelf}
           ideas={
             <TonightIdeas
               candidates={tonightCandidates({

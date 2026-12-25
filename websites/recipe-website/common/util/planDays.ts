@@ -79,6 +79,12 @@
  * is said short, not met by a repeat. A dish that keeps poorly (`PoolDish.fresh`: fish and seafood)
  * is cooked for one meal, never as leftovers.
  *
+ * **Foods to use up** (R15, `PlanKindWish.food`; `planUseUp.ts` reads the
+ * words and the shelf): each food is a quota of one dish that uses it, at any
+ * meal, main or side, so a dish that uses two is worth two. What keeps costs
+ * less than what goes off. Its report names the dishes; a named food (a must)
+ * that nothing uses is a shortfall.
+ *
  * **A cook's scale is capped** (65c, f06): a lunch or dinner cook feeds at
  * most `COOK_SCALE_MAX` times its recipe's servings per eater in meals
  * (a recipe for 1 feeds two people one meal, never ×4 for two meals); one
@@ -174,15 +180,23 @@ export interface PlanKindWish {
   more?: number;
   meal?: string;
   part: "main" | "any" | "all";
+  /**
+   * R15: a food to use up, not a kind of dish: a quota of one dish that uses
+   * it, at any meal. `weight` scales its cost (a food that keeps is worth
+   * less), `wish` is the wish it came from. Its report lists the dishes, and
+   * says nothing among the shortfalls.
+   */
+  food?: { wish: string; weight: number };
   /** Must (absent): a miss costs `KIND_SHORT_COST` a meal and is a shortfall; nice: weighed. */
   kind?: "must" | "nice";
 }
 
 /** 63f: is the meal `meal` ("Dinner", "brunch") one of kind wish `wish`'s? */
 export function kindWishCovers(
-  wish: Pick<PlanKindWish, "meal" | "kinds">,
+  wish: Pick<PlanKindWish, "meal" | "kinds" | "food">,
   meal: string,
 ): boolean {
+  if (wish.food) return true;
   const name = meal.toLowerCase();
   const roles = slotRoles(meal);
   if (wish.meal) {
@@ -216,6 +230,15 @@ export interface PlanKindReport {
   kind: "must" | "nice";
   /** Met: a quota reached; a weight on at least half its meals (a must: all). */
   ok: boolean;
+  /**
+   * R15: a food to use up: every dish cooked that uses it, and how many
+   * dishes the plan could have chosen that do.
+   */
+  food?: {
+    wish: string;
+    dishes: { slug: string; name: string; where: string }[];
+    fitting: number;
+  };
 }
 
 /** A dish the ask named, placed as written. */
@@ -1083,6 +1106,7 @@ function kindCosts(ctx: Ctx): number {
     const short = Math.max(0, wanted - met.length);
     total +=
       short *
+      (wish.food?.weight ?? 1) *
       (wish.kind !== "nice"
         ? KIND_SHORT_COST
         : wish.count !== undefined
@@ -1350,12 +1374,26 @@ function planOnce(shared: Shared, seed: number): Attempt {
   const candidates = (list: readonly PoolDish[]): PoolDish[] => {
     const head = list.slice(0, GREEDY_CANDIDATES);
     if (kindHas.size === 0 || list.length <= GREEDY_CANDIDATES) return head;
-    const more = list
-      .slice(GREEDY_CANDIDATES)
-      .filter((dish) => kindHas.has(dish.slug))
-      .slice(0, KIND_CANDIDATES);
+    const more = wishedFirst(
+      list.slice(GREEDY_CANDIDATES).filter((dish) => kindHas.has(dish.slug)),
+    ).slice(0, KIND_CANDIDATES);
     return [...head, ...more];
   };
+  /* R15: with foods to use up, a dish that uses more of them is tried
+   * first — a shelf of twelve things is in half the book. */
+  const foods = (plan.kinds ?? []).map((wish) => wish.food?.weight ?? 0);
+  const worth = (dish: PoolDish) =>
+    (kindHas.get(dish.slug) ?? []).reduce(
+      (sum, has, k) => sum + (has ? foods[k] : 0),
+      0,
+    );
+  const wishedFirst = (list: PoolDish[]): PoolDish[] =>
+    foods.some((weight) => weight > 0)
+      ? list
+          .map((dish, index) => ({ dish, index, worth: worth(dish) }))
+          .sort((a, b) => b.worth - a.worth || a.index - b.index)
+          .map(({ dish }) => dish)
+      : list;
   const shortfalls: string[] = [];
   const window = Math.max(0, plan.leftoverDays);
   const leftovers = plan.leftovers || plan.cookBudget !== undefined;
@@ -2046,10 +2084,9 @@ function planOnce(shared: Shared, seed: number): Attempt {
       for (const dish of [
         ...sides.slice(0, room),
         ...(kindHas.size > 0
-          ? sides
-              .slice(room)
-              .filter((each) => kindHas.has(each.slug))
-              .slice(0, KIND_CANDIDATES)
+          ? wishedFirst(
+              sides.slice(room).filter((each) => kindHas.has(each.slug)),
+            ).slice(0, KIND_CANDIDATES)
           : []),
       ]) {
         options.push(dish.slug);
@@ -2553,6 +2590,58 @@ function render(
         : must
           ? met.length >= over.length
           : met.length * 2 >= over.length);
+    /* How many dishes of the kind the plan could choose from. */
+    const fittingOf = () => {
+      const roles = new Set(
+        over.flatMap((index) => [
+          ...slots[index].roles,
+          ...(wish.part === "any" ? (["side"] as PlanRole[]) : []),
+        ]),
+      );
+      /* Different dishes: two recipes of one dish are one (`sameDish`). */
+      return new Set(
+        [...roles].flatMap((role) =>
+          pools[role]
+            .filter((dish) => ctx.kindHas.get(dish.slug)?.[k])
+            .map((dish) => keyOf(dish.slug)),
+        ),
+      ).size;
+    };
+    if (wish.food) {
+      /* R15: a food to use up is said by the dishes that use it. */
+      const dishes = over.flatMap((index) => {
+        const slot = slots[index];
+        const own =
+          slot.main && slot.main.kind !== "leftover" ? [slot.main.slug] : [];
+        const { weekday, date } = dayDate(input.start, slot.day);
+        const day =
+          input.days > 7 ? `${weekday} ${Number(date.slice(8))}` : weekday;
+        return [...own, ...sidesOf(slot)]
+          .filter((slug) => ctx.kindHas.get(slug)?.[k] === true)
+          .map((slug) => ({ slug, name: nameOf(slug), where: day }));
+      });
+      kinds.push({
+        id: wish.id,
+        text: wish.text,
+        label: wish.label,
+        met: met.length,
+        cells: met.map((index) => ({
+          day: slots[index].day,
+          meal: slots[index].meal,
+        })),
+        wanted,
+        of: over.length,
+        meal: "meal",
+        where: dishes.map((dish) => dish.where),
+        kind: must ? "must" : "nice",
+        ok,
+        food: { wish: wish.food.wish, dishes, fitting: fittingOf() },
+      });
+      if (must && !ok) {
+        shortfalls.push(`Nothing in the plan uses up the ${wish.label}.`);
+      }
+      return;
+    }
     kinds.push({
       id: wish.id,
       text: wish.text,
@@ -2596,21 +2685,7 @@ function render(
       );
     }
     if (ok) return;
-    /* How many dishes of the kind the plan could choose from. */
-    const roles = new Set(
-      over.flatMap((index) => [
-        ...slots[index].roles,
-        ...(wish.part === "any" ? (["side"] as PlanRole[]) : []),
-      ]),
-    );
-    /* Different dishes: two recipes of one dish are one (`sameDish`). */
-    const fitting = new Set(
-      [...roles].flatMap((role) =>
-        pools[role]
-          .filter((dish) => ctx.kindHas.get(dish.slug)?.[k])
-          .map((dish) => keyOf(dish.slug)),
-      ),
-    ).size;
+    const fitting = fittingOf();
     const from = `your ${mealWord} recipes${wish.part === "any" ? " and sides" : ""}`;
     const thin =
       fitting === 0
