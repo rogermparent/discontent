@@ -97,6 +97,8 @@ importScripts("/sw-outbox.js?build=" + encodeURIComponent(BUILD));
 /* Plans taken along, and what this device keeps. */
 importScripts("/sw-taken.js?build=" + encodeURIComponent(BUILD));
 const { TAKEN_CACHE } = self.swTaken;
+/* What other apps share in: a link goes on, photos wait for the import. */
+importScripts("/sw-share.js?build=" + encodeURIComponent(BUILD));
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";
@@ -1576,5 +1578,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(softNavigation(event));
   } else if (kind === "library") {
     event.respondWith(away.library());
+  } else if (kind === "share") {
+    event.respondWith(self.swShare.receive(request));
   }
 });

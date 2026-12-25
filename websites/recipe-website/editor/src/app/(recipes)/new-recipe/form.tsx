@@ -120,6 +120,7 @@ import {
   mergeReadings,
 } from "recipe-editor/controller/llm/mergeReadings";
 import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
+import { SharedPhotosNote, useSharedPhotos } from "./SharedPhotos";
 import { MAX_PHOTOS, PHOTO_ACCEPT } from "recipe-editor/controller/photoLimits";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
@@ -392,6 +393,8 @@ export default function NewOrImportRecipeForm({
   initialImportUrl,
   fromBatch,
   sharedText,
+  sharedPhotos,
+  lookForPhotos = false,
   tagPicker,
   terms = [],
   llmModel: anyReader,
@@ -409,6 +412,10 @@ export default function NewOrImportRecipeForm({
    * Text when a model can read it.
    */
   sharedText?: string;
+  /** `/new-recipe?photos=<id>`: photos shared to the app, on this device. */
+  sharedPhotos?: string;
+  /** Opened plain: photos shared earlier may be waiting on this device. */
+  lookForPhotos?: boolean;
   initialState: RecipeActionState | null;
   /**
    * A job to follow from the start (37c: `/new-recipe?job=<id>`); with
@@ -505,6 +512,16 @@ export default function NewOrImportRecipeForm({
     photosRef.current = next;
     setPhotoList(next);
   };
+  const shared = useSharedPhotos({
+    id: sharedPhotos,
+    look: lookForPhotos,
+    canRead: !!anyVision && !!anyReader,
+    take: (files) => {
+      if (files.length > 0) setPhotos(files.slice(0, MAX_PHOTOS));
+      setMode("photo");
+    },
+    drop: () => setPhotos([]),
+  });
   /* The photos the last photo import read: the image the form may start with. */
   const [photosRead, setPhotosRead] = useState<File[]>([]);
   /*
@@ -549,6 +566,9 @@ export default function NewOrImportRecipeForm({
           : undefined,
       );
       const started = await importRecipeAction(previous, formData);
+      if (started.job && formData.get("importMode") === "photo") {
+        shared.imported();
+      }
       if (started.job && started.stored === false) {
         /* No record to follow or reopen (38-Tb5): no `?job=` either. */
         const job = started.job;
@@ -1102,6 +1122,7 @@ export default function NewOrImportRecipeForm({
           {!collapsed && sharedText ? (
             <SharedNote text={sharedText} inText={sharedInText} />
           ) : null}
+          {collapsed ? null : <SharedPhotosNote {...shared} />}
           {collapsed ? null : (
             <div
               role="radiogroup"
