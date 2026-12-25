@@ -90,7 +90,7 @@ export function PutBack({
             <label className="flex min-h-10 items-center gap-3 font-semibold">
               <input
                 type="checkbox"
-                className="size-5 accent-primary"
+                className="size-6 accent-primary"
                 checked={!part.unavailable && !left.has(part.key)}
                 disabled={Boolean(part.unavailable) || pending}
                 onChange={(event) => {

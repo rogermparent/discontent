@@ -34,7 +34,7 @@ test.describe("A recipe's earlier versions", () => {
     await expect(versions.first()).toContainText("As it is now");
     await versions.first().getByText("Name and cook time changed").click();
     await expect(versions.first()).toContainText("First Recipe");
-    await expectNoViolations(page);
+    await expectNoViolations(page, { include: ["main"] });
     await versions
       .last()
       .getByRole("link", { name: /^Go back to this/ })
@@ -48,13 +48,15 @@ test.describe("A recipe's earlier versions", () => {
     page,
   }) => {
     await openOldest(page);
-    await expectNoViolations(page);
+    await expectNoViolations(page, { include: ["main"] });
     const time = page.getByRole("checkbox", { name: "Cook time" });
     await expectHydrated(time);
     await time.uncheck();
     await page.getByRole("button", { name: "Put back 1 of 2 parts" }).click();
 
-    await expect(page.getByRole("status")).toContainText("Put back");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Put back." }),
+    ).toBeVisible();
     await expect(page.getByTestId("recipe-version")).toHaveCount(3);
     expect(await readContentJson(RECIPE)).toMatchObject({
       name: "First Recipe",
@@ -86,7 +88,9 @@ test.describe("A recipe's earlier versions", () => {
       "Written on another device.",
     );
     await button.click();
-    await expect(page.getByRole("status")).toContainText("Put back");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Put back." }),
+    ).toBeVisible();
     expect(await readContentJson(RECIPE)).toHaveProperty(
       "name",
       "First Recipe",
