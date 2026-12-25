@@ -73,6 +73,8 @@ export interface UsualsState {
   at: number;
   saving: boolean;
   note: string;
+  /** The last change was refused: `note` says why. */
+  refused: boolean;
   setNote(note: string): void;
   /** One change; `false` when it was refused, and `note` says why. */
   change(patch: UsualsPatch, said: string): Promise<boolean>;
@@ -90,6 +92,7 @@ export function useUsuals(
   const [learned, setLearned] = useState(NOTHING);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
+  const [refused, setRefused] = useState(false);
 
   /* Read after the page has shown: it looks through six weeks of history. */
   const load = mode === "plan" ? surface?.load : undefined;
@@ -120,10 +123,12 @@ export function useUsuals(
       if (!save) return false;
       setSaving(true);
       setNote("");
+      setRefused(false);
       try {
         const answer = await save(patch);
         if (isActionError(answer)) {
           setNote(answer.error);
+          setRefused(true);
           return false;
         }
         setUsuals(answer.usuals);
@@ -131,6 +136,7 @@ export function useUsuals(
         return true;
       } catch {
         setNote("Couldn’t reach the editor. Nothing was changed.");
+        setRefused(true);
         return false;
       } finally {
         setSaving(false);
@@ -146,6 +152,7 @@ export function useUsuals(
         offers: learned.offers.filter(({ text }) => !known.has(usualKey(text))),
         saving,
         note,
+        refused,
         setNote,
         change,
       }
@@ -157,7 +164,7 @@ export function useUsuals(
  * typed, or its name when it adds up several.
  */
 export function usualHandler(
-  { usuals, saving, note, change }: UsualsState,
+  { usuals, saving, note, refused, change }: UsualsState,
   list: ShoppingList,
 ): NonNullable<RowHandlers["usual"]> {
   const keys = new Set(usuals.items.map(usualKey));
@@ -172,7 +179,7 @@ export function usualHandler(
       void change({ add: [line] }, `${line} is a usual now.`);
     },
     saving,
-    note,
+    ...(refused ? { note } : {}),
   };
 }
 

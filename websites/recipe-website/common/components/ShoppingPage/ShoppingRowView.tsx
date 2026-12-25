@@ -27,7 +27,7 @@ export interface RowHandlers {
     make(row: ShoppingRow): void;
     saving: boolean;
     /** Why the last one was refused. */
-    note: string;
+    note?: string;
   };
   /** 49a: Split a merged row (delete its decision); absent where unsupported. */
   split?(id: string): void;
