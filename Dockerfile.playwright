@@ -81,6 +81,7 @@ COPY packages/next-static-image/package.json /app/packages/next-static-image/pac
 COPY packages/projects-collection/package.json /app/packages/projects-collection/package.json
 COPY packages/publish/package.json /app/packages/publish/package.json
 COPY packages/url-guard/package.json /app/packages/url-guard/package.json
+COPY packages/content-tools/package.json /app/packages/content-tools/package.json
 COPY websites/recipe-website/common/package.json /app/websites/recipe-website/common/package.json
 COPY websites/recipe-website/editor/package.json /app/websites/recipe-website/editor/package.json
 COPY websites/recipe-website/export/package.json /app/websites/recipe-website/export/package.json

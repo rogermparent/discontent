@@ -320,6 +320,31 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/content-tools:
+    dependencies:
+      '@discontent/cms':
+        specifier: ^1.0.0
+        version: link:../cms
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
+      fs-extra:
+        specifier: ^11.4.1
+        version: 11.4.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/fs-extra':
+        specifier: ^11.0.4
+        version: 11.0.4
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/menus-collection:
     dependencies:
       '@discontent/cms':
@@ -569,6 +594,9 @@ importers:
       '@discontent/component-library':
         specifier: ^1.0.0
         version: link:../../../packages/component-library
+      '@discontent/content-tools':
+        specifier: ^1.0.0
+        version: link:../../../packages/content-tools
       '@discontent/menus-collection':
         specifier: ^1.0.0
         version: link:../../../packages/menus-collection
@@ -1228,9 +1256,9 @@ importers:
       '@discontent/component-library':
         specifier: ^1.0.0
         version: link:../../packages/component-library
-      '@modelcontextprotocol/server':
-        specifier: ^2.6.0
-        version: 2.6.0
+      '@discontent/content-tools':
+        specifier: ^1.0.0
+        version: link:../../packages/content-tools
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -11214,7 +11242,7 @@ snapshots:
       eslint: 9.39.5(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.10
       eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0))
-      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-react: 7.37.5(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-react-hooks: 7.1.1(eslint@9.39.5(jiti@2.7.0))
@@ -11249,7 +11277,7 @@ snapshots:
       tinyglobby: 0.2.17
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -11318,7 +11346,7 @@ snapshots:
       - eslint-import-resolver-webpack
       - supports-color
 
-  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0)):
+  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.2.0

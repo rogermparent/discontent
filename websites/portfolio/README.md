@@ -147,6 +147,25 @@ does not:
 **Settings → Export → Deploy** publishes the last finished build to Cloudflare
 Pages, live. It needs setting up once: [docs/deploy.md](docs/deploy.md).
 
+## From the command line, and from Claude
+
+`pnpm --silent portfolio <tool> [input]`, from anywhere in this repo, works on the same files as the editor. The input is the tool's arguments as JSON, typed, in a file, or `-` for standard input. `--help` lists the tools and `help <tool>` shows one's fields.
+
+```bash
+pnpm --silent portfolio project_list
+pnpm --silent portfolio project_set_image '{"slug": "alpha", "file": "./alpha.png"}'
+```
+
+The same fourteen are MCP tools, served over standard input and output by `pnpm --silent --filter portfolio-website-editor mcp`; no port is opened. `.mcp.json` registers them as `portfolio`. Claude Code asks before it starts that server and before it uses each tool, because `.claude/settings.json` turns neither on for you.
+
+- **What they cover:** projects and their pictures, pages, the masthead's menu, and the site's title, description, statement, layout and contact links.
+- **What they leave out:** deleting, building and publishing, which stay buttons in the editor. What a tool writes shows in the editor at once, and on the public site only after the next build you publish. A tag page the editor already drew doesn't list a new project until you press Build.
+- **What the Markdown may hold:** pictures only from this site, and no HTML attributes, since either could fetch an address or cover the editor when the page is opened. HTML in a code block is fine.
+- **Pictures:** the file is opened as a picture, so nothing else can be put on the site this way, and SVGs are refused. The copy that is stored leaves out where and with what camera it was taken.
+- **Which folders:** `--content-dir` or `PORTFOLIO_CONTENT_DIRECTORY`, else the `CONTENT_DIRECTORY` in this editor's own `.env.local` or `.env`, else `editor/content`. The site's details live outside that folder: name a content folder by hand and `site_get` and `site_set` refuse until `PORTFOLIO_SETTINGS_DIRECTORY` names theirs. `CONTENT_DIRECTORY` in the shell is not read, since the recipe site's tools use it.
+
+The fields are written down once, in `editor/controller/curation/schema.ts`. The tests are `test/portfolioTools.test.ts` at the repo root.
+
 ## Theming
 
 Portfolio rides the shared theming engine, where a theme is four knobs

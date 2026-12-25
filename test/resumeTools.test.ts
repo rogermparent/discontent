@@ -14,7 +14,9 @@ import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
-import { toErrorObject } from "../websites/resume-builder/src/controller/curation/errors";
+import { toErrorObject } from "@discontent/content-tools/errors";
+import type { ContentTarget } from "@discontent/content-tools/target";
+
 import {
   copyResume,
   createResume,
@@ -22,7 +24,6 @@ import {
   listResumes,
   reindexResumes,
   updateResume,
-  type CurationContext,
 } from "../websites/resume-builder/src/controller/curation/resumes";
 import type { Resume } from "../websites/resume-builder/src/controller/types";
 import {
@@ -48,7 +49,7 @@ const JANE = {
   ],
 };
 
-let ctx: CurationContext;
+let ctx: ContentTarget;
 
 const file = (slug: string) =>
   join(ctx.contentDirectory, "resumes/data", slug, "resume.json");

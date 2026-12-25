@@ -13,10 +13,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
-import {
-  parseAuthor,
-  resolveTarget,
-} from "../websites/resume-builder/src/cli/target";
+import { parseAuthor, resolveTarget } from "@discontent/content-tools/target";
+
 import { TOOL_NAMES } from "../websites/resume-builder/src/mcp/registry";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,8 +29,14 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 describe("which folder", () => {
   const app = () => join(root, "app");
   const at = (env: Record<string, string>, contentDir?: string) =>
-    resolveTarget({ contentDir }, { INIT_CWD: root, ...env }, app())
-      .contentDirectory;
+    resolveTarget(
+      { contentDir },
+      {
+        appDirectory: app(),
+        prefix: "RESUME",
+        env: { INIT_CWD: root, ...env },
+      },
+    ).contentDirectory;
 
   beforeEach(async () => {
     for (const name of ["app/content", "app/own", "named", "flag", "recipes"]) {

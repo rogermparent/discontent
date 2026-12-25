@@ -1,15 +1,15 @@
 /**
  * `pnpm resumes <command>`: the resume tools from a terminal.
- *
- * Every answer is JSON on stdout. A refusal is `{error: {code, message, …}}`
- * on stderr with exit code 1, or 2 when the command itself was wrong.
  */
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+import { main, readJson, usage } from "@discontent/content-tools/cli";
+import {
+  resolveTarget,
+  type ContentTarget,
+  type TargetOverrides,
+} from "@discontent/content-tools/target";
 import { z } from "zod";
-import { ResumeError, toErrorObject } from "../controller/curation/errors";
 import {
   copyResume,
   createResume,
@@ -17,10 +17,14 @@ import {
   listResumes,
   reindexResumes,
   updateResume,
-  type CurationContext,
 } from "../controller/curation/resumes";
 import { ResumeInputSchema } from "../controller/curation/schema";
-import { resolveTarget } from "./target";
+
+/** `websites/resume-builder`. */
+const APP_DIRECTORY = path.resolve(__dirname, "../..");
+
+export const resumeTarget = (overrides: TargetOverrides = {}): ContentTarget =>
+  resolveTarget(overrides, { appDirectory: APP_DIRECTORY, prefix: "RESUME" });
 
 export const HELP = `Usage: pnpm --silent resumes <command> [options]
 
@@ -67,8 +71,6 @@ const COMMANDS: Record<string, number> = {
   schema: 0,
 };
 
-const usage = (message: string) => new ResumeError("usage", message);
-
 function count(name: string, value: string | undefined, least: number) {
   if (value === undefined) return undefined;
   const parsed = Number(value);
@@ -78,33 +80,7 @@ function count(name: string, value: string | undefined, least: number) {
   return parsed;
 }
 
-async function readJson(file: string): Promise<unknown> {
-  let raw: string;
-  if (file === "-") {
-    const chunks: Buffer[] = [];
-    for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
-    raw = Buffer.concat(chunks).toString("utf8");
-  } else {
-    const from = process.env.INIT_CWD || process.cwd();
-    raw = await readFile(path.resolve(from, file), "utf8").catch(() => {
-      throw usage(`Can't read ${file}.`);
-    });
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    /* Not the parser's message: it quotes the text, contact details and all. */
-    throw usage(`${file === "-" ? "Standard input" : file} isn't JSON.`);
-  }
-}
-
-export async function run(
-  argv: string[],
-  target: (overrides: {
-    contentDir?: string;
-    author?: string;
-  }) => CurationContext = resolveTarget,
-): Promise<unknown> {
+export async function run(argv: string[]): Promise<unknown> {
   let parsed;
   try {
     parsed = parseArgs({
@@ -128,47 +104,32 @@ export async function run(
     return z.toJSONSchema(ResumeInputSchema, { io: "input" });
   }
 
-  const ctx = target({
+  const target = resumeTarget({
     contentDir: values["content-dir"],
     author: values.author,
   });
   const { slug } = values;
   switch (command) {
     case "list":
-      return listResumes(ctx, {
+      return listResumes(target, {
         limit: count("limit", values.limit, 1),
         offset: count("offset", values.offset, 0),
       });
     case "show":
-      return getResume(ctx, words[0]);
+      return getResume(target, words[0]);
     case "create":
-      return createResume(ctx, await readJson(words[0]), { slug });
+      return createResume(target, await readJson(words[0]), { slug });
     case "copy":
-      return copyResume(ctx, words[0], await readJson(words[1]), { slug });
+      return copyResume(target, words[0], await readJson(words[1]), { slug });
     case "update":
-      return updateResume(ctx, words[0], await readJson(words[1]), {
+      return updateResume(target, words[0], await readJson(words[1]), {
         newSlug: slug,
         expectVersion: values["expect-version"],
       });
     default:
-      return reindexResumes(ctx);
-  }
-}
-
-async function main() {
-  try {
-    const result = await run(process.argv.slice(2));
-    process.stdout.write(
-      `${typeof result === "string" ? result : JSON.stringify(result, null, 2)}\n`,
-    );
-  } catch (error) {
-    const object = toErrorObject(error);
-    process.stderr.write(`${JSON.stringify(object, null, 2)}\n`);
-    process.exitCode = object.error.code === "usage" ? 2 : 1;
-  } finally {
-    await closeCachedEnvironments();
+      return reindexResumes(target);
   }
 }
 
 /* tsx runs this file as CommonJS, as the recipe editor's CLI. */
-if (require.main === module) void main();
+if (require.main === module) void main(run);
