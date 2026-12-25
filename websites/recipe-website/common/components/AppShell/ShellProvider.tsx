@@ -5,6 +5,7 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -14,6 +15,7 @@ import { KitchenTimers } from "../View/Timers";
 import { installAutoscroll } from "../../autoscroll/autoscroll";
 import { appShell } from "../../shell/appShell";
 import { APP_WINDOW } from "../../shell/capture";
+import { watchPhotoMoves, type PhotoMoves } from "../../photoMove/photoMove";
 
 const subscribe = (listener: () => void) =>
   appShell()?.subscribe(listener) ?? (() => undefined);
@@ -25,6 +27,24 @@ function Address() {
   useLayoutEffect(() => {
     appShell()?.addressed();
   }, [pathname, search]);
+  return null;
+}
+
+/**
+ * A recipe's photo moves from its card into the page and back
+ * (`docs/photo-move.md`), in the app's window and in a browser tab.
+ */
+function PhotoMove() {
+  const pathname = usePathname();
+  const moves = useRef<PhotoMoves | null>(null);
+  useLayoutEffect(() => {
+    moves.current = watchPhotoMoves(window);
+    return () => moves.current?.stop();
+  }, []);
+  /* In the commit that draws the page, whose photo it then looks for. */
+  useLayoutEffect(() => {
+    moves.current?.arrived();
+  }, [pathname]);
   return null;
 }
 
@@ -58,6 +78,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       <Suspense fallback={null}>
         <Address />
       </Suspense>
+      <PhotoMove />
       <KitchenTimers>
         <Fragment key={turn}>{children}</Fragment>
       </KitchenTimers>
