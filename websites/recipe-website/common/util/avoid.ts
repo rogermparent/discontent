@@ -127,6 +127,7 @@ function split(text: string): Token[] {
   const plain = stripMarkup(text)
     .replace(/&nbsp;|\u00a0/gi, " ")
     .replace(/&(?:#8217|#x2019|#39|rsquo|apos);/gi, "’")
+    .replace(/&(?:amp|#38|#x26);/gi, "&")
     .replace(/&[a-z]+;|&#\w+;/gi, " ")
     .replace(/https?:\/\/\S+/g, " , ");
   return [...plain.matchAll(TOKEN)].map(([part]) => {
@@ -255,6 +256,8 @@ const VERBS = new Set([
 ]);
 /** And these are nearly always, in a step: "sprinkles" are the candy. */
 const ONLY_VERBS = new Set(["sprinkle", "poke", "fluff", "punch"]);
+/** One thing in a line, another in a step: clam shells, specks of butter. */
+const ONLY_IN_LINES = new Set(["shell", "speck", "butt"]);
 const BEFORE_VERB = new Set([
   "",
   "and",
@@ -299,6 +302,9 @@ function hits(
       continue;
     }
     const end = i + found.words.length;
+    if (inStep && found.words.length === 1 && ONLY_IN_LINES.has(token.word)) {
+      continue;
+    }
     if (
       inStep &&
       found.words.length === 1 &&
@@ -383,8 +389,21 @@ function readText(key: AvoidKey, text: string, inStep: boolean): Found[] {
       break;
     }
   }
+  /* Nor is a brand nobody listed a food it can read: "Annie's shapes". */
+  const brand = out.length === 0 && !ownKind(key, words) && BRAND.exec(text);
+  if (brand) {
+    out.push({
+      level: "check",
+      words: brand[0].trim(),
+      why: "a brand this list doesn't know: read its label",
+    });
+  }
   return out;
 }
+
+/** "Annie's", "Oikos®": a name with a capital and an 's, or a trade mark. */
+const BRAND =
+  /[\p{L}\p{N}'’&-]+\s?[®™]|(?<![\p{L}'’])(?!Cook['’]s)\p{Lu}[\p{L}&]*['’]s(?![\p{L}'’])/u;
 
 /** A line whose own words rule the kind out by name ("vegetable stock"). */
 function ownKind(key: AvoidKey, words: readonly Token[]): boolean {
