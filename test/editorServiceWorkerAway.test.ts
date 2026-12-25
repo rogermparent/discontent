@@ -651,6 +651,10 @@ describe("the pages `/away` draws (72a)", () => {
       "/settings",
       "/away",
       "/offline",
+      "/outbox",
+      "/outbox/",
+      "/outbox/x",
+      "/share",
     ]) {
       expect(awayPageOf(pathname) !== undefined, pathname).toBe(
         isAwayPage(pathname),

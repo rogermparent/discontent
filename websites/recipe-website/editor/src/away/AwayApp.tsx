@@ -22,7 +22,7 @@ import {
   type KeptLibrary,
 } from "./library";
 import { awayPageOf, drawsHere } from "./pages";
-import { AwayView, Drawing } from "./views";
+import { AwayView, Drawing, OutboxAway } from "./views";
 
 /** "Dec 24, 2026, 12:29 PM", in the reader's own way. */
 function when(at: number): string {
@@ -220,7 +220,9 @@ export function AwayApp() {
   return (
     <>
       <AwayBar kept={kept} back={back} />
-      {kept ? (
+      {page.kind === "outbox" ? (
+        <OutboxAway />
+      ) : kept ? (
         /* The kept document's own names may be older than the library's. */
         <TagLabelsProvider labels={labels}>
           <AwayView key={pathname} library={kept.library} page={page} />

@@ -132,8 +132,8 @@ working.
 
 ### Not done
 
-- Adding to the shopping list, a plan or Saved groups from a recipe opened
-  away.
+- Adding to the shopping list or a plan from a recipe opened away: built since,
+  in [away-changes.md](away-changes.md).
 - `/make` and ⌘K's Ask while away.
 - Every photo kept on the device: they come from the public site, or show the
   placeholder with no network at all.

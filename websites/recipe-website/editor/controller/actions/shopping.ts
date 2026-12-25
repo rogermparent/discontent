@@ -127,12 +127,22 @@ export async function loadShoppingList(
   });
 }
 
-/** `{recipe, scale?} | {group, scale?} | {items}`, onto `list`. */
+/**
+ * `{recipe, scale?} | {group, scale?} | {items}`, onto `list`. `change`: the
+ * device's id for this add, so one it sends again adds nothing more.
+ */
 export async function addToShoppingList(
   list: string,
   input: unknown,
+  change?: string,
 ): Promise<ShoppingActionResult<ShoppingAddResult>> {
-  return signedIn((email) => addToShopping(on(email, list), input));
+  return signedIn((email) =>
+    addToShopping(
+      on(email, list),
+      input,
+      typeof change === "string" ? { change } : {},
+    ),
+  );
 }
 
 /** The page's batched ticks and row menus (D9): one PATCH, one commit. */

@@ -75,6 +75,8 @@ export interface StartLinkBatchInput {
   links: string[];
   model?: ModelChoice;
   llm?: LlmMode;
+  /** The shares these links came from (`LinkBatch.changes`). */
+  changes?: string[];
 }
 
 /**
@@ -85,7 +87,7 @@ export interface StartLinkBatchInput {
  */
 export async function startLinkBatch(
   ctx: CurationContext,
-  { links, model, llm }: StartLinkBatchInput,
+  { links, model, llm, changes }: StartLinkBatchInput,
   { dir = jobsDirectory() }: { dir?: string } = {},
 ): Promise<{ batch: LinkBatchView; running: Promise<void> }> {
   if (links.length === 0) {
@@ -104,6 +106,7 @@ export async function startLinkBatch(
     ...(model ? { model } : {}),
     ...(llm ? { llm } : {}),
     warnings: existing.warnings,
+    ...(changes ? { changes } : {}),
   });
   await pruneLinkBatches(dir).catch(() => undefined);
   /* Driven here before the record says running: a read in between is

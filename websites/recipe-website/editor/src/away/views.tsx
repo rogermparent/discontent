@@ -24,6 +24,7 @@ import {
 } from "recipe-website-common/components/List/shared";
 import { MAKE_KINDS } from "recipe-website-common/components/MakePage/kinds";
 import {
+  PageActions,
   PageHeading,
   PageMain,
   PageSection,
@@ -65,14 +66,26 @@ import { groupCountLabel } from "recipe-website-common/util/groupCountLabel";
 import { groupKindLabel } from "recipe-website-common/util/groupKindLabel";
 import { dayKey, localDay } from "recipe-website-common/util/holidays";
 import type { PlanPageData } from "recipe-website-common/util/planPage";
+import { addRecipeToGroup } from "recipe-editor/controller/actions/groups";
+import { addToShoppingList } from "recipe-editor/controller/actions/shopping";
+import { GroupPicker } from "recipe-website-common/components/GroupPicker";
+import {
+  AddGroupToShopping,
+  AddRecipeToShopping,
+} from "recipe-website-common/components/ShoppingPage/AddToShopping";
+import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
+import { CookedLog, MadeItAfterCooking } from "../cooked/MadeIt";
+import { OutboxView } from "../outbox/OutboxView";
+import { groupChoicesFrom } from "./groupChoices";
 import type { AwayPage } from "./pages";
 import { AwayPhoto, useRecipePhoto } from "./photos";
 
 /*
  * 72a: the editor's pages, drawn in the browser from the library, with the
- * components the server's pages use. What a page writes through the editor
- * (edit, add, delete, plan) is not here: `AwayBar` says so once. What it keeps
- * in this browser (the scale, the cook view, ticks, timers, saved recipes)
+ * components the server's pages use. What a page changes in the editor (edit,
+ * delete, plan) is not here: `AwayBar` says so once. Adding to a list or a
+ * plan and "Made it" are: they wait on the device until the editor is back
+ * (`docs/away-changes.md`). What it keeps in this browser (the scale, the cook view, ticks, timers, saved recipes)
  * works as ever, in the same places, so nothing is lost either way.
  */
 
@@ -131,6 +144,8 @@ function RecipePage({
 } & NonNullable<ReturnType<typeof findRecipe>>) {
   useTitle(recipe.name);
   const photo = useRecipePhoto(slug, recipe.name, recipe.image);
+  /* None for a guest: the lists, plans and log are the owner's. */
+  const owner = useAwayAdds() !== undefined;
   return (
     <PageMain>
       <PageSection maxWidth="none" className="py-0" grow>
@@ -142,8 +157,36 @@ function RecipePage({
           tagLabels={library.tree}
           photo={photo}
           appearsIn={<AppearsInList groups={recipeAppearsIn(library, slug)} />}
+          {...(owner
+            ? {
+                ingredientActions: (
+                  <AddRecipeToShopping
+                    recipe={slug}
+                    recipeName={recipe.name}
+                    add={addToShoppingList}
+                  />
+                ),
+                /* The log itself is on the editor alone. */
+                cookedLog: (
+                  <CookedLog recipe={slug} name={recipe.name} entries={[]} />
+                ),
+                afterCooking: (
+                  <MadeItAfterCooking recipe={slug} name={recipe.name} />
+                ),
+              }
+            : {})}
         />
       </PageSection>
+      {owner && (
+        <PageActions>
+          <GroupPicker
+            recipe={slug}
+            name={recipe.name}
+            groups={groupChoicesFrom(library, slug)}
+            add={addRecipeToGroup}
+          />
+        </PageActions>
+      )}
     </PageMain>
   );
 }
@@ -151,6 +194,7 @@ function RecipePage({
 function PlanAway({ library, slug }: { library: Library; slug: string }) {
   const found = findGroup(library, slug);
   const at = found?.slug;
+  const owner = useAwayAdds() !== undefined;
   useMoved(at && `/group/${at}`);
   useTitle(found?.group.name ?? "Plan");
   const [plan, setPlan] = useState<{ of: Library; data: PlanPageData }>();
@@ -235,6 +279,23 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
           }
           appearsIn={
             <AppearsInList groups={groupAppearsIn(library, found.slug)} />
+          }
+          shoppingPanel={
+            owner ? (
+              <section
+                aria-label="Shopping list"
+                className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-card-foreground"
+              >
+                <p className="text-sm text-muted-foreground">
+                  Add the whole plan, sub-plans included:
+                </p>
+                <AddGroupToShopping
+                  group={found.slug}
+                  name={group.name}
+                  add={addToShoppingList}
+                />
+              </section>
+            ) : undefined
           }
         />
       </PageSection>
@@ -649,6 +710,18 @@ function HomeAway({ library }: { library: Library }) {
         </div>
         <PageHeading>Plans</PageHeading>
         <PlanRows plans={libraryGroups(library).slice(0, 6)} />
+      </PageSection>
+    </PageMain>
+  );
+}
+
+/** What was done here and waits, which needs no library. */
+export function OutboxAway() {
+  useTitle("Waiting to be sent");
+  return (
+    <PageMain>
+      <PageSection grow>
+        <OutboxView />
       </PageSection>
     </PageMain>
   );

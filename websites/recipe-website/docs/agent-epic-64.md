@@ -356,9 +356,8 @@ with its content type; it passed against `next dev` and a production build.
   when this device next loads a page online; until then its kept copies
   serve offline, up to the session's own end (`x-kept-until`, 90 days at
   most, rolled daily by Better Auth).
-- **`/share` offline:** a link shared into the app while offline lands on
-  the offline page, and the shared link is lost (the import needs the
-  network anyway).
+- **`/share` offline:** a link shared into the app while the editor is out of
+  reach is kept and imported later ([away-changes.md](away-changes.md)).
 - **Lazy chunks can be trimmed.** Only the `/_next/static/` files a kept
   page's HTML names are spared by the trim; a chunk loaded later (a dialog's
   code) can go, and that dialog then fails offline.

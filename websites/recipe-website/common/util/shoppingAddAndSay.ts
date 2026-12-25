@@ -9,6 +9,7 @@ import {
   type ShoppingListSummary,
 } from "./shoppingLists";
 import { tellShoppingAdded } from "./shoppingLeft";
+import { isKept, type AwayAdds } from "../context/AwayAddsContext";
 
 /*
  * An add to a shopping list and the line that says what it did, apart from
@@ -18,11 +19,13 @@ import { tellShoppingAdded } from "./shoppingLeft";
 
 /**
  * 50d: an add names its list first (`addToShoppingList(list, input)`), so
- * the recipe and plan pages send the one the reader picked.
+ * the recipe and plan pages send the one the reader picked. `change` is the
+ * device's id for this add (`AwayAdds`): the same one twice adds once.
  */
 export type AddToList = (
   list: string,
   input: unknown,
+  change?: string,
 ) => Promise<ShoppingActionResult<ShoppingAddAnswer>>;
 
 /** 50d: "New list…" in the picker: make a blank list, then add to it. */
@@ -32,13 +35,22 @@ export type CreateList = (input: {
 
 /**
  * Add to the chosen list — making it first when it is "New list…" — and
- * say what happened. The list added to becomes the current one (Dd8).
+ * say what happened. The list added to becomes the current one (Dd8). With
+ * `keep`, an add the editor isn't there for is kept on this device under
+ * `name`, and goes when it is back.
  */
 export async function addAndSay(
   add: AddToList,
   input: Record<string, unknown>,
   target: { list: string; name: string } | { create: CreateList; name: string },
-): Promise<{ message: string; list: string; ok?: true; created?: true }> {
+  keep?: { adds: AwayAdds | undefined; name: string },
+): Promise<{
+  message: string;
+  list: string;
+  ok?: true;
+  created?: true;
+  kept?: true;
+}> {
   let list: string;
   let name = target.name;
   try {
@@ -63,7 +75,23 @@ export async function addAndSay(
   const made = "create" in target ? { created: true as const } : {};
   let result: Awaited<ReturnType<AddToList>>;
   try {
-    result = await add(list, input);
+    const answer = keep?.adds
+      ? await keep.adds.through(
+          {
+            kind: "list",
+            ...(input as { recipe?: string; group?: string; scale?: string }),
+            list,
+            listName: name,
+            name: keep.name,
+          },
+          (change) => add(list, input, change),
+        )
+      : await add(list, input);
+    if (isKept(answer)) {
+      saveCurrentShoppingList(list);
+      return { message: answer.kept, list, ok: true, kept: true, ...made };
+    }
+    result = answer;
   } catch {
     return {
       message:

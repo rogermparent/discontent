@@ -6,6 +6,7 @@
 
 export type AwayPage =
   | { kind: "home" }
+  | { kind: "outbox" }
   | { kind: "recipes" }
   | { kind: "plans" }
   | { kind: "features" }
@@ -45,7 +46,12 @@ export function awayPageOf(pathname: string): AwayPage | undefined {
   const [, first, second, ...rest] = pathname.replace(/\/$/, "").split("/");
   if (rest.length > 0) return undefined;
   if (second === undefined) {
-    if (first === "tags" || first === "holidays" || first === "drinks") {
+    if (
+      first === "tags" ||
+      first === "holidays" ||
+      first === "drinks" ||
+      first === "outbox"
+    ) {
       return { kind: first };
     }
   }

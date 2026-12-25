@@ -17,6 +17,7 @@ const actions = vi.hoisted(() => ({
   forgetCooked: vi.fn(),
 }));
 vi.mock("recipe-editor/controller/actions/cooked", () => actions);
+vi.mock("recipe-editor/controller/actions/cookedOnce", () => ({}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/recipe/pie",
   useSearchParams: () => new URLSearchParams(),
@@ -58,14 +59,14 @@ const note = () => screen.getByLabelText("Note for next time (optional)");
 
 describe("the recipe page", () => {
   it("offers only the button before the first time", () => {
-    render(<CookedLog recipe="pie" entries={[]} />);
+    render(<CookedLog recipe="pie" name="Pie" entries={[]} />);
     expect(screen.getByRole("button", { name: "Made it" })).toBeVisible();
     expect(screen.queryByText(/^Made (once|\d)/)).toBeNull();
     expect(screen.queryByTestId("next-time")).toBeNull();
   });
 
   it("says when it was last made, with the newest note", () => {
-    render(<CookedLog recipe="pie" entries={ENTRIES} />);
+    render(<CookedLog recipe="pie" name="Pie" entries={ENTRIES} />);
     expect(
       screen.getByText("Made 2 times, last on Dec 12, 2026"),
     ).toBeVisible();
@@ -76,7 +77,7 @@ describe("the recipe page", () => {
   });
 
   it("logs today unless another day is picked, then says so", async () => {
-    render(<CookedLog recipe="pie" entries={[]} />);
+    render(<CookedLog recipe="pie" name="Pie" entries={[]} />);
     open();
     expect(screen.getByLabelText("Day you made it")).toHaveValue(localDay());
     fireEvent.change(note(), { target: { value: "Longer rest" } });
@@ -94,7 +95,7 @@ describe("the recipe page", () => {
 
   it("keeps the note when a save fails", async () => {
     actions.logCooked.mockRejectedValueOnce(new Error("offline"));
-    render(<CookedLog recipe="pie" entries={[]} />);
+    render(<CookedLog recipe="pie" name="Pie" entries={[]} />);
     open();
     fireEvent.change(note(), { target: { value: "Longer rest" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -107,7 +108,9 @@ describe("the recipe page", () => {
   });
 
   it("edits and removes one entry", async () => {
-    const { container } = render(<CookedLog recipe="pie" entries={ENTRIES} />);
+    const { container } = render(
+      <CookedLog recipe="pie" name="Pie" entries={ENTRIES} />,
+    );
     container.querySelector("details")!.open = true;
     const row = screen.getAllByTestId("cooked-entry")[1];
     fireEvent.click(within(row).getByText("Edit"));
@@ -126,11 +129,10 @@ describe("the recipe page", () => {
     );
   });
 
-  it("reads but does not write while the editor is out of reach", () => {
+  it("reads while the editor is out of reach, and changes no entry", () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    render(<CookedLog recipe="pie" entries={ENTRIES} />);
+    render(<CookedLog recipe="pie" name="Pie" entries={ENTRIES} />);
     expect(screen.getByTestId("next-time")).toBeVisible();
-    expect(screen.getByTestId("offline-disabled")).toBeVisible();
     expect(screen.queryByText("Edit")).toBeNull();
   });
 });
@@ -153,7 +155,7 @@ describe("the cook view", () => {
     );
 
   it("asks once the last step is done, and Escape closes the form alone", async () => {
-    view(<MadeItAfterCooking recipe="pie" />);
+    view(<MadeItAfterCooking recipe="pie" name="Pie" />);
     fireEvent.click(screen.getByRole("button", { name: "Cook view" }));
     fireEvent.click(screen.getByTestId("cook-done"));
     expect(screen.queryByTestId("made-it-after")).toBeNull();
