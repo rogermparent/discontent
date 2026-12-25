@@ -33,7 +33,7 @@ export default async function film(take, page, { editor, site }) {
     } finally {
       clearInterval(follow);
     }
-  }, 5200);
+  }, 4400);
   await log.getByText(/Photos: kept/).waitFor();
   take.caption(
     `Sped up: it took ${Math.round(took / 1000)} seconds`,
@@ -42,22 +42,24 @@ export default async function film(take, page, { editor, site }) {
   await take.hold(900);
 
   const stop = await startSite();
-  await take.look(null, 1, { ms: 500 });
-  await take.hold(550);
-  await page.goto(site);
   const card = page.getByRole("link", { name: /miso noodle bowl/i }).first();
-  await ready(card);
-  await pictures(page);
+  await take.cut(
+    async () => {
+      await page.goto(site);
+      await ready(card);
+      await pictures(page);
+    },
+    { ms: 0 },
+  );
   take.caption("The site needs no editor to run");
   await take.hold(1500);
-  await take.scrollTo(card, { from: 200, ms: 700 });
   await take.press(card);
   const name = page.getByRole("heading", { name: "Miso noodle bowl" });
-  await take.during(async () => {
+  await take.cut(async () => {
     await page.waitForURL(/\/recipe\//);
     await name.waitFor();
     await pictures(page);
-  }, 300);
+  });
   await take.hold(700);
   await take.scrollTo(name, { from: 250, ms: 800 });
   take.poster();

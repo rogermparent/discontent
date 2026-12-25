@@ -70,6 +70,10 @@ export async function startEditor(work) {
     { mode: 0o600 },
   );
   const jobs = join(work, "jobs");
+  /* What a build prints at a desk, not on GitHub's machines. */
+  const github = Object.keys(process.env).filter((name) =>
+    /^(CI|GITHUB_\w+)$/.test(name),
+  );
   return start("node_modules/.bin/next", ["start", "-p", `${PORTS.editor}`], {
     cwd: EDITOR,
     url: `http://localhost:${PORTS.editor}/api/version`,
@@ -77,8 +81,7 @@ export async function startEditor(work) {
       ...EDITOR_BUILD,
       NODE_ENV: "production",
       TEST_MODE: "true",
-      /* What a build prints at a desk, not on a CI machine. */
-      CI: "",
+      ...Object.fromEntries(github.map((name) => [name, undefined])),
       NEXT_TELEMETRY_DISABLED: "1",
       AUTH_SECRET: "demo-clips-only-not-a-secret",
       CONTENT_DIRECTORY: join(work, "kitchen"),

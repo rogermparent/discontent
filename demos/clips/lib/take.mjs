@@ -94,6 +94,18 @@ export class Take {
     return took;
   }
 
+  /**
+   * Cuts to what `work` opens, `ms` after the press that opened it: no half
+   * drawn page in between. The view starts over at `zoom`.
+   */
+  async cut(work, { ms = 350, zoom = 1 } = {}) {
+    await work();
+    this.time += ms;
+    await this.look({ x: PAGE.width / 2, y: 0 }, zoom, { ms: 0 });
+    await sleep(150);
+    await this.shot();
+  }
+
   caption(text, at = this.time) {
     this.captions.push({ at, text });
   }
@@ -114,7 +126,7 @@ export class Take {
    * Eases the view to `zoom` around `target`, while the script goes on.
    * `start` keeps the target's left end in view, where its words begin.
    */
-  async look(target, zoom, { ms = 700, start = false } = {}) {
+  async look(target, zoom, { ms = 700, start = false, dy = 0 } = {}) {
     const {
       x: middle,
       y,
@@ -122,17 +134,15 @@ export class Take {
     } = target
       ? await this.#middle(target)
       : { x: PAGE.width / 2, y: PAGE.height / 2 };
-    const x = start ? box.x - 24 + PAGE.width / zoom / 2 : middle;
-    if (this.time === 0) this.camera = [];
-    if (this.time === 0) ms = 0;
-    if (ms) this.camera.push({ ...this.camera.at(-1), at: this.time });
+    const x = start ? box.x - 44 + PAGE.width / zoom / 2 : middle;
+    this.camera.push({ ...this.camera.at(-1), at: this.time });
     /* Never past the page's edge. */
     const within = (at, size) =>
       Math.min(size - size / zoom / 2, Math.max(size / zoom / 2, at));
     this.camera.push({
       at: this.time + ms,
       x: within(x, PAGE.width),
-      y: within(y, PAGE.height),
+      y: within(y + dy, PAGE.height),
       zoom,
     });
   }

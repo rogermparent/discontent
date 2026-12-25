@@ -43,22 +43,24 @@ async function deployAndOpen(take, page, editor, host) {
   take.caption("Here, a practice host on the same machine");
   await take.hold(2600);
 
-  await take.look(null, 1, { ms: 500 });
-  await take.hold(550);
-  await page.goto(host.address);
   const card = page.getByRole("link", { name: /tomato soup/i }).first();
-  await ready(card);
-  await pictures(page);
+  await take.cut(
+    async () => {
+      await page.goto(host.address);
+      await ready(card);
+      await pictures(page);
+    },
+    { ms: 0 },
+  );
   take.caption("The same pages, now served by the host");
   await take.hold(1700);
-  await take.scrollTo(card, { from: 200, ms: 700 });
   await take.press(card);
   const name = page.getByRole("heading", { name: "Tomato soup" });
-  await take.during(async () => {
+  await take.cut(async () => {
     await page.waitForURL(/\/recipe\//);
     await name.waitFor();
     await pictures(page);
-  }, 300);
+  });
   await take.hold(700);
   await take.scrollTo(name, { from: 250, ms: 800 });
   take.poster();

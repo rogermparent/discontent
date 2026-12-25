@@ -6,14 +6,14 @@ export default async function film(take, page, { blog }) {
   await page.goto(blog);
   const write = page.getByRole("link", { name: "Write a post" });
   await ready(write);
-  const top = { x: 490, y: 0 };
 
-  await take.look(top, 1.36);
+  const zoom = 1.36;
+  await take.look({ x: 490, y: 0 }, zoom, { ms: 0 });
   take.caption("A small blog, built on Discontent");
   await take.hold(1500);
   await take.press(write);
   const title = page.getByLabel("Title");
-  await take.during(() => ready(title), 250);
+  await take.cut(() => ready(title), { zoom });
 
   take.caption("Write a post");
   await take.press(title, { dx: -120 });
@@ -30,19 +30,21 @@ export default async function film(take, page, { blog }) {
 
   take.caption("Publish it");
   const publish = page.getByRole("button", { name: "Publish" });
-  await take.look(publish, 1.36, { start: true });
+  await take.look(publish, zoom, { start: true });
   await take.press(publish, { ms: 750 });
-  await take.during(async () => {
-    await page.waitForURL(/\/posts\//);
-    await page.getByRole("heading", { name: NEW_POST.title }).waitFor();
-  }, 350);
+  await take.cut(
+    async () => {
+      await page.waitForURL(/\/posts\//);
+      await page.getByRole("heading", { name: NEW_POST.title }).waitFor();
+    },
+    { zoom },
+  );
   take.caption("The post has its page");
-  await take.look(top, 1.36, { ms: 500 });
-  await take.hold(600);
+  await take.hold(400);
   take.poster();
-  await take.hold(1300);
+  await take.hold(1500);
   await take.press(page.getByRole("link", { name: "Slow Miles" }));
-  await take.during(() => page.getByRole("listitem").nth(2).waitFor(), 250);
+  await take.cut(() => page.getByRole("listitem").nth(2).waitFor(), { zoom });
   take.caption("It's on the front page too");
   await take.hold(2200);
 }

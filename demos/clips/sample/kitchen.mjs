@@ -12,7 +12,7 @@ export const KITCHEN = "Sample Kitchen";
 /** The Playwright suite's own user, which only a test server accepts. */
 export const SIGN_IN = { email: "admin@nextmail.com", password: "password" };
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
 
 const RECIPES = {
   "miso-noodle-bowl": {
@@ -109,7 +109,7 @@ function git(directory, ...args) {
 
 /** Writes the sample site to `content` and builds its indexes. */
 export async function makeKitchen(content) {
-  const yesterday = new Date().setUTCHours(-6, 0, 0, 0);
+  const now = Date.now();
   await Promise.all(
     Object.entries(RECIPES).map(async ([slug, recipe], index) => {
       const { steps, ingredients, ...rest } = recipe;
@@ -126,7 +126,7 @@ export async function makeKitchen(content) {
             ...rest,
             image,
             /* One day, so the front page has them in a row. */
-            date: yesterday - index * HOUR,
+            date: now - index * MINUTE,
             totalTime: (rest.prepTime ?? 0) + (rest.cookTime ?? 0),
             ingredients: ingredients.map((ingredient) => ({ ingredient })),
             instructions: steps.map((text) => ({ text })),

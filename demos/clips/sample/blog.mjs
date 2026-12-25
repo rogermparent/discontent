@@ -23,7 +23,7 @@ export const NEW_POST = {
   title: "First frost on the ridge",
   body: [
     "The path was white by seven, and nobody else was on it.",
-    "**Bring gloves.**",
+    "**Bring gloves**, and a flask.",
   ],
 };
 

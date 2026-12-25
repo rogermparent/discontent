@@ -28,7 +28,7 @@ export default async function film(take, page, { editor }) {
   const sugar = page.getByRole("button", { name: /^Ingredient 4:/ });
   await take.scrollTo(sugar, { from: 270, ms: 1000 });
   take.caption("Fix a line, or add one");
-  await take.look(sugar, 1.75, { start: true });
+  await take.look(sugar, 1.6, { start: true, dy: 85 });
   await take.press(sugar, { dx: -230 });
   await page.keyboard.press("Home");
   for (let i = 0; i < "1 1/4 cups".length; i++) {
@@ -54,11 +54,11 @@ export default async function film(take, page, { editor }) {
     { ms: 800 },
   );
   const name = page.getByRole("heading", { name: "Lemon oat bars" });
-  await take.during(async () => {
+  await take.cut(async () => {
     await page.waitForURL(/\/recipe\/lemon-oat-bars/);
     await name.waitFor();
     await pictures(page);
-  }, 400);
+  });
   take.caption("It has a page of its own");
   await take.hold(700);
   await take.scrollTo(name, { from: 250, ms: 800 });
