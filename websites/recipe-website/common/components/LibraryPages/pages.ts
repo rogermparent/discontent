@@ -1,7 +1,7 @@
 /*
- * 72a: the pages `/away` draws by itself while the editor is out of reach:
- * `sw-routes.js`'s `isAwayPage`, read into what to draw. The unit test holds
- * the two to each other.
+ * 72a: the pages an app draws by itself from the library: `isAwayPage` in the
+ * editor's `sw-routes.js` and `isDrawnPage` in the public site's `sw.js`, read
+ * into what to draw. Unit tests hold them to each other.
  */
 
 export type AwayPage =
