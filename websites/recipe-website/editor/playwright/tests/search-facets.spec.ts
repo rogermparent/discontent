@@ -200,10 +200,10 @@ test.describe("Search — sorted by what it is", () => {
       empty.getByRole("link", { name: "Import a recipe" }),
     ).toHaveCount(0);
     await expect(
-      empty.getByRole("link", { name: /^Spirit & base 2 terms$/ }),
+      empty.getByRole("link", { name: /^Spirit & base 2 tags$/ }),
     ).toHaveAttribute("href", "/tags/spirit");
     await expect(
-      empty.getByRole("link", { name: /^Holidays 2 terms$/ }),
+      empty.getByRole("link", { name: /^Holidays 2 tags$/ }),
     ).toHaveAttribute("href", "/tags/holidays");
     await expectNoViolations(page);
 

@@ -77,7 +77,7 @@ function refused(error: unknown, values: TermToolState["values"]) {
   /* The seat's sentence says "pass unassign", which is the CLI's spelling. */
   const message =
     body.code === "term_in_use"
-      ? `“${body.slug}” is still on ${plural(body.recipes?.length ?? 0, "recipe")} and ${plural(body.groups?.length ?? 0, "group")}. Tick “Also remove the tag” to untag them first, or merge it into another term.`
+      ? `“${body.slug}” is still on ${plural(body.recipes?.length ?? 0, "recipe")} and ${plural(body.groups?.length ?? 0, "plan")}. Tick “Also remove the tag” to untag them first, or merge it into another term.`
       : body.message;
   return {
     ok: false as const,
@@ -214,7 +214,7 @@ function plural(n: number, noun: string): string {
 
 /** The notice as one sentence (the page adds the links). */
 export function termToolNoticeText(notice: TermToolNotice): string {
-  const carriers = `${plural(notice.recipes, "recipe")} and ${plural(notice.groups, "group")}`;
+  const carriers = `${plural(notice.recipes, "recipe")} and ${plural(notice.groups, "plan")}`;
   switch (notice.done) {
     case "renamed":
       return (
