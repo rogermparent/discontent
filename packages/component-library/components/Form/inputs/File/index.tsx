@@ -1,5 +1,5 @@
 import { ChangeEventHandler, forwardRef, ForwardedRef } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { InputGroup } from "@discontent/component-library/components/ui/input-group";
 
 function FileInputComponent(
@@ -27,7 +27,7 @@ function FileInputComponent(
 ) {
   return (
     <FieldWrapper label={label} id={id} labelClassName={labelClassName}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       {/* The file input stays a native, *uncontrolled* <input type="file"> —
           browsers do not allow setting a file input's value programmatically.
           InputGroup only supplies the border/focus treatment the wrapper used
@@ -43,6 +43,7 @@ function FileInputComponent(
           onChange={onChange}
           placeholder={placeholder}
           ref={ref}
+          {...errorProps({ id, errors })}
         />
       </InputGroup>
     </FieldWrapper>

@@ -89,6 +89,8 @@ export interface LinkBatch {
   items: LinkBatchItem[];
   /** The recipe index is missing, so nothing was marked "already here". */
   warnings?: string[];
+  /** The shares a device sent it for: the same one sent again starts nothing. */
+  changes?: string[];
 }
 
 /** What the list's count line says. */
@@ -153,11 +155,13 @@ export function newLinkBatch(
     model,
     llm,
     warnings,
+    changes,
     now = Date.now(),
   }: {
     model?: ModelChoice;
     llm?: LlmMode;
     warnings?: string[];
+    changes?: readonly string[];
     now?: number;
   } = {},
 ): LinkBatch {
@@ -182,6 +186,7 @@ export function newLinkBatch(
     jobs: [],
     items,
     ...(warnings?.length ? { warnings } : {}),
+    ...(changes?.length ? { changes: [...changes] } : {}),
   };
 }
 

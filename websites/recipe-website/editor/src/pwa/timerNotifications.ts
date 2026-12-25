@@ -71,14 +71,19 @@ export async function readHeardTimers(): Promise<HeardTimer[]> {
   }
 }
 
-/** Close this device's timer notifications whose tag `which` picks. */
+/**
+ * Close this device's timer notifications `which` picks, by tag; `counting`
+ * is the note of one that hasn't rung yet.
+ */
 export async function closeTimerNotifications(
-  which: (tag: string) => boolean,
+  which: (tag: string, counting: boolean) => boolean,
 ): Promise<void> {
   try {
     const registration = await navigator.serviceWorker?.getRegistration("/");
     for (const shown of (await registration?.getNotifications()) ?? []) {
-      if (shown.tag.startsWith("timer:") && which(shown.tag)) shown.close();
+      if (!shown.tag.startsWith("timer:")) continue;
+      const data = shown.data as { counting?: unknown } | null;
+      if (which(shown.tag, data?.counting === true)) shown.close();
     }
   } catch {
     /* No worker, or none to close. */
