@@ -63,6 +63,16 @@ Full section: `agent-epic-64.md`, "69n — Push notifications".
 - **What Android keeps to itself:** a web app can't use the alarm volume, loop a sound, open over the lock screen or pick its notification's sound; `vibrate` and `requireInteraction` do nothing there. An installed app's notifications start at default importance (a sound, no pop-up). Its sound, "Pop on screen" and Do Not Disturb override are in the phone's settings for the app; Android 16's notification cooldown turns repeated alerts down.
 - **Untested on a phone.** With the page hidden, its own alarm depends on Android not having frozen it; the pushes are what counts there.
 
+### Alerts you can answer (2026-12-25)
+
+- **+5 min** is on a timer's alert beside **Stop** (alone on one that rings once). The worker asks the editor first (`POST /api/push/timer` with `from`, the run on the alert). The editor puts a new run in its place, ending five minutes from now (`TimerClock.extend`), and the worker then tells the open windows and keeps it in `timer-heard-v1` (`next`), so the page's timer moves to the same end, at once or when it is next opened. A silent "Rings again at 7:19 PM" stands in the alert's place until it rings.
+- **Once however often it is asked.** The worker handles a run once. The editor keeps the runs a timer took over from (`was`), so a repeat, or a try again after a lost answer, answers the run that already waits. A timer started again or given time on the page since answers `moved`, and nothing changes. `was` also goes with each push, so a page that slept through several is still matched.
+- **The editor out of reach** (8 s with no answer): nothing moves on either side. The alert comes back saying "Couldn't add 5 minutes: the editor can't be reached.", with both buttons, and says so for as long as it rings. Nothing is queued: five minutes added later would be wrong. Signed out, or Timers off, says that instead.
+- **Two buttons is the most Android shows,** and Firefox has them since 152. Safari has none, on an iPhone or a Mac: a tap opens the app and quiets the timer, whose row there has "Add time".
+- **An imported recipe's alert shows its photo** (`image`, 640 px, Chrome only). The worker loads it first and gives it 3 s, so away from home the alert comes without one instead of late.
+- **Import and curator alerts seen on one device leave the others** (`controller/push/seen.ts`, `src/pwa/seenAlerts.ts`): opened, swiped away, or their page opened in the app. A browser lets no push only close a notification, so another device closes its own with its next import or curator alert, or when the app is opened there. With nothing left waiting on you, the curator's alert goes the same way. A timer's alert is on one device only.
+- **Untested on a phone:** the buttons on a lock screen, and how the photo looks.
+
 ## 69c — Saved recipes offline (PR #81)
 
 Full section: `agent-epic-64.md`, "64c".

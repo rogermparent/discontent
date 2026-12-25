@@ -85,6 +85,7 @@ which asks first. A link shared while signed out waits for the next sign-in.
   the provider (the public site) buttons do what they did.
 - `editor/src/outbox/`: the store (`recipe-outbox` in IndexedDB), the sender, the
   provider, the bar and the page.
+- `editor/src/away/AwayExtras.tsx`: the buttons on a page drawn from the library.
 - `editor/public/sw-outbox.js`: a share kept by the worker, and Background Sync.
   It reads the same store as `store.ts`: change both together.
 - `editor/controller/awayChanges.ts` behind `POST /api/outbox`: each change

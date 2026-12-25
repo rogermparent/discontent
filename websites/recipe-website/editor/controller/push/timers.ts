@@ -20,6 +20,11 @@
  * again in between (`public/sw-push.js`); these pushes are what still wakes a
  * locked phone.
  *
+ * The notification's "+5 min" comes from the service worker as a request that
+ * names the run it is for (`from`): `extend` puts the next run in its place,
+ * once. The schedule keeps which runs a timer took over from (`was`), so the
+ * same tap sent again, its answer lost on the way, adds nothing twice.
+ *
  * `TimerClock` takes its file, clock and sender as arguments, so the tests
  * run it without a real push or a real wait; the editor's one clock is
  * `timerClock()`, started from `src/instrumentation.ts`.
@@ -45,6 +50,8 @@ export const RING_EVERY_MS = 30 * 1000;
 export const TIMER_MAX_MS = 48 * 60 * 60 * 1000;
 /** At most this many timers wait per device. */
 export const TIMERS_PER_DEVICE_MAX = 30;
+/** Of the runs a timer took over from on its notification, the newest kept. */
+export const WAS_MAX = 20;
 /** The clock is never armed further out than this (a moved system clock catches up). */
 const ARM_MAX_MS = 60 * 60 * 1000;
 
@@ -61,6 +68,8 @@ export interface ScheduledTimer {
   recipe?: string;
   /** Which run of the timer, as the page named it. */
   run?: string;
+  /** The runs it took over from by "+5 min" on the notification, oldest first. */
+  was?: string[];
   /** Alert until it is stopped, not once. */
   keepRinging?: boolean;
   endsAt: number;
@@ -75,13 +84,28 @@ export interface TimerRequest {
   label: string;
   recipe?: string;
   run?: string;
+  was?: string[];
   keepRinging?: boolean;
   endsAt: number;
 }
 
+/** A timer given more time on its notification: `run` in place of `from`. */
+export interface ExtendRequest extends TimerRequest {
+  run: string;
+  from: string;
+}
+
 export type ScheduleAnswer =
-  | { scheduled: true }
-  | { scheduled: false; reason: "unknown-device" | "timers-off" };
+  | {
+      scheduled: true;
+      /** `extend`: the run that waits now. */
+      run?: string;
+    }
+  | {
+      scheduled: false;
+      /** `moved`: the timer has gone on to another run since. */
+      reason: "unknown-device" | "timers-off" | "moved";
+    };
 
 /** A timer's place in the schedule: one per device, page and timer. */
 function sameTimer(
@@ -121,7 +145,15 @@ export function timerMessage(timer: ScheduledTimer, now: number): PushMessage {
     url: timer.url,
     tag: `timer:${pagePath(timer.url)}:${timer.timer}`,
     timer: timer.timer,
-    ...(timer.run ? { run: timer.run } : {}),
+    ...(timer.run
+      ? {
+          run: timer.run,
+          ...(timer.was ? { was: timer.was } : {}),
+          /* What "+5 min" sends back: the schedule may not have it by then. */
+          label: timer.label,
+          ...(timer.recipe ? { recipe: timer.recipe } : {}),
+        }
+      : {}),
     ...(timer.keepRinging ? { keepRinging: true } : {}),
   };
 }
@@ -232,11 +264,48 @@ export class TimerClock {
     device: PushDevice,
     request: TimerRequest,
   ): Promise<ScheduleAnswer> {
+    return this.put(device, request);
+  }
+
+  /**
+   * "+5 min" on a timer's notification: `request.run` in place of
+   * `request.from`. A request already done answers the run that waits;
+   * one for a timer that has gone on since (started again, or given more
+   * time on the page) changes nothing. A timer that rang once is no longer
+   * in the schedule, so one that isn't there is put in.
+   */
+  extend(device: PushDevice, request: ExtendRequest): Promise<ScheduleAnswer> {
+    const { from, ...timer } = request;
+    const was = [
+      ...(request.was ?? []).filter((run) => run !== from),
+      from,
+    ].slice(-WAS_MAX);
+    return this.put(device, { ...timer, was }, (waiting) => {
+      if (waiting?.was?.includes(from)) {
+        return {
+          scheduled: true,
+          ...(waiting.run ? { run: waiting.run } : {}),
+        };
+      }
+      return waiting && waiting.run !== from
+        ? { scheduled: false, reason: "moved" }
+        : undefined;
+    });
+  }
+
+  /** Put a timer in, unless `settled` answers for the one already waiting. */
+  private async put(
+    device: PushDevice,
+    request: TimerRequest,
+    settled?: (
+      waiting: ScheduledTimer | undefined,
+    ) => ScheduleAnswer | undefined,
+  ): Promise<ScheduleAnswer> {
     if (!device.kinds.timers) {
       return { scheduled: false, reason: "timers-off" };
     }
-    const due = await this.inTurn(async () => {
-      await this.change((timers) => {
+    const { answer, due } = await this.inTurn(async () => {
+      const answer = await this.change((timers) => {
         const entry: ScheduledTimer = {
           device: device.id,
           timer: request.timer,
@@ -244,9 +313,14 @@ export class TimerClock {
           label: request.label,
           ...(request.recipe ? { recipe: request.recipe } : {}),
           ...(request.run ? { run: request.run } : {}),
+          ...(request.was ? { was: request.was } : {}),
           ...(request.keepRinging ? { keepRinging: true } : {}),
           endsAt: request.endsAt,
         };
+        const already = settled?.(
+          timers.find((timer) => sameTimer(timer, entry)),
+        );
+        if (already) return { result: already };
         const others = timers.filter((timer) => !sameTimer(timer, entry));
         const mine = others
           .filter((timer) => timer.device === device.id)
@@ -255,13 +329,16 @@ export class TimerClock {
         const over = new Set(mine.slice(TIMERS_PER_DEVICE_MAX - 1));
         return {
           timers: [...others.filter((timer) => !over.has(timer)), entry],
-          result: undefined,
+          result: {
+            scheduled: true,
+            ...(settled && request.run ? { run: request.run } : {}),
+          } as ScheduleAnswer,
         };
       });
-      return this.takeDue();
+      return { answer, due: await this.takeDue() };
     });
     void this.send(due);
-    return { scheduled: true };
+    return answer;
   }
 
   /**
@@ -372,7 +449,18 @@ function isScheduledTimer(value: unknown): value is ScheduledTimer {
     typeof timer.endsAt === "number" &&
     (timer.recipe === undefined || typeof timer.recipe === "string") &&
     (timer.run === undefined || typeof timer.run === "string") &&
+    (timer.was === undefined || isRuns(timer.was)) &&
     (timer.againAt === undefined || typeof timer.againAt === "number")
+  );
+}
+
+const RUN = /^[\w.:-]{1,40}$/;
+
+function isRuns(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= WAS_MAX &&
+    value.every((run) => typeof run === "string" && RUN.test(run))
   );
 }
 
@@ -409,8 +497,7 @@ export function parseTimerRequest(
     return undefined;
   }
   if (
-    (run !== undefined &&
-      (typeof run !== "string" || !/^[\w.:-]{1,40}$/.test(run))) ||
+    (run !== undefined && (typeof run !== "string" || !RUN.test(run))) ||
     (keepRinging !== undefined && typeof keepRinging !== "boolean")
   ) {
     return undefined;
@@ -432,6 +519,21 @@ export function parseTimerRequest(
     ...(keepRinging ? { keepRinging } : {}),
     endsAt: now + Math.round(remainingMs),
   };
+}
+
+/** "+5 min" as the service worker sends it: a timer, and the run it is for. */
+export function parseExtendRequest(
+  value: unknown,
+  now: number = Date.now(),
+): ExtendRequest | undefined {
+  const timer = parseTimerRequest(value, now);
+  if (!timer?.run) return undefined;
+  const { from, was } = value as Record<string, unknown>;
+  if (typeof from !== "string" || !RUN.test(from) || from === timer.run) {
+    return undefined;
+  }
+  if (was !== undefined && !isRuns(was)) return undefined;
+  return { ...timer, run: timer.run, from, ...(was ? { was } : {}) };
 }
 
 interface ClockGlobal {

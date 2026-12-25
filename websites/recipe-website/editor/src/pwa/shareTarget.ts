@@ -27,6 +27,10 @@ export const SHARE_TARGET_PATH = "/share";
  */
 export const OUTBOX_PATH = "/outbox";
 
+export function isOutbox(pathname: string): boolean {
+  return pathname.replace(/\/$/, "") === OUTBOX_PATH;
+}
+
 /**
  * The most of a shared text carried to the import page, as its encoded
  * length in the address (`encodeURIComponent`), not its characters: 4,000

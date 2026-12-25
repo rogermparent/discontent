@@ -12,7 +12,6 @@ import {
   TimerButton,
   TimerEventsContext,
   TimersProvider,
-  type HeardTimer,
   type TimerEvents,
 } from "recipe-website-common/components/View/Timers";
 import {
@@ -24,6 +23,7 @@ import { TIMER_RING_KEY } from "recipe-website-common/components/View/Timers/rin
 import {
   RING_MS,
   timerRun,
+  type HeardTimer,
   type KitchenTimer,
 } from "recipe-website-common/util/kitchenTimers";
 import {
@@ -306,6 +306,43 @@ describe("with notifications", () => {
       screen.getByRole("button", { name: "Resume Step 1 · 1 minute" }),
     );
     expect(started).toMatchObject([{ endsAt: T0 + 485_000 }]);
+  });
+
+  it("goes on for five more minutes given on its notification, however late the page hears", async () => {
+    const { events, started, stopped, tell } = push();
+    kitchen({ events });
+    start();
+    await pass(61_000);
+    expect(stop()).toBeVisible();
+    started.length = 0;
+    const id = `${PAGE}#step-1-0`;
+    const run = String(T0 + 60_000);
+    const next = String(T0 + 61_000 + 300_000);
+    await tell({ id, run, gone: false, next });
+    expect(stop()).toBeNull();
+    expect(screen.getByRole("timer")).toHaveTextContent("5:00");
+    beeps = [];
+    /* Told again (kept, then read when the app is opened): the same end. */
+    await pass(60_000);
+    await tell({ id, run, gone: false, next });
+    expect(screen.getByRole("timer")).toHaveTextContent("4:00");
+    expect(beeps).toEqual([]);
+    /* The editor has it already: nothing is sent back. */
+    expect(started).toEqual([]);
+    expect(stopped).toEqual([]);
+    /* It rang and was given more twice while the page slept. */
+    const later = String(T0 + 900_000);
+    await tell({
+      id,
+      run: String(T0 + 700_000),
+      was: [run, next],
+      gone: false,
+      next: later,
+    });
+    expect(screen.getByRole("timer")).toHaveTextContent("12:59");
+    /* …or was stopped in the end. */
+    await tell({ id, run: "9", was: [run, next, later], gone: true });
+    expect(screen.queryByTestId("timer-tray")).toBeNull();
   });
 
   it("is quiet once answered on its notification: a tap leaves Done, Stop takes it out", async () => {

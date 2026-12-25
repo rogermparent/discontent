@@ -756,6 +756,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/public-site-offline.md` — the public site on a
+  weak signal or none: a kept page after 4 seconds, always with its age and an
+  offer of the newer one, every recipe kept for the installed app or from
+  Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.

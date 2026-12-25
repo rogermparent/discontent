@@ -1,7 +1,9 @@
 "use client";
 
-import { timerKey } from "recipe-website-common/util/kitchenTimers";
-import type { HeardTimer } from "recipe-website-common/components/View/Timers";
+import {
+  timerKey,
+  type HeardTimer,
+} from "recipe-website-common/util/kitchenTimers";
 
 /*
  * The page's side of a timer's notification on this device: closing one the
@@ -21,7 +23,14 @@ export function timerTag(page: string, timer: string): string {
 /** What the worker says, or kept, of an answered timer; undefined if not one. */
 export function heardTimer(value: unknown): HeardTimer | undefined {
   const heard = value as
-    | { timer?: unknown; url?: unknown; run?: unknown; gone?: unknown }
+    | {
+        timer?: unknown;
+        url?: unknown;
+        run?: unknown;
+        was?: unknown;
+        gone?: unknown;
+        next?: unknown;
+      }
     | undefined;
   if (
     typeof heard?.timer !== "string" ||
@@ -33,7 +42,14 @@ export function heardTimer(value: unknown): HeardTimer | undefined {
   return {
     id: timerKey(heard.url.split(/[?#]/)[0], heard.timer),
     run: heard.run,
+    ...(Array.isArray(heard.was)
+      ? { was: heard.was.filter((run) => typeof run === "string") }
+      : {}),
     gone: heard.gone === true,
+    /* A run is when it ends (`timerRun`). */
+    ...(typeof heard.next === "string" && /^\d{1,16}$/.test(heard.next)
+      ? { next: heard.next }
+      : {}),
   };
 }
 

@@ -85,6 +85,65 @@ test.describe("Timeline Feature", () => {
     await page.emulateMedia({ media: "screen" });
   });
 
+  test("names every step under the bar, however short", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const newRecipeTitle = "Overnight Loaf";
+    await fillName(page, newRecipeTitle);
+
+    await addTimeline(page);
+    await page.locator('[name="timelines[0].name"]').fill("Loaf");
+    for (const [index, name, hours, minutes] of [
+      [0, "Rise", "8", "0"],
+      [1, "Shape", "0", "20"],
+      [2, "Bake", "0", "35"],
+    ] as const) {
+      await page
+        .getByRole("button", { name: "Add Timeline Event", exact: true })
+        .click();
+      const event = `timelines[0].events[${index}]`;
+      await page.locator(`[name="${event}.name"]`).fill(name);
+      await page.locator(`[name="${event}.defaultLength.hours"]`).fill(hours);
+      await page
+        .locator(`[name="${event}.defaultLength.minutes"]`)
+        .fill(minutes);
+    }
+    await page
+      .getByRole("checkbox", { name: "Active Time?", exact: true })
+      .nth(1)
+      .check();
+
+    await page
+      .getByRole("button", { name: "Create recipe", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: newRecipeTitle }),
+    ).toBeVisible();
+
+    const strip = page.getByRole("figure", { name: "Timeline: Loaf" });
+    const steps = strip.getByRole("listitem");
+    await expect(steps).toHaveText([
+      "Rise 8h",
+      "Shape 20m hands-on",
+      "Bake 35m",
+    ]);
+    /* Shown whole, inside the phone's width. */
+    for (const step of await steps.all()) {
+      await expect(step).toBeVisible();
+      const box = await step.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+      expect(
+        await step.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+    }
+
+    /* The printout stays the bar alone. */
+    await page.emulateMedia({ media: "print" });
+    await expect(strip).toBeVisible();
+    await expect(strip.getByRole("list")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+  });
+
   test("should be able to add a timeline event with min and max constraints", async ({
     page,
   }) => {
