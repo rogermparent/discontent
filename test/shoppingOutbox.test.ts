@@ -9,6 +9,11 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   applyChange,
+  hasSendable,
+  overlayShelf,
+  settleShelf,
+  shelfBody,
+  shelfRequests,
   CHANGE_MAX_AGE_MS,
   expireStale,
   outcomeOf,
@@ -497,8 +502,72 @@ describe("notes", () => {
   });
 });
 
+describe("the shelf: what was bought, onto what's on hand", () => {
+  const put = make([[{ kind: "stock", items: ["Lemons", "heavy cream"] }]]);
+
+  it("goes as one request, apart from every list's", () => {
+    expect(requestsFor(put)).toEqual([]);
+    expect(hasSendable(put)).toBe(true);
+    expect(hasSendable(put, "main")).toBe(false);
+    const [request, ...more] = shelfRequests(put);
+    expect(more).toEqual([]);
+    expect(shelfBody(request)).toEqual({ add: ["Lemons", "heavy cream"] });
+    /* No week's limit: food bought is still bought when the phone gets home. */
+    const later = 2000 + 2 * CHANGE_MAX_AGE_MS;
+    expect(sendableNow(put, later)).toEqual(put);
+    expect(expireStale(put, later).expired).toEqual([]);
+  });
+
+  it("taken off before it went is nothing; after, it is a removal", () => {
+    const off: [OutboxChange] = [{ kind: "unstock", items: ["lemons"] }];
+    expect([...make([off], put).values()].map((e) => e.label)).toEqual([
+      "heavy cream",
+    ]);
+    const [request] = shelfRequests(put);
+    const sent = make([off], markSent(put, request), 5000);
+    expect(shelfBody(shelfRequests(sent)[0])).toEqual({
+      add: ["heavy cream"],
+      remove: ["Lemons"],
+    });
+    expect(shelfBody(shelfRequests(make([off]))[0])).toEqual({
+      remove: ["lemons"],
+    });
+  });
+
+  it("an answer settles what it sent, and leaves alone what was there before", () => {
+    const [request] = shelfRequests(put);
+    expect(settleShelf(put, request, ["Lemons"]).size).toBe(0);
+    /* Both taken off while it was on its way. */
+    const off = make(
+      [[{ kind: "unstock", items: ["Lemons", "heavy cream"] }]],
+      markSent(put, request),
+      5000,
+    );
+    /* The editor had cream already: only the lemons come off again. */
+    const after = settleShelf(off, request, ["Lemons"]);
+    expect(shelfBody(shelfRequests(after)[0])).toEqual({ remove: ["Lemons"] });
+  });
+
+  it("shows on the page at once, and a refusal is named", () => {
+    expect(overlayShelf(["olive oil", "lemons"], put)).toEqual([
+      "olive oil",
+      "lemons",
+      "heavy cream",
+    ]);
+    const off = make([[{ kind: "unstock", items: ["olive oil"] }]]);
+    expect(overlayShelf(["Olive Oil", "salt"], off)).toEqual(["salt"]);
+    const { notes } = refuse(put, shelfRequests(put)[0], "No", 9000);
+    expect(notes.map(noteText)).toEqual([
+      "put on your shelf “Lemons” (No)",
+      "put on your shelf “heavy cream” (No)",
+    ]);
+  });
+});
+
 /* The worker's copy (`sw-shopping.js`), in a sandbox. */
 type SwShopping = {
+  shelfRequests: typeof shelfRequests;
+  settleShelf: typeof settleShelf;
   requestsFor(
     entries: Map<string, OutboxEntry>,
     withHeld?: boolean | string,
@@ -513,10 +582,7 @@ type SwShopping = {
     now: number,
   ): Map<string, OutboxEntry>;
   patchBody(request: OutboxRequest): unknown;
-  markSent(
-    entries: Map<string, OutboxEntry>,
-    request: OutboxRequest,
-  ): Map<string, OutboxEntry>;
+  markSent: typeof markSent;
   settle(
     entries: Map<string, OutboxEntry>,
     request: OutboxRequest,
@@ -598,6 +664,30 @@ describe("sw-shopping.js gives the page's answers", () => {
     expect(plain(sw.refuse(entries, request, "No", 5000))).toEqual(
       plain(refuse(entries, request, "No", 5000)),
     );
+  });
+
+  it("shelfRequests and settleShelf", () => {
+    const shelf = make(
+      [[{ kind: "stock", items: ["lemons", "heavy cream"] }]],
+      entries,
+    );
+    expect(plain(sw.requestsFor(shelf, false))).toEqual(
+      plain(requestsFor(shelf)),
+    );
+    const [request] = shelfRequests(shelf);
+    expect(plain(sw.shelfRequests(shelf))).toEqual(plain([request]));
+    const sent = markSent(shelf, request);
+    expect(plain(sw.markSent(shelf, request))).toEqual(plain(sent));
+    const off = make(
+      [[{ kind: "unstock", items: ["lemons", "heavy cream"] }]],
+      sent,
+      7000,
+    );
+    for (const then of [sent, off]) {
+      expect(plain(sw.settleShelf(then, request, ["lemons"]))).toEqual(
+        plain(settleShelf(then, request, ["lemons"])),
+      );
+    }
   });
 
   it("outcomeOf, splitAdds, and fresh leaving the week-old for the page", () => {

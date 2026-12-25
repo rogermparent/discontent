@@ -45,6 +45,7 @@
  *   once (`ShoppingOfflineStore.applyJournal`).
  */
 import { FLUSH_DELAY_MS, retryDelay } from "./shoppingTickQueue";
+import { inventoryKey } from "./inventoryText";
 import type { ShoppingItem } from "./shoppingTypes";
 import {
   applyChange,
@@ -63,12 +64,16 @@ import {
   settle,
   splitAdds,
   hasSendable,
+  settleShelf,
+  shelfBody,
+  shelfRequests,
   type ExpiredChange,
   type OutboxChange,
   type OutboxEntry,
   type OutboxNote,
   type OutboxRequest,
   type SendOutcome,
+  type ShelfRequest,
   type WithHeld,
 } from "./shoppingOutbox";
 import {
@@ -107,6 +112,9 @@ export function shoppingApiUrl(list: string): string {
     ? "/api/shopping"
     : `/api/shopping?list=${encodeURIComponent(list)}`;
 }
+
+/** Where what was bought goes: what's on hand (`docs/shopping-shelf.md`). */
+export const SHELF_API_URL = "/api/inventory";
 
 /**
  * `held`: ticks waiting for "Done shopping" (38d). `offline`: the editor
@@ -154,6 +162,11 @@ export interface OutboxSyncOptions {
     at: number | undefined,
     removedLayers?: string[],
   ): void;
+  /**
+   * What's on hand after the shelf's changes went, and of those things the
+   * ones the editor had already.
+   */
+  onShelf?(items: string[], had: string[]): void;
   onChange(snapshot: OutboxSyncSnapshot): void;
   /** Ask the worker to send the outbox later (Background Sync). */
   backgroundSync?(): void;
@@ -185,6 +198,13 @@ interface ServerAnswer {
   unknown?: string[];
   gone?: string[];
   removedLayers?: string[];
+  error?: { message?: string; code?: string };
+}
+
+/** `PATCH /api/inventory`'s: the whole list, and what this write added. */
+interface ShelfAnswer {
+  items?: string[];
+  added?: string[];
   error?: { message?: string; code?: string };
 }
 
@@ -401,7 +421,8 @@ export class OutboxSync {
     const { journal, owner } = this.options;
     /* No owner, no journal: an entry no one's would never be replayed. */
     if (!journal || !owner) return undefined;
-    const ids = change.kind === "add" ? [change.id] : change.ids;
+    const ids =
+      change.kind === "add" ? [change.id] : "ids" in change ? change.ids : [];
     const n = journalName();
     const written = journalChange(journal, {
       n,
@@ -429,21 +450,26 @@ export class OutboxSync {
    * the ticks stay held (offline: they are released, keeping their times, to
    * go when the editor is back) and the snapshot says why.
    */
-  async done(): Promise<{ ok: boolean; sent: number }> {
+  async done(): Promise<{ ok: boolean; sent: number; released?: true }> {
     await this.refresh();
     await this.expire();
     this.emit();
     const list = this.options.list;
     const count = pendingTicks(this.entries(), list).size;
     const ok = await this.flush({ withHeld: list });
-    if (!ok && !this.reachable && this.attached) {
+    const letGo = !ok && !this.reachable && this.attached;
+    if (letGo) {
       /* Done while offline: they go the moment the editor is back. */
       await this.mutate((entries) => release(entries, list));
       this.options.backgroundSync?.();
       this.emit();
     }
     const left = pendingTicks(this.entries(), list).size;
-    return { ok: ok && left === 0, sent: ok ? count - left : 0 };
+    return {
+      ok: ok && left === 0,
+      sent: ok ? count - left : 0,
+      ...(letGo ? { released: true as const } : {}),
+    };
   }
 
   /** Items gone from the list another way (a refresh, a recipe removed). */
@@ -634,6 +660,11 @@ export class OutboxSync {
           if (result.outcome === "refused") continue;
           return { failure: result.outcome, message: result.message };
         }
+        for (const request of shelfRequests(this.entries())) {
+          const result = await this.sendShelf(request, keepalive);
+          if (result.outcome === "ok" || result.outcome === "refused") continue;
+          return { failure: result.outcome, message: result.message };
+        }
         return { failure: undefined, message: undefined };
       };
       /*
@@ -684,59 +715,15 @@ export class OutboxSync {
     }
     const gone: string[] = [];
     let last: { body: ServerAnswer; at: number | undefined } | undefined;
-    const call = async (
-      method: "POST" | "PATCH",
-      payload: unknown,
-    ): Promise<
-      | { outcome: "ok"; body: ServerAnswer }
-      | { outcome: Exclude<Outcome, "ok">; message?: string }
-    > => {
-      let response: Response;
-      let body: ServerAnswer | null;
-      try {
-        response = await this.options.fetch(url, {
-          method,
-          headers: {
-            "content-type": "application/json",
-            /* Whose outbox: the editor refuses another account's (409). */
-            ...(this.options.owner
-              ? { [SHOPPING_OWNER_HEADER]: this.options.owner }
-              : {}),
-          },
-          credentials: "same-origin",
-          body: JSON.stringify(payload),
-          keepalive,
-          signal: callTimeout(),
-        });
-        body = (await response.json().catch(() => null)) as ServerAnswer | null;
-      } catch {
-        return { outcome: "offline" };
-      }
-      const outcome = outcomeOf(response.status, body);
-      if (outcome === "ok" && body) {
-        const date = Date.parse(response.headers.get("date") ?? "");
-        last = { body, at: Number.isFinite(date) ? date : undefined };
-        return { outcome, body };
-      }
-      const said = body?.error?.message;
-      if (outcome === "ok" || outcome === "retry") {
-        return {
-          outcome: "retry",
-          message:
-            said ??
-            (response.ok
-              ? "The editor's answer wasn't the list"
-              : `Could not save (${response.status} ${response.statusText})`),
-        };
-      }
-      if (outcome === "signin") return { outcome, message: said };
-      /* Another account's session (409 `owner`): kept, not sent, as signed
-       * out — the owner's next sign-in sends it. */
-      if (outcome === "owner") return { outcome: "signin", message: said };
-      return {
-        outcome: "refused",
-        message: said ?? `Refused (${response.status})`,
-      };
+    const call = async (method: "POST" | "PATCH", payload: unknown) => {
+      const answer = await this.call<ServerAnswer>(
+        url,
+        method,
+        payload,
+        keepalive,
+      );
+      if (answer.outcome === "ok") last = answer;
+      return answer;
     };
 
     let sending = request;
@@ -780,9 +767,89 @@ export class OutboxSync {
     return { outcome: "ok" };
   }
 
+  /** One call to the editor, its answer sorted (`outcomeOf`). */
+  private async call<Body extends { error?: { message?: string } }>(
+    url: string,
+    method: "POST" | "PATCH",
+    payload: unknown,
+    keepalive: boolean,
+  ): Promise<
+    | { outcome: "ok"; body: Body; at: number | undefined }
+    | { outcome: Exclude<Outcome, "ok">; message?: string }
+  > {
+    let response: Response;
+    let body: Body | null;
+    try {
+      response = await this.options.fetch(url, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          /* Whose outbox: the editor refuses another account's (409). */
+          ...(this.options.owner
+            ? { [SHOPPING_OWNER_HEADER]: this.options.owner }
+            : {}),
+        },
+        credentials: "same-origin",
+        body: JSON.stringify(payload),
+        keepalive,
+        signal: callTimeout(),
+      });
+      body = (await response.json().catch(() => null)) as Body | null;
+    } catch {
+      return { outcome: "offline" };
+    }
+    const outcome = outcomeOf(response.status, body);
+    if (outcome === "ok" && body) {
+      const date = Date.parse(response.headers.get("date") ?? "");
+      return { outcome, body, at: Number.isFinite(date) ? date : undefined };
+    }
+    const said = body?.error?.message;
+    if (outcome === "ok" || outcome === "retry") {
+      return {
+        outcome: "retry",
+        message:
+          said ??
+          (response.ok
+            ? "The editor's answer wasn't the list"
+            : `Could not save (${response.status} ${response.statusText})`),
+      };
+    }
+    if (outcome === "signin") return { outcome, message: said };
+    /* Another account's session (409 `owner`): kept, not sent, as signed
+     * out — the owner's next sign-in sends it. */
+    if (outcome === "owner") return { outcome: "signin", message: said };
+    return {
+      outcome: "refused",
+      message: said ?? `Refused (${response.status})`,
+    };
+  }
+
+  /** What was bought, onto the shelf: one PATCH, one commit. */
+  private async sendShelf(
+    request: ShelfRequest,
+    keepalive: boolean,
+  ): Promise<{ outcome: Outcome; message?: string }> {
+    await this.mutate((entries) => markSent(entries, request));
+    const answer = await this.call<ShelfAnswer>(
+      SHELF_API_URL,
+      "PATCH",
+      shelfBody(request),
+      keepalive,
+    );
+    if (answer.outcome !== "ok") return this.refused(request, answer);
+    const added = answer.body.added ?? request.add;
+    await this.mutate((entries) => settleShelf(entries, request, added));
+    const fresh = new Set(added.map(inventoryKey));
+    this.options.onShelf?.(
+      answer.body.items ?? [],
+      request.add.filter((item) => !fresh.has(inventoryKey(item))),
+    );
+    return { outcome: "ok" };
+  }
+
   /** A failed call: a refusal drops the batch with notes; the rest wait. */
   private async refused(
-    request: OutboxRequest,
+    request: OutboxRequest | ShelfRequest,
     result: { outcome: Outcome; message?: string },
   ): Promise<{ outcome: Outcome; message?: string }> {
     if (result.outcome !== "refused") return result;

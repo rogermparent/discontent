@@ -8,7 +8,8 @@ import {
   type OutboxSyncSnapshot,
   type SyncStatus,
 } from "../../util/shoppingOutboxSync";
-import { outboxCount, overlay } from "../../util/shoppingOutbox";
+import { outboxCount, overlay, overlayShelf } from "../../util/shoppingOutbox";
+import { inventoryKey } from "../../util/inventoryText";
 import {
   SHOPPING_CHANNEL,
   announceShoppingChange,
@@ -380,6 +381,8 @@ export function useShoppingList({
   const [clearing, setClearing] = useState<
     { ids: string[]; sent: boolean } | undefined
   >();
+  /* Of what was put on the shelf here, what the editor had already. */
+  const [had] = useState(() => new Set<string>());
   /* The ids still inside their Undo window (none once sent). */
   const clearingRef = useRef<string[] | undefined>(undefined);
   /* What to do once that clear has landed (forget the done aisles). */
@@ -417,6 +420,11 @@ export function useShoppingList({
                 : {}),
             };
           });
+        },
+        onShelf: (inventory, before) => {
+          writes.bump();
+          for (const item of before) had.add(inventoryKey(item));
+          setState((current) => ({ ...current, inventory }));
         },
         onChange: setSync,
         backgroundSync: () => void requestShoppingSync(),
@@ -671,6 +679,10 @@ export function useShoppingList({
   useEffect(() => {
     shownRef.current = items;
   }, [items]);
+  const inventory = useMemo(
+    () => overlayShelf(state.inventory, sync.entries),
+    [state.inventory, sync.entries],
+  );
 
   /* 50a: a removal that took a layer's last items took the layer too. */
   const setItems = (result: {
@@ -769,11 +781,27 @@ export function useShoppingList({
     };
   };
   const offline = !sync.reachable;
+  const openClearWindow = () => {
+    const ids = clearingRef.current;
+    /* Sent already: the page was hidden meanwhile. */
+    if (!ids) return;
+    clearTimeout(clearTimer.current);
+    clearTimer.current = setTimeout(() => {
+      if (clearingRef.current !== ids) return;
+      clearingRef.current = undefined;
+      const cleared = clearedRef.current;
+      clearedRef.current = undefined;
+      void removeIds(ids);
+      setClearing(undefined);
+      cleared?.();
+    }, CLEAR_UNDO_MS);
+  };
 
   return {
     items,
     settings: state.settings,
-    inventory: state.inventory,
+    /** What's on hand, with what this device just put there. */
+    inventory,
     plans: state.plans ?? NO_PLANS,
     /** 50d: the list this page is. */
     list: state.list,
@@ -825,10 +853,14 @@ export function useShoppingList({
     tick: (ids: readonly string[], checked: boolean) =>
       outbox.tick(ids, checked, label),
     flush: () => outbox.flush(),
-    /** "Done shopping": every held tick, saved as one change. */
-    done: async () => {
+    /**
+     * "Done shopping": every held tick, saved as one change. "waiting": the
+     * editor is away, and they go when it is back.
+     */
+    done: async (): Promise<"saved" | "waiting" | false> => {
       outbox.dismissError();
-      return (await outbox.done()).ok;
+      const { ok, released } = await outbox.done();
+      return ok ? "saved" : released ? "waiting" : false;
     },
     reload,
     dismissError: () => {
@@ -848,27 +880,25 @@ export function useShoppingList({
      * once and remove them after `CLEAR_UNDO_MS` unless `undoClear` comes
      * first. Once the window closes the removal goes into the outbox (64d)
      * and can no longer be undone. Done shopping is disabled meanwhile, so
-     * there is one clear at a time.
+     * there is one clear at a time. With `wait` the window opens only at
+     * `openClearWindow`: a question over the page first (the shelf's).
      */
     clearing: clearing?.ids,
     /** The clear's Undo window has closed: it is being written. */
     clearSent: clearing?.sent ?? false,
-    startClear: (ids: string[], onCleared?: () => void) => {
+    startClear: (
+      ids: string[],
+      onCleared?: () => void,
+      { wait = false }: { wait?: boolean } = {},
+    ) => {
       clearTimeout(clearTimer.current);
       clearingRef.current = ids;
       clearedRef.current = onCleared;
       const entry = { ids, sent: false };
       setClearing(entry);
-      clearTimer.current = setTimeout(() => {
-        if (clearingRef.current !== ids) return;
-        clearingRef.current = undefined;
-        const cleared = clearedRef.current;
-        clearedRef.current = undefined;
-        void removeIds(ids);
-        setClearing(undefined);
-        cleared?.();
-      }, CLEAR_UNDO_MS);
+      if (!wait) openClearWindow();
     },
+    openClearWindow,
     undoClear: () => {
       if (!clearingRef.current) return;
       clearTimeout(clearTimer.current);
@@ -876,6 +906,23 @@ export function useShoppingList({
       clearedRef.current = undefined;
       setClearing(undefined);
     },
+    /**
+     * What was bought, onto the shelf (what's on hand), one change for all
+     * of it, through the outbox like a tick: it works offline.
+     */
+    shelve: (names: string[]) => {
+      for (const name of names) had.delete(inventoryKey(name));
+      outbox.change({ kind: "stock", items: names }, label);
+    },
+    /** … and off it again; what the editor had before stays. */
+    unshelve: (names: string[]) =>
+      outbox.change(
+        {
+          kind: "unstock",
+          items: names.filter((name) => !had.has(inventoryKey(name))),
+        },
+        label,
+      ),
     /**
      * 39c: undo a sub-recipe's expansion — every line whose `for` names it,
      * one change. Ticks waiting for those lines go with them.

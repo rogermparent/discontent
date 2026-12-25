@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
 import { snapshotPage } from "../support/visual";
+import { noWakeLock } from "../support/wakeLock";
 
 /*
  * 42g: `/shopping`'s two jobs against the `shopping` fixture (see
@@ -312,7 +313,13 @@ test.describe("Shopping list: in the store @mobile", () => {
     const bar = page.getByTestId("shopping-done");
     await expect(bar).toContainText("2 ticked");
 
+    /* What was bought is offered for the shelf first
+     * (shopping-put-away.spec.ts); the Undo window opens after that. */
+    const notNow = page
+      .getByTestId("shopping-put-away")
+      .getByRole("button", { name: "Not this time" });
     await bar.getByRole("button", { name: "Done shopping" }).click();
+    await notNow.click();
     await expect(bar).toContainText("Cleared 2 lines.");
     await expect(page.getByLabel("10 eggs", { exact: true })).toHaveCount(0);
     /* Done shopping disables itself; focus waits on Undo, then comes back. */
@@ -326,6 +333,7 @@ test.describe("Shopping list: in the store @mobile", () => {
     ).toBeFocused();
 
     await bar.getByRole("button", { name: "Done shopping" }).click();
+    await notNow.click();
     await expect(page.getByLabel("10 eggs", { exact: true })).toHaveCount(0);
     /* Once the window closes Undo goes, before the write lands. */
     await expect(undo).toHaveCount(0, { timeout: 12_000 });
@@ -432,6 +440,8 @@ test.describe("Shopping list: in the store @mobile", () => {
   });
 
   test("the in-store view @visual", async ({ page }) => {
+    /* The screen's button is shopping-put-away.spec.ts's. */
+    await noWakeLock(page);
     await openWith(page, [PLAN, { recipe: "lemonade" }], {
       features: { onHand: true },
     });
@@ -604,6 +614,8 @@ test.describe("Shopping list: at home", () => {
   });
 
   test("the in-store view on a wide screen @visual", async ({ page }) => {
+    /* The screen's button is shopping-put-away.spec.ts's. */
+    await noWakeLock(page);
     await openWith(page, [PLAN, { recipe: "lemonade" }], {
       features: { onHand: true },
     });

@@ -5,12 +5,15 @@
  * `/api/tags`, this is not public content: the list lives only in the content
  * repository, the static export never reads it (D10), and an anonymous GET
  * here would be the one route that published it. `PATCH` takes an
- * `{add, remove}` diff; `PUT` replaces the list with `{items}`.
+ * `{add, remove}` diff; `PUT` replaces the list with `{items}`. A device's
+ * outbox, putting what was bought on the shelf, says whose it is and is
+ * refused for another account, as the shopping list's is.
  *
  * Thin, per T17: authenticate, parse, call `controller/curation/inventory`,
  * answer through `errorResponse`. No `onWrite` follows a write — the file is
  * no content type, and the signed-in `/make` reads it per request.
  */
+import { ownerRefusal } from "@/pwa/ownerRefusal";
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
 import {
   errorResponse,
@@ -34,6 +37,8 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const ctx = await requireCurationContext(request);
+    const refused = await ownerRefusal(request);
+    if (refused) return refused;
     const body = await readJsonBody(request);
     return Response.json(await patchInventory(ctx, body));
   } catch (error) {

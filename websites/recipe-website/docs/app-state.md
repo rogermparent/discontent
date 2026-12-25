@@ -50,6 +50,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again                  |
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                       |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`)        |
+| `shop-screen-on` | –           | for good   | no       | new: Shop keeps the screen on, unless turned off on this device        |
 | `drink-round`    | –           | 12 hours   | yes      | new: the round being chosen or poured, and its ticks                   |
 | `public-address` | –           | for good   | no       | new: the public site's address, where Settings has none                |
 | `phone-bar`      | –           | for good   | no       | new: the pages in the phone's bottom bar (`docs/bottom-bar.md`)        |

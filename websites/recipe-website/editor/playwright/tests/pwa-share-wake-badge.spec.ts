@@ -6,6 +6,7 @@ import {
   markdownEditorReady,
   signIn,
 } from "../support/helpers";
+import { stubWakeLock } from "../support/wakeLock";
 
 /*
  * 65h: the installed app on a phone — a link shared from another app lands
@@ -16,48 +17,6 @@ import {
  */
 
 const SHARED_URL = "https://cook.example/katsudon/?utm_source=share";
-
-/**
- * A stand-in Screen Wake Lock that logs requests and releases;
- * `__wakeDrop()` lets every lock go, as the browser does when the page hides.
- */
-async function stubWakeLock(page: Page) {
-  await page.addInitScript(() => {
-    const log: string[] = [];
-    const held = new Set<{ release: () => Promise<void> }>();
-    const w = window as unknown as {
-      __wakeLog: string[];
-      __wakeDrop: () => Promise<void>;
-    };
-    w.__wakeLog = log;
-    w.__wakeDrop = async () => {
-      for (const sentinel of [...held]) await sentinel.release();
-    };
-    Object.defineProperty(navigator, "wakeLock", {
-      configurable: true,
-      value: {
-        request: async (type: string) => {
-          log.push(`request:${type}`);
-          const listeners: (() => void)[] = [];
-          const sentinel = {
-            released: false,
-            type,
-            addEventListener: (_: string, fn: () => void) => listeners.push(fn),
-            release: async () => {
-              if (sentinel.released) return;
-              sentinel.released = true;
-              held.delete(sentinel);
-              log.push("release");
-              listeners.forEach((fn) => fn());
-            },
-          };
-          held.add(sentinel);
-          return sentinel;
-        },
-      },
-    });
-  });
-}
 
 /*
  * Locks held = requests − releases (`next dev` runs effects twice under
