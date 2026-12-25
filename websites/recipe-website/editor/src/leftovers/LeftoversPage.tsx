@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { PencilIcon, PlusIcon } from "lucide-react";
+import { CircleAlert, PencilIcon, PlusIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
@@ -154,10 +154,15 @@ function Row({
             entry.status === "undated" && "text-muted-foreground",
             (entry.status === "soon" || entry.status === "late") &&
               "font-semibold",
-            /* A freezer's day is about taste. */
-            entry.status === "late" && place === "fridge" && "text-destructive",
           )}
         >
+          {/* A freezer's day is about taste, so only the fridge's is marked. */}
+          {entry.status === "late" && place === "fridge" && (
+            <CircleAlert
+              aria-hidden
+              className="mr-1.5 inline size-4 align-[-0.15em] text-destructive"
+            />
+          )}
           {untilText(entry, today)}
         </p>
         <p className="text-sm text-muted-foreground">
