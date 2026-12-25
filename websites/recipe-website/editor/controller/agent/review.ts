@@ -98,6 +98,7 @@ import {
   updateDecisions,
   withReviewLock,
 } from "./reviewStore";
+import { noteTrackRecord } from "./trackRecord";
 import { AGENT_TOOL_NAMES, curatorOnlyTools, recipeAgentTools } from "./tools";
 import {
   historyOf,
@@ -506,6 +507,7 @@ async function readQueued(
         ? { [call.id]: settled }
         : undefined;
     });
+    if (written) await noteTrackRecord(dir, [call]);
     const latest =
       written?.[call.id] ?? (await readDecisions(dir, [call])).get(call.id);
     if (latest) decisions.set(call.id, latest);
@@ -1345,6 +1347,7 @@ function startQueuedImport(
         },
       };
     });
+    await noteTrackRecord(dir, [call]);
     /* 67r: this import's pages, now — not when the last of the Save's
      * queued imports ends (`after()` flushes once, for all of them). */
     if (decision.state === "applied") {
@@ -1852,6 +1855,8 @@ export async function applyReview(
         : await running();
       await record(call, ranDecision(call, entry, ran, stamp));
     }
+    /* R34: how much of the curator's work was kept. */
+    await noteTrackRecord(dir, calls);
     return curatorReview(runId, {
       dir,
       contentDirectory: ctx.contentDirectory,

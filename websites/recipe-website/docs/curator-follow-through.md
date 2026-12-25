@@ -91,3 +91,24 @@ way unless the ask says so. No model reads any of it.
   dinner for a named food. A holiday's menu doesn't weigh it, and says so.
 - With no model, the picker has the same choice (`AskSpec.useUp`). The ready ask
   "5 dinners that use up what I have" shows only with something on hand.
+
+## How much of its work you kept
+
+`/curator/history` opens with it: "You kept 30 of the 42 changes the curator
+offered, changed 4 first and skipped 8", then each kind (new recipes, meal
+plans, tags, ready to cook, shopping list, what's on hand, homepage), then
+month by month.
+
+- **What counts** (`controller/agent/trackRecord.ts`): a change saved as held is
+  kept; one saved after some of a tagging was unticked, a plan was renamed, an
+  import was given another slug, or "Save as new" was picked over Replace is
+  changed; one turned down is skipped. What the curator imported on its own from
+  a preferred site, and what failed to save, are said apart: no one judged them.
+- **One change, one count.** Replace and its "Save as new", and the versions of
+  a plan a follow-up made again, are one. What still waits counts nowhere.
+- **Where**: `curator-record.json` in the jobs directory, never the content
+  repo, so it outlives the runs it counted. It holds numbers and call ids, no
+  names and no words of an ask. The first write starts from the runs still kept.
+  A failure to write it is a warning and never fails a Save.
+- **What it can't see**: a recipe edited or deleted after it was saved. Kept
+  means saved as proposed.

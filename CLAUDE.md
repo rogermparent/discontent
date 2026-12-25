@@ -224,7 +224,8 @@ survives a cleared context.
   run's result: a plan onto the shopping list (the button, "put them on my
   list", an add that waits for its plan), a list replaced with a before and
   after, the curator-only writes behind it, another dish in a near twin's
-  place, and plans that use up what's on hand.
+  place, plans that use up what's on hand, and the
+  count of what you kept, changed or skipped.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.

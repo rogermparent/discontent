@@ -4,6 +4,7 @@
 // shown before and after. Both are read in code; the runs here use a stand-in
 // model, never a real one, on a content repository of their own.
 
+import { readTrackRecord } from "../websites/recipe-website/editor/controller/agent/trackRecord";
 import { mkdtemp, rm } from "fs-extra";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -376,6 +377,10 @@ describe("run on a stand-in model", () => {
     expect(await plansOnLists(ctx)).toEqual({
       "sunday-dinner": "Main list",
     });
+    /* R34: the Saves are counted: a plan renamed first, a list kept. */
+    expect(
+      (await readTrackRecord(dir)).months.map(({ kinds }) => kinds),
+    ).toEqual([{ plans: { changed: 1 }, shopping: { kept: 1 } }]);
   });
 
   it("saves both at once, the plan first", async () => {

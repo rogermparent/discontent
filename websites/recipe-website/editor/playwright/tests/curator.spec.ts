@@ -535,6 +535,10 @@ test.describe("Curator", () => {
       timeout: FIRST_VISIT,
     });
     await expect(history).toHaveAttribute("aria-current", "page");
+    /* R34: how much of what it held was kept, above the runs. */
+    await expect(
+      page.getByRole("region", { name: "How much you kept" }),
+    ).toContainText("the curator offered");
     const recent = page.getByTestId("curator-recent");
     const row = recent.locator(`[data-run="${second}"]`);
     await expect(row).toContainText("Find a pork shoulder braise");
