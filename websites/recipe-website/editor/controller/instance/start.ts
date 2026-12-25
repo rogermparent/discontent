@@ -43,7 +43,10 @@
  * a dev server's module reloads never stack a second watcher.
  */
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
-import { directoryIsGitRepo } from "@discontent/cms/git/commit";
+import {
+  directoryIsGitRepo,
+  flushPendingIndex,
+} from "@discontent/cms/git/commit";
 import { readHead, readIndexFreshness } from "@discontent/cms/git/indexStamp";
 import { readSyncState } from "@discontent/cms/git/syncState";
 import { contentGit } from "@discontent/cms/git/client";
@@ -490,6 +493,11 @@ export async function startInstance(): Promise<Instance | undefined> {
 async function start(): Promise<Instance | undefined> {
   const contentDirectory = getContentDirectory();
   if (!(await directoryIsGitRepo(contentDirectory))) return undefined;
+  /* Taking the lock puts back a save that the last editor died in the middle
+   * of (`git/journal.ts`): now, rather than at the next save. */
+  await flushPendingIndex(contentDirectory, { lockTimeoutMs: 5_000 }).catch(
+    () => false,
+  );
   const role = getEditorRole();
   const exclusive = createMutex();
 

@@ -7,7 +7,7 @@
  * per write, so a thin `spawn` is both simpler and cheaper.
  */
 import { spawn } from "node:child_process";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 export class GitCommandError extends Error {
@@ -114,4 +114,37 @@ export function gitDirectory(contentDirectory: string): Promise<string> {
     gitDirs.set(contentDirectory, found);
   }
   return found;
+}
+
+/**
+ * HEAD's commit, or null on an unborn branch. Read from the ref's own file
+ * where it has one, since every write asks several times and starting git is
+ * most of what asking costs; git answers for packed refs, a linked worktree's
+ * branch and other ref formats.
+ */
+export async function readHeadCommit(
+  contentDirectory: string,
+): Promise<string | null> {
+  try {
+    const gitDir = await gitDirectory(contentDirectory);
+    const read = async (name: string) =>
+      /* A runtime path; getContentDirectory.ts says why the comment. */
+      (
+        await readFile(join(/*turbopackIgnore: true*/ gitDir, name), "utf8")
+      ).trim();
+    const at = await read("HEAD");
+    const commit = at.startsWith("ref: ") ? await read(at.slice(5)) : at;
+    if (/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) return commit;
+  } catch {
+    /* Not a loose ref: ask git. */
+  }
+  try {
+    return (
+      await runGit(contentDirectory, ["rev-parse", "--verify", "-q", "HEAD"])
+    ).trim();
+  } catch (error) {
+    /* `--verify -q` exits 1, silently, on an unborn branch. */
+    if (error instanceof GitCommandError && error.exitCode === 1) return null;
+    throw error;
+  }
 }

@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { ReadableStream, TransformStream } from "node:stream/web";
 import { writeJsonAtomic, writeStreamAtomic } from "../fs/atomicWrite";
 import { getContentDirectory } from "../fs/getContentDirectory";
+import { beforeMove, beforeWrite, removeFolder } from "../git/journal";
 import { NewerRecordError, UploadImportError } from "./errors";
 import { isNewerRecord, recordToStore, upgradeRecord } from "./schema";
 import { isContentSlug } from "./slugShape";
@@ -166,7 +167,6 @@ export async function writeContentToFilesystem<TData>(
   );
   await assertWritable(config as ContentTypeConfig, slug, contentDirectory);
   const record = recordToStore(config, slug, data);
-  await ensureDir(itemDirectory);
   await writeJsonAtomic(join(itemDirectory, config.dataFilename), record, {
     spaces: 2,
   });
@@ -224,14 +224,14 @@ export async function deleteContentFromFilesystem(
   const itemDirectory = getContentItemDirectory(config, slug, contentDirectory);
   if (await exists(itemDirectory)) {
     paths.push(relative(baseDir, itemDirectory));
-    await rm(itemDirectory, { recursive: true });
+    await removeFolder(itemDirectory);
   }
 
   // Also remove uploads directory if it exists
   const uploadsBase = getUploadsBaseDirectory(config, slug, contentDirectory);
   if (await exists(uploadsBase)) {
     paths.push(relative(baseDir, uploadsBase));
-    await rm(uploadsBase, { recursive: true, force: true });
+    await removeFolder(uploadsBase);
   }
 
   return paths;
@@ -255,6 +255,7 @@ export async function renameContentDirectory(
   if (await exists(oldDir)) {
     paths.push(relative(baseDir, oldDir));
     paths.push(relative(baseDir, newDir));
+    await beforeMove(oldDir, newDir);
     await rename(oldDir, newDir);
   }
 
@@ -264,6 +265,7 @@ export async function renameContentDirectory(
   if (await exists(oldUploadsDir)) {
     paths.push(relative(baseDir, oldUploadsDir));
     paths.push(relative(baseDir, newUploadsDir));
+    await beforeMove(oldUploadsDir, newUploadsDir);
     await ensureDir(resolve(newUploadsDir, ".."));
     await rename(oldUploadsDir, newUploadsDir);
   }
@@ -547,6 +549,7 @@ export async function removeUploadFile(
     contentDirectory,
   );
   if (await exists(uploadFilePath)) {
+    await beforeWrite(uploadFilePath);
     await rm(uploadFilePath);
   }
 }

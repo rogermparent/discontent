@@ -39,9 +39,9 @@
  * its next start. A full rebuild writes it; an instance that starts with a
  * different one (or none, the first start after this landed) rebuilds once.
  */
-import { access, readFile, writeFile } from "fs/promises";
-import { isAbsolute, join } from "path";
-import { contentGit } from "./client";
+import { readFile, writeFile } from "fs/promises";
+import { join } from "path";
+import { directoryIsGitRepo, gitDirectory, readHeadCommit } from "./run";
 import { computeAggregateSpecHash } from "../aggregates/database";
 import type { AnyContentTypeConfig } from "../content/types";
 import { hashValue } from "../pagination/hash";
@@ -59,28 +59,12 @@ const VERSION_NAME = "discontent-index-version";
  */
 export const ENGINE_INDEX_FORMAT = "1";
 
-/** `commit.ts`'s check, repeated here because that module imports this one. */
-async function directoryIsGitRepo(contentDirectory: string): Promise<boolean> {
-  try {
-    await access(join(contentDirectory, ".git"));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+/** In the git directory itself: a linked worktree has its own. */
 async function gitPath(
   contentDirectory: string,
   name: string,
 ): Promise<string> {
-  const raw = String(
-    await contentGit({ baseDir: contentDirectory }).raw([
-      "rev-parse",
-      "--git-path",
-      name,
-    ]),
-  ).trim();
-  return isAbsolute(raw) ? raw : join(contentDirectory, raw);
+  return join(await gitDirectory(contentDirectory), name);
 }
 
 function stampPath(contentDirectory: string): Promise<string> {
@@ -92,19 +76,8 @@ export async function readHead(
   contentDirectory: string,
 ): Promise<string | null> {
   if (!(await directoryIsGitRepo(contentDirectory))) return null;
-  try {
-    return String(
-      await contentGit({ baseDir: contentDirectory }).raw([
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        "HEAD",
-      ]),
-    ).trim();
-  } catch {
-    /* An unborn branch: nothing has been committed yet. */
-    return null;
-  }
+  /* An unborn branch: nothing has been committed yet. */
+  return readHeadCommit(contentDirectory).catch(() => null);
 }
 
 /** The commit the last full rebuild indexed, or `null` if none was recorded. */

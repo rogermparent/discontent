@@ -37,6 +37,8 @@
  * be live — and, after a takeover or on this
  * process's first acquisition, untracked atomic-write temp files
  * (`.<name>.<writeId>.<n>.tmp`, `fs/atomicWrite.ts`) older than the stale age.
+ * Before that it puts back what a writer that died had half changed
+ * (`journal.ts`), so `fn` starts from the last whole save.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
@@ -53,13 +55,18 @@ import {
   startLockHeartbeat,
   type LockFileState,
 } from "./fileLock";
+import {
+  ATOMIC_TEMP,
+  Journal,
+  outsideJournal,
+  recoverJournals,
+  withJournal,
+} from "./journal";
 import { directoryIsGitRepo, gitDirectory, runGit } from "./run";
 
 export const WRITE_LOCK_NAME = "discontent-write.lock";
 const GIT_DIR_LEFTOVER =
   /^(discontent-index-[0-9A-HJKMNP-TV-Z]{26}(\.lock)?|discontent-write\.lock\.[0-9A-HJKMNP-TV-Z]{26}\.(new|stale))$/;
-/** `fs/atomicWrite.ts`'s temp names. */
-export const ATOMIC_TEMP = /^\..+\.[0-9A-HJKMNP-TV-Z]{26}\.\d+\.tmp$/;
 
 export interface WriteLockHolder {
   writeId: string;
@@ -163,7 +170,7 @@ export function serialInHold<T>(fn: () => Promise<T>): Promise<T> {
  * gate like any other write rather than passing as a nested one.
  */
 export function outsideWriteLock<T>(fn: () => T): T {
-  return held.exit(() => outsideContentWrite(fn));
+  return held.exit(() => outsideJournal(() => outsideContentWrite(fn)));
 }
 
 export async function writeLockPath(contentDirectory: string): Promise<string> {
@@ -469,7 +476,17 @@ async function lockedWrite<T>(
       heartbeatMs,
     );
     const hold: Hold = { writeId, active: true, serial: Promise.resolve() };
+    const gitDir = join(path, "..");
+    const journal = new Journal(gitDir, contentDirectory, writeId, async () => {
+      const state = await readLock(path).catch(() => null);
+      return state?.owner?.writeId === writeId;
+    });
     try {
+      await recoverJournals(gitDir, contentDirectory, async () => {
+        /* Loaded only here: few holds follow a writer that died. */
+        const { indexesOf } = await import("../store/indexes");
+        return indexesOf(contentDirectory);
+      });
       await sweepGitDir(path, staleMs);
       if (tookOver || !sweptTemps.has(path)) {
         sweptTemps.add(path);
@@ -477,9 +494,10 @@ async function lockedWrite<T>(
       }
       const next = new Map(store ?? []);
       next.set(path, hold);
-      return await held.run(next, fn);
+      return await held.run(next, () => withJournal(journal, fn));
     } finally {
       hold.active = false;
+      await journal.close().catch(() => undefined);
       activeHolds.delete(path);
       stopHeartbeat();
       await releaseLock(path, ID_KEY, writeId);
