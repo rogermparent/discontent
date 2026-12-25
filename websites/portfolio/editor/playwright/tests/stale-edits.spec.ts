@@ -52,7 +52,8 @@ for (const { kind, fixture, file, edit, view } of [
     ).toHaveAttribute("href", view);
 
     await submit.click();
-    await expect(page).toHaveURL(new RegExp(`${view}$`));
+    /* The whole address: the edit page's own ends in "/about" too. */
+    await expect(page).toHaveURL(view);
     expect((await readJson(path)).name).toBe("Typed Here");
   });
 }
