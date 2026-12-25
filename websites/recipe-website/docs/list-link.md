@@ -40,6 +40,10 @@ is. The link is how a list gets from one to the other:
 - **Paste it in the add box on `/shopping`.** The link becomes its lines there,
   to edit before Add.
 
+Shared while the editor is out of reach, it is kept with the other changes
+(`away-changes.md`). At home "Done away from home" lists it with **Open it**,
+since its lines are for a person to pick.
+
 Any site's list link is read, since nothing is added before the lines have been
 looked over. They go on as typed lines, so they merge and find their aisles as
 those do.

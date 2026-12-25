@@ -11,6 +11,10 @@ import {
 import { AddBox } from "../websites/recipe-website/common/components/ShoppingPage/parts";
 import { ReceiveList } from "../websites/recipe-website/common/components/ShoppingPage/ReceiveList";
 import type { ShoppingList } from "../websites/recipe-website/common/components/ShoppingPage/useShoppingList";
+import {
+  changeText,
+  keptText,
+} from "../websites/recipe-website/editor/src/outbox/words";
 import { listHash } from "../websites/recipe-website/common/util/listLink";
 
 vi.mock("next/navigation", () => ({
@@ -104,5 +108,18 @@ describe("the add box", () => {
       items: ["4 lemons", "2 onions", "salt"],
     });
     expect(screen.queryByRole("status")).toBe(null);
+  });
+});
+
+describe("a list shared while the editor is out of reach", () => {
+  const share = (url: string) => ({ kind: "share" as const, url });
+
+  it("waits by its name, to be picked from and not imported", () => {
+    const list = share(`https://recipes.example.com/list#${HASH}`);
+    expect(changeText(list)).toBe("Shopping list “Cabin”");
+    expect(keptText(list)).toMatch(/Pick what you need from it/);
+    const page = share("https://cook.example/pie/");
+    expect(changeText(page)).toBe("Import cook.example/pie");
+    expect(keptText(page)).toMatch(/imported when you’re home/);
   });
 });

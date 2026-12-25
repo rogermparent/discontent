@@ -3,6 +3,7 @@ import {
   type AwayChange,
   type Share,
 } from "recipe-website-common/util/awayChanges";
+import { listFromLink } from "recipe-website-common/util/listLink";
 import { cookedDayText } from "recipe-website-common/util/cookedEntry";
 import { sharedLink, sharedWords } from "../pwa/shareTarget";
 
@@ -10,6 +11,8 @@ import { sharedLink, sharedWords } from "../pwa/shareTarget";
 function shareText(share: Share): string {
   const link = sharedLink(share);
   if (!link) return sharedWords(share).split("\n")[0].slice(0, 80);
+  const list = listFromLink(link);
+  if (list) return `Shopping list “${list.title || "Shopping list"}”`;
   const { hostname, pathname } = new URL(link);
   const path = pathname === "/" ? "" : pathname.replace(/\/$/, "");
   return `${hostname.replace(/^www\./, "")}${path}`;
@@ -25,7 +28,7 @@ export function changeText(change: AwayChange): string {
     case "made":
       return `Made ${change.name}, ${cookedDayText(change.date)}`;
     case "share":
-      return sharedLink(change)
+      return sharedLink(change) && !listFromLink(sharedLink(change)!)
         ? `Import ${shareText(change)}`
         : shareText(change);
   }
@@ -41,7 +44,9 @@ export function keptText(change: AwayChange): string {
     case "made":
       return "Kept on this device. It’s logged when you’re home.";
     case "share":
-      return "Kept on this device. It’s imported when you’re home.";
+      return listFromLink(sharedLink(change) ?? "")
+        ? "Kept on this device. Pick what you need from it when you’re home."
+        : "Kept on this device. It’s imported when you’re home.";
   }
 }
 
