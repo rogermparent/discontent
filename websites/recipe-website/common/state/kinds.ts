@@ -77,6 +77,24 @@ export const cookProgress = defineState<CookProgress>({
   },
 });
 
+/**
+ * What is used instead today, by recipe ("Out of it?", `View/Swaps`): the
+ * line's name among the recipe's lines (`tickKeys`) → the swap's id. 12
+ * hours, as its scale and ticks.
+ */
+export const swapsToday = defineState<Record<string, string>>({
+  name: "swaps-today",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read: (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((id) => typeof id === "string")
+      ? (value as Record<string, string>)
+      : undefined,
+});
+
 /** "Show grams" on every recipe (51f): this device's. */
 export const showGrams = defineState<boolean>({
   name: "show-grams",

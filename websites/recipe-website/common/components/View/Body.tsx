@@ -35,16 +35,18 @@ import { drinkYieldBase, isDrinkRecipe } from "../../util/drinkCount";
 import { cleanNotes } from "../../util/recipeNotes";
 import { TimersProvider, TimerTray } from "./Timers";
 import { RecipeNotes } from "./Notes";
-import { ViewGramsProvider } from "./Grams";
+import { LineExtrasProvider } from "./Swaps";
+import { swapsForLines } from "../../util/swaps";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
+import { scaleHelpOf } from "../../util/scaleHelp";
 import {
   nutritionTableOfBank,
   type NutritionBank,
 } from "../../util/nutritionBank";
 import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
-import { SendRecipe, type PublicSite } from "./SendRecipe";
+import { PrintedSize, SendRecipe, type PublicSite } from "./SendRecipe";
 import { recipeShareText } from "../../util/shareText";
 import { RECIPE_PHOTO_ATTR } from "../../photoMove/photoMove";
 
@@ -217,24 +219,36 @@ export function RecipeViewBody({
   });
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);
+  /* "Out of it?": what each line can be swapped for. Not on a drink, whose
+     lines the table wasn't written for. */
+  const swaps = isDrink
+    ? []
+    : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
+  /* "My pan" and "What I have", beside a food's scaler. */
+  const scaleHelp = isDrink ? undefined : scaleHelpOf(recipe, gramsShown);
 
   return (
-    <MultiplierProvider slug={slug} drinkBase={drinkBase}>
+    <MultiplierProvider slug={slug} drinkBase={drinkBase} scaleHelp={scaleHelp}>
       {/* oz · ml · parts (27c): one mode for the list, the batching note and
           the focus view, worked out from the stored lines. */}
       <UnitProvider
         lines={(ingredients ?? []).map(({ ingredient }) => ingredient)}
         drink={isDrink}
       >
-        <ViewGramsProvider grams={gramsShown}>
+        <LineExtrasProvider
+          slug={slug}
+          ingredients={ingredients}
+          grams={gramsShown}
+          swaps={swaps}
+        >
           <VideoPlayerProvider>
             {/* 42c2: timers in step text, shared by the page and the cook
               view, so a running one survives the view opening and closing. */}
             <TimersProvider recipe={name} page={`/recipe/${slug}`}>
               <ChoicesProvider slug={slug} choices={choices}>
                 {jsonLd}
-                <div className="w-full h-full p-2 print:p-0 grow flex flex-col flex-nowrap">
+                <div className="print-paper w-full h-full p-2 print:p-0 grow flex flex-col flex-nowrap">
                   <div className="container mx-auto lg:flex lg:flex-row justify-center print:w-full print:max-w-full">
                     {/* 42c1: no frame at all for a recipe with neither a photo nor
                   a video — it was an empty 16:10 (phone) or 24rem (desktop)
@@ -329,17 +343,25 @@ export function RecipeViewBody({
                             site={publicSite}
                           />
                           <BookmarkButton
+                            className="touch-tall"
                             recipe={{ slug, date, name, image }}
                           />
                         </div>
                       </div>
+                      <PrintedSize />
                       {tags && tags.length > 0 && (
                         <div
                           className="flex flex-row flex-wrap items-center gap-1.5 mb-4 print:hidden"
                           aria-label="Tags"
                         >
                           {tags.map((tag) => (
-                            <Badge key={tag} asChild variant="secondary">
+                            <Badge
+                              key={tag}
+                              asChild
+                              variant="secondary"
+                              /* The 6px between two rows of them too. */
+                              className="relative overflow-visible after:absolute after:-inset-y-[3px] after:inset-x-0"
+                            >
                               <Link href={tagSearchHref(tag)}>
                                 {tagLabel(tagLabels, tag)}
                               </Link>
@@ -461,7 +483,7 @@ export function RecipeViewBody({
               </ChoicesProvider>
             </TimersProvider>
           </VideoPlayerProvider>
-        </ViewGramsProvider>
+        </LineExtrasProvider>
       </UnitProvider>
     </MultiplierProvider>
   );

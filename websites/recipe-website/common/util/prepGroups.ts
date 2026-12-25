@@ -224,6 +224,17 @@ export const prepTick = (
 ): string =>
   list.shared.has(line) ? `${lineTicks[line]}\n@${key}` : lineTicks[line];
 
+/** Every tick of the list laid out by group. */
+export const prepTicks = (
+  list: PrepList,
+  lineTicks: readonly string[],
+): string[] => [
+  ...list.groups.flatMap(({ key, lines }) =>
+    lines.map((line) => prepTick(list, lineTicks, line, key)),
+  ),
+  ...list.rest.map((line) => lineTicks[line]),
+];
+
 /** "some goes in Dough": where else a line is used; none when nowhere. */
 export function prepElsewhere(
   list: PrepList,

@@ -71,9 +71,13 @@ test.describe("A shared link's preview", () => {
       });
     });
     await page.goto("/recipe/salt-brine");
-    const sheet = page.getByRole("dialog", { name: "Send this recipe" });
+    const sheet = page.getByRole("dialog", {
+      name: "Send or print this recipe",
+    });
     await expect(async () => {
-      await page.getByRole("button", { name: "Send this recipe" }).click();
+      await page
+        .getByRole("button", { name: "Send or print this recipe" })
+        .click();
       await expect(sheet).toBeVisible({ timeout: 1000 });
     }).toPass();
     await expect(sheet).toContainText("Opens this page, with the photo");

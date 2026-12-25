@@ -345,6 +345,23 @@ describe("on the page and in the cook view", () => {
     expect(ticked(screen.getByRole("checkbox", { name: /cups/ }))).toBe(true);
   });
 
+  it("clears a split amount's tick, which is only in its group", () => {
+    open(grouped([DRY]));
+    const clear = { name: "Clear ticks, ingredients" };
+    fireEvent.click(screen.getByTestId("prep-toggle"));
+    expect(screen.queryByRole("button", clear)).toBeNull();
+    const sugar = () =>
+      within(screen.getByRole("region", { name: "Dry mix" })).getByRole(
+        "checkbox",
+        { name: /sugar/ },
+      );
+    fireEvent.click(sugar());
+    fireEvent.click(screen.getByRole("button", clear));
+    expect(ticked(sugar())).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Undo, ingredients" }));
+    expect(ticked(sugar())).toBe(true);
+  });
+
   it("names the group where its step comes up, measured or not", () => {
     open(grouped([DRY]));
     expect(screen.getAllByTestId("step-prep")).toHaveLength(1);
@@ -364,6 +381,11 @@ describe("on the page and in the cook view", () => {
     fireEvent.click(view.getByTestId("prep-toggle"));
     const dry = within(view.getByRole("region", { name: "Dry mix" }));
     expect(dry.getAllByRole("checkbox").every(ticked)).toBe(true);
+    for (const line of dry.getAllByRole("listitem")) {
+      const label = line.querySelector("label")!;
+      expect(label.className).toContain("text-muted-foreground");
+      expect(label.className).not.toMatch(/line-through|opacity-/);
+    }
     /* A step nobody grouped has its lines and no name. */
     fireEvent.click(view.getByRole("button", { name: "One step" }));
     fireEvent.click(view.getByTestId("cook-done"));

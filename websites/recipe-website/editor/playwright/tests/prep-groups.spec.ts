@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "../support/test";
 import { expectHydrated } from "../support/hydration";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
-import { expectNoViolations } from "../support/a11y";
+import { expectMode, expectNoViolations, type Mode } from "../support/a11y";
 
 /*
  * Prep groups (docs/prep-groups.md): name a step's ingredients on a phone,
@@ -75,6 +75,7 @@ test.describe("Prep groups", () => {
     request,
   }) => {
     await page.setViewportSize(PHONE);
+    await page.emulateMedia({ colorScheme: "light" });
 
     /* Nobody grouped it: the page is as it was. */
     await page.goto(`/recipe/${SLUG}`);
@@ -191,22 +192,23 @@ test.describe("Prep groups", () => {
     ).toContainText("jug");
 
     /*
-     * Tapped again, the group is no longer ready. The sweep comes after that:
-     * a ticked line in the cook view is faded to 40%, as it was before prep
-     * groups, and axe reads it as too faint. Only the view is swept, because
-     * the page under it is scrolled to where the ticks were.
+     * The ticked lines read as well as the others, in light and in dark. Only
+     * the view is swept: the page under it is scrolled to where the ticks were.
      */
-    const dryChecks = view.getByRole("region", {
-      name: "Dry mix",
-      exact: true,
-    });
-    await expect(dryChecks.getByTestId("prep-done")).toBeVisible();
-    for (const box of await dryChecks.getByRole("checkbox").all()) {
-      await box.click();
-    }
-    await expect(dryChecks.getByTestId("prep-done")).toHaveCount(0);
-    await expectNoViolations(page, {
-      include: ['[data-testid="focus-view"]'],
-    });
+    const measured = view.getByRole("region", { name: "Dry mix", exact: true });
+    const readable = async (mode: Mode) => {
+      await expectMode(page, mode);
+      await expect(measured.getByTestId("prep-done")).toBeVisible();
+      await expectNoViolations(page, {
+        include: ['[data-testid="focus-view"]'],
+      });
+      await picture(page, `cook-view-groups-${mode}`);
+    };
+    await readable("light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.reload();
+    await expectHydrated(cook);
+    await cook.click();
+    await readable("dark");
   });
 });

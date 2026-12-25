@@ -48,7 +48,7 @@ export function usePrepList(
 }
 
 /** "Prep groups", beside the scaler: on this device until it is pressed again. */
-export function PrepToggle() {
+export function PrepToggle({ big = false }: { big?: boolean }) {
   const [on = false, setOn] = useAppState(byPrepGroup);
   return (
     <button
@@ -57,7 +57,8 @@ export function PrepToggle() {
       data-testid="prep-toggle"
       onClick={() => setOn(!on)}
       className={cn(
-        "inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors print:hidden",
+        "touch-tall inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors print:hidden",
+        big && "min-h-11",
         on
           ? "border-primary bg-card font-medium text-foreground"
           : "border-border text-muted-foreground hover:text-foreground",
