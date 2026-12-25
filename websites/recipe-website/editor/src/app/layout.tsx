@@ -31,6 +31,7 @@ import { OutboxProvider } from "@/outbox/OutboxProvider";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
 import { SavedOffline } from "@/pwa/SavedOffline";
+import { TakenPlans } from "@/taken/TakenPlans";
 import { TimerPush } from "@/pwa/TimerPush";
 import { pushEnabled } from "recipe-editor/controller/push/config";
 
@@ -182,6 +183,8 @@ export default async function RootLayout({
         {isOwner ? <OwnerItemActions /> : null}
         {/* 64c: saved recipes kept for offline reading — an owner's only. */}
         {isOwner ? <SavedOffline /> : null}
+        {/* The plans taken along, brought up to date at home. */}
+        {isOwner ? <TakenPlans /> : null}
       </OutboxProvider>
     </AppLayout>
   );
