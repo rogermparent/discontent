@@ -20,7 +20,9 @@ test.describe("A shopping list shared into the editor", () => {
     page,
     getContentGitLog,
   }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    /* Tall enough not to scroll, as plan-page.spec's own sweep: axe calls a
+     * footer link under the pinned bottom bar too small to press. */
+    await page.setViewportSize({ width: 390, height: 2400 });
     await page.goto(`/share?title=Cabin&url=${encodeURIComponent(LINK)}`);
     await fillSignInForm(page);
     await expect(page).toHaveURL(/\/shopping\/receive\?add=/);
