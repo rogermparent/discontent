@@ -1,4 +1,4 @@
-import { ActionDispatch, useId, useState } from "react";
+import { ActionDispatch, useEffect, useId, useState } from "react";
 import { MenuItem } from "../../../controller/types";
 import {
   deadLinkReason,
@@ -18,6 +18,9 @@ import { MenuFormErrors } from "../../../controller/formState";
 
 /** The picker's value for an address that is none of the site's pages. */
 const NO_PAGE = "";
+
+/** How long typing rests before an address is checked. */
+const CHECK_AFTER_MS = 600;
 
 /**
  * One item: its name, where it goes, and the items under it. The fields of an
@@ -41,8 +44,17 @@ function MenuItemFields({
 }) {
   const [name, setName] = useState(item?.name ?? "");
   const [href, setHref] = useState(item?.href ?? "");
-  /* A row just added isn't told off for being empty. */
-  const [settled, setSettled] = useState(item !== undefined);
+  /*
+   * The address the warning is about: the one there when typing last paused.
+   * Checking as the box is left instead moved the page under a click on
+   * Submit, which then missed. None for a row just added, still empty.
+   */
+  const [checked, setChecked] = useState(item?.href);
+  useEffect(() => {
+    if (href === "" && checked === undefined) return;
+    const timer = setTimeout(() => setChecked(href), CHECK_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [href, checked]);
   const [{ values: children }, childDispatch] = useKeyList<MenuItem>(
     item?.children,
   );
@@ -51,7 +63,7 @@ function MenuItemFields({
   const page = destinations && findDestination(href, destinations);
   const heading = !href.trim() && children.length > 0;
   const warning =
-    destinations && settled && !heading
+    destinations && checked === href && !heading
       ? deadLinkReason(href, destinations)
       : undefined;
 
@@ -89,7 +101,6 @@ function MenuItemFields({
             if (destination && (!name.trim() || name === page?.name)) {
               setName(destination.name);
             }
-            if (destination) setSettled(true);
           }}
         />
       )}
@@ -98,7 +109,6 @@ function MenuItemFields({
         name={`${itemKey}.href`}
         value={href}
         onChange={(event) => setHref(event.target.value)}
-        onBlur={() => setSettled(true)}
         describedBy={warning && warningId}
       />
       {/* Always there, so a warning that appears is read out. */}

@@ -1,7 +1,13 @@
 // The menu form: every level of a menu is on it and in what it posts, a page
 // can be picked, and a link that goes nowhere is said to.
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { mkdtemp, outputJson, readJson, rm } from "fs-extra";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,20 +131,22 @@ describe("the menu form", () => {
     );
   });
 
-  it("warns about a dead link, once the address has been typed", () => {
+  it("warns about a dead link once typing pauses, not as the box is left", async () => {
     const form = renderForm(undefined);
     fireEvent.click(screen.getByRole("button", { name: "Append" }));
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    const warning = screen.getByRole("status");
+    expect(warning).toBeEmptyDOMElement();
     const href = field(form, "items[0].href");
     fireEvent.change(href, { target: { value: "/gone" } });
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    /* A warning here would move Submit from under the click that left it. */
     fireEvent.blur(href);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "This site has no page at “/gone”.",
+    expect(warning).toBeEmptyDOMElement();
+    await waitFor(() =>
+      expect(warning).toHaveTextContent("This site has no page at “/gone”."),
     );
     expect(href).toHaveAccessibleDescription(/no page at/);
     fireEvent.change(href, { target: { value: "/about" } });
-    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(warning).toBeEmptyDOMElement();
   });
 
   it("has no picker and no warnings for a site that lists no pages", () => {
