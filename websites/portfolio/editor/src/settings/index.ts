@@ -92,18 +92,31 @@ export async function writeSettings(
   settings: Settings,
   copy: SettingsCopyOptions = {},
 ): Promise<void> {
-  /* A copy that isn't made is no failed save. */
-  const kept = (error: unknown) =>
+  await recordSettings(async () => {
+    await writeSettingsGeneric(settings);
+    return settings;
+  }, copy);
+}
+
+/**
+ * Run a write of the settings, and record both what it replaced and what it
+ * left. What it replaces may never have been recorded: the file edited by
+ * hand. A copy that isn't made is no failed save.
+ */
+export async function recordSettings(
+  write: () => Promise<Settings>,
+  copy: SettingsCopyOptions = {},
+): Promise<Settings> {
+  const failed = (error: unknown) =>
     console.error("[history] site details weren't copied:", error);
-  /* What this save replaces may never have been copied: the file edited by
-   * hand, or by something that writes the settings without this function. */
   await readSettingsFresh()
     .then((before) =>
       copySettings(before, { ...copy, commitMessage: OUTSIDE_CHANGES }),
     )
-    .catch(kept);
-  await writeSettingsGeneric(settings);
-  await copySettings(settings, copy).catch(kept);
+    .catch(failed);
+  const next = await write();
+  await copySettings(next, copy).catch(failed);
+  return next;
 }
 
 /** Where the content keeps its copy of the site details. */
@@ -123,7 +136,7 @@ interface SettingsCopyOptions {
  * The settings live beside the content, not in it, so its history and its
  * backup would miss them. When there is a history, each save leaves a copy
  * there. Nothing reads it but the history page. Whatever else writes the
- * settings calls this after it.
+ * settings does it through `recordSettings`.
  */
 export async function copySettings(
   settings: Settings,

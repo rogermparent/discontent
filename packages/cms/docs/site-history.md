@@ -52,8 +52,8 @@ no row. It reads the newest 2,000 saves and shows 30 rows until asked for more.
 - **The portfolio's site details** live in the settings folder. Each save
   leaves a copy at `site/details.json` in the content. Only the history page
   reads it; putting it back writes the settings. Anything secret must stay out
-  of those settings, or out of the copy. Code that writes the settings without
-  `writeSettings` calls `copySettings` after it; until then its change enters
+  of those settings, or out of the copy. Code that writes the settings some
+  other way does it inside `recordSettings`. Without that, its change enters
   the history with the next save from the form.
 - **`users/`** (who may sign in, password hashes and all) never goes in, for
   every site and whatever the folder's `.gitignore` says. Everything this code

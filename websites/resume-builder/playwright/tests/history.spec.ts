@@ -1,3 +1,4 @@
+import { deleteOpenResume } from "../support/helpers";
 import { test, expect } from "../support/test";
 
 /** `/history`: a resume saved over, and one deleted, both come back. */
@@ -45,7 +46,7 @@ test.describe("History", () => {
     await page.goto("/resume/acme-corp-engineer");
     await expect(page.getByText("Resume for Acme Corp")).toBeVisible();
 
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await deleteOpenResume(page);
     await expect(page).toHaveURL(/:\d+\/$/);
     await page.goto("/history");
     await page.getByRole("link", { name: /^Bring it back/ }).click();
