@@ -4,6 +4,7 @@ import { PureRecipeImage } from "../RecipeImage/PureRecipeImage";
 import { GroupThumbnailPlaceholder } from "../GroupThumbnail/Placeholder";
 import GroupList from "../List/Group";
 import { recipeCardImageClassName } from "../List/shared";
+import type { SearchCorrection } from "./correction";
 import { useSearch } from "./SearchContext";
 
 /**
@@ -18,8 +19,17 @@ import { useSearch } from "./SearchContext";
  * `matchedGroups`), so `tag:dessert` shows no groups at all and a plain
  * `weeknight` shows the collection even when it matches no recipe.
  */
-export function GroupResults() {
-  const { matchedGroups, parsedQuery, query, recordSearch } = useSearch();
+export function GroupResults({
+  correction,
+}: {
+  /** The search shown in place of a typo's, whose groups these then are. */
+  correction?: SearchCorrection;
+}) {
+  const search = useSearch();
+  const { recordSearch } = search;
+  const matchedGroups = correction?.groups ?? search.matchedGroups;
+  const text = correction?.text ?? search.parsedQuery.text;
+  const query = correction?.query ?? search.query;
 
   if (matchedGroups.length === 0) return null;
 
@@ -104,7 +114,7 @@ export function GroupResults() {
         }}
         // The free text, never the raw query — the same rule the recipe cards
         // follow, so `group:x` cannot go on to <mark> the word "x".
-        highlightQuery={parsedQuery.text}
+        highlightQuery={text}
         // Opening a result is a commit, exactly as it is for a recipe card.
         onSelect={() => recordSearch(query)}
       />

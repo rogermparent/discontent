@@ -185,7 +185,8 @@ export function pagePanelOf(
   page: PanelRecipe["nutrition"],
   rows: readonly NutritionPanelRow[],
 ): NutritionPagePanel | undefined {
-  if (!page) return undefined;
+  /* Recipes from before 58c can hold a scraped `{ calories }` instead. */
+  if (!page?.perServing) return undefined;
   const values: Record<string, number> = {};
   for (const key of PAGE_NUTRIENTS) {
     const value = page.perServing[key];
