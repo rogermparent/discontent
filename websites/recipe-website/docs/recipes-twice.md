@@ -64,9 +64,12 @@ by itself:
 - not changed since the fold: put back exactly;
 - changed since: only the fold is taken out, field by field and a plan's rows
   one by one (`takeBack.ts`), and later edits stay;
-- the same row or field changed since: left as it is, and named on the page. It
-  still names the recipe that was kept;
-- deleted since: left deleted.
+- the same row or field changed since: left as it is, and named on the page;
+- renamed since (a plan, a tag, the kept recipe): found under the name it has
+  now (`recipeFoldPlaces.ts`), its photos too, and the fold taken out there;
+- deleted since: left deleted;
+- the kept recipe folded into a third since: that one gives the address back and
+  is named on the page, since what the kept one took over went along with it.
 
 The folded recipe always comes back whole, and the kept one gives its address
 back whatever it has become. A folded recipe whose address is in use again

@@ -54,13 +54,22 @@ describe("takeBack", () => {
     expect(whole).toBe(true);
   });
 
+  it("tells rows that read alike by where they stood", () => {
+    const { value, whole } = of({
+      ...after,
+      items: [...after.items, { recipe: "c" }],
+    });
+    expect(value).toMatchObject({ items: [...before.items, { recipe: "c" }] });
+    expect(whole).toBe(true);
+  });
+
   it("looks into a row edited where it stood", () => {
     const { value, whole } = of({
       ...after,
       items: [{ recipe: "a", label: "Wed" }, { recipe: "a" }, { recipe: "a" }],
     });
     expect(value).toMatchObject({
-      items: [{ recipe: "b", label: "Wed" }, { recipe: "b" }, { recipe: "a" }],
+      items: [{ recipe: "b", label: "Wed" }, { recipe: "a" }, { recipe: "b" }],
     });
     expect(whole).toBe(true);
   });

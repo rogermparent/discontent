@@ -45,6 +45,7 @@ import {
 import {
   createGroup,
   setItems,
+  updateGroup,
 } from "../websites/recipe-website/editor/controller/curation/groups";
 import {
   foldRecipe,
@@ -63,6 +64,7 @@ import {
   setApart,
   unsetApart,
 } from "../websites/recipe-website/editor/controller/curation/recipeTwins";
+import { renameTerm } from "../websites/recipe-website/editor/controller/curation/terms";
 import { reindex } from "../websites/recipe-website/editor/controller/curation/reindex";
 import {
   addToShopping,
@@ -466,6 +468,91 @@ describe("undoFold", () => {
     await undoFold(ctx, commit);
     expect(await names()).toEqual(["bean-burritos", "frijoles", FOLD]);
     expect((await recipeOf("frijoles")).formerSlugs).toEqual([KEEP]);
+  });
+
+  it("follows a plan and a tag renamed since", async () => {
+    await useBoth();
+    const pins = join(contentDirectory, "taxonomies/tag/data/sides/term.json");
+    await writeFile(
+      pins,
+      JSON.stringify({ ...(await readJson(pins)), pinned: [FOLD] }),
+    );
+    await git.add(".");
+    await git.commit("A pin");
+    const before = (await groupOf("taco-night")).items;
+    const { commit } = await fold(KEEP, FOLD);
+    await updateGroup(ctx, "taco-night", { slug: "tacos" });
+    await renameTerm(ctx, "sides", { to: "side dishes" });
+
+    expect((await undoFold(ctx, commit)).left).toEqual([]);
+    expect((await groupOf("tacos")).items).toEqual(before);
+    expect(
+      await readJson(
+        join(contentDirectory, "taxonomies/tag/data/side-dishes/term.json"),
+      ),
+    ).toMatchObject({ pinned: [FOLD] });
+    expect(
+      await pathExists(join(contentDirectory, "groups/data/taco-night")),
+    ).toBe(false);
+    expect(await clean()).toBe(true);
+  });
+
+  it("takes everything back from a kept one renamed since", async () => {
+    await useBoth();
+    await givePhoto(KEEP, "mine.jpg", "mine");
+    await givePhoto(FOLD, "beans.jpg", "the other's");
+    await updateRecipe(ctx, FOLD, {
+      notes: ["Like [these](/recipe/refried-beans)."],
+    });
+    const { commit } = await fold(KEEP, FOLD, ["photo", "tags", "notes"]);
+    await updateRecipe(ctx, KEEP, { slug: "frijoles" });
+    expect(await readFile(photoAt("frijoles", "beans.jpg"), "utf8")).toBe(
+      "the other's",
+    );
+
+    expect((await undoFold(ctx, commit)).left).toEqual([]);
+    const kept = await recipeOf("frijoles");
+    expect(kept).toMatchObject({
+      image: "mine.jpg",
+      tags: ["sides"],
+      formerSlugs: [KEEP],
+    });
+    expect(kept.notes).toBeUndefined();
+    expect(await readFile(photoAt("frijoles", "mine.jpg"), "utf8")).toBe(
+      "mine",
+    );
+    expect(await pathExists(photoAt("frijoles", "beans.jpg"))).toBe(false);
+    expect(await pathExists(photoAt(KEEP, "mine.jpg"))).toBe(false);
+    expect(await readFile(photoAt(FOLD, "beans.jpg"), "utf8")).toBe(
+      "the other's",
+    );
+    expect((await recipeOf(FOLD)).notes).toEqual([
+      "Like [these](/recipe/frijoles).",
+    ]);
+    expect((await groupOf("taco-night")).items).toEqual([
+      { recipe: FOLD, label: "Tue", scale: "2" },
+      { recipe: "frijoles" },
+    ]);
+    expect((await groupOf("sides")).items).toEqual([
+      { recipe: "frijoles" },
+      { recipe: "bean-burritos" },
+      { recipe: FOLD },
+    ]);
+    expect(await clean()).toBe(true);
+  });
+
+  it("names what went on into a third recipe", async () => {
+    await createRecipe(ctx, { name: "Simple Refried Beans" });
+    const first = await fold(KEEP, FOLD);
+    await fold("simple-refried-beans", KEEP);
+    const { left } = await undoFold(ctx, first.commit);
+    expect(left).toEqual(["the recipe Simple Refried Beans"]);
+    expect((await recipeOf("simple-refried-beans")).formerSlugs).toEqual([
+      KEEP,
+    ]);
+    expect(JSON.stringify(await recipeOf("bean-burritos"))).toContain(
+      `/recipe/${FOLD}`,
+    );
   });
 
   it("undoes folds only", async () => {

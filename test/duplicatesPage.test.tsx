@@ -109,13 +109,13 @@ describe("the other buttons", () => {
     });
     render(
       <Said>
-        <UndoButton commit="abc" folded="Best Beans" kept="Beans" />
+        <UndoButton commit="abc" folded="Best Beans" />
       </Said>,
     );
     await press("Undo: bring back Best Beans");
     expect(undoTwinFold).toHaveBeenCalledWith("abc");
     expect(said()).toBe(
-      "Best Beans is back. You changed the plan Taco night and the shopping list since, so those still name Beans.",
+      "Best Beans is back. You changed the plan Taco night and the shopping list since, so part of them may still be as the fold left it.",
     );
   });
 

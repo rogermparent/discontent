@@ -22,7 +22,14 @@
  * back, whole.
  */
 import { openAsBlob } from "node:fs";
-import { lstat, readFile, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { contentVersion } from "@discontent/cms/content/contentVersion";
 import {
@@ -30,7 +37,6 @@ import {
   isContentSlug,
 } from "@discontent/cms/content/filesystem";
 import { foldContent } from "@discontent/cms/content/foldContent";
-import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
 import {
   FORMER_SLUGS_FIELD,
   formerSlugsOf,
@@ -47,7 +53,7 @@ import {
   commitContentChanges,
   directoryIsGitRepo,
 } from "@discontent/cms/git/commit";
-import { runGit } from "@discontent/cms/git/run";
+import { runGit, runGitBytes } from "@discontent/cms/git/run";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
 import { recipeText } from "recipe-website-common/controller/data/readRecipeTexts";
@@ -91,6 +97,7 @@ import {
   type Take,
   type TakeKey,
 } from "./recipeFoldTakes";
+import { keptNow, placeNow, withNameNow } from "./recipeFoldPlaces";
 import { followRecipeRename } from "./recipeRenamed";
 import { readRecords } from "./recipeTwins";
 import { reindex } from "./reindex";
@@ -705,7 +712,7 @@ export interface UndoFoldResult {
   folded: { slug: string; name: string };
   /**
    * What was changed since the fold in a way that can't be told apart, in
-   * words: it still names the recipe that was kept.
+   * words: part of it is still as the fold left it.
    */
   left: string[];
 }
@@ -773,33 +780,62 @@ async function changedSince(
   return new Set(out.split("\0").filter(Boolean));
 }
 
-/** The record in `file` today with the fold taken out of it (`takeBack`). */
-async function recordBefore(
+/** A JSON file as `revision` had it; nothing for a photo, or no such file. */
+async function recordIn(
   contentDirectory: string,
-  commit: string,
+  revision: string,
   file: string,
-): Promise<{ text: string; whole: boolean } | undefined> {
-  const at = async (revision: string) =>
-    JSON.parse(
-      await runGit(contentDirectory, ["show", `${revision}:${file}`]),
-    ) as unknown;
+): Promise<Record<string, unknown> | undefined> {
+  if (!file.endsWith(".json")) return undefined;
   try {
-    const now = JSON.parse(
-      await readFile(
-        path.join(/*turbopackIgnore: true*/ contentDirectory, file),
-        "utf8",
-      ),
-    ) as unknown;
-    const { value, whole } = takeBack(
-      now,
-      await at(commit),
-      await at(`${commit}^`),
-    );
-    return { text: `${JSON.stringify(value, null, 2)}\n`, whole };
+    return JSON.parse(
+      await runGit(contentDirectory, ["show", `${revision}:${file}`]),
+    ) as Record<string, unknown>;
   } catch {
-    /* Not JSON (a photo replaced since): what is there now stays. */
     return undefined;
   }
+}
+
+const jsonText = (record: unknown) => `${JSON.stringify(record, null, 2)}\n`;
+
+/** Whether `file` is, unchanged, what `commit` left at `was`. */
+async function sameFile(
+  contentDirectory: string,
+  commit: string,
+  was: string,
+  file: string,
+): Promise<boolean> {
+  const blob = (revision: string, one: string) =>
+    runGit(contentDirectory, ["rev-parse", "--verify", `${revision}:${one}`]);
+  try {
+    return (
+      (await blob(commit, was)) === (await blob("HEAD", file)) &&
+      !(await changedSince(contentDirectory, "HEAD", [file])).has(file)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** `was` as `revision` had it, at `file`. */
+async function putBackAt(
+  contentDirectory: string,
+  revision: string,
+  was: string,
+  file: string,
+): Promise<void> {
+  const target = path.join(/*turbopackIgnore: true*/ contentDirectory, file);
+  const bytes = await runGitBytes(contentDirectory, [
+    "show",
+    `${revision}:${was}`,
+  ]);
+  const [mode] = (
+    await runGit(contentDirectory, ["ls-tree", revision, "--", literal(was)])
+  ).split(" ");
+  await mkdir(path.dirname(target), { recursive: true });
+  /* A big photo may be kept as a link (git-annex). */
+  if (mode === "120000") await symlink(bytes.toString("utf8"), target);
+  else await writeFile(target, bytes);
 }
 
 const dataFile = (slug: string) =>
@@ -851,38 +887,64 @@ async function undoLocked(
 ): Promise<UndoFoldResult> {
   const { contentDirectory } = ctx;
   const changes = await changesOf(contentDirectory, commit);
-  const byStatus = (status: Change["status"]) =>
-    changes.filter((change) => change.status === status).map((c) => c.path);
-  const modified = byStatus("M");
-  const added = byStatus("A");
-  const moved = await changedSince(contentDirectory, commit, [
-    ...modified,
-    ...added,
-  ]);
+  const moved = await changedSince(
+    contentDirectory,
+    commit,
+    changes.map((change) => change.path),
+  );
+  const before = `${commit}^`;
+  const inFold = (file: string) => recordIn(contentDirectory, commit, file);
+  const keptThen = await inFold(dataFile(keptSlug));
 
-  /* The kept recipe, under the name it has now. */
-  const owner = (await recipeAt(ctx, keptSlug))
-    ? keptSlug
-    : await formerSlugOwner(recipeContentConfig, foldSlug, contentDirectory);
-  const ownerFile = owner ? dataFile(owner) : undefined;
+  /* The kept recipe, and everything else, under the names they have now. */
+  const kept = await keptNow(ctx, {
+    fold: foldSlug,
+    kept: keptSlug,
+    date: Number(keptThen?.date),
+  });
+  const keptFile = kept.slug ? dataFile(kept.slug) : undefined;
+  const nowNamed = <T>(record: T) =>
+    withNameNow(record, keptSlug, kept.slug ?? keptSlug);
+  const placeOf = (file: string) =>
+    placeNow(ctx, file, { kept: keptSlug, now: kept }, () => inFold(file));
 
+  /** Put back as they were, where they were. */
   const restore: string[] = [];
   const write = new Map<string, string>();
-  const left: string[] = [];
+  /** Files of the kept recipe's, put back under the name it has now. */
+  const elsewhere = new Map<string, string>();
+  const left = new Set<string>();
 
-  for (const file of byStatus("D")) {
-    if (!(await isThere(contentDirectory, file))) restore.push(file);
-  }
-  for (const file of modified) {
-    if (!moved.has(file)) {
+  const isFolded = (file: string) =>
+    [
+      recipeContentConfig.dataDirectory,
+      recipeContentConfig.uploadsDirectory,
+    ].some((directory) => file.startsWith(`${directory}/${foldSlug}/`));
+
+  for (const { status, path: was } of changes) {
+    if (status !== "M") continue;
+    const file = await placeOf(was);
+    /* Deleted since: nothing here names either recipe now. */
+    if (!file || !(await isThere(contentDirectory, file))) continue;
+    if (file === was && !moved.has(file)) {
       restore.push(file);
       continue;
     }
-    /* Deleted or renamed since: nothing here names either recipe now. */
-    if (!(await isThere(contentDirectory, file))) continue;
-    const record = await recordBefore(contentDirectory, commit, file);
-    if (record) write.set(file, record.text);
-    if (!record?.whole && file !== ownerFile) left.push(file);
+    const then = nowNamed(await inFold(was));
+    const earlier = nowNamed(await recordIn(contentDirectory, before, was));
+    const today = await recordOn(contentDirectory, file);
+    if (!then || !earlier || !today) {
+      left.add(file);
+      continue;
+    }
+    if (file === keptFile) {
+      /* Its addresses are given back below, whatever became of them. */
+      then[FORMER_SLUGS_FIELD] = today[FORMER_SLUGS_FIELD];
+      earlier[FORMER_SLUGS_FIELD] = today[FORMER_SLUGS_FIELD];
+    }
+    const { value, whole } = takeBack(today, then, earlier);
+    write.set(file, jsonText(value));
+    if (!whole) left.add(file);
   }
 
   /*
@@ -890,11 +952,11 @@ async function undoLocked(
    * back: a page and a redirect at one address would be the page's, but the
    * record would go on claiming it.
    */
-  if (ownerFile && !restore.includes(ownerFile)) {
+  if (keptFile && !restore.includes(keptFile)) {
     const text =
-      write.get(ownerFile) ??
+      write.get(keptFile) ??
       (await readFile(
-        path.join(/*turbopackIgnore: true*/ contentDirectory, ownerFile),
+        path.join(/*turbopackIgnore: true*/ contentDirectory, keptFile),
         "utf8",
       ));
     const released = await withoutAddresses(
@@ -903,16 +965,54 @@ async function undoLocked(
       foldSlug,
       text,
     );
-    if (released !== text || write.has(ownerFile)) {
-      write.set(ownerFile, released);
+    if (released !== text || write.has(keptFile)) {
+      write.set(keptFile, released);
     }
+    /* Folded into a third since: what the kept one took over went along. */
+    if (!kept.same) left.add(keptFile);
+  }
+
+  /* The kept recipe as it is about to be, for the files it names. */
+  const keptText = keptFile && write.get(keptFile);
+  const keeps = keptText
+    ? (JSON.parse(keptText) as Recipe)
+    : keptFile && restore.includes(keptFile)
+      ? await recordIn(contentDirectory, before, keptFile)
+      : undefined;
+  const isNamed = (file: string) => {
+    const name = path.posix.basename(file);
+    return keeps?.image === name || keeps?.video === name;
+  };
+
+  for (const { status, path: was } of changes) {
+    if (status !== "D") continue;
+    if (isFolded(was)) {
+      if (await isThere(contentDirectory, was)) continue;
+      /* Its own links to the kept one, by the name that one has now. */
+      const record = await recordIn(contentDirectory, before, was);
+      const named = nowNamed(record);
+      if (JSON.stringify(named) !== JSON.stringify(record)) {
+        write.set(was, jsonText(named));
+      } else restore.push(was);
+      continue;
+    }
+    const file = await placeOf(was);
+    const ofKept = was.startsWith(
+      `${recipeContentConfig.uploadsDirectory}/${keptSlug}/`,
+    );
+    /* A homepage feature the fold took off has no item to look up. */
+    const target = ofKept ? file : was;
+    if (!target || (await isThere(contentDirectory, target))) continue;
+    if (ofKept && !isNamed(target)) continue;
+    if (target === was) restore.push(was);
+    else elsewhere.set(target, was);
   }
 
   /* Checked out into the working tree only: the commit below stages. */
   if (restore.length > 0) {
     await runGit(contentDirectory, [
       "restore",
-      `--source=${commit}^`,
+      `--source=${before}`,
       "--worktree",
       "--",
       ...restore.map(literal),
@@ -921,32 +1021,59 @@ async function undoLocked(
   for (const [file, text] of write) {
     await writeFileAtomic(path.join(contentDirectory, file), text);
   }
+  for (const [file, was] of elsewhere) {
+    await putBackAt(contentDirectory, before, was, file);
+  }
   /* The files the kept recipe took over, unless it has kept them since. */
-  const now = owner ? await recipeAt(ctx, owner) : null;
   const removed: string[] = [];
-  for (const file of added) {
-    if (moved.has(file) || !(await isThere(contentDirectory, file))) continue;
-    const name = path.posix.basename(file);
-    if (now && (now.image === name || now.video === name)) continue;
+  for (const { status, path: was } of changes) {
+    if (status !== "A") continue;
+    const file = await placeOf(was);
+    if (!file || isNamed(file) || !(await isThere(contentDirectory, file))) {
+      continue;
+    }
+    if (!(await sameFile(contentDirectory, commit, was, file))) continue;
     await rm(path.join(contentDirectory, file), { force: true });
     removed.push(file);
   }
 
-  await commitContentChanges(
-    `Undo fold of recipe: ${foldSlug}\n\nUndoes ${commit}.`,
-    ctx.author,
-    [...restore, ...write.keys(), ...removed],
-    contentDirectory,
-  );
-  /* Files moved that no engine write described, as after a revert. */
-  await reindex(ctx);
+  /* Files moved that no engine write described, as after a revert. The
+   * commit goes last, so it never says of lists still to be made that they
+   * are up to date; and it goes also when they can't be made. */
+  try {
+    await reindex(ctx);
+  } finally {
+    await commitContentChanges(
+      `Undo fold of recipe: ${foldSlug}\n\nUndoes ${commit}.`,
+      ctx.author,
+      [...restore, ...write.keys(), ...elsewhere.keys(), ...removed],
+      contentDirectory,
+    );
+  }
   ctx.onBulkChange?.();
 
   const back = await recipeAt(ctx, foldSlug);
   return {
     folded: { slug: foldSlug, name: back?.name || foldSlug },
-    left: await leftInWords(ctx, left),
+    left: await leftInWords(ctx, [...left]),
   };
+}
+
+/** The record in `file` today; nothing when it isn't one. */
+async function recordOn(
+  contentDirectory: string,
+  file: string,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    return JSON.parse(
+      await readFile(
+        path.join(/*turbopackIgnore: true*/ contentDirectory, file),
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
 }
 
 /** `text`, a recipe file, without the folded recipe's address and its former ones. */

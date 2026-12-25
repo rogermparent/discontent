@@ -52,11 +52,9 @@ function listed(words: readonly string[]): string {
 export function UndoButton({
   commit,
   folded,
-  kept,
 }: {
   commit: string;
   folded: string;
-  kept: string;
 }) {
   const { busy, act } = useSaying();
   return (
@@ -73,7 +71,7 @@ export function UndoButton({
           if ("error" in answer) return answer;
           return answer.left.length === 0
             ? `${answer.folded.name} is back, with everything that was in it.`
-            : `${answer.folded.name} is back. You changed ${listed(answer.left)} since, so ${answer.left.length === 1 ? "that still names" : "those still name"} ${kept}.`;
+            : `${answer.folded.name} is back. You changed ${listed(answer.left)} since, so part of ${answer.left.length === 1 ? "it" : "them"} may still be as the fold left it.`;
         })
       }
     >

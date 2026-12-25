@@ -82,15 +82,16 @@ function backInList(
   if (after.length !== before.length) return { value: now, whole: false };
 
   /* Entries changed in place (a plan's row): each found again as the change
-   * left it, or, in a list still as long, looked into where it stood. */
+   * left it, where it stood first of all (two rows may read alike), or, in a
+   * list still as long, looked into where it stood. */
   const value = [...now];
   const settled = new Set<number>();
   let whole = true;
   after.forEach((entry, at) => {
     if (sameJson(entry, before[at])) return;
-    const found = value.findIndex(
-      (other, place) => !settled.has(place) && sameJson(other, entry),
-    );
+    const isIt = (other: Json, place: number) =>
+      !settled.has(place) && sameJson(other, entry);
+    const found = isIt(value[at], at) ? at : value.findIndex(isIt);
     if (found >= 0) {
       value[found] = before[at];
       settled.add(found);

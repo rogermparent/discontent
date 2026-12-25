@@ -237,7 +237,7 @@ export async function FoldedView({
                 })}
               </time>
             </span>
-            <UndoButton commit={commit} folded={folded.name} kept={keep.name} />
+            <UndoButton commit={commit} folded={folded.name} />
           </li>
         ))}
       </ul>
