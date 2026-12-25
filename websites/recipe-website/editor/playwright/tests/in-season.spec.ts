@@ -36,7 +36,7 @@ test.describe("In season", () => {
     page,
   }) => {
     await page.goto("/in-season");
-    const title = page.getByRole("heading", { level: 1 });
+    const title = page.getByRole("heading", { name: /^In season in/ });
     await expect(title).toHaveText("In season in December");
     await expect(page.getByTestId("in-season-region")).toHaveText(
       "New England",
@@ -114,9 +114,9 @@ test.describe("In season", () => {
         .click();
       await expect(page).toHaveURL(/\/in-season$/);
     }
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "In season in December",
-    );
+    await expect(
+      page.getByRole("heading", { name: /^In season in/ }),
+    ).toHaveText("In season in December");
     await expectPageFits(page, "/in-season");
     const box = await page
       .getByRole("button", { name: "December, this month" })

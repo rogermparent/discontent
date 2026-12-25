@@ -14,9 +14,9 @@ test.describe("In season on the public site", () => {
     serveBuild("a");
     await page.clock.setFixedTime(new Date(2026, 6, 10, 12));
     await page.goto("/in-season");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "In season in July",
-    );
+    await expect(
+      page.getByRole("heading", { name: /^In season in/ }),
+    ).toHaveText("In season in July");
     await expect(page.getByTestId("in-season-region")).toHaveText(
       "New England",
     );
