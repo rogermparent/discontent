@@ -17,11 +17,14 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import {
+  INVENTORY_DAYS_FILE,
   INVENTORY_FILE,
   makeable,
   patchInventory,
   readInventory,
+  readInventoryDays,
   setInventory,
+  setInventoryDay,
 } from "../websites/recipe-website/editor/controller/curation/inventory";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import { createHttpBackend } from "../websites/recipe-website/editor/cli/backend/http";
@@ -102,6 +105,70 @@ describe("readInventory", () => {
     const result = await readInventory(ctx);
     expect(result.items).toEqual([]);
     expect(result.path).toBe(join(contentDirectory, INVENTORY_FILE));
+  });
+});
+
+describe("the day each thing went on the list", () => {
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+  it("is kept in a file of its own, in the list's own commit", async () => {
+    expect(await readInventoryDays(ctx)).toEqual({});
+    await patchInventory(ctx, { add: ["Spinach", "lime"] });
+    const days = await readInventoryDays(ctx);
+    expect(Object.keys(days)).toEqual(["lime", "spinach"]);
+    expect(days.spinach).toMatch(DAY);
+    expect(await messages()).toHaveLength(2);
+    expect((await git.status()).isClean()).toBe(true);
+    /* The list itself is as an older editor reads it. */
+    expect(await readJson(join(contentDirectory, INVENTORY_FILE))).toEqual({
+      items: ["lime", "Spinach"],
+    });
+  });
+
+  it("stays through other changes, and goes with the thing", async () => {
+    await patchInventory(ctx, { add: ["spinach", "lime"] });
+    await setInventoryDay(ctx, { item: "Spinach", day: "2026-12-01" });
+    await patchInventory(ctx, { add: ["milk"] });
+    expect((await readInventoryDays(ctx)).spinach).toBe("2026-12-01");
+    /* Already there: the day it has stays. */
+    await patchInventory(ctx, { add: ["spinach", "eggs"] });
+    expect((await readInventoryDays(ctx)).spinach).toBe("2026-12-01");
+    await setInventory(ctx, { items: ["spinach", "gin"] });
+    const days = await readInventoryDays(ctx);
+    expect(Object.keys(days)).toEqual(["gin", "spinach"]);
+    expect(days.spinach).toBe("2026-12-01");
+    await patchInventory(ctx, { remove: ["spinach"] });
+    expect(await readInventoryDays(ctx)).not.toHaveProperty("spinach");
+  });
+
+  it("is set again for a new one, today without a day", async () => {
+    await patchInventory(ctx, { add: ["spinach"] });
+    await setInventoryDay(ctx, { item: "spinach", day: "2026-12-01" });
+    expect((await messages())[0]).toBe("Inventory: spinach from 2026-12-01");
+    const count = (await messages()).length;
+    await setInventoryDay(ctx, { item: "spinach", day: "2026-12-01" });
+    expect(await messages()).toHaveLength(count);
+    const { spinach } = await setInventoryDay(ctx, { item: "spinach" });
+    expect(spinach).toMatch(DAY);
+    expect(spinach).not.toBe("2026-12-01");
+    for (const wrong of [
+      { item: "gin" },
+      { item: "spinach", day: "soon" },
+      { item: "" },
+    ]) {
+      await expect(setInventoryDay(ctx, wrong)).rejects.toThrow();
+    }
+  });
+
+  it("reads a broken file as no days", async () => {
+    await patchInventory(ctx, { add: ["spinach"] });
+    await writeFile(
+      join(contentDirectory, INVENTORY_DAYS_FILE),
+      "<<<<<<< ours",
+    );
+    expect(await readInventoryDays(ctx)).toEqual({});
+    await patchInventory(ctx, { add: ["milk"] });
+    expect(Object.keys(await readInventoryDays(ctx))).toEqual(["milk"]);
   });
 });
 

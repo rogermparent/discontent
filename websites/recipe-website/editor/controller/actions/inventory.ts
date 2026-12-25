@@ -3,7 +3,7 @@
 import { auth } from "@/auth";
 import { curationContextFor } from "../apiContext";
 import { toErrorObject } from "../curation/errors";
-import { patchInventory } from "../curation/inventory";
+import { patchInventory, setInventoryDay } from "../curation/inventory";
 
 export type SaveInventoryResult = { items: string[] } | { error: string };
 
@@ -26,6 +26,25 @@ export async function saveInventoryChanges(diff: {
   try {
     const { items } = await patchInventory(curationContextFor(email), diff);
     return { items };
+  } catch (error) {
+    return { error: toErrorObject(error).error.message };
+  }
+}
+
+/** "Use first": the day one thing on the saved list is from, today without. */
+export async function saveInventoryDay(
+  item: string,
+  day?: string,
+): Promise<{ since: Record<string, string> } | { error: string }> {
+  const session = await auth();
+  const email = session?.user?.email;
+  if (!email) return { error: "Authentication required" };
+  try {
+    const since = await setInventoryDay(curationContextFor(email), {
+      item,
+      ...(day ? { day } : {}),
+    });
+    return { since };
   } catch (error) {
     return { error: toErrorObject(error).error.message };
   }

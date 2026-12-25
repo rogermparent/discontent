@@ -794,6 +794,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   never public; and `common/util/keepTimes.ts`, how long food keeps, where every
   number names the page it was read on (add none from memory) and nothing is
   ever called safe.
+- `websites/recipe-website/docs/use-first.md` — "Use first" on `/make`: the day
+  each thing went on the shared shelf (`inventory/since.json`), and
+  `common/util/freshKeeps.ts`, how long fresh food keeps, under the leftovers
+  table's rule on sources.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

@@ -117,7 +117,7 @@ describe("the export never carries the saved inventory (U6)", () => {
 
   it("reaches nothing that reads the inventory file", () => {
     const readers = files.filter((file) =>
-      /on-hand\.json|INVENTORY_FILE|readInventory\b|["'`]inventory\/|join\([^)]*["']inventory["']/.test(
+      /on-hand\.json|since\.json|INVENTORY_(?:DAYS_)?FILE|readInventory(?:Days)?\b|["'`]inventory\/|join\([^)]*["']inventory["']/.test(
         code(file),
       ),
     );

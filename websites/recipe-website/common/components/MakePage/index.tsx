@@ -84,6 +84,8 @@ import {
 } from "./makeMath";
 import { MakeSuggestions, type SuggestionTab } from "./MakeSuggestions";
 import { useUndoToast } from "./Toast";
+import { UseFirst } from "./UseFirst";
+import { useShelfDays } from "./useShelfDays";
 import { FOCUS, MatcherMark } from "./Tape";
 
 /**
@@ -777,6 +779,8 @@ export function MakePage({
     };
   }, [saved, savedWrites, savedEditError, writeSaved, showToast]);
 
+  const shelf = useShelfDays(saved?.days, writeSaved, showToast);
+
   const featureLines = useMemo(
     () => featuredLines(scoped, prepared, scopeFeatured),
     [scoped, prepared, scopeFeatured],
@@ -989,6 +993,19 @@ export function MakePage({
           pending={pending}
         />
       </div>
+      {shelf && savedList && !pending && (
+        <UseFirst
+          items={savedList}
+          scoped={scoped}
+          prepared={prepared}
+          counted={counted}
+          staples={staples}
+          featured={featured}
+          onFeature={featureItem}
+          {...shelf}
+          busy={shelf.busy || savedWrites > 0}
+        />
+      )}
       <div className="mt-2">
         <TagSearch
           index={tagIndex}

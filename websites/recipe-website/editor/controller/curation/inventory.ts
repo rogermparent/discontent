@@ -34,14 +34,12 @@ import type {
   RecipeEntryKey,
   RecipeEntryValue,
 } from "recipe-website-common/controller/types";
-import {
-  dedupeItems,
-  inventoryKey,
-} from "recipe-website-common/util/inventoryText";
-import {
-  canonicalItem,
-  canonicalItems,
-} from "recipe-website-common/util/matchers";
+import { dedupeItems } from "recipe-website-common/util/inventoryText";
+import { canonicalItems } from "recipe-website-common/util/matchers";
+import { isCookedDay } from "recipe-website-common/util/cookedEntry";
+import { shelfKey } from "recipe-website-common/util/freshKeeps";
+import { dayKey } from "recipe-website-common/util/holidays";
+import { dayInZone, parseTimeZone } from "recipe-website-common/util/timeZone";
 import { readSettings } from "@discontent/cms/settings";
 import {
   featuredOfQuery,
@@ -63,9 +61,11 @@ import {
   requirementLabel,
 } from "recipe-website-common/util/makeable";
 import type { CurationContext } from "./context";
+import { NotFoundError } from "./errors";
 import { toRecipeRow, type RecipeRow } from "./recipes";
 import {
   InventoryMakeQuerySchema,
+  InventoryDaySchema,
   InventoryPatchSchema,
   InventorySetSchema,
   parseInput,
@@ -75,6 +75,14 @@ import { readTagResolver } from "./tagResolver";
 
 /** Relative to the content directory — the path `git add` is given. */
 export const INVENTORY_FILE = path.join("inventory", "on-hand.json");
+
+/**
+ * The day each thing went on the list: `{"since": {"<key>": "YYYY-MM-DD"}}`,
+ * by `shelfKey`. A file of its own, so an editor from before it still reads
+ * the list and writes it (its changes only leave a day missing or stale).
+ * Read by the signed-in `/make` alone, for "Use first".
+ */
+export const INVENTORY_DAYS_FILE = path.join("inventory", "since.json");
 
 export interface InventoryResult {
   items: string[];
@@ -139,16 +147,78 @@ function describe(added: string[], removed: string[]): string {
 }
 
 /** Two spellings of one item share this key: a matcher's are canonical first. */
-function itemKey(item: string): string {
-  return inventoryKey(canonicalItem(item));
+const itemKey = shelfKey;
+
+type Days = Record<string, string>;
+
+/**
+ * The day each thing on the list went on it, by `shelfKey`. A thing put on
+ * before days were kept has none; a file that can't be read has none at all.
+ */
+export async function readInventoryDays(
+  ctx: Pick<CurationContext, "contentDirectory">,
+): Promise<Days> {
+  try {
+    const { since } = JSON.parse(
+      await readFile(
+        path.join(ctx.contentDirectory, INVENTORY_DAYS_FILE),
+        "utf8",
+      ),
+    ) as { since?: unknown };
+    if (!since || typeof since !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(since).filter(
+        (each): each is [string, string] =>
+          typeof each[1] === "string" && isCookedDay(each[1]),
+      ),
+    );
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === "ENOENT" ||
+      error instanceof SyntaxError
+    ) {
+      return {};
+    }
+    throw error;
+  }
+}
+
+async function writeInventoryDays(
+  ctx: CurationContext,
+  days: Days,
+): Promise<void> {
+  const since = Object.fromEntries(
+    Object.entries(days).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  await writeFileAtomic(
+    path.join(ctx.contentDirectory, INVENTORY_DAYS_FILE),
+    `${JSON.stringify({ since }, null, 2)}\n`,
+  );
+}
+
+/** Today on the cook's calendar (Settings' time zone). */
+async function today(): Promise<string> {
+  const { timeZone } = await readSettings<{ timeZone?: unknown }>();
+  return dayKey(dayInZone(Date.now(), parseTimeZone(timeZone)));
 }
 
 /** Called under the write lock, which `patchInventory` / `setInventory` hold. */
 async function writeInventory(
   ctx: CurationContext,
   items: string[],
+  added: string[],
   message: string,
 ): Promise<void> {
+  /* What is new is there from today; what went takes its day with it. */
+  const held = await readInventoryDays(ctx);
+  const fresh = new Set(added.map(itemKey));
+  const now = await today();
+  const days: Days = {};
+  for (const key of items.map(itemKey)) {
+    const day = fresh.has(key) ? now : held[key];
+    if (day) days[key] = day;
+  }
+  await writeInventoryDays(ctx, days);
   /* Atomic (D8): a reader never sees half a list, a crash never leaves one. */
   await writeFileAtomic(
     inventoryPath(ctx),
@@ -157,9 +227,39 @@ async function writeInventory(
   await commitContentChanges(
     message,
     ctx.author,
-    [INVENTORY_FILE],
+    [INVENTORY_FILE, INVENTORY_DAYS_FILE],
     ctx.contentDirectory,
   );
+}
+
+/**
+ * Set the day one thing on the list is from: today for a new one ("Got
+ * more"), or the day it had, for an Undo. The list itself stays.
+ */
+export async function setInventoryDay(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<Days> {
+  const { item, day } = parseInput(InventoryDaySchema, raw);
+  return withWriteLock(ctx.contentDirectory, "inventory: day", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    const { items } = await readInventory(ctx);
+    const key = itemKey(item);
+    if (!items.some((kept) => itemKey(kept) === key)) {
+      throw new NotFoundError(`${item} is not on the list.`);
+    }
+    const held = await readInventoryDays(ctx);
+    const next = { ...held, [key]: day ?? (await today()) };
+    if (next[key] === held[key]) return held;
+    await writeInventoryDays(ctx, next);
+    await commitContentChanges(
+      `Inventory: ${item} from ${next[key]}`,
+      ctx.author,
+      [INVENTORY_DAYS_FILE],
+      ctx.contentDirectory,
+    );
+    return next;
+  });
 }
 
 /**
@@ -222,6 +322,7 @@ async function patchInventoryLocked(
   await writeInventory(
     ctx,
     items,
+    netAdded,
     `Update inventory: ${describe(netAdded, netRemoved)}`,
   );
   return {
@@ -271,6 +372,7 @@ async function setInventoryLocked(
   await writeInventory(
     ctx,
     items,
+    added,
     `Replace inventory: ${items.length} ${items.length === 1 ? "item" : "items"}`,
   );
   return { items, path: file, added, removed, changed: true };
