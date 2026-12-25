@@ -131,6 +131,7 @@ import type {
   RecipeWriteResult,
 } from "../../controller/curation/recipes";
 import type { ReindexResult } from "../../controller/curation/reindex";
+import type { HealthResult } from "../../controller/curation/health";
 import type { MigrateSlugsResult } from "../../controller/curation/migrateSlugs";
 import type {
   HolidayGetResult,
@@ -666,6 +667,14 @@ export interface CuratorBackend {
     apply?: boolean;
     editorStopped?: boolean;
   }): Promise<MigrateSlugsResult>;
+
+  /**
+   * "Is anything broken?" (`curation/health.ts`): missing photos, plan rows
+   * and homepage picks that point at nothing, dead links, tags with no
+   * record. Reads the data files and changes nothing. Each problem's `fix`
+   * page is absolute as `holidayList`'s `link` is.
+   */
+  health(): Promise<HealthResult>;
 
   /* --- holidays (42h) --------------------------------------------------- */
 

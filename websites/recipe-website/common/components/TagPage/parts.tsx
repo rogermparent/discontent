@@ -7,7 +7,7 @@ import { buttonVariants } from "@discontent/component-library/components/ui/butt
 import { cn } from "@discontent/component-library/lib/utils";
 import { buildTagExpansion } from "../../controller/tagExpansion";
 import { matchesFilter, parseQuery } from "../SearchForm/queryLanguage";
-import { useSearch } from "../SearchForm/SearchContext";
+import { useAllRecipes, useAllTerms } from "../SearchForm/searchCorpus";
 import { selectHref } from "../SearchForm/selection";
 
 /**
@@ -100,12 +100,14 @@ export function Segmented<T extends string>({
 
 /**
  * How many recipes `/search?q=<query>` finds, from the browser's search
- * corpus (`useSearch`): the same `matchesFilter` and `tag:` expansion
+ * corpus, read once there is a query to
+ * count: the same `matchesFilter` and `tag:` expansion
  * search runs (D3), so "Show 38 recipes" opens exactly 38. `undefined`
  * until the corpus and the terms have landed.
  */
 export function useQueryCount(query: string): number | undefined {
-  const { allRecipes, allTerms, status } = useSearch();
+  const { allRecipes, status } = useAllRecipes({ enabled: !!query });
+  const allTerms = useAllTerms({ enabled: !!query });
   const resolver = useMemo(() => buildTagExpansion(allTerms), [allTerms]);
   return useMemo(() => {
     if (!query || status !== "success" || allTerms.length === 0) {

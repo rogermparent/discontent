@@ -11,6 +11,7 @@ import {
 } from "../support/helpers";
 import { snapshotLocator } from "../support/visual";
 import { expectNoViolations } from "../support/a11y";
+import { expectHydrated } from "../support/hydration";
 
 const SEARCH_TIMEOUT = 20_000;
 
@@ -102,6 +103,38 @@ test.describe("Command palette", () => {
     // The same chord toggles it back closed.
     await page.keyboard.press("ControlOrMeta+k");
     await expect(paletteInput(page)).toHaveCount(0);
+  });
+
+  /*
+   * The palette's code is fetched when it is first opened. Whatever is typed
+   * while it is on its way is in its field when it comes, and typing goes on.
+   */
+  test("keeps what is typed while it is on its way the first time", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expectHydrated(
+      page.getByRole("banner").getByRole("button", { name: "Search" }),
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/_next/static/chunks/**", async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByTestId("palette-opening")).toBeVisible();
+    await expectNoViolations(page);
+    await page.keyboard.type("oni");
+    await expect(paletteInput(page)).toHaveCount(0);
+
+    release();
+    await expect(paletteInput(page)).toBeFocused({ timeout: SEARCH_TIMEOUT });
+    await expect(paletteInput(page)).toHaveValue("oni");
+    await expect(page.getByTestId("palette-opening")).toHaveCount(0);
+    await page.keyboard.type("on");
+    await expect(paletteInput(page)).toHaveValue("onion");
   });
 
   // The handler accepts metaKey *or* ctrlKey, so the hint chip has to name the
@@ -986,15 +1019,15 @@ test.describe("Command palette — holidays", () => {
     await page.clock.setFixedTime(SUNDAY);
   });
 
-  /** Home, with the terms in: the rows are there the moment it opens. */
+  /** Open on the homepage, with the terms in: opening it asks for them. */
   async function openWithTerms(page: Page) {
     const terms = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/search/terms" && response.ok(),
     );
     await page.goto("/");
-    await terms;
     await openPalette(page);
+    await terms;
   }
 
   test("an empty palette counts down to the next two, and Enter opens the first", async ({

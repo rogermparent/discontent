@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useSearch } from "recipe-website-common/components/SearchForm/SearchContext";
+import { submitSearch } from "recipe-website-common/components/SearchForm/searchSession";
 import type { PaletteAskAnswer } from "recipe-website-common/components/CommandPalette/askSlot";
 import {
   ASK_FALLBACK_LABEL,
@@ -113,7 +113,6 @@ export function useOpenAsk(): (
   question: string,
 ) => boolean {
   const router = useRouter();
-  const { submitSearch } = useSearch();
   return useCallback(
     (answer: PaletteAskAnswer, question: string) => {
       const url = onThisSite(answer.url);
@@ -141,6 +140,6 @@ export function useOpenAsk(): (
       router.push(url);
       return false;
     },
-    [router, submitSearch],
+    [router],
   );
 }

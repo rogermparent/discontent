@@ -21,7 +21,7 @@ import {
   recipeCardImageClassName,
 } from "../List/shared";
 import { MAKE_KINDS } from "../MakePage/kinds";
-import { PageHeading, PageMain, PageSection } from "../PageLayout";
+import { PageActions, PageHeading, PageMain, PageSection } from "../PageLayout";
 import { TagBoard } from "../TagPage/Board";
 import { TermRecipes } from "../TagPage/TermRecipes";
 import { AppearsInList } from "../View/AppearsInList";
@@ -67,7 +67,7 @@ import { AwayPhoto, useRecipePhoto } from "./photos";
  * 72a: the recipe pages, drawn in the browser from the library, with the
  * components the server's pages use: the editor's while it is out of reach
  * (`editor/src/away/`), the public site's with no signal (`export/src/kept/`).
- * What a page writes through the editor (edit, add, delete, plan) is not here.
+ * What a page changes in the editor (edit, delete, plan) is not here.
  * What one of the apps has of its own is in `extras.ts`. What a page keeps
  * in this browser (the scale, the cook view, ticks, timers, saved recipes)
  * works as ever, in the same places, so nothing is lost either way.
@@ -129,7 +129,9 @@ function RecipePage({
 } & NonNullable<ReturnType<typeof findRecipe>>) {
   useTitle(recipe.name);
   const photo = useRecipePhoto(slug, recipe.name, recipe.image);
-  const { recipeActions, publicSite } = useLibraryPagesExtras();
+  const { recipeActions, cookedLog, afterCooking, pageActions, publicSite } =
+    useLibraryPagesExtras();
+  const actions = pageActions?.(slug, recipe.name);
   return (
     <PageMain>
       <PageSection maxWidth="none" className="py-0" grow>
@@ -141,10 +143,13 @@ function RecipePage({
           tagLabels={library.tree}
           photo={photo}
           publicSite={publicSite}
-          ingredientActions={recipeActions?.(slug)}
+          ingredientActions={recipeActions?.(slug, recipe.name)}
+          cookedLog={cookedLog?.(slug, recipe.name)}
+          afterCooking={afterCooking?.(slug, recipe.name)}
           appearsIn={<AppearsInList groups={recipeAppearsIn(library, slug)} />}
         />
       </PageSection>
+      {actions && <PageActions>{actions}</PageActions>}
     </PageMain>
   );
 }
@@ -212,7 +217,7 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
           data={plan.data}
           serverDay={today()}
           images={images}
-          shoppingPanel={planShopping?.(found.slug)}
+          shoppingPanel={planShopping?.(found.slug, group.name)}
           description={
             group.description ? (
               <Markdown>{group.description}</Markdown>

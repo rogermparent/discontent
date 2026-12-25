@@ -67,7 +67,7 @@ export function useFormTags(): string[] {
 }
 
 const CHIP =
-  "inline-flex min-h-7 items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[0.8125rem] leading-[1.125rem] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-9 max-sm:px-3 max-sm:text-sm";
+  "inline-flex min-h-7 items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-[0.8125rem] leading-[1.125rem] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring max-sm:min-h-9 max-sm:px-3 max-sm:text-sm";
 const CHIP_OUT =
   "border-input bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground";
 /** The import's suggestions: dashed until accepted (36d, 43e2). */
@@ -126,7 +126,7 @@ export function TagChips({
               onRemove(index);
             }}
             aria-label={`Remove tag ${tag}`}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span aria-hidden>×</span>
           </button>
