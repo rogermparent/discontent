@@ -1718,7 +1718,7 @@ test.describe("Curator by intent", () => {
     await expect(page.getByTestId("curator-searched-again")).toHaveText(
       "Searched again: Find new recipes online, a new selection for your follow-up.",
     );
-    await expect(runIntents(page)).toHaveCount(0);
+    await expect(page.getByTestId("curator-tile-kind")).toHaveCount(0);
     /* Both asks in the conversation, the follow-up as its own. */
     await expect(page.getByTestId("curator-segment")).toHaveCount(2);
     await expect(page.getByTestId("curator-ask").nth(1)).toContainText(
@@ -3149,9 +3149,9 @@ test.describe("Curator by intent", () => {
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
 
     /* The run's intent, named in the site's words. */
-    await expect(
-      intentButton(runIntents(page), "What's on hand"),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("curator-tile-kind")).toHaveText(
+      "What I have",
+    );
     const changes = page.getByTestId("curator-changes");
     await expect(changes).toHaveAttribute("data-kind", "pantry");
     await expect(changes).toContainText("What's on hand, held for your OK");
@@ -3912,6 +3912,7 @@ async function snapshotMain(page: Page, name: string) {
    * keeps one width whatever the date. */
   await fixWidth(page, "[data-testid='curator-time']");
   await snapshotLocator(page.getByTestId("curator-main"), name, {
+    soft: true,
     mask: [
       page.getByTestId("curator-numbers"),
       page.getByTestId("curator-time"),

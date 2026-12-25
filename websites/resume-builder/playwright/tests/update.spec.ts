@@ -43,7 +43,9 @@ test.describe("Resume Update Operations", () => {
 
       await page.getByRole("button", { name: "Submit" }).click();
 
-      await expect(page.getByText("Senior Engineer")).toBeVisible();
+      await expect(
+        page.locator("#resume").getByText("Senior Engineer"),
+      ).toBeVisible();
     });
 
     test("should update applicant fields", async ({ page }) => {
@@ -57,7 +59,9 @@ test.describe("Resume Update Operations", () => {
 
       await page.getByRole("button", { name: "Submit" }).click();
 
-      await expect(page.getByText("Updated Name")).toBeVisible();
+      await expect(
+        page.locator("#resume").getByText("Updated Name"),
+      ).toBeVisible();
       await expect(page.getByText("updated@example.com")).toBeVisible();
     });
 
@@ -77,6 +81,19 @@ test.describe("Resume Update Operations", () => {
 
       const response = await request.get("/resume/acme-corp-engineer");
       expect(response.status()).toBe(404);
+    });
+
+    test("should keep the address when the slug is left blank", async ({
+      page,
+    }) => {
+      await page.getByRole("link", { name: "Edit" }).click();
+      await page.getByLabel("Company").fill("New Company");
+      await page.getByText("Advanced").click();
+      await page.getByLabel("Slug").clear();
+      await page.getByRole("button", { name: "Submit" }).click();
+
+      await expect(page.getByText("New Company")).toBeVisible();
+      await expect(page).toHaveURL(/\/resume\/acme-corp-engineer$/);
     });
 
     test("should keep the edit if the new slug is taken", async ({ page }) => {

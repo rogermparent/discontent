@@ -204,7 +204,13 @@ async function stubRun(page: Page, view: ReturnType<typeof finishedRun>) {
         });
         return;
       }
-      await route.fulfill({ json: view });
+      /* The page asks once more after the end, from where it had read to. */
+      const from = Number(
+        new URL(route.request().url()).searchParams.get("transcriptFrom") ?? 0,
+      );
+      await route.fulfill({
+        json: { ...view, transcript: view.transcript.slice(from) },
+      });
     },
   );
 }

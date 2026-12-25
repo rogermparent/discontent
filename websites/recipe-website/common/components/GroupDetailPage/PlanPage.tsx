@@ -48,6 +48,7 @@ export function PlanPage({
   serverMode,
   serverDay,
   shoppingPanel,
+  takeAway,
 }: PlanPageProps) {
   /* 58e1: in a plan by day, the run sheet and Cook go through the cooks
    * only — a leftover lunch is eaten, not made again. */
@@ -79,6 +80,7 @@ export function PlanPage({
         sheet={sheet}
         editor={editor}
       />
+      {takeAway}
       <StartToday tasks={prep.due} className="max-w-xl" />
       {mode === "plan" ? (
         <div className="flex flex-wrap items-start gap-8">

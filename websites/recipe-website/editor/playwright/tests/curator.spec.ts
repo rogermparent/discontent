@@ -288,6 +288,7 @@ async function snapshotMain(page: Page, name: string) {
    * keeps one width whatever the date. */
   await fixWidth(page, "[data-testid='curator-time']");
   await snapshotLocator(page.getByTestId("curator-main"), name, {
+    soft: true,
     mask: [
       page.getByTestId("curator-numbers"),
       page.getByTestId("tool-duration"),

@@ -145,6 +145,15 @@ describe("How I read it: the wishes", () => {
     expect(noAgain()).toBeNull();
   });
 
+  it("Escape closes the panel from the part that opened it, where focus stays", () => {
+    render(<Reading wishes={ASKED} onAskAgain={() => {}} />);
+    part("no dairy").focus();
+    fireEvent.click(part("no dairy"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByTestId("curator-tile-panel")).toBeNull();
+    expect(part("no dairy")).toHaveFocus();
+  });
+
   it("removes a part (focus to the next), adds one, and undoes the follow-up's changes", () => {
     const sent = vi.fn();
     render(<Reading wishes={ASKED} onAskAgain={sent} />);

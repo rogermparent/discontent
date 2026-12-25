@@ -47,6 +47,7 @@ import { toErrorObject } from "recipe-editor/controller/curation/errors";
 import { dayKey, localDay } from "recipe-website-common/util/holidays";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
 import { auth } from "@/auth";
+import { TakeWithMe } from "@/taken/TakeWithMe";
 
 export const dynamic = "force-dynamic";
 
@@ -274,6 +275,14 @@ export default async function GroupPage({
       slug={slug}
       items={items}
       editor={editor}
+      takeAway={
+        editor && (
+          <TakeWithMe
+            slug={slug}
+            list={editor.shopping?.list ?? editor.planList}
+          />
+        )
+      }
       second={second}
       mode={typeof mode === "string" ? mode : undefined}
       serverDay={dayKey(localDay(new Date()))}

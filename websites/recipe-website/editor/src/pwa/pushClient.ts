@@ -13,6 +13,7 @@
  */
 
 import type { PushKinds } from "recipe-editor/controller/push/kinds";
+import { closeTimerNotifications } from "./timerNotifications";
 
 export interface PushDeviceInfo {
   id: string;
@@ -21,9 +22,14 @@ export interface PushDeviceInfo {
   createdAt: number;
 }
 
+/** What the page uses of the worker's registration. */
+type PushRegistration = Pick<ServiceWorkerRegistration, "pushManager"> & {
+  active?: Pick<ServiceWorker, "postMessage"> | null;
+};
+
 /** What a spec puts on `window` for the page to use instead (TEST_MODE only). */
 interface PushTestSeam {
-  registration?: Pick<ServiceWorkerRegistration, "pushManager">;
+  registration?: PushRegistration;
   /**
    * The permission the page sees and is given on asking. Headless Chromium
    * reports "denied" whatever the context granted, so a spec says it here.
@@ -86,7 +92,7 @@ export function pushSupport(): PushSupport {
 
 /** The worker's registration, or undefined (none yet, or refused). */
 export async function pushRegistration(): Promise<
-  Pick<ServiceWorkerRegistration, "pushManager"> | undefined
+  PushRegistration | undefined
 > {
   if (typeof window === "undefined") return undefined;
   if (testSeam && window.__recipePushTest?.registration) {
@@ -142,7 +148,10 @@ async function call<T>(
   method: string,
   path: string,
   body: unknown,
-  { keepalive = false } = {},
+  {
+    keepalive = false,
+    signal,
+  }: { keepalive?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const response = await fetch(path, {
     method,
@@ -150,6 +159,7 @@ async function call<T>(
     body: JSON.stringify(body),
     credentials: "same-origin",
     keepalive,
+    signal,
   });
   const data = (await response.json().catch(() => ({}))) as T & {
     error?: { message?: string } | string;
@@ -304,6 +314,7 @@ export async function turnOff({ keepalive = false } = {}): Promise<void> {
     );
   } finally {
     await subscription.unsubscribe().catch(() => false);
+    await closeTimerNotifications(() => true);
   }
 }
 
@@ -364,9 +375,13 @@ export async function sendTest(
   };
 }
 
+/** How long the editor has to take a timer before it counts as out of reach. */
+export const TIMER_WAIT_MS = 8_000;
+
 /**
  * A timer started or resumed on this device: rings here `remainingMs` from
- * now (the editor works out the end on its own clock).
+ * now (the editor works out the end on its own clock). Rejects when the editor
+ * doesn't answer; `scheduled` is false on a device that wants no alerts.
  */
 export function scheduleTimerPush(
   endpoint: string,
@@ -381,14 +396,12 @@ export function scheduleTimerPush(
     keepRinging?: boolean;
     remainingMs: number;
   },
-): Promise<unknown> {
+): Promise<{ scheduled?: boolean }> {
   return call(
     "POST",
     "/api/push/timer",
     { endpoint, ...timer },
-    {
-      keepalive: true,
-    },
+    { keepalive: true, signal: AbortSignal.timeout(TIMER_WAIT_MS) },
   );
 }
 
@@ -401,8 +414,39 @@ export function cancelTimerPush(
     "DELETE",
     "/api/push/timer",
     { endpoint, ...timer },
-    {
-      keepalive: true,
-    },
+    { keepalive: true, signal: AbortSignal.timeout(TIMER_WAIT_MS) },
   );
+}
+
+/** A timer as `public/sw-push.js` shows it, without a push. */
+export interface NotedTimer {
+  timer: string;
+  url: string;
+  label: string;
+  recipe?: string;
+  run: string;
+  keepRinging: boolean;
+  /** The editor doesn't have it: only the open app rings. */
+  lost: boolean;
+}
+
+/**
+ * Whether this browser can show a quiet note with buttons: Chrome and its
+ * like. Elsewhere it would sound or couldn't be answered, so there is none.
+ */
+export function canNoteTimers(): boolean {
+  return (
+    notificationPermission() === "granted" &&
+    ((Notification as unknown as { maxActions?: number }).maxActions ?? 0) >= 2
+  );
+}
+
+/** Have the worker show timers still counting, or one that is done. */
+export async function noteTimers(
+  message:
+    | { type: "timer-counting"; timers: NotedTimer[] }
+    | { type: "timer-done"; timer: NotedTimer },
+): Promise<void> {
+  const registration = await pushRegistration();
+  registration?.active?.postMessage(message);
 }

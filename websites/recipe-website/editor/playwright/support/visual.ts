@@ -96,7 +96,13 @@ export async function snapshotPage(
 export async function snapshotLocator(
   locator: Locator,
   name: string,
-  opts: Omit<SnapshotOptions, "fullPage" | "clip"> = {},
+  opts: Omit<SnapshotOptions, "fullPage" | "clip"> & {
+    /**
+     * Go on after a picture that differs, so what the test checks next is
+     * checked too. The test still fails.
+     */
+    soft?: boolean;
+  } = {},
 ): Promise<void> {
   await waitForReady(locator.page());
   const options: Record<string, unknown> = {
@@ -104,5 +110,8 @@ export async function snapshotLocator(
   };
   if (opts.maxDiffPixels !== undefined)
     options.maxDiffPixels = opts.maxDiffPixels;
-  await expect(locator).toHaveScreenshot(name, options);
+  await (opts.soft ? expect.soft(locator) : expect(locator)).toHaveScreenshot(
+    name,
+    options,
+  );
 }
