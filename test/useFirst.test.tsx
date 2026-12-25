@@ -107,6 +107,21 @@ function Page({ since = SINCE }: { since?: Record<string, string> }) {
 const press = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
+it("offers no recipe that only takes a stand-in", () => {
+  const recipes = [
+    { slug: "rice", name: "Fried Rice", ingredients: ["2 scallions, sliced"] },
+    { slug: "roast", name: "Roast", ingredients: ["1 red onion"] },
+  ];
+  const picks = recipesUsing({
+    items: ["scallions"],
+    scoped: recipes,
+    prepared: prepareCorpus(recipes),
+    counted: [],
+    staples: [],
+  });
+  expect(picks.map(({ recipe }) => recipe.slug)).toEqual(["rice"]);
+});
+
 describe("the panel", () => {
   it("is not there when nothing is pressing", () => {
     render(<Page since={{ spinach: TODAY }} />);

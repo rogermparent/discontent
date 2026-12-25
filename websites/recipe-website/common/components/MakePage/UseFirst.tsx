@@ -67,7 +67,10 @@ export function recipesUsing({
 }): Pick[] {
   const uses = new Map<string, string[]>();
   for (const item of items) {
-    for (const slug of featuredLines(scoped, prepared, [item])?.keys() ?? []) {
+    /* The thing itself: a red onion could stand in for the scallions, and a
+       recipe with one uses none of them up. */
+    const lines = featuredLines(scoped, prepared, [item], false);
+    for (const slug of lines?.keys() ?? []) {
       uses.set(slug, [...(uses.get(slug) ?? []), item]);
     }
   }
