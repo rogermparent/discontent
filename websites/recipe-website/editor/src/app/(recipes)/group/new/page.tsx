@@ -3,15 +3,14 @@ import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups
 import { readPlanHoliday } from "recipe-website-common/controller/data/readPlanPage";
 import type { Group } from "recipe-website-common/controller/types";
 import {
-  holidayDayIn,
   lookBackOf,
   nextPlanHref,
   nextPlanItems,
   nextPlanName,
-  planOverDay,
+  planInYear,
+  planLastDay,
 } from "recipe-website-common/util/planLookBack";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
-import { readCookedLog } from "recipe-editor/controller/curation/cooked";
 import { readLookBacks } from "recipe-editor/controller/curation/lookBack";
 import { readHolidayChoices } from "recipe-website-common/controller/data/readHolidays";
 import { readTagPicker } from "recipe-website-common/controller/data/readTermPage";
@@ -32,8 +31,8 @@ const one = (value: Param) => (Array.isArray(value) ? value[0] : value);
 /**
  * 72b: `?from=<plan>&year=` — a plan to make again, as it stands but for what
  * its look back says: the dishes skipped left out, the amounts changed. It
- * takes the holiday's day in that year, so a plan started the day after
- * Christmas is next year's. Nothing is saved until the form is.
+ * keeps its days from the holiday (`planInYear`), so a plan started the day
+ * after Christmas is next year's. Nothing is saved until the form is.
  */
 async function planAgain(
   email: string,
@@ -44,26 +43,23 @@ async function planAgain(
   if (!group) return undefined;
   const rule = (await readPlanHoliday(group.tags))?.rule;
   const ctx = curationContextFor(email);
-  const plans = [slug, ...(group.formerSlugs ?? [])];
-  const [lookBacks, log] = await Promise.all([
-    readLookBacks(ctx).catch(() => []),
-    readCookedLog(ctx).catch(() => []),
-  ]);
-  const over = planOverDay(
-    { date: group.date, ...(rule ? { rule } : {}) },
-    group.items,
-    log.find(({ plan }) => plans.includes(plan ?? ""))?.date,
-  );
-  const day = holidayDayIn(rule, year);
+  const when = { date: group.date, ...(rule ? { rule } : {}) };
+  /* Moved before the skipped rows go: the plan's first day is still its. */
+  const moved = planInYear(when, group.items, year);
+  const lookBacks = await readLookBacks(ctx).catch(() => []);
   return {
     name: nextPlanName(group.name, year),
     kind: "meal-plan",
     ...(group.description ? { description: group.description } : {}),
     ...(group.tags ? { tags: group.tags } : {}),
-    ...(day ? { date: Date.parse(day) } : {}),
+    ...(moved ? { date: moved.date } : {}),
     items: nextPlanItems(
-      group.items,
-      lookBackOf(lookBacks, { slug, formerSlugs: group.formerSlugs }, over),
+      moved?.items ?? group.items,
+      lookBackOf(
+        lookBacks,
+        { slug, formerSlugs: group.formerSlugs },
+        planLastDay(when, group.items),
+      ),
     ),
   };
 }

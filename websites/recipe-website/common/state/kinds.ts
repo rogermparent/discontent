@@ -115,6 +115,8 @@ export interface LookBackDraft {
   later?: true;
   /** By row (`tickKeys`). */
   answers?: Record<string, DishAnswer>;
+  /** And what each was before it was touched: another device may save since. */
+  was?: Record<string, DishAnswer>;
 }
 
 /** By plan slug, for as long as a plan's page asks. */
@@ -124,10 +126,11 @@ export const lookBackDraft = defineState<LookBackDraft>({
   personal: true,
   read(value) {
     if (typeof value !== "object" || value === null) return undefined;
-    const { later, answers } = value as Partial<LookBackDraft>;
+    const { later, answers, was } = value as Partial<LookBackDraft>;
     return {
       ...(later === true ? { later } : {}),
       ...(typeof answers === "object" && answers !== null ? { answers } : {}),
+      ...(typeof was === "object" && was !== null ? { was } : {}),
     };
   },
 });

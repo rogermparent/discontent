@@ -52,6 +52,7 @@ import {
   readGroupChoices,
   setItems,
 } from "../curation/groups";
+import { followPlanRename } from "../curation/lookBack";
 import {
   GroupCycleError,
   ValidationError,
@@ -138,6 +139,7 @@ const groupEditorConfig: EditorContentConfig<
   // @discontent/cms and cannot reach this app's `@/auth` alias. Required by
   // the type, so a content type cannot ship an unauthenticated write path.
   authenticate: authenticateUser,
+  onRename: followPlanRename,
 
   parseFormData(formData: FormData) {
     const formResult = parseGroupFormData(formData);

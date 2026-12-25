@@ -157,7 +157,7 @@ function RecipePage({
 function PlanAway({ library, slug }: { library: Library; slug: string }) {
   const found = findGroup(library, slug);
   const at = found?.slug;
-  const { planShopping } = useLibraryPagesExtras();
+  const { planShopping, planTakeAway } = useLibraryPagesExtras();
   useMoved(at && `/group/${at}`);
   useTitle(found?.group.name ?? "Plan");
   const [plan, setPlan] = useState<{ of: Library; data: PlanPageData }>();
@@ -217,6 +217,7 @@ function PlanAway({ library, slug }: { library: Library; slug: string }) {
           data={plan.data}
           serverDay={today()}
           images={images}
+          takeAway={planTakeAway?.(found.slug, group.name)}
           shoppingPanel={planShopping?.(found.slug, group.name)}
           description={
             group.description ? (

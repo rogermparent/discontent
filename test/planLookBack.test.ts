@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { GroupItem } from "recipe-website-common/controller/types";
+import { rowDays } from "recipe-website-common/util/planCalendar";
 import {
   asksHowItWent,
   holidayDayIn,
@@ -13,6 +14,8 @@ import {
   nextPlanLine,
   nextPlanName,
   nextScale,
+  planInYear,
+  planLastDay,
   planOverDay,
   type LookBackDish,
   type PlanLookBack,
@@ -87,6 +90,92 @@ describe("lookBackOf", () => {
     /* The same plan moved on to next year. */
     expect(lookBackOf([found], plan, "2027-12-25")).toBeUndefined();
     expect(lookBackOf([found], { slug: "easter" }, undefined)).toBeUndefined();
+  });
+
+  it("goes by the plan's own days, not by a dish ticked later", () => {
+    const week = { date: at(2026, 12, 20, 15) };
+    const items: GroupItem[] = [
+      { recipe: "roast", label: "Mon" },
+      { recipe: "beans", label: "Wed" },
+    ];
+    expect(planOverDay(week, items, "2026-12-30")).toBe("2026-12-30");
+    expect(planLastDay(week, items)).toBeUndefined();
+    const found = back([]);
+    expect(
+      lookBackOf([found], { slug: "christmas" }, planLastDay(week, items)),
+    ).toBe(found);
+  });
+});
+
+describe("planInYear", () => {
+  const christmas = (date: number) => ({ date, rule: "christmas" });
+  const moved = (date: number, items: GroupItem[], year = 2027) => {
+    const next = planInYear(christmas(date), items, year)!;
+    return {
+      days: rowDays({ date: next.date }, next.items),
+      labels: next.items.map(({ label }) => label),
+      items: next.items,
+    };
+  };
+
+  it("keeps a whole-day plan's days around the holiday", () => {
+    const { days, labels, items } = moved(at(2026, 12, 23), [
+      { recipe: "soup", day: 1, label: "Wed · dinner" },
+      { recipe: "ham", day: 2, label: "THURSDAY" },
+      { recipe: "roast", day: 3, label: "Fri 25 · dinner", cook: "c1" },
+      { recipe: "roast", day: 4, from: "c1", note: "Leftovers from Fri" },
+    ]);
+    expect(days).toEqual([
+      "2027-12-23",
+      "2027-12-24",
+      "2027-12-25",
+      "2027-12-26",
+    ]);
+    expect(labels).toEqual([
+      "Thu · dinner",
+      "FRIDAY",
+      "Sat 25 · dinner",
+      undefined,
+    ]);
+    expect(items[3].note).toBe("Leftovers from Sat");
+  });
+
+  it("keeps day labels on their days, and other labels as they are", () => {
+    const { days, labels } = moved(at(2026, 12, 24), [
+      { recipe: "ham", label: "thu · dinner" },
+      { recipe: "roast", label: "Fri · dinner" },
+      { recipe: "salad", label: "Sun-dried tomatoes" },
+    ]);
+    expect(days.slice(0, 2)).toEqual(["2027-12-24", "2027-12-25"]);
+    expect(labels).toEqual([
+      "fri · dinner",
+      "Sat · dinner",
+      "Sun-dried tomatoes",
+    ]);
+  });
+
+  it("ends an undated week on the holiday", () => {
+    const { days, labels } = moved(at(2026, 11, 20, 15), [
+      { recipe: "soup", label: "Wed" },
+      { recipe: "roast", label: "Fri" },
+    ]);
+    expect(days).toEqual(["2027-12-23", "2027-12-25"]);
+    expect(labels).toEqual(["Thu", "Sat"]);
+  });
+
+  it("is the holiday's day where nothing says another", () => {
+    /* Undated, then dated the day it was saved, in the autumn. */
+    expect(moved(at(2026, 11, 20, 15), DINNER).days[0]).toBe("2027-12-25");
+    expect(moved(at(2026, 10, 3), DINNER).days[0]).toBe("2027-12-25");
+    /* A cookie day keeps its distance; Thanksgiving moves with its week. */
+    expect(moved(at(2026, 12, 12), DINNER, 2028).days[0]).toBe("2028-12-12");
+    expect(
+      planInYear({ date: at(2026, 11, 25), rule: "thanksgiving" }, DINNER, 2027)
+        ?.date,
+    ).toBe(at(2027, 11, 24));
+    expect(planInYear({ date: at(2026, 12, 25) }, DINNER, 2027)).toBe(
+      undefined,
+    );
   });
 });
 

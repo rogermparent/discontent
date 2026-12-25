@@ -93,6 +93,9 @@ async function loadWorker({ there = false } = {}) {
       if (url.startsWith("/sw-away.js")) {
         vm.runInContext(read("sw-away.js"), context);
       }
+      if (url.startsWith("/sw-taken.js")) {
+        vm.runInContext(read("sw-taken.js"), context);
+      }
     },
   });
   vm.runInContext(read("sw.js"), context);

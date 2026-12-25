@@ -9,14 +9,25 @@
 import Fraction from "fraction.js";
 import {
   PLAN_AFTER_DAYS,
+  explicitShape,
   planDay,
   planOccurrenceYear,
 } from "../controller/homepagePlans";
 import type { GroupItem } from "../controller/types";
-import { addDays, dayKey, nextOccurrence, parseDayKey } from "./holidays";
+import {
+  addDays,
+  dayKey,
+  daysBetween,
+  nextOccurrence,
+  parseDayKey,
+} from "./holidays";
 import { rowDays, type PlanWhen } from "./planCalendar";
-import { isLeftoverRow, withoutDanglingFrom } from "./planDayItems";
-import { tickKeys } from "./planPage";
+import {
+  hasPlanDays,
+  isLeftoverRow,
+  withoutDanglingFrom,
+} from "./planDayItems";
+import { readLabel, tickKeys } from "./planPage";
 import { parseScale } from "./scale";
 
 /** Make it again as it was, make it differently, or leave it off. */
@@ -53,6 +64,13 @@ export interface DishAnswer {
   note?: string;
 }
 
+/** One dish's answer as it is sent: `was` is what the form was opened on, so
+ * a save changes only what was changed on it. */
+export interface SentAnswer extends DishAnswer {
+  row: string;
+  was?: DishAnswer;
+}
+
 /** How long after a plan is over its page asks by itself. */
 export const LOOK_BACK_DAYS = 30;
 /** And the homepage, for a holiday's plan. */
@@ -69,21 +87,30 @@ function shift(key: string, days: number): string {
 
 /**
  * The last day a plan is eaten, `YYYY-MM-DD`: what its rows' days say
- * (`rowDays`), else the last day a dish was ticked off it. `undefined` where
- * nothing says. A holiday that was already weeks past when the plan was made
- * is not the one it is for.
+ * (`rowDays`), `undefined` where they don't. A holiday that was already weeks
+ * past when the plan was made is not the one it is for.
  */
-export function planOverDay(
+export function planLastDay(
   when: PlanWhen,
   items: readonly GroupItem[],
-  lastTick?: string,
 ): string | undefined {
   const last = rowDays(when, items)
     .filter((day) => day !== undefined)
     .sort()
     .at(-1);
-  if (last && last >= shift(planDay(when.date), -PLAN_AFTER_DAYS)) return last;
-  return lastTick;
+  return last && last >= shift(planDay(when.date), -PLAN_AFTER_DAYS)
+    ? last
+    : undefined;
+}
+
+/** The day a plan was over: its own last day, else the last day a dish was
+ * ticked off it. */
+export function planOverDay(
+  when: PlanWhen,
+  items: readonly GroupItem[],
+  lastTick?: string,
+): string | undefined {
+  return planLastDay(when, items) ?? lastTick;
 }
 
 /** Whether to ask on `today`: from the day after, for `days`. */
@@ -97,18 +124,20 @@ export function asksHowItWent(
 
 /**
  * The look back on a plan, if it has one. A plan moved to another year keeps
- * its slug, so answers given before this one was over are not about it.
+ * its slug, so answers given before its `lastDay` are not about it. That is
+ * `planLastDay`'s, never the day of a tick: a plan with no date can have a
+ * dish ticked after the others were answered.
  */
 export function lookBackOf(
   lookBacks: readonly PlanLookBack[],
   plan: { slug: string; formerSlugs?: readonly string[] },
-  over: string | undefined,
+  lastDay: string | undefined,
 ): PlanLookBack | undefined {
   const names = [plan.slug, ...(plan.formerSlugs ?? [])];
   return lookBacks
     .filter(
       ({ plan: name, at }) =>
-        names.includes(name) && (over === undefined || at >= over),
+        names.includes(name) && (lastDay === undefined || at >= lastDay),
     )
     .sort((a, b) => (a.at < b.at ? 1 : -1))[0];
 }
@@ -251,6 +280,102 @@ export function holidayDayIn(
 ): string | undefined {
   const day = rule && nextOccurrence(rule, { year, month: 1, day: 1 });
   return day ? dayKey(day) : undefined;
+}
+
+/** "Sun-dried" is no Sunday. */
+const HYPHENED = /^\s*[a-z]+[-‐-—][a-z]/i;
+const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+/** A weekday as it was written, `by` days on: "Tues" → "Wed". */
+function laterWeekday(written: string, by: number): string {
+  const at = WEEKDAYS.findIndex(
+    (day) =>
+      day.slice(0, 3).toLowerCase() === written.slice(0, 3).toLowerCase(),
+  );
+  if (at < 0) return written;
+  const day = WEEKDAYS[(((at + by) % 7) + 7) % 7];
+  const word = written.length === WEEKDAYS[at].length ? day : day.slice(0, 3);
+  if (written === written.toLowerCase()) return word.toLowerCase();
+  return written === written.toUpperCase() ? word.toUpperCase() : word;
+}
+
+/** A row's weekday words, `by` days on: "Thu · dinner" → "Fri · dinner",
+ * "Mon 14 · lunch" → "Tue 15 · lunch", and the planner's "Leftovers from
+ * Sun". `day`: the day it was eaten, where the plan says. */
+function rowMoved(item: GroupItem, day: string | undefined, by: number) {
+  let { label, note } = item;
+  if (label && readLabel(label).day && !HYPHENED.test(label)) {
+    label = label.replace(/[a-z]+/i, (written) => laterWeekday(written, by));
+    const date = day && Number(day.slice(8));
+    label = label.replace(
+      /^(\s*[a-z]+\.?\s+)(\d{1,2})\b/i,
+      (all, word: string, n: string) =>
+        date === Number(n) ? `${word}${Number(shift(day!, by).slice(8))}` : all,
+    );
+  }
+  note = note?.replace(
+    /^(Leftovers from )([A-Z][a-z]{2})$/,
+    (_, lead: string, written: string) => `${lead}${laterWeekday(written, by)}`,
+  );
+  return {
+    ...item,
+    ...(label === undefined ? {} : { label }),
+    ...(note === undefined ? {} : { note }),
+  };
+}
+
+/**
+ * A holiday's plan moved to `year`: it starts as many days from the holiday as
+ * it did, so a plan from the 23rd still has its Christmas dinner on the 25th,
+ * and its rows' weekdays are the new year's. One dated nowhere near the
+ * holiday, or not at all, starts on the day itself (a week by day labels, so
+ * that the week ends with it). `undefined` with no holiday to move to.
+ */
+export function planInYear(
+  when: PlanWhen,
+  items: readonly GroupItem[],
+  year: number,
+): { date: number; items: GroupItem[] } | undefined {
+  const { date, rule } = when;
+  const to = holidayDayIn(rule, year);
+  const held = rule && holidayDayIn(rule, planOccurrenceYear(date, rule));
+  if (!to || !held) return undefined;
+  const apart = (day: string) =>
+    daysBetween(parseDayKey(held), parseDayKey(day));
+  const dated = hasPlanDays(items) || explicitShape(date);
+  let from = dated ? planDay(date) : held;
+  const first = items
+    .map(({ label }) => readLabel(label ?? "").day)
+    .find(Boolean);
+  if (!dated && first) {
+    while (!weekdayOf(from).startsWith(first)) from = shift(from, -1);
+  }
+  const days = rowDays({ date: Date.parse(from) }, items);
+  const last =
+    days
+      .filter((day) => day !== undefined)
+      .sort()
+      .at(-1) ?? from;
+  const near =
+    apart(last) >= -PLAN_AFTER_DAYS && apart(from) <= PLAN_AFTER_DAYS;
+  const start = shift(to, near ? apart(from) : 0);
+  const by = daysBetween(parseDayKey(from), parseDayKey(start));
+  return {
+    date: Date.parse(start),
+    items: items.map((item, index) => rowMoved(item, days[index], by)),
+  };
+}
+
+function weekdayOf(day: string): string {
+  return WEEKDAYS[new Date(day).getUTCDay()];
 }
 
 /** `/group/new` filled in from a plan, for a year. */
