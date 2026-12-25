@@ -128,6 +128,8 @@ test.describe("The installed app's shell on the export (70f)", () => {
     await expect(page.getByTestId("timer-tray")).toBeVisible();
     await link(page, "Drinks").click({ button: "middle" });
     await expect(tabs(page)).toHaveCount(2);
+    /* The app keeps every recipe by itself, a few seconds after it opens. */
+    await expectCached(page, "library-v1", "/__library__/about");
 
     await context.setOffline(true);
     try {
@@ -142,9 +144,14 @@ test.describe("The installed app's shell on the export (70f)", () => {
         again.getByTestId("timer-tray").getByRole("timer"),
       ).toHaveText(/^19:\d\d$/);
 
-      /* A page this device has no copy of: the tab keeps its name. */
+      /* A page never opened here: drawn from what the app keeps. */
       await tab(again, /^Drinks/).click();
-      await expect(again.getByTestId("offline-page")).toBeVisible();
+      /* Onion Soup is a kept copy too: wait for the page that is drawn. */
+      await expect(again.locator("[data-kept-app]")).toBeAttached();
+      await expect(again.locator("[data-kept-note]")).toContainText(
+        /^Your kept copy, from .+ today\./,
+      );
+      await expect(again.getByTestId("offline-page")).toHaveCount(0);
       await expect
         .poll(() => tabRows(again))
         .toEqual(["Onion Soup | /recipe/onion-soup", "Drinks | This page"]);

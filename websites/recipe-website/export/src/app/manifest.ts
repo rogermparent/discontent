@@ -18,12 +18,53 @@ import { appNames } from "../pwa/identity";
  *   dark unless it saved another mode (67b, `exportTheme`).
  * - The icons are the editor's "Ledger card" logo (64a2), the same files
  *   (`editor/scripts/generate-pwa-icons.ts` writes both apps' copies).
- * - No share target and no shortcuts: the reader site imports nothing and
- *   has no curator.
+ * - The shortcuts are a long press on the installed icon: three pages the
+ *   worker keeps for every visitor, so each opens with no signal. An iPhone
+ *   shows none. No share target: the reader site imports nothing.
  * - `launch_handler` (70f), as the editor's: the icon or a captured link
  *   comes to the window that is already open, which opens it itself.
  */
 export const dynamic = "force-static";
+
+const SHORTCUTS = [
+  {
+    name: "Search",
+    description: "Search the recipes",
+    url: "/search",
+    icon: "search",
+  },
+  {
+    name: "Saved recipes",
+    short_name: "Saved",
+    description: "The recipes you saved",
+    url: "/bookmarks",
+    icon: "saved",
+  },
+  {
+    name: "Shopping lists",
+    short_name: "Shopping",
+    description: "Your shopping lists",
+    url: "/shopping",
+    icon: "shopping",
+  },
+].map(({ icon, ...shortcut }) => ({
+  ...shortcut,
+  /* `editor/scripts/generate-pwa-icons.ts` writes them. */
+  icons: [
+    {
+      src: `/icons/shortcut-${icon}-96.png`,
+      sizes: "96x96",
+      type: "image/png",
+      purpose: "any" as const,
+    },
+    {
+      src: `/icons/shortcut-${icon}-maskable-96.png`,
+      sizes: "96x96",
+      type: "image/png",
+      purpose: "maskable" as const,
+    },
+  ],
+}));
 
 export default function manifest(): MetadataRoute.Manifest {
   const { description } = getSiteConfig();
@@ -62,5 +103,6 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "maskable",
       },
     ],
+    shortcuts: SHORTCUTS,
   };
 }
