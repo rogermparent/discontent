@@ -146,6 +146,8 @@ test.describe("The installed app's shell on the export (70f)", () => {
 
       /* A page never opened here: drawn from what the app keeps. */
       await tab(again, /^Drinks/).click();
+      /* Onion Soup is a kept copy too: wait for the page that is drawn. */
+      await expect(again.locator("[data-kept-app]")).toBeAttached();
       await expect(again.locator("[data-kept-note]")).toContainText(
         /^Your kept copy, from .+ today\./,
       );
