@@ -18,7 +18,8 @@ const CookedOnceSchema = CookedAddSchema.required({ id: true });
 
 /**
  * Log one cooking, unless it has been: its entry is there (or was, and has
- * been taken out since), or the same note is already on that dish that day.
+ * been taken out since), or the same note is already on that dish that day, or
+ * with no note the same time on the dish's tick off a plan.
  */
 export async function addCookedOnce(
   ctx: CurationContext,
@@ -27,13 +28,16 @@ export async function addCookedOnce(
   const input = parseInput(CookedOnceSchema, raw);
   const { id, recipe, date, note, minutes } = input;
   return withWriteLock(ctx.contentDirectory, "cooked: add once", async () => {
+    /* A plan's tick of that day takes a cooking in under its own id
+     * (`addCooked`): then the words, or the time alone, are what tell. */
     const logged = (await readCookedLog(ctx)).find(
       (entry) =>
         entry.id === id ||
-        (note &&
-          entry.note === note &&
-          entry.recipe === recipe &&
-          entry.date === date),
+        (entry.recipe === recipe &&
+          entry.date === date &&
+          (note
+            ? entry.note === note
+            : minutes && entry.plan && entry.minutes === minutes)),
     );
     if (logged) return logged;
     const removed = await committedBefore(

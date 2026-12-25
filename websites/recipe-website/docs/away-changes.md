@@ -43,12 +43,12 @@ The device gives a change its id, a ULID, before anything is sent, and keeps it
 until the editor has answered for it. A press whose answer is lost is kept under
 the id it was sent with. On the editor's side that id is what the change writes:
 
-| Change   | Known by                                                       |
-| -------- | -------------------------------------------------------------- |
-| The list | its lines' ids are made from it; git's history has them        |
-| Made it  | the entry's file name; or the same note, on that dish that day |
-| A link   | the "Import several links" record names it                     |
-| A plan   | the recipe is in it already                                    |
+| Change   | Known by                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------ |
+| The list | its lines' ids are made from it; git's history has them                                                            |
+| Made it  | the entry's file name; or the same note, on that dish that day; or, with no note, the same time on its plan's tick |
+| A link   | the "Import several links" record names it                                                                         |
+| A plan   | the recipe is in it already                                                                                        |
 
 So a line bought and cleared, or an entry removed, doesn't come back when an old
 sending arrives late.
