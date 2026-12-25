@@ -335,3 +335,27 @@
     }
   }
 }
+
+/*
+ * A page that prints dark on white whatever the theme: a recipe, and the
+ * public site's shopping list. A browser leaves out the page's dark fill but
+ * keeps its pale hairlines, which vanish on paper, and with "Background
+ * graphics" on it prints the whole sheet dark. The theme's colours are set
+ * here on the page's own element, so a theme of the reader's is covered too.
+ */
+@media print {
+  .print-paper {
+    --background: #fff;
+    --foreground: #000;
+    --card: #fff;
+    --card-foreground: #000;
+    --muted: #eee;
+    --muted-foreground: #444;
+    --border: #bbb;
+    color: #000;
+    color-scheme: light;
+  }
+  body:has(.print-paper) {
+    background: #fff;
+  }
+}

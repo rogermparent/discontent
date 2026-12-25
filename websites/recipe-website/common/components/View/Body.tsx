@@ -45,7 +45,7 @@ import {
 } from "../../util/nutritionBank";
 import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
-import { SendRecipe, type PublicSite } from "./SendRecipe";
+import { PrintedSize, SendRecipe, type PublicSite } from "./SendRecipe";
 import { recipeShareText } from "../../util/shareText";
 import { RECIPE_PHOTO_ATTR } from "../../photoMove/photoMove";
 
@@ -241,7 +241,7 @@ export function RecipeViewBody({
             <TimersProvider recipe={name} page={`/recipe/${slug}`}>
               <ChoicesProvider slug={slug} choices={choices}>
                 {jsonLd}
-                <div className="w-full h-full p-2 print:p-0 grow flex flex-col flex-nowrap">
+                <div className="print-paper w-full h-full p-2 print:p-0 grow flex flex-col flex-nowrap">
                   <div className="container mx-auto lg:flex lg:flex-row justify-center print:w-full print:max-w-full">
                     {/* 42c1: no frame at all for a recipe with neither a photo nor
                   a video — it was an empty 16:10 (phone) or 24rem (desktop)
@@ -340,6 +340,7 @@ export function RecipeViewBody({
                           />
                         </div>
                       </div>
+                      <PrintedSize />
                       {tags && tags.length > 0 && (
                         <div
                           className="flex flex-row flex-wrap items-center gap-1.5 mb-4 print:hidden"
