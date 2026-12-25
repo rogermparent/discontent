@@ -289,7 +289,7 @@
   /**
    * Where a tap goes: a window already on that page, focused — for a timer
    * its recipe whatever the search, for an alert exactly its link — else a
-   * new window. A window in use is never taken somewhere else.
+   * new window. A timer no recipe started brings any window forward. A window in use is never taken somewhere else.
    */
   async function openFor(data) {
     var url = safePath(data && data.url);
@@ -303,6 +303,10 @@
           ? pathOf(client.url) === path
           : safePath(client.url) === url;
       if (same) return client.focus();
+    }
+    /* A timer of the cook's own has no page of its own: any window does. */
+    if (kind === "timers" && path === "/" && windows.length > 0) {
+      return windows[0].focus();
     }
     return scope.clients.openWindow(url);
   }

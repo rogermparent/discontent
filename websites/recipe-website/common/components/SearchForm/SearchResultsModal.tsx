@@ -4,6 +4,7 @@ import { useSearch } from "./SearchContext";
 import SearchList from "../SearchList";
 import { MassagedRecipeEntry } from "../../controller/data/read";
 import { EmptyState } from "../EmptyState";
+import { CorrectionNote } from "./CorrectionNote";
 import { SearchSkeleton } from "./SearchSkeleton";
 import { Button } from "@discontent/component-library/components/ui/button";
 
@@ -18,6 +19,7 @@ export function SearchResultsModal({
     query,
     parsedQuery,
     displayedRecipes,
+    correction,
     isSearching,
     status,
     error,
@@ -42,14 +44,18 @@ export function SearchResultsModal({
     return <SearchSkeleton />;
   }
 
-  if (query && (!displayedRecipes || displayedRecipes.length === 0)) {
+  if (
+    query &&
+    !correction &&
+    (!displayedRecipes || displayedRecipes.length === 0)
+  ) {
     return <EmptyState message={`No recipes match “${query}”.`} />;
   }
 
-  return (
+  const list = (
     <SearchList
-      recipeResults={displayedRecipes}
-      highlightQuery={parsedQuery.text}
+      recipeResults={correction?.recipes ?? displayedRecipes}
+      highlightQuery={correction?.text ?? parsedQuery.text}
       renderItemWrapper={(recipe, content) => (
         <button
           type="button"
@@ -60,5 +66,12 @@ export function SearchResultsModal({
         </button>
       )}
     />
+  );
+  if (!correction) return list;
+  return (
+    <>
+      <CorrectionNote correction={correction} textRead={false} />
+      {list}
+    </>
   );
 }

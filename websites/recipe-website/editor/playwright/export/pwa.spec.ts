@@ -146,6 +146,17 @@ test.describe("The export as an installed app (66d1)", () => {
           .getByTestId("recipe-list")
           .getByRole("heading", { name: "Lemonade" }),
       ).toBeVisible();
+
+      /* A typo too: the closest word in the recipes. */
+      await page.goto("/search?q=omlette");
+      await expect(page.getByTestId("search-correction")).toContainText(
+        "Showing omelette. Nothing here says “omlette”",
+      );
+      await expect(
+        page
+          .getByTestId("recipe-list")
+          .getByRole("heading", { name: "Spanish Omelette" }),
+      ).toBeVisible();
     } finally {
       await context.setOffline(false);
     }

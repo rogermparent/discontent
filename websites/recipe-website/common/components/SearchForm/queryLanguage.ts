@@ -985,6 +985,27 @@ export function toggleTagTerm(
 }
 
 /**
+ * The query with each free-text word replaced by what `rewrite` answers, or
+ * dropped where it answers nothing. Typed terms and exclusions stay as typed.
+ * A quoted phrase is one word here, as it is to the parser.
+ */
+export function rewriteFreeText(
+  raw: string,
+  rewrite: (word: string) => string | undefined,
+): string {
+  let result = "";
+  let cursor = 0;
+  for (const token of tokenize(raw)) {
+    if (token.kind !== "text" || token.negated) continue;
+    const next = rewrite(token.value);
+    result += raw.slice(cursor, token.start);
+    if (next) result += quoteQueryValue(next);
+    cursor = token.end;
+  }
+  return tidy(result + raw.slice(cursor));
+}
+
+/**
  * Strip typed terms from a query — all of them, or just one field's. Free text
  * survives, which is what makes "Clear tags" safe next to a live search box.
  */

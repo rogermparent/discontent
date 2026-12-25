@@ -13,6 +13,7 @@ epics 47–69 that were never built; Roger picked 71a and 71b to start.
 | 71f   | Made it: a cooked log the planner reads                                 | proposed        |
 | 71g   | Curator track record: kept, changed, skipped                            | proposed        |
 | 71h   | Odds and ends                                                           | proposed        |
+| 71i   | Search forgives a typo: the closest word when nothing says it           | built, in a PR  |
 
 ## 71a — search reaches further
 
@@ -64,6 +65,37 @@ page" — "Okay for now but we will want to add something here") and 51 c01
 - 69 w02 (a kept copy when the editor is slow, not gone) stays as built: Roger
   has not picked it.
 - The offline check on the real phone is Roger's.
+
+## 71i — search forgives a typo
+
+Idea 51 of the 2026-12-24 page. "avacado" shows the avocado recipes, under a
+note: "Showing avocado. Nothing in your book says “avacado”", and "Search for
+“avacado” anyway".
+
+- **Only when nothing says any of the words.** The engine matches any word, so
+  no result and no group means each word is nowhere. A search that finds
+  something is never touched, "chiken soup" included (it finds the soups). It
+  also waits until the ingredients and groups have loaded, and stays out when
+  one failed: they could hold the word.
+- `SearchContext` offers it as `correction` beside an unchanged, empty
+  `displayedRecipes`; `/search`, ⌘K and the recipe picker each show it and say
+  so. The same code runs on the public site and offline.
+- **Doubled letters never get here.** FlexSearch's encoder drops repeats, so
+  "gnochi", "brocoli" and "cinammon" already find theirs, with no note.
+- `common/util/closeWord.ts` picks the word: the same first letter (or the
+  first two swapped), one edit, two when both words have 8 letters, and only a
+  swap when both are under 6 ("sake" is not "sage"). `CONFUSABLE_WORDS` never
+  stand in for each other. Of two as near, the one that finds more recipes.
+- The words come from names, tags and ingredients, not descriptions: in prose
+  "currant" is one letter from "current".
+- Filters stay as typed: `tag:` and `ingredient:` values are not corrected.
+  When the corrected search finds nothing inside them, nothing is offered.
+- **Steps and notes.** With "Also look in steps and notes" on, a word they say
+  is no typo and there is no note. With it off they were not read, so the note
+  says "steps and notes aside".
+- ⌘K keeps out when the typed word names a page, an action or a holiday.
+- A result opened from it is remembered in Recent as the book spells it. The
+  field and the address keep what was typed.
 
 ## 71b — recipe check-up
 

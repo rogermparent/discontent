@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   anyRunning,
+  extendTimer,
   finishDue,
   pauseTimer,
   remainingMs,
   removeTimer,
   resumeTimer,
   startTimer,
+  TIMER_LONGEST_MS,
   stepTimerId,
   type KitchenTimer,
 } from "recipe-website-common/util/kitchenTimers";
@@ -83,6 +85,33 @@ describe("kitchen timers", () => {
       endsAt: T0 + 500_000 + 1_400_000,
     });
     expect(remainingMs(timers[0], T0 + 600_000)).toBe(1_300_000);
+  });
+
+  it("gives more time: to what is left, or from now once it is done", () => {
+    const [more] = extendTimer(startTimer([], bake, T0), bake.id, 60_000, T0);
+    expect(more).toMatchObject({ status: "running", endsAt: T0 + 1_560_000 });
+
+    const paused = pauseTimer([more], bake.id, T0 + 60_000);
+    const [longer] = extendTimer(paused, bake.id, 300_000, T0 + 90_000);
+    expect(longer).toMatchObject({
+      status: "paused",
+      remainingMs: 1_800_000,
+      since: T0 + 60_000,
+    });
+
+    const ended = T0 + 1_560_000;
+    const { timers } = finishDue([more], ended + 14_000, true);
+    expect(timers[0].ringing).toBe(true);
+    const [again] = extendTimer(timers, bake.id, 60_000, ended + 14_000);
+    expect(again).toMatchObject({
+      status: "running",
+      endsAt: ended + 74_000,
+      ringing: undefined,
+    });
+    expect(extendTimer([more], "other", 60_000, T0)).toEqual([more]);
+    expect(remainingMs(extendTimer([more], bake.id, 9e9, T0)[0], T0)).toBe(
+      TIMER_LONGEST_MS,
+    );
   });
 
   it("restarts a timer in place, and removes one", () => {

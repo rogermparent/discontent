@@ -100,7 +100,7 @@ describe("timer buttons in step text", () => {
     act(() => {
       vi.advanceTimersByTime(24 * 60_000);
     });
-    expect(screen.getByRole("timer").textContent).toBe("Done");
+    expect(screen.getByRole("timer").textContent).toBe("Done 0:00 ago");
     expect(screen.getByTestId("timer-announcer").textContent).toBe(
       "Timer done: Step 5 · 25 minutes",
     );

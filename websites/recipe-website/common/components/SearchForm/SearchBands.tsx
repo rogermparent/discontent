@@ -522,6 +522,9 @@ export function TermCard({
   );
 }
 
+/** The heading of a search that found nothing, for focus to move to. */
+export const NO_RESULTS_ID = "search-nothing";
+
 /**
  * A search that found nothing (canvas B, "quince"): what was searched, where
  * it looked, and three ways on — Import a recipe (the signed-in owner only;
@@ -551,7 +554,11 @@ export function NoResults({
   const wordsOnly = !!text && text.trim() === query.trim();
   return (
     <div data-testid="search-no-results" className="flex flex-col gap-2.5 py-2">
-      <h2 className="font-display text-xl font-semibold">
+      <h2
+        id={NO_RESULTS_ID}
+        tabIndex={-1}
+        className="font-display text-xl font-semibold focus-visible:outline-none"
+      >
         {wordsOnly ? `Nothing mentions ${text}` : `Nothing matches ${query}`}
       </h2>
       <p className="text-sm text-muted-foreground">
