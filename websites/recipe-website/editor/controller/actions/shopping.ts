@@ -16,6 +16,7 @@ import {
   promoteShoppingLayer,
   readShopping,
   readShoppingPlanNames,
+  readShoppingVersion,
   refreshShopping,
   removeShoppingLayer,
   removeShoppingRule,
@@ -99,6 +100,8 @@ export interface ShoppingListState {
   rules?: ShoppingRule[];
   /** 50d: which list this is. */
   list?: ShoppingListRef;
+  /** What the change stream calls this state (`shoppingWatch.ts`). */
+  version?: string;
 }
 
 /** The list read fresh — when the page becomes visible again, say. */
@@ -107,6 +110,8 @@ export async function loadShoppingList(
 ): Promise<ShoppingActionResult<ShoppingListState>> {
   return signedIn(async (email) => {
     const ctx = on(email, list);
+    /* First: a write while the rest is read is then still to come. */
+    const version = await readShoppingVersion(ctx);
     const [
       { items, settings, merges, layers, rules, list: which },
       { items: inventory },
@@ -115,6 +120,7 @@ export async function loadShoppingList(
     return {
       /* 64d: when this was read (the device keeps the main list by it). */
       at: Date.now(),
+      version,
       items,
       settings,
       inventory,
@@ -127,12 +133,22 @@ export async function loadShoppingList(
   });
 }
 
-/** `{recipe, scale?} | {group, scale?} | {items}`, onto `list`. */
+/**
+ * `{recipe, scale?} | {group, scale?} | {items}`, onto `list`. `change`: the
+ * device's id for this add, so one it sends again adds nothing more.
+ */
 export async function addToShoppingList(
   list: string,
   input: unknown,
+  change?: string,
 ): Promise<ShoppingActionResult<ShoppingAddResult>> {
-  return signedIn((email) => addToShopping(on(email, list), input));
+  return signedIn((email) =>
+    addToShopping(
+      on(email, list),
+      input,
+      typeof change === "string" ? { change } : {},
+    ),
+  );
 }
 
 /** The page's batched ticks and row menus (D9): one PATCH, one commit. */

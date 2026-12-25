@@ -1,0 +1,2 @@
+After an update, the app says what changed. The whole list is in Settings.
+/settings/whats-new

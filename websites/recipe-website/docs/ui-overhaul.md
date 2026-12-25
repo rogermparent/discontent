@@ -839,6 +839,17 @@ was a targeted gap-closing pass, not a sweep.
       no focus indicator: `SearchForm/TagFilterRail` filter chips and `Form/Tags`
       suggestion chips got the house ring (+ `rounded-md`). The TagFilterRail
       Badge's `ring-primary` is a _selected-state_ marker, left alone.
+- **Since 2026-12-25** the house ring is full strength (`ring-ring`, never
+  `ring-ring/50`): at half it was 1.94:1 on the light page and 2.55:1 on the
+  dark one, and it is now 4.24 and 6.70. Filled buttons and a ticked box add a
+  2 px gap (`ring-offset-2`), since they are the ring's own colour. An invalid
+  field's ring is the full `destructive`.
+- **Red words are their own token.** `text-destructive` paints
+  `--destructive-text` (`--text-color-destructive` in `theme.css`), which is AA
+  on the page, cards and panels in both modes; `bg-`, `border-` and
+  `ring-destructive` keep `--destructive`, the red of the buttons.
+- **A field's error is tied to it**: `<Errors id>` and `errorProps` in
+  `component-library/components/Form` (`aria-invalid`, `aria-describedby`).
 - [x] **Keyboard — Timeline offset** — `View/Timeline` OffsetBlock's
       `role="button"` grip had `onClick`/`tabIndex` but no key handler; added
       `onKeyDown` (Enter/Space, `preventDefault` on Space) reusing the click
