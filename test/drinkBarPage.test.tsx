@@ -146,13 +146,13 @@ describe("the host's side of the bar", () => {
     const user = userEvent.setup();
     show(openBar([order("a", "Ana", 0)]));
     await user.click(
-      screen.getByRole("button", { name: "Can't make 1 × Paloma" }),
+      screen.getByRole("button", { name: "Can't make it: 1 × Paloma" }),
     );
     expect(screen.getByRole("button", { name: "Keep it" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Keep it" }));
     expect(posted).toEqual([]);
     await user.click(
-      screen.getByRole("button", { name: "Can't make 1 × Paloma" }),
+      screen.getByRole("button", { name: "Can't make it: 1 × Paloma" }),
     );
     await user.click(screen.getByRole("button", { name: "Take it off" }));
     expect(posted).toEqual([{ action: "remove", id: "a" }]);

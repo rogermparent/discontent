@@ -150,7 +150,7 @@ function Line({ bar, busy, act }: { bar: OpenBar; busy: boolean; act: Act }) {
                 </div>
                 <div className="self-start">
                   <AskFirst
-                    label={`Can't make ${itemsOf(order)}`}
+                    label={`Can't make it: ${itemsOf(order)}`}
                     asks="Take this order off? Their phone tells them to ask you."
                     yes="Take it off"
                     no="Keep it"

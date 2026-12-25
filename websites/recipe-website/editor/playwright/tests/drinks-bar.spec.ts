@@ -1,7 +1,17 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectNoViolations } from "../support/a11y";
 import { expectHydrated } from "../support/hydration";
+
+/** Axe with the chrome released, as `drinks-round.spec` does (41f's Tf2): the
+ * pinned tab bar covers whatever straddles the fold. */
+async function expectAccessible(page: Page) {
+  await page.evaluate(() => {
+    document.documentElement.dataset.stickyChrome = "off";
+  });
+  await expectNoViolations(page);
+}
 
 /*
  * `/drinks/bar`: guests order from their own phones and the host calls them
@@ -41,7 +51,7 @@ test.describe("The bar at home", () => {
       page.getByRole("heading", { level: 1, name: "Take orders at the bar" }),
     ).toBeVisible();
     await expect(page.getByText("Vodka Sour")).toBeVisible();
-    await expectNoViolations(page);
+    await expectAccessible(page);
     await page.getByRole("button", { name: "Open the bar" }).click();
     await expect(
       page.getByRole("img", { name: "QR code to order at the bar" }),
@@ -79,7 +89,7 @@ test.describe("The bar at home", () => {
     const order = page.getByTestId("bar-order");
     await expect(order).toContainText("2 × Vodka Sour");
     await expect(order).toContainText("Sam, just now");
-    await expectNoViolations(page);
+    await expectAccessible(page);
     await order.getByRole("button", { name: /^Ready/ }).click();
     await expect(
       page.getByRole("region", { name: "Called ready" }),
