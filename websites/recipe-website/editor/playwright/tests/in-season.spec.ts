@@ -79,7 +79,11 @@ test.describe("In season", () => {
   test("goes by the owner's region", async ({ page }) => {
     await page.goto("/");
     await signIn(page);
-    await page.goto("/in-season");
+    await page.goto("/holidays");
+    await page
+      .getByRole("link", { name: "What’s in season this month" })
+      .click();
+    await expect(page).toHaveURL(/\/in-season$/);
     await page.getByRole("link", { name: "Change region" }).click();
     await expect(page).toHaveURL(/\/settings#region$/);
     const card = page.getByTestId("region");
@@ -104,16 +108,12 @@ test.describe("In season", () => {
     ).toBeVisible();
   });
 
-  test("fits a phone, and Plans and Holidays lead to it @mobile", async ({
-    page,
-  }) => {
-    for (const from of ["/groups", "/holidays"]) {
-      await page.goto(from);
-      await page
-        .getByRole("link", { name: "What’s in season this month" })
-        .click();
-      await expect(page).toHaveURL(/\/in-season$/);
-    }
+  test("fits a phone, and Plans leads to it @mobile", async ({ page }) => {
+    await page.goto("/groups");
+    await page
+      .getByRole("link", { name: "What’s in season this month" })
+      .click();
+    await expect(page).toHaveURL(/\/in-season$/);
     await expect(
       page.getByRole("heading", { name: /^In season in/ }),
     ).toHaveText("In season in December");
