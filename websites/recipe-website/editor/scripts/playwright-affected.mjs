@@ -185,7 +185,7 @@ export const RULES = [
     // these files name.
     name: "the shopping page",
     match:
-      /^websites\/recipe-website\/(common\/components\/ShoppingPage\/(?!AddToShopping\.|useShoppingList\.)[^/]+\.tsx?|editor\/src\/app\/\(recipes\)\/shopping\/.+\.tsx?|editor\/controller\/actions\/shopping(Ask|Tidy)\.ts)$/,
+      /^websites\/recipe-website\/(common\/components\/ShoppingPage\/(?!AddToShopping\.|useShoppingList\.)[^/]+\.tsx?|editor\/src\/app\/\(recipes\)\/shopping\/.+\.tsx?|editor\/controller\/actions\/shopping(Ask|Tidy|Usuals)\.ts)$/,
     specs: { mentioning: ["shopping"] },
     importedFrom: [/^websites\/recipe-website\/export\//],
   },

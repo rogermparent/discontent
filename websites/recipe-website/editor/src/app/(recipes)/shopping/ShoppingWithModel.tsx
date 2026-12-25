@@ -9,6 +9,7 @@ import {
   type ShoppingListState,
   type ShoppingPageActions,
   type ShoppingTidySurface,
+  type ShoppingUsualsSurface,
   type TidyModelControlProps,
 } from "recipe-website-common/components/ShoppingPage";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
@@ -197,6 +198,7 @@ export default function ShoppingWithModel({
   lists,
   mealPlans,
   listActions,
+  usuals,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -223,6 +225,8 @@ export default function ShoppingWithModel({
   mealPlans: { slug: string; name: string }[];
   /** 50d: the list actions (`createSavedShoppingList`, `editSavedShoppingList`). */
   listActions: Pick<ShoppingListsSurface, "create" | "edit">;
+  /** What is bought most weeks, and its actions. */
+  usuals: ShoppingUsualsSurface;
 }) {
   const model = models.local ?? models.claude;
   const ask = useMemo<ShoppingAskSurface | undefined>(
@@ -284,6 +288,7 @@ export default function ShoppingWithModel({
       reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}
+      usuals={usuals}
       {...(ask ? { ask } : {})}
       {...(tidy ? { tidy } : {})}
     />

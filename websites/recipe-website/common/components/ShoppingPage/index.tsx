@@ -40,6 +40,7 @@ import {
 } from "./useShoppingList";
 import { useShoppingAsk, type ShoppingAskSurface } from "./useShoppingAsk";
 import type { ShoppingTidySurface } from "./Tidy";
+import type { ShoppingUsualsSurface } from "./Usuals";
 
 export type { ShoppingPageActions, ShoppingListState };
 export type {
@@ -48,6 +49,7 @@ export type {
 } from "./useShoppingAsk";
 export type { ShoppingTidySurface, TidyModelControlProps } from "./Tidy";
 export type { ShoppingListsSurface, ShoppingListAnswer } from "./ListSwitcher";
+export type { ShoppingUsualsSurface } from "./Usuals";
 
 const STORE_KEY = "shopping-store";
 
@@ -123,6 +125,7 @@ export function ShoppingPage({
   tidy,
   lists,
   listNamed = true,
+  usuals,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -147,6 +150,8 @@ export function ShoppingPage({
    * the list this browser used last (Dd5), when that is another one.
    */
   listNamed?: boolean;
+  /** What is bought most weeks, added with one tap (Plan). */
+  usuals?: ShoppingUsualsSurface;
 }) {
   const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
@@ -379,6 +384,7 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           {...(switcher ? { switcher } : {})}
+          {...(usuals ? { usuals } : {})}
         />
       ) : (
         <ShopView

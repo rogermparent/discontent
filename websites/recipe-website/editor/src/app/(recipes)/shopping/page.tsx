@@ -23,6 +23,12 @@ import {
   updateShoppingList,
   updateShoppingListSettings,
 } from "recipe-editor/controller/actions/shopping";
+import {
+  loadShoppingUsuals,
+  updateShoppingUsuals,
+} from "recipe-editor/controller/actions/shoppingUsuals";
+import { readShoppingUsuals } from "recipe-editor/controller/curation/shoppingUsuals";
+import { NO_USUALS } from "recipe-website-common/util/shoppingUsuals";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
@@ -105,13 +111,15 @@ export default async function ShoppingListPage({
       /* 51f: the totals' densities; a failed read is the built-in seed, logged. */
       readGramsBank(ctx).catch(gramsBankOrSeed),
     ]);
-  const [plans, tidyModels, tidyRuns, lists, groups] = await Promise.all([
-    readShoppingPlanNames(ctx, items),
-    readTidyModels(),
-    readTidyRuns(ctx),
-    readShoppingLists(ctx),
-    listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
-  ]);
+  const [plans, tidyModels, tidyRuns, lists, groups, usuals] =
+    await Promise.all([
+      readShoppingPlanNames(ctx, items),
+      readTidyModels(),
+      readTidyRuns(ctx),
+      readShoppingLists(ctx),
+      listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
+      readShoppingUsuals(ctx).catch(() => NO_USUALS),
+    ]);
   const models = editModels();
   /* 61b: Tidy's model on the shared registry — Auto / Local / Claude — its
    * Local being Tidy's own default local model (`RECIPE_LLM_TIDY_MODEL`). */
@@ -150,6 +158,11 @@ export default async function ShoppingListPage({
             edit: editSavedShoppingList,
           }}
           owner={sessionKeyOf(session.user.id)}
+          usuals={{
+            usuals,
+            load: loadShoppingUsuals,
+            change: updateShoppingUsuals,
+          }}
           initial={{
             /* 64d: when this was read, against the copy the device kept. */
             at: readAt(),
