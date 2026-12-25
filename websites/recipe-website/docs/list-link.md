@@ -28,6 +28,22 @@ doesn't see them, and a later change to the list doesn't reach the link. The
 dialog and the page both say so. Two people shopping from one list live is the
 editor's own `/shopping` (`shopping-live.md`), which needs a sign-in.
 
+## Into the editor
+
+The public site's `/shopping` can't reach the editor, and doesn't know where it
+is. The link is how a list gets from one to the other:
+
+- **Share the link to the installed editor.** Its share target
+  (`src/pwa/shareTarget.ts`) knows a list's link and opens
+  `/shopping/receive`: the lines, each with a box to leave it out, which list
+  they go on, and Add.
+- **Paste it in the add box on `/shopping`.** The link becomes its lines there,
+  to edit before Add.
+
+Any site's list link is read, since nothing is added before the lines have been
+looked over. They go on as typed lines, so they merge and find their aisles as
+those do.
+
 ## When it is offered
 
 The editor asks the public site for `/list/list.js` first, from the browser, as
@@ -43,5 +59,7 @@ site address is set. The public site's own `/shopping` always has the button.
   `list` would be written to the same file: don't make one.
 - `export/public/list/list.js`: its script, hand-written, with a reader of its
   own. Change the format in both; `test/listLink.test.ts` compares them.
+- `common/components/ShoppingPage/ReceiveList.tsx`: the page a list lands on in
+  the editor (`editor/src/app/(recipes)/shopping/receive`).
 - `common/components/ShoppingPage/ShareSite.tsx`: tells Export where the public
   site is (`editor/src/app/(recipes)/shopping/layout.tsx`).

@@ -21,6 +21,35 @@ import {
 const { GET: shareRoute } =
   await import("../websites/recipe-website/editor/src/app/share/route");
 
+describe("a shopping list shared into the app", () => {
+  const HASH = "t=Cabin&a=Produce&i=4+lemons&i=%C2%BD+lb+plums&n=2";
+  const page = `/shopping/receive?add=${encodeURIComponent(HASH)}`;
+
+  it("goes to the page that adds it, whichever site it is from", () => {
+    expect(
+      shareDestination({ url: `https://recipes.example.com/list#${HASH}` }),
+    ).toBe(page);
+    expect(
+      shareDestination({
+        title: "Cabin",
+        text: `Cabin\nhttps://other.example/list.html#${HASH}`,
+      }),
+    ).toBe(page);
+  });
+
+  it("is not any page called list, nor one with no lines", () => {
+    for (const url of [
+      "https://cook.example/list",
+      "https://cook.example/list#top",
+      `https://cook.example/recipes/shortlist#${HASH}`,
+    ]) {
+      expect(shareDestination({ url })).toBe(
+        `/new-recipe?import=${encodeURIComponent(url)}`,
+      );
+    }
+  });
+});
+
 describe("sharedLink (65h)", () => {
   it("takes the url param first", () => {
     expect(

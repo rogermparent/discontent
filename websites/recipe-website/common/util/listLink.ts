@@ -163,3 +163,40 @@ export function listUrl(
     ? { problem: "long" }
     : { url };
 }
+
+/** A list's link in a text: any site's, since a reader sees the lines first. */
+const LINK_IN_TEXT = /https?:\/\/[^\s<>"'`]+\/list(?:\.html)?\/?#[^\s<>"'`]+/i;
+
+/** The list a link holds, with how many lines were cut off; none for others. */
+export function listFromLink(
+  link: string,
+): (SharedList & { missing: number; hash: string }) | undefined {
+  const found = LINK_IN_TEXT.exec(link)?.[0];
+  if (!found) return undefined;
+  const hash = found.slice(found.indexOf("#") + 1);
+  const list = readListHash(hash);
+  return list.sections.length > 0 ? { ...list, hash } : undefined;
+}
+
+/**
+ * Pasted text with a list's link in it, as that list's lines, one a line; what
+ * was around the link stays. None when there is no such link.
+ */
+export function pasteListLink(
+  text: string,
+): { text: string; title: string; count: number; missing: number } | undefined {
+  const list = listFromLink(text);
+  if (!list) return undefined;
+  const lines = list.sections.flatMap((section) => section.lines);
+  return {
+    text: text
+      .replace(LINK_IN_TEXT, () => `\n${lines.join("\n")}\n`)
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join("\n"),
+    title: list.title,
+    count: lines.length,
+    missing: list.missing,
+  };
+}
