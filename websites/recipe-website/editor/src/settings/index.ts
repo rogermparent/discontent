@@ -89,6 +89,13 @@ export interface Settings extends ThemedSettings {
    * Absent: the planner's defaults. Checked when read (`myDaysCheck.ts`).
    */
   myDays?: unknown;
+  /**
+   * Settings › My days › Your usual week: a line for each weekday ("tacos",
+   * "leftovers", "eating out") that every plan's dinners follow. A key of its
+   * own, not a field of `myDays`, so an editor from before it still reads My
+   * days. Absent: none. Per instance; checked when read (`usualWeek.ts`).
+   */
+  usualWeek?: unknown;
   /** Optional owner footer note, shown in the footer colophon (PR 13). */
   footerNote?: string;
   /**

@@ -17,6 +17,10 @@
  * - **The plan:** "Dinner 1" … in the picker's order, each scaled from its
  *   yield to the people by the one rule (`servingsScale`; counted pieces made
  *   whole), with the servings as its note — as the plan intent writes.
+ * - **Your usual week**, when one is saved (`usualWeek.ts`): the dinners are
+ *   the days from tomorrow, as the plan intent counts them, each labelled by
+ *   its weekday. A night with a line takes a dish that fits it; a night out
+ *   cooks nothing; a leftovers night is an earlier dinner made twice over.
  * - **The transcript is the plan intent's shape** (`runner.ts`): the ask,
  *   one assistant message with the held call, its result, the answer;
  *   the start record says `picker`, so the page shows no model steps and
@@ -42,9 +46,22 @@ import {
   newSeed,
   readBook,
   suggest,
+  type SuggestBook,
   type SuggestKindReport,
+  type SuggestOptions,
+  type SuggestPick,
+  type SuggestResult,
 } from "recipe-website-common/util/suggestPicker";
-import { PLAN_DAYS_MAX } from "recipe-website-common/util/planDays";
+import {
+  PLAN_DAYS_MAX,
+  dayDate,
+  type PlanUsualNight,
+  type PlanUsualReport,
+} from "recipe-website-common/util/planDays";
+import {
+  usualReportLine,
+  type UsualWeek,
+} from "recipe-website-common/util/usualWeek";
 import {
   countedPieces,
   yieldReading,
@@ -68,6 +85,7 @@ import {
   type PlanOutcome,
 } from "./intents/plan";
 import { cleanText } from "./intents/text";
+import { usualNights, withUsualDishes } from "./intents/usualNights";
 import type { IntentChoice } from "./intents/guess";
 import { recipeAgentTools } from "./tools";
 import { transcriptWriter } from "./transcript";
@@ -112,11 +130,157 @@ export function pickerShortfall(picked: number, asked: number): string {
   return `${picked} of ${asked}: only ${picked} fit.`;
 }
 
+/** One dinner of the plan: a pick, its label, and how many it is made for. */
+interface PickedDinner {
+  pick: SuggestPick;
+  label: string;
+  servings: number;
+}
+
+/** A usual week's dinners, and each usual night as it came out. */
+interface UsualPicks {
+  result: SuggestResult;
+  dinners: PickedDinner[];
+  nights: PlanUsualReport[];
+  /** The nights out, for the saved plan's own line. */
+  description?: string;
+}
+
+/** A leftovers night eats a dinner cooked at most this many days before. */
+const LEFTOVER_DAYS = 4;
+
+/**
+ * `count` days of dinners from `start` on your usual week: a night out picks
+ * nothing, a leftovers night doubles an earlier dinner (never fish, which
+ * keeps poorly), a dish night takes one of its own, and the rest are picked
+ * as ever.
+ */
+export function pickUsualWeek(
+  book: SuggestBook,
+  options: SuggestOptions,
+  usual: readonly PlanUsualNight[],
+  { start, people }: { start: string; people: number },
+): UsualPicks {
+  const on = new Map(usual.map((night) => [night.day, night]));
+  const days = Array.from({ length: options.count }, (_, index) => index + 1);
+  const weekday = (day: number) => dayDate(start, day).weekday;
+  const cooks = days.filter(
+    (day) => on.get(day)?.is !== "out" && on.get(day)?.is !== "leftovers",
+  );
+  const dishNights = cooks.filter((day) => on.get(day)?.is === "dish");
+  const seafood = new Set(
+    book
+      .filter((entry) => entry.kinds.includes("seafood"))
+      .map((entry) => entry.recipe.slug),
+  );
+  /* Leftovers nights with nothing to eat again cook too: the picks before
+   * them stay the same, so each try only adds to the last. */
+  let extra: number[] = [];
+  for (;;) {
+    const cooking = [...cooks, ...extra].sort((a, b) => a - b);
+    const result: SuggestResult =
+      cooking.length > 0
+        ? suggest(book, {
+            ...options,
+            count: cooking.length,
+            nights: dishNights.map((day) => new Set(on.get(day)!.slugs)),
+          })
+        : { picks: [], kinds: [], wishes: [], pool: 0 };
+    const at = new Map<number, SuggestPick>();
+    for (const pick of result.picks) {
+      if (pick.night !== undefined) at.set(dishNights[pick.night], pick);
+    }
+    const free = result.picks.filter((pick) => pick.night === undefined);
+    for (const day of cooking) {
+      if (!at.has(day) && free.length > 0) at.set(day, free.shift()!);
+    }
+    const again = new Map<number, number>();
+    const short: number[] = [];
+    for (const day of days) {
+      if (on.get(day)?.is !== "leftovers" || extra.includes(day)) continue;
+      const from = cooking
+        .filter(
+          (cook) =>
+            cook < day &&
+            day - cook <= LEFTOVER_DAYS &&
+            at.has(cook) &&
+            !seafood.has(at.get(cook)!.slug) &&
+            ![...again.values()].includes(cook),
+        )
+        .at(-1);
+      if (from === undefined) short.push(day);
+      else again.set(day, from);
+    }
+    if (short.length > 0) {
+      extra = [...extra, ...short];
+      continue;
+    }
+    const twice = new Set(again.values());
+    const out = days.filter((day) => on.get(day)?.is === "out");
+    return {
+      result,
+      dinners: cooking.flatMap((day) => {
+        const pick = at.get(day);
+        return pick
+          ? [
+              {
+                pick,
+                label: `${weekday(day)} · Dinner`,
+                servings: twice.has(day) ? people * 2 : people,
+              },
+            ]
+          : [];
+      }),
+      nights: usual.map(({ day, meal, text, is, slugs }): PlanUsualReport => {
+        const pick = at.get(again.get(day) ?? day);
+        const said = {
+          day,
+          meal,
+          text,
+          weekday: weekday(day),
+          ...(pick ? { dish: pick.name } : {}),
+        };
+        if (is === "out") return { ...said, how: "out" };
+        const met =
+          is === "leftovers"
+            ? again.has(day)
+            : pick !== undefined && slugs?.includes(pick.slug) === true;
+        return met
+          ? { ...said, how: "met" }
+          : {
+              ...said,
+              how: "short",
+              why:
+                is === "leftovers"
+                  ? "No dinner before it can be eaten again."
+                  : slugs?.length
+                    ? "The recipes that fit it are on other nights."
+                    : "None of your dinners fits it.",
+            };
+      }),
+      ...(out.length > 0
+        ? {
+            description: `Eating out: ${out.map((day) => `${weekday(day)} dinner`).join(", ")}.`,
+          }
+        : {}),
+    };
+  }
+}
+
+/** The day after `now`, on this machine's calendar. */
+function tomorrow(now: Date): string {
+  const today = new Date(
+    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()),
+  );
+  return dayDate(today.toISOString().slice(0, 10), 2).date;
+}
+
 /** The plan picked and held (`run.tool` holds the write). */
 async function pickAndHold(
   run: IntentRun,
   built: AskSpec & { what: "week" },
   seed: number,
+  week: UsualWeek,
 ): Promise<{ text: string; outcome: PlanOutcome }> {
   const [rows, terms, lately] = await Promise.all([
     readAllRecipeRows(run.ctx),
@@ -133,7 +297,7 @@ async function pickAndHold(
     new Map(rows.map((row) => [row.slug, row.name])),
   ).filter((row) => row.recent !== undefined);
   const book = readBook(rows, terms);
-  const result = suggest(book, {
+  const options: SuggestOptions = {
     what: "week",
     count: built.count,
     kinds: built.kinds,
@@ -141,14 +305,40 @@ async function pickAndHold(
     wishes: [],
     seed,
     recent: new Map(marked.map((row) => [row.slug, row.recent!.weight])),
-  });
+  };
+  const start = tomorrow(run.now);
+  const nights = withUsualDishes(
+    usualNights({ days: built.count, start }, week, { none: false, days: {} }),
+    book,
+  );
+  const usual =
+    nights.length > 0
+      ? pickUsualWeek(book, options, nights, { start, people: built.people })
+      : undefined;
+  const result = usual?.result ?? suggest(book, options);
+  const picked: PickedDinner[] =
+    usual?.dinners ??
+    result.picks.map((pick, index) => ({
+      pick,
+      label: `Dinner ${index + 1}`,
+      servings: built.people,
+    }));
+  /* How many it set out to cook: the nights out and of leftovers aside. */
+  const wanted = usual
+    ? built.count -
+      usual.nights.filter(
+        (night, index) =>
+          night.how === "out" ||
+          (nights[index].is === "leftovers" && night.how === "met"),
+      ).length
+    : built.count;
   run.job.log.info(
     "picker",
-    `${result.picks.length} of ${built.count} dinners from ${result.pool} that fit (seed ${seed})`,
+    `${result.picks.length} of ${wanted} dinners from ${result.pool} that fit (seed ${seed})`,
     { seed, picks: result.picks.length, pool: result.pool },
   );
   const items: PlanItem[] = [];
-  for (const [index, pick] of result.picks.entries()) {
+  for (const { pick, label, servings } of picked) {
     run.check();
     const recipe = await getRecipe(run.ctx, pick.slug).then(
       (detail) => detail.recipe,
@@ -157,17 +347,17 @@ async function pickAndHold(
     const reading = yieldReading(recipe?.recipeYield);
     const written = reading ? undefined : cleanText(recipe?.recipeYield, 40);
     /* 68s (f03): the one scale rule — counted pieces made whole. */
-    const scale = servingsScale(built.people, reading?.count, {
+    const scale = servingsScale(servings, reading?.count, {
       pieces: countedPieces(reading),
     });
     const why = pick.why.join(" · ");
     items.push({
       slug: pick.slug,
       name: pick.name,
-      label: `Dinner ${index + 1}`,
+      label,
       how: "picked",
       ...(why ? { why } : {}),
-      servings: built.people,
+      servings,
       ...(reading ? { yields: reading.count } : {}),
       ...(reading?.how ? { yieldHow: cleanText(reading.how, 80) } : {}),
       ...(reading?.estimate ? { yieldEstimate: true as const } : {}),
@@ -181,6 +371,7 @@ async function pickAndHold(
     name,
     slug: "",
     tags: [],
+    ...(usual ? { date: start } : {}),
     items: items.map((item) => ({
       slug: item.slug,
       label: item.label,
@@ -205,8 +396,15 @@ async function pickAndHold(
   );
   /* Each its own paragraph after the answer. */
   const asked = [
-    ...(items.length > 0 && items.length < built.count
-      ? [pickerShortfall(items.length, built.count)]
+    ...(items.length > 0 && items.length < wanted
+      ? [pickerShortfall(items.length, wanted)]
+      : []),
+    ...(usual
+      ? [
+          `**Your usual week** (Settings › My days):\n${usual.nights
+            .map((night) => `- ${usualReportLine(night)}`)
+            .join("\n")}`,
+        ]
       : []),
     ...(kinds.length > 0 ? [`**You asked for:** ${kinds.join("; ")}.`] : []),
     ...lately.warnings,
@@ -218,14 +416,21 @@ async function pickAndHold(
     .map((line) => `\n\n${line}`)
     .join("");
   if (items.length === 0) {
-    return { text: `${PICKER_LEAD}\n\n${PICKER_NOTHING}${asked}`, outcome };
+    const nothing =
+      usual && wanted === 0
+        ? "Every one of these nights is out, so there is nothing to cook."
+        : PICKER_NOTHING;
+    return { text: `${PICKER_LEAD}\n\n${nothing}${asked}`, outcome };
   }
   outcome.slug = await freeGroupSlug(run, name);
   run.say(
     `Holding the plan “${name}” with ${items.length} dinner${items.length === 1 ? "" : "s"}, picked from your recipes.`,
   );
   const created = await run.tool("group_create", {
-    group: planGroupInput(outcome, items),
+    group: {
+      ...planGroupInput(outcome, items),
+      ...(usual?.description ? { description: usual.description } : {}),
+    },
   });
   outcome.proposed = !created.isError;
   const text = planAnswer(
@@ -252,11 +457,14 @@ export async function runPickerJob(
     job,
     dir,
     seed = newSeed(),
+    usualWeek = {},
   }: {
     ctx: CurationContext;
     job: JobContext;
     dir: string;
     seed?: number;
+    /** Your usual week (Settings › My days), when one is saved. */
+    usualWeek?: UsualWeek;
   },
 ): Promise<AgentJobResult> {
   const built = checkBuilt(spec.built);
@@ -317,7 +525,7 @@ export async function runPickerJob(
     if (!recipeIndexExists(ctx)) {
       text = NO_INDEX_ANSWER;
     } else {
-      ({ text, outcome } = await pickAndHold(run, built, seed));
+      ({ text, outcome } = await pickAndHold(run, built, seed, usualWeek));
     }
     run.answer(text);
   } catch (caught) {

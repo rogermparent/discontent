@@ -426,6 +426,25 @@
       "good": "How many meals one cook feeds, from the ask (60a, Roger's 59 c01: \"This is a fine default but probably should be able to configure it\"): a week — seven days, not three (\"3 meals\" is no count of dinners) — where the plan holds a cap of 3 (a chip \"each cook should last 3 meals\" that shapes the plan) and no lunch or dinner cook feeds more than three meals; a third only when its recipe makes three meals' servings. One held group_create; nothing written."
     },
     {
+      "id": "w10",
+      "kind": "days",
+      "ask": "Plan next week's dinners for 2",
+      "days": 7,
+      "slots": ["dinner"],
+      "noSlots": ["breakfast", "lunch", "snack"],
+      "people": 2,
+      "usualWeek": {
+        "tue": "tacos",
+        "wed": "30 minutes or less",
+        "thu": "leftovers",
+        "fri": "fish",
+        "sat": "eating out"
+      },
+      "tagQuotas": [{ "tags": ["seafood"], "count": 1, "meal": "dinner" }],
+      "answerIncludes": ["Your usual week:"],
+      "good": "Your usual week (Settings › My days), given to the run so the case reads the same whatever is saved: a Monday to Sunday of dinners where Tuesday is a taco, Wednesday a dinner of 30 minutes or less, Thursday an earlier dinner again, Friday fish (cooked that night, never eaten again), and Saturday nothing at all, though the plan still has seven days. Every night is read, chosen and checked in code; the model only reads the ask, as in w. A night the collection can't meet is planned another way and says why under Your usual week. One held group_create; nothing written."
+    },
+    {
       "id": "x",
       "kind": "new-imports",
       "ask": "Find 3 recipes that I don't already have that use leftover chili as an ingredient, like chili mac, chili-stuffed baked potatoes or Frito pie",

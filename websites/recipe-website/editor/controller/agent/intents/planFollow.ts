@@ -38,6 +38,7 @@ import {
   type PlanCell,
   type PlanOnly,
   type PlanPin,
+  type PlanUsualNight,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
 import {
@@ -70,16 +71,27 @@ import {
   holdDaysPlan,
   mealsPerCookIn,
   niceDiets,
+  outDescription,
   pageNotes,
   planKindWishes,
   recentLast,
   PLAN_DAYS_JUDGE_MAX,
   wishTargets,
   unweighedNiceWords,
+  usualBasis,
   wordsKind,
   type DaysBasis,
   type PlanDaysOutcome,
 } from "./planDays";
+import {
+  usualNights,
+  usualOnlyDishes,
+  usualPool,
+  usualSlugs,
+  withUsualDishes,
+} from "./usualNights";
+import { usualBook } from "../usualWeek";
+import { planRoles } from "recipe-website-common/util/planPool";
 import { planItemKeys } from "./planDiff";
 import { newPlanName, rowsNow } from "./planReplace";
 import type { IntentRun } from "./runner";
@@ -764,6 +776,33 @@ export async function runPlanFollowUp(
 
   /* The pool: the kept meals' dishes whatever their tags. */
   const rows = await readAllRecipeRows(run.ctx);
+  /* Your usual week as the plan before had it, and as it is saved for the
+   * days added since. A meal traded, or made something, is no usual night
+   * any more; nor is one skipped. */
+  const setAside = new Set([
+    ...read.trades.flatMap((trade) => [cellKey(trade.a), cellKey(trade.b)]),
+    ...[...read.swaps.filter((swap) => swap.want), ...read.makes].flatMap(
+      (edit) => edit.cells.map(cellKey),
+    ),
+    ...skipped,
+  ]);
+  const planned: PlanUsualNight[] = [
+    ...(basis.usual ?? []),
+    ...usualNights(
+      { days: shape.days, start: basis.start },
+      run.usualWeek ?? {},
+      { none: false, days: {} },
+    ).filter((night) => night.day > basis.days),
+  ].filter(
+    (night) =>
+      night.day <= shape.days &&
+      !setAside.has(cellKey(night)) &&
+      (shape.leftovers || night.is !== "leftovers"),
+  );
+  const usual = planned.some((night) => night.is === "dish")
+    ? withUsualDishes(planned, await usualBook(run.ctx, rows))
+    : planned;
+  const nightSlugs = usualSlugs(usual);
   const [pool3, lately] = await Promise.all([
     daysPool(run, {
       components: basis.components.map((each) => ({
@@ -771,7 +810,7 @@ export async function runPlanFollowUp(
         names: each.names,
       })),
       found: [],
-      keep: [...new Set(pins.flatMap(pinSlugs))],
+      keep: [...new Set([...pins.flatMap(pinSlugs), ...nightSlugs])],
       rows,
       desserts: basis.desserts,
     }),
@@ -783,7 +822,15 @@ export async function runPlanFollowUp(
     }),
   ]);
   const candidates = markRecent(
-    pool3.pool,
+    usualOnlyDishes(
+      pool3.pool,
+      nightSlugs,
+      (slug) =>
+        basis.components.some((each) => each.slug === slug) ||
+        planRoles(rows.find((row) => row.slug === slug)?.tags, {
+          desserts: basis.desserts,
+        }).length > 0,
+    ),
     lately.recent,
     new Map(rows.map((row) => [row.slug, row.name])),
   );
@@ -809,16 +856,23 @@ export async function runPlanFollowUp(
     for (const slug of out) exclude.add(slug);
     pins = pins.filter((pin) => !pinSlugs(pin).some((slug) => out.has(slug)));
   }
-  const pool = await dietPool(
+  const diets = dietWishes(active, shape);
+  const eating = await dietPool(
     run,
     candidates,
-    dietWishes(active, shape),
+    diets,
     seed,
     new Set([
       ...pins.flatMap(pinSlugs),
       ...basis.components.map((each) => each.slug),
     ]),
   );
+  const pool =
+    diets.length > 0
+      ? await usualPool(usual, candidates, eating, (dishes) =>
+          dietPool(run, dishes, diets, seed, new Set()),
+        )
+      : eating;
   const out = new Set([...exclude, ...swapped]);
 
   /* A meal's own list: "for something vegetarian", "make Thursday …",
@@ -880,6 +934,7 @@ export async function runPlanFollowUp(
     exclude: [...out],
     only: allOnly,
     skip: skips,
+    ...(usual.length > 0 ? { usual } : {}),
     ...(iterations !== undefined ? { iterations } : {}),
   });
   /* 63f: a kind wish that is new, changed or newly a must, and short
@@ -979,6 +1034,7 @@ export async function runPlanFollowUp(
       ...(skips.length > 0 ? { skip: skips } : {}),
       ...(swapped.size > 0 ? { exclude: [...swapped] } : {}),
       ...(allOnly.length > 0 ? { only: allOnly } : {}),
+      usual: usual.length > 0 ? usualBasis(usual) : undefined,
     },
     name: follow.saved?.name ?? follow.pending?.name ?? earlier.name,
   });
@@ -1074,6 +1130,7 @@ async function holdReplace(
         slug: outcome.slug,
         kind: "meal-plan",
         date: outcome.date,
+        ...outDescription(outcome.days),
         items,
       },
     },
