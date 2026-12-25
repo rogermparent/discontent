@@ -124,6 +124,40 @@ function Edge({ share, onShare }: { share: number; onShare: OnShare }) {
 /** `keep`: this is where it was left, not on its way. */
 type OnShare = (share: number, keep: boolean) => void;
 
+/**
+ * Print is one page's: the half it was asked from (`data-print-beside`,
+ * `panes.css`), by the last press or key. The window hears those first and says
+ * the page in front; then React says the page beside, also for a sheet opened
+ * from it, which is elsewhere in the document.
+ */
+function usePrintsItself() {
+  const last = useRef(false);
+  useEffect(() => {
+    const root = document.documentElement;
+    const front = (event: Event) => {
+      /* Ctrl+P with nothing focused says nothing about which. */
+      if (event.target !== document.body) last.current = false;
+    };
+    const print = () => root.toggleAttribute("data-print-beside", last.current);
+    const printed = () => root.removeAttribute("data-print-beside");
+    window.addEventListener("pointerdown", front, true);
+    window.addEventListener("keydown", front, true);
+    window.addEventListener("beforeprint", print);
+    window.addEventListener("afterprint", printed);
+    return () => {
+      window.removeEventListener("pointerdown", front, true);
+      window.removeEventListener("keydown", front, true);
+      window.removeEventListener("beforeprint", print);
+      window.removeEventListener("afterprint", printed);
+      printed();
+    };
+  }, []);
+  const beside = () => {
+    last.current = true;
+  };
+  return { onPointerDownCapture: beside, onKeyDownCapture: beside };
+}
+
 /** A page beside that breaks takes nothing of the one in front with it. */
 class Broken extends Component<
   { again: () => void; children: ReactNode },
@@ -239,18 +273,23 @@ function Frame({
     return { ...keeper, page };
   }, [keeper, kept, path]);
 
+  const prints = usePrintsItself();
   const picked = opened.address !== NOTHING_YET;
   const other = front === "plan" ? "recipe" : "plan";
   const name = picked ? title : `Pick a ${other}`;
   return (
     <section
+      {...prints}
       ref={frame}
       data-beside
       data-testid="beside"
       aria-label="Page beside"
     >
       <BesideEdge />
-      <div className="flex min-h-12 items-center gap-1 border-b border-border bg-card px-2 py-1">
+      <div
+        data-beside-bar
+        className="flex min-h-12 items-center gap-1 border-b border-border bg-card px-2 py-1"
+      >
         {behind.length > 0 ? (
           <Button
             type="button"

@@ -172,3 +172,29 @@ test("a link's menu opens it there, and a narrow window has one page", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(heading(page, "First Recipe")).toBeVisible();
 });
+
+test("printing prints the half it was asked from, and that alone", async ({
+  page,
+  context,
+}) => {
+  await open(context, page, PLAN);
+  await toggle(page).click();
+  await inPlan(page, "First Recipe").click();
+  await expect(heading(page, "First Recipe")).toBeVisible();
+  const plan = page
+    .locator("[data-page-slot]")
+    .getByRole("heading", { name: "Week of May 4" });
+  await page.emulateMedia({ media: "print" });
+  await expect(plan).toBeVisible();
+  await expect(beside(page)).toBeHidden();
+
+  await page.emulateMedia({ media: "screen" });
+  await heading(page, "First Recipe").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await page.emulateMedia({ media: "print" });
+  await expect(heading(page, "First Recipe")).toBeVisible();
+  await expect(plan).toBeHidden();
+  await expectPageFits(page, "the page beside, on paper");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(plan).toBeVisible();
+});

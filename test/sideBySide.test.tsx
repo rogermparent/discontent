@@ -410,6 +410,32 @@ describe("in the app's window", () => {
     vi.mocked(console.error).mockRestore();
   });
 
+  it("prints the half it was asked from", async () => {
+    await open(PLAN);
+    fireEvent.click(toggle()!);
+    pick("/recipe/stew");
+    const stew = await within(beside()).findByRole("heading", { name: "Stew" });
+    const printsBeside = () => {
+      window.dispatchEvent(new Event("beforeprint"));
+      const said = document.documentElement.hasAttribute("data-print-beside");
+      window.dispatchEvent(new Event("afterprint"));
+      expect(document.documentElement).not.toHaveAttribute("data-print-beside");
+      return said;
+    };
+    expect(printsBeside()).toBe(false);
+    fireEvent.pointerDown(stew);
+    fireEvent.keyDown(document.body, { key: "p", ctrlKey: true });
+    expect(printsBeside()).toBe(true);
+    fireEvent.pointerDown(screen.getByLabelText("Notes"));
+    expect(printsBeside()).toBe(false);
+    /* The cook view is on the frame, not in the page: still this half. */
+    fireEvent.click(
+      within(beside()).getByRole("button", { name: "Cook view" }),
+    );
+    fireEvent.pointerDown(await within(beside()).findByTestId("focus-view"));
+    expect(printsBeside()).toBe(true);
+  });
+
   it("isn't offered in a narrow window", async () => {
     wide = false;
     await open(PLAN);

@@ -84,9 +84,29 @@
 [data-page-slot] {
   display: contents;
 }
-/* The page beside isn't there on paper, and the one in front has it all. */
+/* On paper there is one of the two, the page in front unless the other was
+ * asked to print, and it has all of it. */
 [data-beside] {
   display: none;
+}
+@media print {
+  [data-pane] {
+    container: pane / inline-size;
+  }
+  [data-page-slot][data-pane] {
+    display: block;
+  }
+  html[data-print-beside] {
+    [data-beside] {
+      display: block;
+    }
+    [data-page-slot],
+    [data-beside-bar],
+    [data-beside-edge],
+    [data-beside-over] {
+      display: none;
+    }
+  }
 }
 
 @media screen {

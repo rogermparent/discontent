@@ -19,7 +19,7 @@ it. Holding a link down has "Open side by side".
   window is wide again.
 - Each tab has its own page beside it, kept with the tab: Back finds the two as
   they were, and so does the next start.
-- On paper there is only the page in front.
+- Printing prints one of them, whole: the half that was pressed last.
 
 ## The rules
 
