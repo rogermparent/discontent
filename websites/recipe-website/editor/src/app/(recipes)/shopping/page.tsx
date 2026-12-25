@@ -104,7 +104,6 @@ export default async function ShoppingListPage({
   }
   const listId = scope.id;
   const ctx = { ...base, shoppingList: listId };
-  const usuals = await readShoppingUsuals(ctx).catch(() => NO_USUALS);
   const [{ items, settings, merges, layers, rules, list }, inventory, grams] =
     await Promise.all([
       readShopping(ctx),
@@ -140,6 +139,7 @@ export default async function ShoppingListPage({
      * Walkthrough posts this value as the run's model. */
     initial: startingChoice(taskModel, tidyRegistry),
   };
+  const usuals = await readShoppingUsuals(ctx).catch(() => NO_USUALS);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="print:p-0">
