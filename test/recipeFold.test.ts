@@ -19,7 +19,9 @@ import { simpleGit, type SimpleGit } from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
+import { foldContent } from "@discontent/cms/content/foldContent";
 import { formerSlugOwner } from "@discontent/cms/content/formerSlugOwner";
+import { dumpEnvironments } from "@discontent/cms/lmdb/dumpEnvironments";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import { recipeContentConfig } from "../websites/recipe-website/common/controller/recipeContentConfig";
 import type {
@@ -61,6 +63,7 @@ import {
   setApart,
   unsetApart,
 } from "../websites/recipe-website/editor/controller/curation/recipeTwins";
+import { reindex } from "../websites/recipe-website/editor/controller/curation/reindex";
 import {
   addToShopping,
   readShoppingItems,
@@ -288,6 +291,39 @@ describe("foldRecipe", () => {
       slug: KEEP,
       previousSlug: FOLD,
     });
+  });
+
+  it("leaves every list as a reindex would make it", async () => {
+    await useBoth();
+    await givePhoto(FOLD, "beans.jpg", "the other's");
+    await reindex(ctx);
+    await fold(KEEP, FOLD, ["photo", "tags", "notes"]);
+    /* A page of a list is numbered by its history, so it may differ. */
+    const lists = async () =>
+      (await dumpEnvironments(contentDirectory)).lines.filter(
+        (line) => !JSON.parse(line).env.includes("pagination"),
+      );
+    const after = await lists();
+    expect(after.join("\n")).toContain(KEEP);
+    await reindex(ctx);
+    expect(after).toEqual(await lists());
+  });
+
+  it("changes nothing when a file can't be written", async () => {
+    const before = await recipeOf(KEEP);
+    await expect(
+      foldContent({
+        config: recipeContentConfig,
+        slug: KEEP,
+        foldSlug: FOLD,
+        data: { ...before, image: "beans.jpg" },
+        uploads: { image: { fileImportUrl: "not an address" } },
+        contentDirectory,
+      }),
+    ).rejects.toThrow("is not a web address");
+    expect(await recipeOf(KEEP)).toEqual(before);
+    expect(await names()).toContain(FOLD);
+    expect(await clean()).toBe(true);
   });
 
   it("carries a photo over, also one with the same file name", async () => {

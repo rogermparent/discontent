@@ -1,26 +1,24 @@
-import type { Key } from "lmdb";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { withWriteLock } from "../git/writeLock";
-import { syncPaginationItems } from "../pagination/syncContentItems";
-import { getContentDatabase, removeFromIndex, writeToIndex } from "./database";
+import { deleteContent } from "./deleteContent";
 import {
-  deleteContentFromFilesystem,
-  getUploadInfo,
   readContentFromFilesystem,
   writeContentToFilesystem,
 } from "./filesystem";
 import { formerSlugsOf, nextFormerSlugs, withFormerSlugs } from "./formerSlugs";
-import { createReferenceResolver, resolveReferences } from "./references";
+import { createReferenceResolver } from "./references";
 import type {
   ContentTypeConfig,
   ContentWriteResult,
-  FileUploadData,
   UpdateContentOptions,
   UploadSpec,
 } from "./types";
-import { defaultUpdateUploadsProcessor } from "./updateContent";
+import { updateContent } from "./updateContent";
 import { updateDependents } from "./updateDependents";
+
+/** Whatever a type may be filed under. */
+type Key = ReturnType<ContentTypeConfig["buildIndexKey"]>;
 
 export interface FoldContentOptions<
   TData = Record<string, unknown>,
@@ -62,9 +60,10 @@ export interface FoldContentOptions<
  *   former ones become the kept item's, so every old address still lands;
  * - `onRename` follows for state outside the engine.
  *
- * And what a delete does: the folded item's files, uploads and index entry
- * go. `data` is the kept item's record as the caller wants it — what to carry
- * over from the folded one is the caller's to decide, not the engine's.
+ * The rest it leaves to the two seats that know how: `updateContent` saves the
+ * kept item and `deleteContent` takes the folded one away. `data` is the kept
+ * item's record as the caller wants it: what to carry over from the folded one
+ * is the caller's to decide, not the engine's.
  */
 export async function foldContent<TData, TIndexValue, TKey extends Key>(
   options: FoldContentOptions<TData, TIndexValue, TKey>,
@@ -98,7 +97,6 @@ async function foldLocked<TData, TIndexValue, TKey extends Key>({
 }: FoldContentOptions<TData, TIndexValue, TKey> & {
   contentDirectory: string;
 }): Promise<ContentWriteResult> {
-  const anyConfig = config as unknown as ContentTypeConfig;
   const read = (one: string) =>
     readContentFromFilesystem<TData>(
       config as ContentTypeConfig<TData>,
@@ -109,101 +107,74 @@ async function foldLocked<TData, TIndexValue, TKey extends Key>({
    * one over a broken file would lose what is in it. */
   const kept = await read(slug);
   const folded = await read(foldSlug);
-  const touchedPaths: string[] = [];
-
-  /* 1. The kept item's uploads first: a file that can't be written fails
-   *    here, with nothing deleted yet. */
-  if (uploads) {
-    const resolved: Record<string, FileUploadData | undefined> = {};
-    for (const [field, spec] of Object.entries(uploads)) {
-      resolved[field] = await getUploadInfo(spec);
-    }
-    touchedPaths.push(
-      ...(await defaultUpdateUploadsProcessor(
-        anyConfig,
-        slug,
-        resolved,
-        contentDirectory,
-        slug,
-        uploads,
-      )),
+  const store = (one: string, record: TData) =>
+    writeContentToFilesystem(
+      config as ContentTypeConfig<TData>,
+      one,
+      record,
+      contentDirectory,
     );
-  }
+  const shared = { config, contentDirectory, author, commit: false as const };
 
-  // 2. The kept record, with the folded item's addresses.
-  const data = config.formerSlugs
-    ? withFormerSlugs(
-        given,
+  /* 1. The folded item as it is: one that can't be written can't be folded
+   *    either, and says so here, before anything has changed. */
+  await store(foldSlug, folded);
+
+  /*
+   * 2. The kept item. An update keeps the former slugs that are stored,
+   *    whatever it is given, so the folded item's addresses are stored first.
+   *    It goes before the delete: a file it can't write (an upload) stops the
+   *    fold with nothing gone.
+   */
+  if (config.formerSlugs) {
+    await store(
+      slug,
+      withFormerSlugs(
+        kept,
         nextFormerSlugs([...formerSlugsOf(kept), ...formerSlugsOf(folded)], {
           from: foldSlug,
           to: slug,
         }),
-      )
-    : given;
-  touchedPaths.push(
-    await writeContentToFilesystem(
-      config as ContentTypeConfig<TData>,
-      slug,
-      data,
-      contentDirectory,
-    ),
-  );
-
-  // 3. The folded item's files and uploads.
-  touchedPaths.push(
-    ...(await deleteContentFromFilesystem(
-      anyConfig,
-      foldSlug,
-      contentDirectory,
-    )),
-  );
-
-  // 4. The type's own index, then what is derived from it, in one pass.
-  const resolver = createReferenceResolver(contentDirectory);
-  const refs = await resolveReferences({ config, data, resolver });
-  const key = config.buildIndexKey(slug, data);
-  const value = config.buildIndexValue(data, refs);
-  const db = getContentDatabase<TIndexValue, TKey>(anyConfig, contentDirectory);
-  const keptKey = config.buildIndexKey(slug, kept);
-  if (JSON.stringify(keptKey) !== JSON.stringify(key)) {
-    await removeFromIndex(db, keptKey);
+      ),
+    );
   }
-  await removeFromIndex(db, config.buildIndexKey(foldSlug, folded));
-  await writeToIndex(db, key, value);
-  const { pagination, aggregates } = await syncPaginationItems({
-    config,
-    contentDirectory,
-    items: [{ id: foldSlug }, { id: slug, entry: { key, value } }],
+  let updated: ContentWriteResult;
+  try {
+    updated = await updateContent({
+      ...shared,
+      slug,
+      currentSlug: slug,
+      currentIndexKey: config.buildIndexKey(slug, kept),
+      data: given,
+      uploads,
+    });
+  } catch (error) {
+    await store(slug, kept);
+    throw error;
+  }
+
+  // 3. The folded item goes.
+  const deleted = await deleteContent({
+    ...shared,
+    slug: foldSlug,
+    indexKey: config.buildIndexKey(foldSlug, folded),
   });
 
-  /*
-   * 5. The dependents, twice: those of the folded item, as a rename of it
-   *    would move them; then those the kept item already had, which borrow
-   *    whatever it took over (a photo). The second does nothing when no
-   *    borrowed field changed.
-   */
-  resolver.forget(config.contentType, foldSlug);
-  resolver.seed(config.contentType, slug, data);
+  // 4. What named it names the kept one, as a rename of it would have it.
   const moved = await updateDependents({
     config,
     contentDirectory,
     slug,
     previousSlug: foldSlug,
     previousData: folded,
-    data,
-    resolver,
+    data: await read(slug),
+    resolver: createReferenceResolver(contentDirectory),
   });
-  const own = await updateDependents({
-    config,
-    contentDirectory,
-    slug,
-    previousData: kept,
-    data,
-    resolver,
-  });
-  touchedPaths.push(...moved.touchedPaths, ...own.touchedPaths);
+  const touchedPaths = [updated, deleted, moved].flatMap(
+    (write) => write.touchedPaths ?? [],
+  );
 
-  /* 6. Outside the engine; never fatal, as `updateContent`'s 6b says why. */
+  /* 5. Outside the engine; never fatal, as `updateContent`'s 6b says why. */
   const warnings: string[] = [];
   const warn = (message: string) => {
     console.warn(`${config.contentType}/${slug}: ${message}`);
@@ -227,9 +198,9 @@ async function foldLocked<TData, TIndexValue, TKey extends Key>({
   }
 
   const result: ContentWriteResult = {
-    pagination,
-    aggregates,
-    dependents: [...moved.dependents, ...own.dependents],
+    pagination: [...updated.pagination, ...deleted.pagination],
+    aggregates: [...updated.aggregates, ...deleted.aggregates],
+    dependents: [updated, deleted, moved].flatMap((write) => write.dependents),
     ...(renamePaths ? { renamePaths } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
