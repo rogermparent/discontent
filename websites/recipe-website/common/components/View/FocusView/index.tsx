@@ -377,7 +377,7 @@ function IngredientChecklist({
             </StyledMarkdown>
           </li>
         ) : (
-          <li key={i} className="isolate">
+          <li key={i} className="pointer-coarse:isolate">
             <IngredientCheck
               line={ingredient}
               checked={gathered.has(i)}
@@ -845,7 +845,7 @@ function FocusOverlay({
                 </p>
                 <ul className="space-y-2 text-lg sm:text-xl">
                   {stepLines.map((index) => (
-                    <li key={index} className="isolate">
+                    <li key={index} className="pointer-coarse:isolate">
                       <IngredientCheck
                         line={pathLines[index].ingredient}
                         checked={gathered.has(index)}
