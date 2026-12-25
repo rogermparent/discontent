@@ -15,6 +15,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -335,6 +336,47 @@ describe("a write that fails", () => {
     await dish(directory, "one", 30);
     expect(leftovers(directory)).toEqual([`${journal}.failed`]);
     expect(git(directory, "status", "--porcelain")).toBe("");
+  });
+
+  /** A rename killed with its steps noted and its commit not made. */
+  async function halfRenamed(): Promise<string> {
+    const directory = copyOfSite();
+    await interrupt(directory, "rename", 61, "kill");
+    expect(leftovers(directory)).toHaveLength(1);
+    expect(existsSync(join(directory, "recipes/data/tomato-soup"))).toBe(true);
+    return directory;
+  }
+  const nextWrite = (directory: string) =>
+    withWriteLock(directory, "the next write", async () => {});
+
+  it("is put back while another git command holds the index", async () => {
+    const directory = await halfRenamed();
+    const lock = join(directory, ".git/index.lock");
+    writeFileSync(lock, "");
+    await nextWrite(directory);
+    rmSync(lock);
+    expect(leftovers(directory)).toEqual([]);
+    /* And git's index follows with the next commit. */
+    await dish(directory, "one", 30);
+    expect(git(directory, "status", "--porcelain")).toBe("");
+    const straight = copyOfSite();
+    await dish(straight, "one", 30);
+    expect(await stateOf(directory)).toEqual(await stateOf(straight));
+  });
+
+  it("keeps an edit made by hand after the process died", async () => {
+    const directory = await halfRenamed();
+    const name = "recipes/data/tomato-soup/recipe.json";
+    const file = join(directory, name);
+    writeFileSync(file, "by hand");
+    const later = Date.now() / 1000 + 60;
+    utimesSync(file, later, later);
+    await nextWrite(directory);
+    const [kept] = leftovers(directory);
+    expect(readFileSync(join(directory, ".git", kept, name), "utf8")).toBe(
+      "by hand",
+    );
+    expect(await stateOf(directory)).toEqual(before);
   });
 
   it("does what it always did outside a repository", async () => {

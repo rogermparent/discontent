@@ -190,7 +190,9 @@ commit), and each notes how to undo it first (`git/journal.ts`).
 - **A step that fails**, the commit included, puts back what the others did.
   The error is the step's own, and `CommitFailedError` says nothing was saved.
 - **A process that is killed** is cleaned up after by the next write, whichever
-  process makes it, before it starts.
+  process makes it, before it starts. A file someone edited by hand in between
+  is kept in the git directory (`discontent-undo-<id>.edited`), and the log says
+  so.
 - **Once the commit lands**, the save stands.
 - **If something else committed meanwhile**, nothing is put back: the files may
   be that commit's by then. That is what `CommitConflictError` leaves on disk.

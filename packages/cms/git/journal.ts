@@ -52,6 +52,8 @@ import {
 
 /** `fs/atomicWrite.ts`'s temp names. */
 export const ATOMIC_TEMP = /^\..+\.[0-9A-HJKMNP-TV-Z]{26}\.\d+\.tmp$/;
+/** Paths git's own index is behind HEAD at (`commit.ts`, step 6). */
+export const PENDING_NAME = "discontent-index-pending";
 const NAME = "discontent-undo-";
 const JOURNAL = /^discontent-undo-[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -327,21 +329,51 @@ async function recover(
   if (steps.size > 0 && (await readHeadCommit(directory)) !== head) {
     steps.clear();
   }
-  /* Killed between its commit and bringing git's own index up to it, it would
-   * leave these files looking changed, and staged back to what they were. */
-  if (head !== null && paths.size > 0) {
-    await runGit(directory, [
-      "reset",
-      "-q",
-      "--",
-      ...[...paths].map((path) => `:(literal)${path}`),
-    ]);
-  }
+  const last = await stat(join(path, "steps")).catch(() => null);
   for (const step of [...steps.values()].sort((a, b) => b.id - a.id)) {
+    if (last && step.op === "write") {
+      await keepLaterEdit(directory, step.path, path, last.mtimeMs);
+    }
     await undoStep(step, directory, path, indexes);
+  }
+  /* Killed between its commit and bringing git's own index up to it, it would
+   * leave these files looking changed, and staged back to what they were. Held
+   * up by another git command, that is the next commit's to do. */
+  if (head !== null && paths.size > 0) {
+    const args = [...paths].map((name) => `:(literal)${name}`);
+    await runGit(directory, ["reset", "-q", "--", ...args]).catch(() =>
+      appendFile(
+        join(dirname(path), PENDING_NAME),
+        `${[...paths].join("\0")}\0`,
+      ),
+    );
   }
   await rm(path, { recursive: true, force: true });
   return steps.size;
+}
+
+/** Longer than a step takes after it is noted. */
+const LATER_MS = 5_000;
+
+/**
+ * A file someone changed after the write died is about to be replaced by the
+ * one from before it. Keep theirs beside the journal, and say where.
+ */
+async function keepLaterEdit(
+  directory: string,
+  name: string,
+  path: string,
+  lastStep: number,
+): Promise<void> {
+  const target = join(directory, name);
+  const found = await stat(target).catch(() => null);
+  if (!found?.isFile() || found.mtimeMs <= lastStep + LATER_MS) return;
+  const kept = join(`${path}.edited`, name);
+  await mkdir(dirname(kept), { recursive: true });
+  await copyFile(target, kept);
+  console.warn(
+    `${name} was changed after the write that was interrupted; that version is in ${kept}`,
+  );
 }
 
 /** The half-written files a dead write left beside `paths` (`atomicWrite.ts`). */
