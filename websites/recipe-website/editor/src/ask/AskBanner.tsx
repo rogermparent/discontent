@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Sparkles, Undo2, X } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { useSearch } from "recipe-website-common/components/SearchForm/SearchContext";
+import { submitSearch } from "recipe-website-common/components/SearchForm/searchSession";
 import {
   ASK_FALLBACK_LABEL,
   ASK_PARAM,
@@ -46,7 +46,6 @@ function subscribeNever(): () => void {
 export function AskBanner() {
   const params = useSearchParams();
   const router = useRouter();
-  const { submitSearch } = useSearch();
   const recordText = useAskRecordText();
   const question = params.get(ASK_PARAM)?.trim();
   if (!question) return null;

@@ -6,6 +6,8 @@ import {
 } from "recipe-website-common/util/shoppingOfflineDb";
 import { appState } from "recipe-website-common/state/appState";
 import { forgetPushDevice } from "./pushClient";
+import { askBeforeLeaving } from "../outbox/leave";
+import { clearOutbox } from "../outbox/store";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut, signOutOwner } from "./shoppingSignOut";
 import { appShell } from "./shellInstance";
@@ -134,18 +136,21 @@ export async function tellSession(until: number | null): Promise<void> {
 /**
  * Before signing out (D8): first the shopping list's unsynced changes —
  * sent, or the person warned and asked (64d: false means stay signed in,
- * and nothing else happens, push included). Then this device's push
+ * and nothing else happens, push included), and with them the changes made
+ * away from home (`docs/away-changes.md`). Then this device's push
  * notifications are dropped (69n) while the marker reads "pending", so whatever
  * happens next the following page purges again, and the worker is asked to
  * purge now — waited on for about 2 s, so the sign-out is never held up by
  * a slow worker. Never throws.
  */
 export async function prepareSignOut(): Promise<boolean> {
+  if (!(await askBeforeLeaving())) return false;
   try {
     if (!(await settleShoppingBeforeSignOut(signOutOwner()))) return false;
   } catch {
     /* Signing out goes on. */
   }
+  await clearOutbox().catch(() => undefined);
   /* 70b (D8): and this window's open pages, titles and all. */
   appShell()?.forget();
   appState().signedOut();

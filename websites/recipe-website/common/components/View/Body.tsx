@@ -47,6 +47,7 @@ import { SendRecipe, type PublicSite } from "./SendRecipe";
 import { recipeShareText } from "../../util/shareText";
 import { ReadyBy } from "./ReadyBy";
 import { readReadyBy } from "../../util/readyByRead";
+import { RECIPE_PHOTO_ATTR } from "../../photoMove/photoMove";
 
 /* An odd recipe makes no panel rather than a broken page or export build; said once per recipe. */
 const nutritionWarned = new Set<string>();
@@ -238,7 +239,13 @@ export function RecipeViewBody({
                     {(image || video) && (
                       <div className="aspect-[16/10] w-full lg:aspect-auto lg:h-96 lg:max-w-96 lg:mr-4 print:hidden relative">
                         {photo ? (
-                          <img {...photo} alt={`Photo of ${name}`} />
+                          <img
+                            {...photo}
+                            alt={`Photo of ${name}`}
+                            /* Where a card's photo moves to; a video covers
+                               its own. */
+                            {...(video ? {} : { [RECIPE_PHOTO_ATTR]: slug })}
+                          />
                         ) : (
                           image &&
                           !video && (

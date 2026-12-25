@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Checkbox } from "../../../ui/checkbox";
 
 type BoxProps = Omit<
@@ -143,7 +143,7 @@ export function CheckboxInput({
 }) {
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       {/*
        * In a wrapper: `FieldWrapper`'s vertical `Field` widens every direct
        * child (`[&>*]:w-full`, later in the stylesheet than `size-4`), which
@@ -156,6 +156,7 @@ export function CheckboxInput({
           checked={checked}
           defaultChecked={defaultChecked}
           onCheckedChange={onCheckedChange}
+          {...errorProps({ id, errors })}
         />
       </div>
     </FieldWrapper>

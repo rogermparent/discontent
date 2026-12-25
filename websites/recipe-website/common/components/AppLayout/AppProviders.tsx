@@ -3,7 +3,6 @@
 import { ReactNode } from "react";
 import { ThemeProvider } from "next-themes";
 import { QueryClientProvider } from "recipe-website-common/context/QueryClientContext";
-import { SearchProvider } from "../SearchForm/SearchContext";
 import { BookmarksProvider } from "recipe-website-common/context/BookmarksContext";
 import type { ColorMode } from "@discontent/component-library/theming";
 import { ThemeVarsProvider } from "./ThemeVarsProvider";
@@ -55,19 +54,19 @@ export function AppProviders({
           <ContentFreshnessSync versionUrl={contentVersionUrl} />
           <OwnerProvider value={isOwner}>
             <TagLabelsProvider labels={tagLabels}>
-              <SearchProvider>
-                <BookmarksProvider>
-                  {/* Wraps the app so the header's PaletteTrigger can open it via
+              {/* No SearchProvider: what searches wraps itself in one, so a
+                  page that doesn't loads none of it. */}
+              <BookmarksProvider>
+                {/* Wraps the app so the header's PaletteTrigger can open it via
                   context; the dialog itself renders after `children`. */}
-                  <CommandPalette
-                    isOwner={isOwner}
-                    authAction={commandPaletteAuth}
-                    askSlot={commandPaletteAsk}
-                  >
-                    {children}
-                  </CommandPalette>
-                </BookmarksProvider>
-              </SearchProvider>
+                <CommandPalette
+                  isOwner={isOwner}
+                  authAction={commandPaletteAuth}
+                  askSlot={commandPaletteAsk}
+                >
+                  {children}
+                </CommandPalette>
+              </BookmarksProvider>
             </TagLabelsProvider>
           </OwnerProvider>
         </QueryClientProvider>

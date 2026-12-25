@@ -18,6 +18,7 @@ import {
   groupChoiceCount,
   type GroupChoice,
 } from "../../util/groupChoices";
+import { isKept, useAwayAdds } from "../../context/AwayAddsContext";
 
 /** `addRecipeToGroup`'s answer (editor actions). */
 export type AddToGroup = (
@@ -50,10 +51,13 @@ const itemClass =
  */
 export function GroupPicker({
   recipe,
+  name = recipe,
   groups,
   add,
 }: {
   recipe: string;
+  /** The recipe's name, for an add kept until the editor is back. */
+  name?: string;
   groups: readonly GroupChoice[];
   add: AddToGroup;
 }) {
@@ -63,6 +67,22 @@ export function GroupPicker({
     () => false,
   );
   const newHref = `/group/new?recipe=${encodeURIComponent(recipe)}`;
+  const adds = useAwayAdds();
+  const pick = async (group: GroupChoice): Promise<GroupPickAnswer> => {
+    const send = () => add(group.slug, recipe);
+    if (!adds) return send();
+    const change = {
+      kind: "plan" as const,
+      group: group.slug,
+      groupName: group.name,
+      recipe,
+      name,
+    };
+    const answer = await adds.through(change, send);
+    return isKept(answer)
+      ? { ok: true, slug: group.slug, name: group.name, message: answer.kept }
+      : answer;
+  };
 
   if (!hydrated) {
     return (
@@ -75,9 +95,9 @@ export function GroupPicker({
   return (
     <GroupPickerMenu
       groups={groups}
-      pick={(group) => add(group.slug, recipe)}
+      pick={pick}
       already={(group) => group.hasRecipe}
-      newHref={newHref}
+      newHref={adds?.away ? undefined : newHref}
     />
   );
 }

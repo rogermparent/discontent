@@ -39,7 +39,7 @@ import {
 } from "../../controller/curation/search";
 import * as terms from "../../controller/curation/terms";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
-import { absoluteLink } from "./link";
+import { absoluteLink, withFixLinks } from "./link";
 import type { JobSpec } from "../../controller/jobs/kinds";
 import type { CuratorBackend, SeatRun } from "./types";
 
@@ -549,6 +549,11 @@ export function createLocalBackend({
       }
       if (apply) await guard();
       return migrateSlugs(ctx, { apply });
+    },
+
+    async health() {
+      const { checkHealth } = await import("../../controller/curation/health");
+      return withFixLinks(await checkHealth(ctx), editorUrl());
     },
 
     getInventory: () => inventory.readInventory(ctx),
