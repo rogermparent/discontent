@@ -1,0 +1,2 @@
+When the curator finds the same dish twice, it now looks for a different one to take its place.
+/curator

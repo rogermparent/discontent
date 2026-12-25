@@ -537,6 +537,55 @@ describe("what a pick meets, and the same dish left out (53e)", () => {
   });
 });
 
+describe("a near twin replaced, and what was left out (R39)", () => {
+  it("says whose place a card takes, and lists what is not what was asked", async () => {
+    stubEditor(
+      view({
+        held: IMPORTS,
+        hold: true,
+        outcome: {
+          proposed: [
+            PIE,
+            {
+              ...TART,
+              inPlaceOf: { name: "Dutch Apple Pie", like: "Apple Pie" },
+            },
+          ],
+          alike: [
+            {
+              url: "https://pies.example.com/dutch",
+              name: "Dutch Apple Pie",
+              like: { url: PIE.url, name: PIE.name, site: "example.com" },
+              looked: true,
+              by: { url: TART.url, name: TART.name, site: "example.com" },
+            },
+          ],
+          offAsk: [
+            {
+              url: "https://pies.example.com/quiche",
+              name: "Quiche",
+              why: "it is no dessert",
+            },
+          ],
+        },
+      }),
+      IMPORTS,
+    );
+    renderRun();
+    const [pie, tart] = await cards();
+    expect(within(pie).queryByTestId("curator-in-place-of")).toBeNull();
+    expect(within(tart).getByTestId("curator-in-place-of").textContent).toBe(
+      "In place of “Dutch Apple Pie”, the same dish as “Apple Pie”.",
+    );
+    expect(screen.getByTestId("curator-alike").textContent).toContain(
+      "In its place: “Pear Tart”",
+    );
+    expect(screen.getByTestId("curator-off-ask").textContent).toContain(
+      "Quiche: it is no dessert.",
+    );
+  });
+});
+
 describe("web search down (53f)", () => {
   it("heads the cards “Web search returned nothing”, never “No new”, and says which engines", async () => {
     stubEditor(

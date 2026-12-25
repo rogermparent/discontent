@@ -40,3 +40,25 @@ a list:
 - "Replace the eggs on my list with tofu" is one swap, not this. A list with
   a name must be called a shopping list in the ask ("my Easter shopping list"),
   since "my guest list" is none.
+
+## Another dish in a near twin's place
+
+Two pages of one dish under two names are caught twice: by name, as the pages
+are read (the reads go on until enough fit), and by the judge, which names a
+pick the `same` as an earlier one (63c). The judge comes last, so its twin used
+to leave the run one short. Now the run looks for another dish in its place
+(`lookAgain` in `intents/online.ts`):
+
+- First the pages found and never read, then the next searches: at most
+  `ONLINE_REPLACE_READS` (4) reads and `ONLINE_REPLACE_SEARCHES` (2) searches,
+  whatever the number of twins, past the run's usual caps.
+- What is found is judged beside the pages kept, in one more short call, so a
+  replacement is never a second twin, and its card says what it meets. With
+  nothing found there is no call.
+- The card says "In place of “X”, the same dish as “Y”", the list of left-out
+  pages names the replacement, and a run that looked and found none says so.
+- Only a check names twins (no more pages than asked for). When there are more,
+  the judge picks between them and leaves a twin out itself.
+
+The cards also list the pages left out as not what was asked for (`offAsk`),
+each with why, which only the answer's text said before.

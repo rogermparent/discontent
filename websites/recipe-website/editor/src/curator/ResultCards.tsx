@@ -1063,6 +1063,16 @@ function OnlineResults({
         {item.why && (
           <p className="text-sm text-muted-foreground">{item.why}</p>
         )}
+        {/* R39: found in place of a near twin the pick left out. */}
+        {item.inPlaceOf && (
+          <p
+            data-testid="curator-in-place-of"
+            className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+          >
+            In place of “{item.inPlaceOf.name}”, the same dish as “
+            {item.inPlaceOf.like}”.
+          </p>
+        )}
         {/* 62j: the quota of the ask it is held for. */}
         {item.group && (
           <p
@@ -1263,7 +1273,29 @@ function OnlineResults({
           <ul className="flex flex-col gap-1">
             {outcome.alike?.slice(0, 5).map((item) => (
               <li key={item.url} className="[overflow-wrap:anywhere]">
-                {item.name}, like “{item.like.name}” from {item.like.site}{" "}
+                {item.name}, like “{item.like.name}” from {item.like.site}
+                {item.by
+                  ? `. In its place: “${item.by.name}”.`
+                  : item.looked
+                    ? ". I looked for another in its place and found none that fits."
+                    : ""}{" "}
+                <PageLink url={item.url} name={item.name} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(outcome.offAsk?.length ?? 0) > 0 && (
+        /* 63c: pages read that are not what was asked for, each with why. */
+        <div
+          className="flex flex-col gap-1 text-sm"
+          data-testid="curator-off-ask"
+        >
+          <p className="font-semibold">Not what you asked for, left out:</p>
+          <ul className="flex flex-col gap-1">
+            {outcome.offAsk?.slice(0, 5).map((item) => (
+              <li key={item.url} className="[overflow-wrap:anywhere]">
+                {item.name}: {item.why}.{" "}
                 <PageLink url={item.url} name={item.name} />
               </li>
             ))}
