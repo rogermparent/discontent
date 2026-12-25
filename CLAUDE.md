@@ -759,6 +759,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
+- `websites/recipe-website/docs/light-first-visit.md` — search and ⌘K load when
+  they are first used: `useSearch()` needs a `SearchProvider` of its own (the
+  root layout has none), what to use instead on other pages, and what keeps ⌘K
+  working offline.
 - `websites/recipe-website/docs/public-site-offline.md` — the public site on a
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
