@@ -541,7 +541,7 @@ export function TimerButton({
       }}
       className={cn(
         "mx-0.5 inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 align-baseline font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal",
-        "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
         status === "idle" &&
           "bg-accent text-accent-foreground hover:bg-accent/80",
         status === "running" && "bg-primary text-primary-foreground",
@@ -847,7 +847,7 @@ function MoreMinutes({
       onClick={() => onExtend(minutes)}
       aria-label={`+${minutes} min, ${timer.label}`}
       className={cn(
-        "rounded-lg border border-current/60 font-semibold whitespace-nowrap outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "rounded-lg border border-current/60 font-semibold whitespace-nowrap outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring",
         className,
       )}
     >
@@ -877,7 +877,7 @@ function TimerRow({
   const done = timer.status === "done";
   const running = timer.status === "running";
   const iconButton =
-    "inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring";
   return (
     <div
       data-testid="timer-row"
@@ -907,7 +907,7 @@ function TimerRow({
         {elsewhere && timer.page && (
           <Link
             href={cookHref(timer.page)}
-            className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {elsewhere}
           </Link>
@@ -916,7 +916,7 @@ function TimerRow({
           <button
             type="button"
             onClick={onKeepRinging}
-            className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             Keep ringing next time
           </button>
@@ -1005,7 +1005,7 @@ function RingingRow({
           {elsewhere && timer.page && (
             <Link
               href={cookHref(timer.page)}
-              className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               {elsewhere}
             </Link>
@@ -1038,7 +1038,7 @@ function RingingRow({
       <button
         type="button"
         onClick={onOnce}
-        className="min-h-6 self-center rounded-sm px-2 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="min-h-6 self-center rounded-sm px-2 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         Ring once from now on
       </button>

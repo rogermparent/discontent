@@ -25,7 +25,7 @@ import {
   RecipeGrid,
 } from "recipe-website-common/components/List/shared";
 import { contentFreshness } from "recipe-website-common/context/contentFreshness";
-import { recipesCorpusQuery } from "recipe-website-common/components/SearchForm/SearchContext";
+import { recipesCorpusQuery } from "recipe-website-common/components/SearchForm/searchCorpus";
 import type {
   BookmarkRow,
   BookmarkSnapshot,

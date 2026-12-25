@@ -17,7 +17,7 @@ function IntentChip({ intent }: { intent: HomepageIntent }) {
     <Link
       href={intentSearchHref(intent.slug)}
       title={`${intent.label}: ${countLabel(intent.count, intent.noun)}`}
-      className="inline-flex min-h-8 items-baseline gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[0.8125rem] leading-[1.125rem] text-card-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="inline-flex min-h-8 items-baseline gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-3 py-1.5 font-mono text-[0.8125rem] leading-[1.125rem] text-card-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       data-testid="intent-chip"
     >
       tag:{intent.slug}{" "}

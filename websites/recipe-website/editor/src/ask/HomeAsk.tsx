@@ -114,13 +114,13 @@ export function HomeAsk({
   };
 
   const segment =
-    "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring";
 
   return (
     <div className="flex flex-col gap-2">
       {on ? (
         <form onSubmit={submit} aria-label="Ask a question">
-          <div className="flex h-13 flex-row items-center gap-3 rounded-xl border border-input bg-card px-4 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 sm:h-15">
+          <div className="flex h-13 flex-row items-center gap-3 rounded-xl border border-input bg-card px-4 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring sm:h-15">
             <SparklesIcon
               aria-hidden
               className="size-5 shrink-0 text-primary"
@@ -149,7 +149,7 @@ export function HomeAsk({
               type="submit"
               aria-label="Ask"
               disabled={!question.trim() || asking !== undefined}
-              className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-primary hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+              className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-primary hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
             >
               <ArrowRightIcon aria-hidden className="size-5" />
             </button>
@@ -176,7 +176,7 @@ export function HomeAsk({
           href={curatorHref(question)}
           prefetch={false}
           data-testid="home-ask-curator"
-          className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-2 self-start rounded-md py-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="inline-flex min-h-11 max-w-full min-w-0 items-center gap-2 self-start rounded-md py-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           <BotIcon aria-hidden className="size-4 shrink-0" />
           {/* Wrapped, never truncated: a nowrap line's min-content widened
