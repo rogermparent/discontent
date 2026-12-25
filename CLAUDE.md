@@ -759,6 +759,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.
+- `websites/recipe-website/docs/way-back.md` — the screens for a wrong address, a
+  page that crashes and the whole app crashing, in both apps (one component,
+  `common/components/WayBack/`), and `/test-crash` to see them.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
   see) and `/drinks/round`, several drinks made at once.
