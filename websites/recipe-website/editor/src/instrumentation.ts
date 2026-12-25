@@ -9,6 +9,19 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NEXT_PHASE === "phase-production-build") return;
+  /*
+   * Pages stop waiting for new photos' copies: `/image` makes one a browser
+   * asks for. A photo found unreadable is on pages already drawn, so those are
+   * drawn again. Not in a build, which waits for every copy.
+   */
+  try {
+    const { makePhotoCopiesBehind } =
+      await import("recipe-website-common/controller/photoCopies");
+    const { refreshEditor } = await import("../controller/instance/refresh");
+    makePhotoCopiesBehind(() => void refreshEditor());
+  } catch (error) {
+    console.error("[photos] pages will wait for photo copies:", error);
+  }
   const { startInstance } = await import("../controller/instance/start");
   try {
     await startInstance();

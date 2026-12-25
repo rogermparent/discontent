@@ -21,6 +21,7 @@ import { themePrePaintScript } from "@discontent/component-library/components/th
 import { AppProviders } from "./AppProviders";
 import { stickyChromePrePaintScript } from "./stickyChrome";
 import { wideRecipePrePaintScript } from "./wideRecipe";
+import { phoneBarPrePaintScript } from "./phoneBarPrePaint";
 import {
   getSiteConfig,
   type ContactLinks,
@@ -259,8 +260,9 @@ async function SiteFooter({ ownerLinks, footer }: SiteFooterProps) {
   const { title, description } = getSiteConfig();
   const year = footerYear();
 
+  /* On a phone, room at the page's end for what sits above the tab bar. */
   return (
-    <footer className="mt-auto w-full border-t border-border bg-card print:hidden">
+    <footer className="mt-auto w-full border-t border-border bg-card max-sm:mb-[var(--timer-tray,0px)] print:hidden">
       <div className="mx-auto w-full max-w-6xl px-3 py-10 sm:px-4">
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {/* Brand block: ember mark + wordmark + clamped description + socials */}
@@ -323,6 +325,8 @@ export interface AppLayoutProps {
    * too since 70f). It renders nothing in a browser tab.
    */
   phoneTabs?: ReactNode;
+  /** How many things are left to buy, on the bottom bar's Shopping. */
+  shoppingCount?: ReactNode;
   /** Owner-only "Manage" column for the footer (editor app only). */
   footerNavItems?: ReactNode;
   /** Owner-configured footer note + contact links (shared plumbing, PR 13). */
@@ -361,6 +365,7 @@ export async function AppLayout({
   liveStatus,
   ownerAction,
   phoneTabs,
+  shoppingCount,
   footerNavItems,
   footer,
   theme,
@@ -416,6 +421,12 @@ export async function AppLayout({
             __html: wideRecipePrePaintScript(),
           }}
         />
+        {/* The phone's bottom bar, where this device has picked its own. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: phoneBarPrePaintScript(),
+          }}
+        />
         <AppProviders
           tagLabels={tagLabels}
           defaultMode={defaultMode}
@@ -432,7 +443,7 @@ export async function AppLayout({
           />
           {children}
           <SiteFooter ownerLinks={footerNavItems} footer={footer} />
-          <PhoneTabBar tabs={phoneTabs} />
+          <PhoneTabBar tabs={phoneTabs} shoppingCount={shoppingCount} />
         </AppProviders>
       </body>
     </html>

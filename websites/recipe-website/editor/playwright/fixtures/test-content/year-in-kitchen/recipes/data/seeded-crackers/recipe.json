@@ -1,0 +1,20 @@
+{
+  "name": "Seeded Crackers",
+  "date": 1792080018000,
+  "image": "seeded-crackers.webp",
+  "totalTime": 80,
+  "source": {
+    "url": "https://dailycrumb.example/seeded-crackers",
+    "name": "The Daily Crumb"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

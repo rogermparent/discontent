@@ -1,0 +1,16 @@
+{
+  "name": "Christmas Dinner",
+  "date": 1798156800000,
+  "kind": "meal-plan",
+  "tags": [
+    "christmas"
+  ],
+  "items": [
+    {
+      "recipe": "three-day-brisket"
+    },
+    {
+      "recipe": "rye-rolls"
+    }
+  ]
+}

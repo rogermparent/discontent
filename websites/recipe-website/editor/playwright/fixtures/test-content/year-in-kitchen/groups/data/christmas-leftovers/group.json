@@ -1,0 +1,13 @@
+{
+  "name": "Christmas Leftovers",
+  "date": 1767369600000,
+  "kind": "meal-plan",
+  "tags": [
+    "christmas"
+  ],
+  "items": [
+    {
+      "recipe": "country-loaf"
+    }
+  ]
+}

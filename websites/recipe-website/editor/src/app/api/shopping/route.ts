@@ -33,9 +33,7 @@
  * no content type, and the signed-in `/shopping` reads it per request.
  */
 import { requireShoppingContext } from "recipe-editor/controller/apiContext";
-import { SHOPPING_OWNER_HEADER } from "recipe-website-common/util/shoppingOutbox";
-import { auth } from "@/auth";
-import { sessionKeyOf } from "@/pwa/sessionKey";
+import { ownerRefusal } from "@/pwa/ownerRefusal";
 import {
   errorResponse,
   readJsonBody,
@@ -46,27 +44,6 @@ import {
   patchShopping,
   readShoppingView,
 } from "recipe-editor/controller/curation/shopping";
-
-/**
- * A device's outbox for another account than the one signed in here: the
- * 409 to answer, or `undefined` (no header, or the same account).
- */
-async function ownerRefusal(request: Request): Promise<Response | undefined> {
-  const claimed = request.headers.get(SHOPPING_OWNER_HEADER)?.trim();
-  if (claimed === undefined) return undefined;
-  const session = await auth();
-  if (session && sessionKeyOf(session.user.id) === claimed) return undefined;
-  return Response.json(
-    {
-      error: {
-        code: "owner",
-        message:
-          "These shopping-list changes were made on this device by another account. Nothing was changed.",
-      },
-    },
-    { status: 409 },
-  );
-}
 
 export async function GET(request: Request) {
   try {

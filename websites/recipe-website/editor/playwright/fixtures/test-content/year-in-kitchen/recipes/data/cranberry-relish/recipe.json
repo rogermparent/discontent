@@ -1,0 +1,23 @@
+{
+  "name": "Cranberry Relish",
+  "date": 1795363222000,
+  "image": "cranberry-relish.webp",
+  "tags": [
+    "thanksgiving"
+  ],
+  "totalTime": 15,
+  "source": {
+    "url": "https://hillsidetable.example/cranberry-relish",
+    "name": "Hillside Table"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

@@ -431,8 +431,8 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
             <div
               data-testid="curator-waiting-bar"
               className={cn(
-                "sticky-chrome bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-2.5 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)]",
-                "sm:bottom-0 sm:mx-0 sm:rounded-lg sm:border sm:px-3 print:hidden",
+                "sticky-chrome bottom-[calc(3.5rem+var(--timer-tray,0px)+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-2.5 shadow-[0_-4px_6px_-1px_rgb(0_0_0/0.06)]",
+                "sm:bottom-[var(--timer-tray,0px)] sm:mx-0 sm:rounded-lg sm:border sm:px-3 print:hidden",
               )}
             >
               <p className="grow text-sm" aria-live="polite">

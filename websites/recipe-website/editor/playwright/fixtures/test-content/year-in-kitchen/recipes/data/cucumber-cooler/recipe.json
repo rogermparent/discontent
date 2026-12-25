@@ -1,0 +1,23 @@
+{
+  "name": "Cucumber Cooler",
+  "date": 1785600012000,
+  "tags": [
+    "drink",
+    "zero-proof"
+  ],
+  "totalTime": 5,
+  "source": {
+    "url": "https://shakernotes.example/cucumber-cooler",
+    "name": "Shaker Notes"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

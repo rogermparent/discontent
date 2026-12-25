@@ -31,6 +31,9 @@
  * account's cookie. And one sender at a time: the replay holds the
  * `recipe-shopping-outbox` Web Lock, as the pages do.
  *
+ * What was bought and put on the shelf (`SHELF`) goes last, as one PATCH of
+ * `/api/inventory` (`shelfRequests`, `settleShelf`).
+ *
  * The worker keeps no copy of the list and answers no request for it:
  * `/api/*` stays the network's alone (64b).
  */
@@ -47,6 +50,8 @@
   const CALL_TIMEOUT_MS = 5000;
   /* `POST /api/shopping` takes 200 lines at a time. */
   const MAX_PER_REQUEST = 200;
+  /* Where the shelf's things go (`shoppingOutboxSync.ts`'s). */
+  const SHELF_URL = "/api/inventory";
 
   function apiUrl(list) {
     return list === "main"
@@ -59,6 +64,7 @@
       entry.add === undefined &&
       entry.checked === undefined &&
       entry.need === undefined &&
+      entry.stock === undefined &&
       !entry.remove
     );
   }
@@ -120,6 +126,42 @@
       }
     }
     return out;
+  }
+
+  /** The shelf's changes (`shoppingOutbox.ts`'s `shelfRequests`). */
+  function shelfRequests(entries) {
+    const out = [];
+    for (const entry of entries.values()) {
+      if (entry.stock === undefined) continue;
+      let request = out[out.length - 1];
+      if (!request || request.sent.size >= MAX_PER_REQUEST) {
+        request = { add: [], remove: [], sent: new Map() };
+        out.push(request);
+      }
+      (entry.stock ? request.add : request.remove).push(entry.label);
+      request.sent.set(entry.key, entry.rev);
+    }
+    return out;
+  }
+
+  /**
+   * After the shelf's PATCH (`shoppingOutbox.ts`'s `settleShelf`). The
+   * editor answers what it added in the words it was sent.
+   */
+  function settleShelf(entries, request, added) {
+    const next = new Map(entries);
+    const fresh = new Set(added);
+    for (const [key, rev] of request.sent) {
+      const entry = next.get(key);
+      if (!entry) continue;
+      if (
+        entry.rev === rev ||
+        (entry.stock === false && !fresh.has(entry.label))
+      ) {
+        next.delete(key);
+      }
+    }
+    return next;
   }
 
   /**
@@ -217,7 +259,11 @@
     const next = new Map(entries);
     for (const key of request.sent.keys()) {
       const entry = next.get(key);
-      if (entry && entry.add !== undefined && !entry.sent) {
+      if (
+        entry &&
+        (entry.add !== undefined || entry.stock !== undefined) &&
+        !entry.sent
+      ) {
         next.set(key, Object.assign({}, entry, { sent: true }));
       }
     }
@@ -228,6 +274,7 @@
     if (entry.add !== undefined) return "add";
     if (entry.checked !== undefined) return entry.checked ? "tick" : "untick";
     if (entry.need !== undefined) return entry.need ? "need" : "unneed";
+    if (entry.stock !== undefined) return entry.stock ? "stock" : "unstock";
     return "change";
   }
 
@@ -440,47 +487,49 @@
     const session = await store.readMeta("session");
     if (owner === undefined || owner !== session) return "owner";
     const requests = requestsFor(fresh(await store.readOutbox(), now()), false);
+    const send = async (url, method, payload) => {
+      let response;
+      let body;
+      try {
+        response = await fetcher(url, {
+          method: method,
+          headers: {
+            "content-type": "application/json",
+            /* Whose outbox: the editor refuses another account's (409). */
+            "x-shopping-owner": owner,
+          },
+          credentials: "same-origin",
+          body: JSON.stringify(payload),
+          signal: timeoutSignal(),
+        });
+        body = await response.json().catch(() => null);
+      } catch {
+        return { outcome: "offline" };
+      }
+      const outcome = outcomeOf(response.status, body);
+      if (outcome !== "refused") return { outcome: outcome, body: body };
+      const said = body && body.error && body.error.message;
+      return {
+        outcome: "refused",
+        message: said || "Refused (" + response.status + ")",
+      };
+    };
+    const refuseAll = async (part, message) => {
+      let notes = [];
+      await store.updateOutbox((entries) => {
+        const dropped = refuse(entries, part, message, now());
+        notes = dropped.notes;
+        return dropped.entries;
+      });
+      if (notes.length > 0) await store.addNotes(notes);
+    };
     let failed;
     for (const request of requests) {
       if (request.adds.length > 0) {
         await store.updateOutbox((entries) => markSent(entries, request));
       }
-      const call = async (method, payload) => {
-        let response;
-        let body;
-        try {
-          response = await fetcher(apiUrl(request.list), {
-            method: method,
-            headers: {
-              "content-type": "application/json",
-              /* Whose outbox: the editor refuses another account's (409). */
-              "x-shopping-owner": owner,
-            },
-            credentials: "same-origin",
-            body: JSON.stringify(payload),
-            signal: timeoutSignal(),
-          });
-          body = await response.json().catch(() => null);
-        } catch {
-          return { outcome: "offline" };
-        }
-        const outcome = outcomeOf(response.status, body);
-        if (outcome !== "refused") return { outcome: outcome, body: body };
-        const said = body && body.error && body.error.message;
-        return {
-          outcome: "refused",
-          message: said || "Refused (" + response.status + ")",
-        };
-      };
-      const refuseAll = async (part, message) => {
-        let notes = [];
-        await store.updateOutbox((entries) => {
-          const dropped = refuse(entries, part, message, now());
-          notes = dropped.notes;
-          return dropped.entries;
-        });
-        if (notes.length > 0) await store.addNotes(notes);
-      };
+      const call = (method, payload) =>
+        send(apiUrl(request.list), method, payload);
       const answer = { unknown: [], gone: [] };
       let result = { outcome: "ok" };
       let sending = request;
@@ -518,6 +567,24 @@
       failed = result.outcome;
       break;
     }
+    const shelf = failed ? [] : shelfRequests(await store.readOutbox());
+    for (const request of shelf) {
+      await store.updateOutbox((entries) => markSent(entries, request));
+      const body = {};
+      if (request.add.length > 0) body.add = request.add;
+      if (request.remove.length > 0) body.remove = request.remove;
+      const result = await send(SHELF_URL, "PATCH", body);
+      if (result.outcome === "ok") {
+        await store.updateOutbox((entries) =>
+          settleShelf(entries, request, result.body.added || request.add),
+        );
+      } else if (result.outcome === "refused") {
+        await refuseAll(request, result.message);
+      } else {
+        failed = result.outcome;
+        break;
+      }
+    }
     if (options.announce) options.announce();
     if (failed === "signin") return "signin";
     if (failed === "owner") return "owner";
@@ -552,6 +619,8 @@
   scope.swShopping = {
     TAG,
     requestsFor,
+    shelfRequests,
+    settleShelf,
     fresh,
     outcomeOf,
     splitAdds,

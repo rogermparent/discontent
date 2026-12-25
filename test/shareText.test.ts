@@ -23,15 +23,23 @@ describe("a shared link's description", () => {
     ).toBe("A plain pie. Hot.");
   });
 
-  it("leaves out the source line an old import begins with", () => {
+  it("leaves out the source's address an old import begins with", () => {
+    for (const source of [
+      "*Imported from [https://example.com/pie/](https://example.com/pie/)*",
+      "[https://example.com/pie/#card](https://example.com/pie/#card)",
+      "https://example.com/pie/",
+    ]) {
+      expect(
+        recipeShareText(recipe({ description: `${source}\n\nA pie.` })),
+        source,
+      ).toBe("A pie.");
+    }
+    /* Nothing but an address: what the page says at a glance instead. */
     expect(
       recipeShareText(
-        recipe({
-          description:
-            "*Imported from [https://example.com/pie/](https://example.com/pie/)*\n\nA pie.",
-        }),
+        recipe({ description: "https://example.com/pie/", recipeYield: "8" }),
       ),
-    ).toBe("A pie.");
+    ).toBe("Serves 8");
   });
 
   it("is cut at a word when it is long", () => {

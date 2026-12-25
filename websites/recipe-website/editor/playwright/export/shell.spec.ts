@@ -128,6 +128,8 @@ test.describe("The installed app's shell on the export (70f)", () => {
     await expect(page.getByTestId("timer-tray")).toBeVisible();
     await link(page, "Drinks").click({ button: "middle" });
     await expect(tabs(page)).toHaveCount(2);
+    /* The app keeps every recipe by itself, a few seconds after it opens. */
+    await expectCached(page, "library-v1", "/__library__/about");
 
     await context.setOffline(true);
     try {
@@ -142,9 +144,14 @@ test.describe("The installed app's shell on the export (70f)", () => {
         again.getByTestId("timer-tray").getByRole("timer"),
       ).toHaveText(/^19:\d\d$/);
 
-      /* A page this device has no copy of: the tab keeps its name. */
+      /* A page never opened here: drawn from what the app keeps. */
       await tab(again, /^Drinks/).click();
-      await expect(again.getByTestId("offline-page")).toBeVisible();
+      /* Onion Soup is a kept copy too: wait for the page that is drawn. */
+      await expect(again.locator("[data-kept-app]")).toBeAttached();
+      await expect(again.locator("[data-kept-note]")).toContainText(
+        /^Your kept copy, from .+ today\./,
+      );
+      await expect(again.getByTestId("offline-page")).toHaveCount(0);
       await expect
         .poll(() => tabRows(again))
         .toEqual(["Onion Soup | /recipe/onion-soup", "Drinks | This page"]);
@@ -250,5 +257,40 @@ test.describe("On a phone (70f)", () => {
     const bar = page.getByTestId("phone-tab-bar");
     await expect(bar.getByRole("link")).toHaveCount(4);
     await expect(tabsButton(page)).toHaveCount(0);
+  });
+
+  test("a reader puts Shopping in the bar, with their own list's count", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const open = page.getByRole("button", { name: "Open menu" });
+    await expectHydrated(open);
+    await open.click();
+    await page
+      .getByRole("dialog")
+      .getByText("Bottom bar", { exact: true })
+      .click();
+    const picker = page.getByTestId("phone-bar-picker");
+    await picker.getByRole("checkbox", { name: "Drinks" }).click();
+    await picker.getByRole("checkbox", { name: "Shopping" }).click();
+    await page.keyboard.press("Escape");
+    const bar = page.getByTestId("phone-tab-bar");
+    await expect(bar.getByRole("link")).toHaveText([
+      "Recipes",
+      "Shopping",
+      "Make",
+      "Saved",
+    ]);
+
+    await page.goto("/recipe/lemonade");
+    const add = page.getByRole("button", { name: "Add to list" });
+    await expectHydrated(add);
+    await expect(bar.getByTestId("tab-count")).toHaveCount(0);
+    await add.click();
+    /* Sugar and lemon juice: water is left off, as on the list. */
+    await expect(bar.getByTestId("tab-count")).toHaveText("2");
+    await bar.getByRole("link", { name: /^Shopping/ }).click();
+    await expect(page.getByTestId("shopping-counts")).toContainText("2 to buy");
+    await expectPageFits(page, "/shopping with a count in the bar");
   });
 });

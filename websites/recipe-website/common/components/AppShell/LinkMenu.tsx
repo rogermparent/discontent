@@ -199,7 +199,8 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
       <SheetContent
         {...root}
         side="bottom"
-        className="max-h-[85dvh] gap-2 overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
+        panelClassName="rounded-t-xl"
+        className="gap-2 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
       >
         <div className="min-w-0 pr-8">
           <SheetTitle className="line-clamp-2 break-words">

@@ -1,0 +1,25 @@
+{
+  "name": "Classic Negroni",
+  "date": 1783094410000,
+  "image": "classic-negroni.webp",
+  "tags": [
+    "drink",
+    "negroni",
+    "gin"
+  ],
+  "totalTime": 5,
+  "source": {
+    "url": "https://shakernotes.example/classic-negroni",
+    "name": "Shaker Notes"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

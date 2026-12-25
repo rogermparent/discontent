@@ -60,12 +60,25 @@ function client(
   return fake;
 }
 
-function loadWorker(windows: FakeClient[] = []) {
+type Answer = (call: {
+  url: string;
+  method?: string;
+  body: unknown;
+  signal?: AbortSignal;
+}) => Promise<Response> | Response;
+
+function loadWorker(
+  windows: FakeClient[] = [],
+  answer: Answer = () => Response.json({}),
+) {
   const listeners = new Map<string, (event: unknown) => void>();
   const shown: { title: string; options: Record<string, unknown> }[] = [];
   const opened: string[] = [];
   /* What is on the phone now, by tag; `close` as the browser's. */
-  const showing = new Map<string, { close: () => void }>();
+  const showing = new Map<
+    string,
+    { tag: string; data: unknown; close: () => void }
+  >();
   const heard = new Map<string, Response>();
   const cache = {
     keys: async () => [...heard.keys()],
@@ -77,9 +90,17 @@ function loadWorker(windows: FakeClient[] = []) {
   const self = {
     caches: { open: async () => cache },
     fetch: vi.fn(
-      async (url: string, init: { method?: string; body: string }) => {
-        fetched.push({ url, method: init.method, body: JSON.parse(init.body) });
-        return Response.json({});
+      async (
+        url: string,
+        init: { method?: string; body?: string; signal?: AbortSignal },
+      ) => {
+        const call = {
+          url,
+          ...(init.method ? { method: init.method } : {}),
+          body: init.body && JSON.parse(init.body),
+        };
+        fetched.push(call);
+        return answer({ ...call, signal: init.signal });
       },
     ),
     location: { origin: ORIGIN, href: `${ORIGIN}/sw.js?build=b1` },
@@ -90,11 +111,20 @@ function loadWorker(windows: FakeClient[] = []) {
         async (title: string, options: Record<string, unknown>) => {
           shown.push({ title, options });
           const tag = options.tag as string | undefined;
-          if (tag) showing.set(tag, { close: () => showing.delete(tag) });
+          if (tag) {
+            const one = {
+              tag,
+              data: options.data,
+              close: () => {
+                if (showing.get(tag) === one) showing.delete(tag);
+              },
+            };
+            showing.set(tag, one);
+          }
         },
       ),
-      getNotifications: async ({ tag }: { tag: string }) =>
-        showing.has(tag) ? [showing.get(tag)!] : [],
+      getNotifications: async ({ tag }: { tag?: string } = {}) =>
+        [...showing.values()].filter((one) => !tag || one.tag === tag),
       pushManager: {
         getSubscription: async () => ({ endpoint: "https://push.example/me" }),
       },
@@ -113,6 +143,7 @@ function loadWorker(windows: FakeClient[] = []) {
     MessageChannel,
     setTimeout,
     clearTimeout,
+    AbortController,
     Promise,
     Response,
     Date,
@@ -138,22 +169,24 @@ function loadWorker(windows: FakeClient[] = []) {
     await Promise.all(pending);
   }
 
-  async function click(data: unknown, action = "") {
+  async function click(data: unknown, action = "", tag = "") {
     const pending: Promise<unknown>[] = [];
-    const close = vi.fn();
+    const close = vi.fn(() => {
+      if (showing.get(tag)?.data === data) showing.delete(tag);
+    });
     listeners.get("notificationclick")!({
       action,
-      notification: { data, close },
+      notification: { tag, data, close },
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
     await Promise.all(pending);
     return close;
   }
 
-  async function swipe(data: unknown) {
+  async function swipe(data: unknown, tag = "") {
     const pending: Promise<unknown>[] = [];
     listeners.get("notificationclose")!({
-      notification: { data },
+      notification: { tag, data },
       waitUntil: (p: Promise<unknown>) => pending.push(p),
     });
     await Promise.all(pending);
@@ -384,6 +417,307 @@ describe("a timer that rings until it is stopped", () => {
   });
 });
 
+describe("+5 min on a timer's alert", () => {
+  const T0 = Date.UTC(2026, 11, 25, 0, 14, 0);
+  const FIVE = 5 * 60_000;
+  const run = String(T0 - 2000);
+  const next = String(T0 + FIVE);
+  const tag = timerPush.tag;
+  const ringing = {
+    ...timerPush,
+    run,
+    label: "Step 5 · 25 minutes",
+    recipe: "Onion Soup",
+    keepRinging: true,
+  };
+  const moved = {
+    type: "timer-heard",
+    timer: "step-5-0",
+    url: "/recipe/onion-soup?cook=1",
+    run,
+    gone: false,
+    next,
+  };
+  const added: Answer = ({ body }) =>
+    Response.json({ scheduled: true, run: (body as { run?: string }).run });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A worker with the alert showing, its ring loop still going. */
+  async function rung(windows: FakeClient[], answer: Answer) {
+    const worker = loadWorker(windows, answer);
+    const looping = worker.push(ringing);
+    await vi.advanceTimersByTimeAsync(0);
+    const data = worker.shown[0].options.data;
+    return { worker, looping, data };
+  }
+
+  it("is beside Stop, and alone on a timer that alerts once", async () => {
+    const { worker } = await rung([], added);
+    expect(worker.shown[0].options.actions).toEqual([
+      { action: "stop", title: "Stop" },
+      { action: "more", title: "+5 min" },
+    ]);
+    const once = loadWorker();
+    await once.push({ ...ringing, keepRinging: false });
+    expect(once.shown[0].options.actions).toEqual([
+      { action: "more", title: "+5 min" },
+    ]);
+  });
+
+  it("moves the timer on the editor, then the page, and says when it rings", async () => {
+    const page = client("/shopping");
+    const { worker, looping, data } = await rung([page], added);
+    await worker.click(data, "more", tag);
+    expect(worker.fetched).toEqual([
+      {
+        url: "/api/push/timer",
+        method: "POST",
+        body: {
+          endpoint: "https://push.example/me",
+          timer: "step-5-0",
+          url: "/recipe/onion-soup?cook=1",
+          label: "Step 5 · 25 minutes",
+          recipe: "Onion Soup",
+          keepRinging: true,
+          run: next,
+          from: run,
+          was: [],
+          remainingMs: FIVE,
+        },
+      },
+    ]);
+    expect(page.told).toEqual([moved]);
+    expect(page.focus).not.toHaveBeenCalled();
+    expect(worker.opened).toEqual([]);
+    expect(worker.shown).toHaveLength(2);
+    const { title, options } = worker.shown[1];
+    expect(title).toMatch(/^Rings again at \d{1,2}:\d{2}/);
+    expect(options).toMatchObject({
+      body: "Step 5 · 25 minutes · Onion Soup",
+      tag,
+      silent: true,
+    });
+    /* Chrome refuses a silent notification that vibrates. */
+    expect(options.vibrate).toBeUndefined();
+
+    /* The old alert's rounds, and a push of it already on its way, are over;
+       the note of the new time stays. */
+    await vi.advanceTimersByTimeAsync(20_000);
+    await looping;
+    await worker.push(ringing);
+    expect(worker.shown).toHaveLength(2);
+    expect(worker.showing.has(tag)).toBe(true);
+    /* Swiping that note away stops nothing. */
+    await worker.swipe(options.data, tag);
+    expect(page.told).toHaveLength(1);
+    /* The new run rings, and can be given five more. */
+    void worker.push({ ...ringing, run: next, was: [run] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown).toHaveLength(3);
+    await worker.click(worker.shown[2].options.data, "more", tag);
+    expect(page.told.at(-1)).toMatchObject({ run: next, was: [run] });
+  });
+
+  it("adds five once however often it is tapped", async () => {
+    const page = client("/shopping");
+    const { worker, data } = await rung([page], added);
+    await Promise.all([
+      worker.click(data, "more", tag),
+      worker.click(data, "more", tag),
+    ]);
+    await worker.click(data, "more", tag);
+    expect(worker.fetched).toHaveLength(1);
+    expect(page.told).toHaveLength(1);
+  });
+
+  it("shows no note over a window in front, which counts itself", async () => {
+    const page = client("/recipe/onion-soup", {
+      focused: true,
+      visibilityState: "visible",
+      ringing: false,
+    });
+    const { worker, data } = await rung([page], added);
+    await worker.click(data, "more", tag);
+    expect(page.told).toEqual([moved]);
+    expect(worker.shown).toHaveLength(1);
+  });
+
+  it("says so when the editor can't be reached, and moves nothing", async () => {
+    const page = client("/shopping");
+    let away = true;
+    const { worker, looping, data } = await rung([page], (call) => {
+      if (!away) return added(call);
+      /* As a phone off the home network: no answer at all. */
+      return new Promise((_, reject) =>
+        call.signal!.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        ),
+      );
+    });
+    const tapped = worker.click(data, "more", tag);
+    await vi.advanceTimersByTimeAsync(8000);
+    await tapped;
+    const trouble = "Couldn't add 5 minutes: the editor can't be reached.";
+    expect(page.told).toEqual([]);
+    expect(worker.shown).toHaveLength(2);
+    expect(worker.shown[1]).toMatchObject({
+      title: ringing.title,
+      options: {
+        body: trouble,
+        tag,
+        renotify: true,
+        actions: [
+          { action: "stop", title: "Stop" },
+          { action: "more", title: "+5 min" },
+        ],
+      },
+    });
+    /* It rings on, still saying so: the first alert's rounds and the next push. */
+    await vi.advanceTimersByTimeAsync(20_000);
+    await looping;
+    void worker.push(ringing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.shown.slice(2).map(({ options }) => options.body)).toEqual(
+      worker.shown.slice(2).map(() => trouble),
+    );
+    expect(worker.shown.length).toBeGreaterThan(2);
+
+    /* Back home, the same button works. */
+    away = false;
+    await worker.click(worker.shown.at(-1)!.options.data, "more", tag);
+    expect(page.told).toHaveLength(1);
+    expect(worker.shown.at(-1)!.title).toMatch(/^Rings again at/);
+  });
+
+  it("stays stopped when the lost answer was a yes", async () => {
+    const { worker, data } = await rung([], ({ method }) =>
+      method === "POST"
+        ? Promise.reject(new Error("the answer never came"))
+        : Response.json({}),
+    );
+    await worker.click(data, "more", tag);
+    await worker.click(data, "stop", tag);
+    const before = worker.shown.length;
+    await worker.push({ ...ringing, run: next, was: [run] });
+    expect(worker.shown).toHaveLength(before);
+    /* That run is taken back from the editor too. */
+    expect(worker.fetched.at(-1)).toMatchObject({
+      method: "DELETE",
+      body: { run: next },
+    });
+  });
+
+  it("asks for a sign-in, points to the app, or leaves a timer moved since", async () => {
+    const outcomes: [Response, string | undefined][] = [
+      [
+        Response.json({}, { status: 401 }),
+        "Couldn't add 5 minutes: sign in to the editor first.",
+      ],
+      [
+        Response.json({ scheduled: false, reason: "timers-off" }),
+        "Couldn't add 5 minutes. Open the app to add them there.",
+      ],
+      [Response.json({ scheduled: false, reason: "moved" }), undefined],
+    ];
+    for (const [response, body] of outcomes) {
+      const { worker, data } = await rung([], () => response);
+      await worker.click(data, "more", tag);
+      expect(worker.shown[1]?.options.body).toBe(body);
+    }
+  });
+});
+
+describe("import and curator alerts", () => {
+  const imported = {
+    v: 1,
+    kind: "imports",
+    title: "Imported Onion Soup",
+    url: "/recipe/onion-soup",
+    tag: "import:01JOB",
+    image: "/image/uploads/recipe/onion-soup/uploads/a.jpg/a-w640q75.webp",
+    at: 1000,
+  };
+
+  it("shows the recipe's photo, once it has loaded", async () => {
+    const worker = loadWorker();
+    await worker.push(imported);
+    expect(worker.shown[0].options.image).toBe(imported.image);
+    expect(worker.fetched[0].url).toBe(imported.image);
+  });
+
+  it("goes without a photo that is missing, slow or not one of ours", async () => {
+    const gone = loadWorker([], () => new Response("", { status: 404 }));
+    await gone.push(imported);
+    expect(gone.shown[0].options.image).toBeUndefined();
+
+    const other = loadWorker();
+    await other.push({ ...imported, image: "https://evil.example/x.png" });
+    expect(other.shown[0].options.image).toBeUndefined();
+    expect(other.fetched).toEqual([]);
+
+    vi.useFakeTimers();
+    try {
+      const away = loadWorker(
+        [],
+        ({ signal }) =>
+          new Promise((_, reject) =>
+            signal!.addEventListener("abort", () => reject(new Error("off"))),
+          ),
+      );
+      const pushed = away.push(imported);
+      await vi.advanceTimersByTimeAsync(3000);
+      await pushed;
+      expect(away.shown[0].options.image).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells the editor one was opened or swiped away", async () => {
+    const worker = loadWorker();
+    const data = { url: "/recipe/onion-soup", kind: "imports", at: 1000 };
+    await worker.click(data, "", "import:01JOB");
+    await worker.swipe(data, "import:01JOB");
+    const seen = {
+      url: "/api/push/seen",
+      method: "POST",
+      body: { seen: [{ tag: "import:01JOB", at: 1000 }] },
+    };
+    expect(worker.fetched).toEqual([seen, seen]);
+  });
+
+  it("closes the ones seen on another device with the next alert", async () => {
+    const worker = loadWorker();
+    const { image: _image, ...plain } = imported;
+    await worker.push(plain);
+    await worker.push({ ...plain, tag: "import:02JOB" });
+    await worker.push({
+      v: 1,
+      kind: "curator",
+      title: "3 waiting on you",
+      url: "/curator",
+      tag: "curator-waiting",
+      at: 3000,
+      /* An older count of the curator's was seen, not this one. */
+      seen: [
+        { tag: "import:01JOB", at: 1000 },
+        { tag: "curator-waiting", at: 2000 },
+      ],
+    });
+    expect([...worker.showing.keys()]).toEqual([
+      "import:02JOB",
+      "curator-waiting",
+    ]);
+  });
+});
+
 describe("notificationclick", () => {
   it("brings a timer's recipe page forward as it is", async () => {
     const page = client("/recipe/onion-soup");
@@ -407,6 +741,16 @@ describe("notificationclick", () => {
     expect(other.navigate).not.toHaveBeenCalled();
     expect(other.focus).not.toHaveBeenCalled();
     expect(worker.opened).toEqual(["/recipe/onion-soup?cook=1"]);
+  });
+
+  it("brings any window forward for a timer no recipe started", async () => {
+    const shopping = client("/shopping");
+    shopping.navigate = vi.fn();
+    const worker = loadWorker([shopping]);
+    await worker.click({ url: "/", kind: "timers" });
+    expect(shopping.focus).toHaveBeenCalled();
+    expect(shopping.navigate).not.toHaveBeenCalled();
+    expect(worker.opened).toEqual([]);
   });
 
   it("focuses an alert's page only when a window is on exactly that link", async () => {

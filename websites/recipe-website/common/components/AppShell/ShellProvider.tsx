@@ -11,6 +11,7 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 import { PageKeeperContext } from "../../context/PageKeeper";
 import { KitchenTimers } from "../View/Timers";
+import { WhatsNew } from "../WhatsNew";
 import { installAutoscroll } from "../../autoscroll/autoscroll";
 import { appShell } from "../../shell/appShell";
 import { APP_WINDOW } from "../../shell/capture";
@@ -59,6 +60,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         <Address />
       </Suspense>
       <KitchenTimers>
+        {/* After an update, what changed: above the page, on every page. */}
+        <WhatsNew />
         <Fragment key={turn}>{children}</Fragment>
       </KitchenTimers>
     </PageKeeperContext>

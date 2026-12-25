@@ -28,6 +28,9 @@ import { sessionKeyOf } from "../websites/recipe-website/editor/src/pwa/sessionK
 const route =
   await import("../websites/recipe-website/editor/src/app/api/shopping/route");
 
+const shelf =
+  await import("../websites/recipe-website/editor/src/app/api/inventory/route");
+
 vi.setConfig({ testTimeout: 30_000 });
 
 const EDITOR = "admin@nextmail.com";
@@ -117,6 +120,29 @@ describe("a device's outbox for another account (69d review)", () => {
     /* The CLI, MCP and the API send no header: nothing is checked. */
     const plain = await call("POST", { items: ["2 lemons"] }, token);
     expect(plain.status).toBe(200);
+  });
+
+  it("nor puts what another account bought on the shelf", async () => {
+    const token = await mint();
+    auth.mockResolvedValue({ user: { id: "user-b", email: EDITOR } });
+    const put = (owner: string) =>
+      shelf.PATCH(
+        new Request("http://editor/api/inventory", {
+          method: "PATCH",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+            "x-shopping-owner": owner,
+          },
+          body: JSON.stringify({ add: ["lemons", "heavy cream"] }),
+        }),
+      );
+    expect((await put(sessionKeyOf("user-a"))).status).toBe(409);
+    const mine = await put(sessionKeyOf("user-b"));
+    expect((await mine.json()).added).toEqual(["lemons", "heavy cream"]);
+    expect((await subjects())[0]).toBe(
+      "Update inventory: +lemons +heavy cream",
+    );
   });
 
   it("a header with no session signed in is refused", async () => {

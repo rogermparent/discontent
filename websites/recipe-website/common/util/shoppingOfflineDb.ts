@@ -615,6 +615,11 @@ function validEntry(value: unknown, name: string): value is JournalEntry {
   if (c.kind === "add") {
     return typeof c.id === "string" && !!c.id && typeof c.text === "string";
   }
+  if (c.kind === "stock" || c.kind === "unstock") {
+    return (
+      Array.isArray(c.items) && c.items.every((i) => typeof i === "string")
+    );
+  }
   if (!CHANGE_KINDS.has(c.kind as string)) return false;
   if (!Array.isArray(c.ids) || !c.ids.every((id) => typeof id === "string")) {
     return false;

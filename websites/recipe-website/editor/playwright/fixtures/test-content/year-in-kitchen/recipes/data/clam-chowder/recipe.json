@@ -1,0 +1,23 @@
+{
+  "name": "Clam Chowder",
+  "date": 1776009607000,
+  "image": "clam-chowder.webp",
+  "tags": [
+    "new-england"
+  ],
+  "totalTime": 60,
+  "source": {
+    "url": "https://saltharbor.example/clam-chowder",
+    "name": "Salt Harbor"
+  },
+  "ingredients": [
+    {
+      "ingredient": "<Multiplyable baseNumber=\"1\" /> cup of something good"
+    }
+  ],
+  "instructions": [
+    {
+      "text": "Make it."
+    }
+  ]
+}

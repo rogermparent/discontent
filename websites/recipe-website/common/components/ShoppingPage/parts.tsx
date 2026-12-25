@@ -278,7 +278,7 @@ export function DoneShopping({
   const done = async () => {
     const count = rows;
     setSaved(undefined);
-    if (await list.done()) setSaved(count);
+    if ((await list.done()) === "saved") setSaved(count);
   };
   let text = "Ticks stay on this device until you're done.";
   if (list.pendingCount > 0) {

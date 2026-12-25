@@ -93,7 +93,7 @@ export function SettingsSheet({
       </SheetTrigger>
       <SheetContent
         side="right"
-        className="w-full overflow-y-auto sm:max-w-md"
+        panelClassName="w-full sm:max-w-md"
         data-testid="shopping-settings"
         onCloseAutoFocus={(event) => {
           if (!returnFocusRef?.current) return;

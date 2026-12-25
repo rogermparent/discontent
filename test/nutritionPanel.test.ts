@@ -24,6 +24,7 @@ import {
   missingNutritionOf,
   modelEntryOf,
   nutritionPanelOf,
+  pagePanelOf,
   panelOf,
   withModelValues,
 } from "recipe-website-common/util/nutritionPanel";
@@ -448,5 +449,14 @@ describe("the source page's own label beside the worked-out one (58c)", () => {
       tables,
     )!;
     expect(plain.page).not.toHaveProperty("lessThan");
+  });
+});
+
+describe("a label from before 58c", () => {
+  it("is no page label: it has no `perServing`", () => {
+    const old = { calories: "410 kcal" } as unknown as Parameters<
+      typeof pagePanelOf
+    >[0];
+    expect(pagePanelOf(old, [])).toBeUndefined();
   });
 });

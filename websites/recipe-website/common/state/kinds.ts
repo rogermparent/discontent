@@ -3,6 +3,7 @@
  * What is still kept elsewhere, and should come here: `docs/app-state.md`.
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
+import type { PartyPlan } from "../util/partyAmounts";
 import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
@@ -85,6 +86,12 @@ export const showGrams = defineState<boolean>({
     const value = storage.getItem("recipe-show-grams");
     return value === null ? undefined : value === "1";
   },
+});
+
+/** Shop holds the screen awake; false on a device where it was turned off. */
+export const shopScreenOn = defineState<boolean>({
+  name: "shop-screen-on",
+  read: (value) => (typeof value === "boolean" ? value : undefined),
 });
 
 /**
@@ -173,6 +180,46 @@ export const dinnerPlan = defineState<DinnerPlan>({
   },
 });
 
+/** A dish on the go in the cook view (`components/CookingNow`). */
+export interface CookingDish {
+  slug: string;
+  name: string;
+  /** What its ticks are kept under (`cookAbout`). */
+  about: string;
+  /** What its address carries: a plan's scale, pick and fill-ins, or "". */
+  query: string;
+  /** The cook view's step, from 0, and how many there are. */
+  step: number;
+  of: number;
+  /** Something in it is ticked, or a step was moved to. */
+  started: boolean;
+  /** When it was last opened or moved on (ms). */
+  at: number;
+}
+
+/** One list, in the order they were opened: the dish row and the strip on
+ * other pages. Each dish counts for 12 hours, as its ticks do. */
+export const cookingNow = defineState<CookingDish[]>({
+  name: "cooking-now",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read: (value) =>
+    Array.isArray(value)
+      ? (value as Partial<CookingDish>[]).filter(
+          (dish): dish is CookingDish =>
+            typeof dish?.slug === "string" &&
+            typeof dish.name === "string" &&
+            typeof dish.about === "string" &&
+            typeof dish.query === "string" &&
+            typeof dish.step === "number" &&
+            typeof dish.of === "number" &&
+            typeof dish.started === "boolean" &&
+            typeof dish.at === "number" &&
+            Date.now() - dish.at < HALF_DAY_MS,
+        )
+      : undefined,
+});
+
 /** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
  * so a renamed or deleted drink is found out when it is next shown. */
 export interface DrinkMenuDraft {
@@ -223,8 +270,48 @@ export const drinkRound = defineState<DrinkRoundState>({
   },
 });
 
+const isCount = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 0;
+
+/** The party being shopped for (`/drinks/party`): a month outlasts any. */
+export const drinkParty = defineState<PartyPlan>({
+  name: "drink-party",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { people, sober, hours, toast, items, rules, off } = (value ??
+      {}) as Partial<PartyPlan>;
+    return isCount(people) &&
+      isCount(sober) &&
+      isCount(hours) &&
+      typeof toast === "boolean" &&
+      Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.id === "string" &&
+          (item.count === undefined || isCount(item.count)),
+      ) &&
+      isRecord(rules) &&
+      Object.values(rules).every(
+        (each) => typeof each === "number" && each >= 0,
+      ) &&
+      Array.isArray(off)
+      ? ({
+          people,
+          sober,
+          hours,
+          toast,
+          items,
+          rules,
+          off: words(off),
+        } as PartyPlan)
+      : undefined;
+  },
+});
+
 /** Where guests open the public site, when this device was told otherwise
- * than Settings › Export › Site address (a mirror has no such setting). */
+ * than Settings › Export › Site address (a mirror has no such setting). The
+ * drinks menu's code and "Send this recipe" both go by it. */
 export const publicAddress = defineState<string>({
   name: "public-address",
   read: (value) => (typeof value === "string" ? value : undefined),
@@ -265,6 +352,68 @@ export const draft = defineState<Draft>({
       typeof held === "object" &&
       held !== null
       ? { at, by, title, over, files, held }
+      : undefined;
+  },
+});
+
+/**
+ * The pages picked for the phone's bottom bar, by address
+ * (`phoneBarItems`); none kept is the bar as it comes. This device's.
+ */
+export const phoneBar = defineState<string[]>({
+  name: "phone-bar",
+  read: (value) => {
+    const picked = words(value);
+    return picked.length > 0 ? picked : undefined;
+  },
+});
+
+/** "Not now" to installing the public site: not offered for three months. */
+export const installHidden = defineState<boolean>({
+  name: "install-hidden",
+  forMs: 90 * 24 * 60 * 60_000,
+  read: (value) => (value === true ? true : undefined),
+});
+
+/** How many lines were left to buy, and on which list. */
+export interface ShoppingLeft {
+  list: string;
+  left: number;
+  /** When it was read or shown (ms). */
+  at: number;
+}
+
+/** The count on the bottom bar's Shopping, as last known (editor only: the
+ * public site reads its own lists). */
+export const shoppingLeft = defineState<ShoppingLeft>({
+  name: "shopping-left",
+  forMs: 7 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { list, left, at } = (value ?? {}) as Partial<ShoppingLeft>;
+    return typeof list === "string" &&
+      Number.isInteger(left) &&
+      left! >= 0 &&
+      typeof at === "number"
+      ? { list, left: left!, at }
+      : undefined;
+  },
+});
+
+/** Which of the app's changes this device was told (`whatsNew/whatsNew.ts`). */
+export interface NewsSeen {
+  /** The changes' ids, newest first. */
+  seen: string[];
+  /** When the list was last read (ms); null: before this device kept count. */
+  at: number | null;
+}
+
+export const newsSeen = defineState<NewsSeen>({
+  name: "news-seen",
+  read(value) {
+    const { seen, at } = (value ?? {}) as Partial<NewsSeen>;
+    return Array.isArray(seen) && (at === null || typeof at === "number")
+      ? { seen: words(seen), at }
       : undefined;
   },
 });

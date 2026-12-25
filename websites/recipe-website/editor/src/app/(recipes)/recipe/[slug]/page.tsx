@@ -11,6 +11,7 @@ import {
 } from "recipe-website-common/components/PageLayout";
 import { ConfirmDeleteButton } from "@discontent/component-library/components/ConfirmDelete";
 import { auth } from "@/auth";
+import { readSettings } from "@/settings";
 import { AddRecipeToShopping } from "recipe-website-common/components/ShoppingPage/AddToShopping";
 import {
   addToShoppingList,
@@ -88,6 +89,8 @@ export default async function RecipePage({
   /* The shopping list is the signed-in editor's (35d): no button for a guest. */
   const email = (await auth())?.user?.email;
   const signedIn = Boolean(email);
+  /* Where a link they send opens: the public site, never this editor. */
+  const { siteAddress } = await readSettings();
   /* 50d: the lists the add may go to; a failed read offers the main list. */
   const lists = email
     ? await readShoppingLists(curationContextFor(email)).catch(() => undefined)
@@ -127,6 +130,10 @@ export default async function RecipePage({
         <RecipeView
           recipe={recipe}
           slug={slug}
+          owner={signedIn}
+          {...(signedIn
+            ? { publicSite: { address: siteAddress, owner: true } }
+            : {})}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
           tagActions={

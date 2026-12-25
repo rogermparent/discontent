@@ -1,0 +1,19 @@
+{
+  "name": "Thanksgiving Table",
+  "date": 1795651200000,
+  "kind": "meal-plan",
+  "tags": [
+    "thanksgiving"
+  ],
+  "items": [
+    {
+      "recipe": "cranberry-relish"
+    },
+    {
+      "recipe": "pumpkin-loaf"
+    },
+    {
+      "recipe": "apple-galette"
+    }
+  ]
+}

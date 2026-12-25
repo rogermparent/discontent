@@ -1,0 +1,2 @@
+Back closes the cook view and pop-ups first, and your ticks on a recipe are kept for 12 hours.
+public

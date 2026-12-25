@@ -1,0 +1,13 @@
+{
+  "name": "Bakes to Repeat",
+  "date": 1793376000000,
+  "kind": "collection",
+  "items": [
+    {
+      "recipe": "maple-buns"
+    },
+    {
+      "recipe": "rye-rolls"
+    }
+  ]
+}

@@ -12,17 +12,18 @@ import {
   TimerButton,
   TimerEventsContext,
   TimersProvider,
-  type HeardTimer,
   type TimerEvents,
 } from "recipe-website-common/components/View/Timers";
 import {
   LEAD_MS,
   ROUND_MS,
 } from "recipe-website-common/components/View/Timers/alarm";
+import { askNewTimer } from "recipe-website-common/components/View/Timers/askNewTimer";
 import { TIMER_RING_KEY } from "recipe-website-common/components/View/Timers/ringPreference";
 import {
   RING_MS,
   timerRun,
+  type HeardTimer,
   type KitchenTimer,
 } from "recipe-website-common/util/kitchenTimers";
 import {
@@ -198,6 +199,36 @@ describe("a finished timer", () => {
     expect(localStorage.getItem(TIMER_RING_KEY)).toBeNull();
   });
 
+  it("runs a minute or five more from its row, and rings again", async () => {
+    kitchen();
+    start();
+    await pass(75_000);
+    expect(screen.getByRole("timer")).toHaveTextContent("Done 0:15 ago");
+    fireEvent.click(
+      screen.getByRole("button", { name: "+1 min, Step 1 · 1 minute" }),
+    );
+    expect(stop()).toBeNull();
+    expect(screen.getByRole("timer")).toHaveTextContent("1:00");
+    expect(vibrate).toHaveBeenLastCalledWith(0);
+
+    /* On a running one, behind the clock at the row's start. */
+    expect(screen.queryByRole("button", { name: /^\+5 min/ })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add time to Step 1 · 1 minute" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "+5 min, Step 1 · 1 minute" }),
+    );
+    expect(screen.getByRole("timer")).toHaveTextContent("6:00");
+    expect(screen.getByTestId("timer-announcer")).toHaveTextContent(
+      "5 minutes more: Step 1 · 1 minute",
+    );
+    await pass(6 * 60_000 - 500);
+    expect(stop()).toBeNull();
+    await pass(500);
+    expect(stop()).toBeVisible();
+  });
+
   it("sounds from the first tap where the browser held the sound back", async () => {
     allowed = false;
     kitchen();
@@ -242,6 +273,76 @@ describe("with notifications", () => {
     await pass(61_000);
     fireEvent.click(stop()!);
     expect(stopped).toEqual([["step-1-0", PAGE, run]]);
+  });
+
+  it("moves the alert to the new end when it is given more time", async () => {
+    const { events, started, stopped } = push();
+    kitchen({ events });
+    start();
+    fireEvent.click(screen.getByRole("button", { name: /^Add time/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^\+1 min/ }));
+    /* The same timer said again takes the place of the first alert. */
+    expect(started).toMatchObject([
+      { id: "step-1-0", endsAt: T0 + 60_000 },
+      { id: "step-1-0", endsAt: T0 + 120_000, page: PAGE, recipe: "Pie" },
+    ]);
+    expect(stopped).toEqual([]);
+
+    /* Ringing: that alert and its notification go, then the new one. */
+    await pass(125_000);
+    fireEvent.click(screen.getByRole("button", { name: /^\+5 min/ }));
+    expect(stopped).toEqual([["step-1-0", PAGE, String(T0 + 120_000)]]);
+    expect(started.at(-1)).toMatchObject({ endsAt: T0 + 425_000 });
+
+    /* Paused: none until it runs again, and then for all it has. */
+    fireEvent.click(
+      screen.getByRole("button", { name: "Pause Step 1 · 1 minute" }),
+    );
+    started.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: /^Add time/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^\+1 min/ }));
+    expect(started).toEqual([]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Resume Step 1 · 1 minute" }),
+    );
+    expect(started).toMatchObject([{ endsAt: T0 + 485_000 }]);
+  });
+
+  it("goes on for five more minutes given on its notification, however late the page hears", async () => {
+    const { events, started, stopped, tell } = push();
+    kitchen({ events });
+    start();
+    await pass(61_000);
+    expect(stop()).toBeVisible();
+    started.length = 0;
+    const id = `${PAGE}#step-1-0`;
+    const run = String(T0 + 60_000);
+    const next = String(T0 + 61_000 + 300_000);
+    await tell({ id, run, gone: false, next });
+    expect(stop()).toBeNull();
+    expect(screen.getByRole("timer")).toHaveTextContent("5:00");
+    beeps = [];
+    /* Told again (kept, then read when the app is opened): the same end. */
+    await pass(60_000);
+    await tell({ id, run, gone: false, next });
+    expect(screen.getByRole("timer")).toHaveTextContent("4:00");
+    expect(beeps).toEqual([]);
+    /* The editor has it already: nothing is sent back. */
+    expect(started).toEqual([]);
+    expect(stopped).toEqual([]);
+    /* It rang and was given more twice while the page slept. */
+    const later = String(T0 + 900_000);
+    await tell({
+      id,
+      run: String(T0 + 700_000),
+      was: [run, next],
+      gone: false,
+      next: later,
+    });
+    expect(screen.getByRole("timer")).toHaveTextContent("12:59");
+    /* …or was stopped in the end. */
+    await tell({ id, run: "9", was: [run, next, later], gone: true });
+    expect(screen.queryByTestId("timer-tray")).toBeNull();
   });
 
   it("is quiet once answered on its notification: a tap leaves Done, Stop takes it out", async () => {
@@ -324,7 +425,7 @@ describe("the app opened again", () => {
     kitchen({ kept: [ended(3 * 60_000)] });
     await pass(LEAD_MS);
     expect(stop()).toBeVisible();
-    expect(screen.getByText("3 min ago")).toBeVisible();
+    expect(screen.getByRole("timer")).toHaveTextContent("Done 3:00 ago");
     expect(beeps).toHaveLength(4);
   });
 
@@ -333,6 +434,60 @@ describe("the app opened again", () => {
     await pass(10_000);
     expect(stop()).toBeNull();
     expect(new Set(beeps)).toEqual(new Set(["sine"]));
+  });
+});
+
+describe("a timer for anything", () => {
+  const button = (name: string | RegExp) =>
+    screen.getByRole("button", { name });
+  const open = () => act(async () => void askNewTimer());
+
+  it("has a name and minutes, and no recipe", async () => {
+    const started: Parameters<TimerEvents["started"]>[0][] = [];
+    kitchen({
+      events: {
+        started: (timer) => void started.push(timer),
+        stopped: () => undefined,
+        attach: () => () => undefined,
+      },
+    });
+    await open();
+    fireEvent.change(screen.getByLabelText("What is it for?"), {
+      target: { value: "  Pan   gravy " },
+    });
+    expect(button("15 minutes")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button("20 minutes"));
+    fireEvent.click(button("One minute less"));
+    fireEvent.click(button("Start 19 minutes"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("timer", { name: /^Pan gravy:/ }),
+    ).toHaveTextContent("19:00");
+    expect(started).toMatchObject([
+      { label: "Pan gravy", page: "/", endsAt: T0 + 19 * 60_000 },
+    ]);
+    expect(started[0].id).toMatch(/^own-[\w-]+$/);
+    expect(started[0]).not.toHaveProperty("recipe");
+  });
+
+  it("takes any minutes typed, and no name", async () => {
+    kitchen();
+    await open();
+    fireEvent.change(screen.getByLabelText("Minutes"), {
+      target: { value: "" },
+    });
+    expect(button(/^Pick 1 to/)).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button(/^Pick 1 to/));
+    expect(screen.queryByTestId("timer-tray")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Minutes"), {
+      target: { value: "95" },
+    });
+    fireEvent.click(button("Start 1 hour 35 minutes"));
+    await open();
+    fireEvent.click(button("Start 15 minutes"));
+    expect(
+      screen.getAllByRole("timer").map((timer) => timer.textContent),
+    ).toEqual(["1:35:00", "15:00"]);
   });
 });
 
