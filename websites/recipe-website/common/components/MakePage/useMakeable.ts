@@ -10,7 +10,11 @@ import {
   type MakeableAnalysis,
   type MakeableOptions,
 } from "../../util/makeable";
-import { fetchIngredients, useSearch } from "../SearchForm/SearchContext";
+import {
+  ingredientsCorpusQuery,
+  useAllRecipesInGroups,
+  useAllTerms,
+} from "../SearchForm/searchCorpus";
 import { countFromItems } from "./makeMath";
 import { scopeRecipes } from "./scope";
 import {
@@ -62,7 +66,7 @@ export interface Makeable {
 /**
  * What the recipes `scope` selects can be made from what's on hand — `/make`'s
  * judge (`analyzeMakeable`, the one the MCP's `inventory_makeable` runs) over
- * the corpus `SearchProvider` already holds plus the ingredient lines, for a
+ * the corpus the search reads plus the ingredient lines, for a
  * page that shows a summary rather than `/make` itself (`/drinks`' shelf).
  *
  * **Count from, as on `/make`** (41h; 42d): the list judged is this
@@ -74,7 +78,6 @@ export interface Makeable {
  * list (U6). The staples are `/make`'s settings too (`makeableOptions`).
  */
 export function useMakeable(scope: string, second?: string[]): Makeable {
-  const { allRecipes, allTerms, status, retry } = useSearch();
   const inventory = useInventory();
   const settings = useMakeSettings();
   const source: CountFrom = second ? settings.source : "browser";
@@ -82,14 +85,16 @@ export function useMakeable(scope: string, second?: string[]): Makeable {
     () => countFromItems(source, inventory.have, second),
     [source, inventory.have, second],
   );
-  /* The ingredient lines are the one extra fetch, and only once there is a
-   * list to judge — as on the homepage's Make tile. */
+  /* Nothing is fetched until there is a list to judge — as on the
+   * homepage's Make tile. */
   const stored = inventory.ready && settings.ready;
   const wanted = stored && counted.length > 0;
+  const { allRecipes, status, retry } = useAllRecipesInGroups({
+    enabled: wanted,
+  });
+  const allTerms = useAllTerms({ enabled: wanted });
   const ingredientsQuery = useQuery({
-    queryKey: ["recipe-ingredients"],
-    queryFn: fetchIngredients,
-    staleTime: Infinity,
+    ...ingredientsCorpusQuery,
     enabled: wanted,
   });
   const ingredientsBySlug = ingredientsQuery.data;

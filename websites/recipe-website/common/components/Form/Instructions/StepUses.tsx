@@ -159,7 +159,7 @@ export function StepUsesEditor({
                     data-uses-remove
                     aria-label={`Remove ${label} from ${step}`}
                     title={`Remove ${label}`}
-                    className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-8"
+                    className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring max-sm:size-8"
                     onClick={() => {
                       focusNext.current = index;
                       onChange(names().filter((_, i) => i !== index));

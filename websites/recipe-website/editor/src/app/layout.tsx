@@ -25,6 +25,8 @@ import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
 import { resumePrePaintScript } from "recipe-website-common/shell/session";
 import { OwnerItemActions } from "@/pwa/OwnerItemActions";
 import { ServiceWorker } from "@/pwa/ServiceWorker";
+import { OutboxBar } from "@/outbox/OutboxBar";
+import { OutboxProvider } from "@/outbox/OutboxProvider";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
 import { SavedOffline } from "@/pwa/SavedOffline";
@@ -102,73 +104,81 @@ export default async function RootLayout({
       phoneTabs={<PhoneTabs />}
       shoppingCount={isOwner ? <ShoppingCount /> : undefined}
     >
-      {/* 70e: the installed app's tabs, right under the masthead; its room
+      {/* What is done away from home waits on the device
+          (`docs/away-changes.md`): the pages and the app's menu add to it. */}
+      <OutboxProvider owner={session ? sessionKeyOf(session.user.id) : null}>
+        {/* 70e: the installed app's tabs, right under the masthead; its room
           is there from the first paint. Nothing in a browser tab. */}
-      <script dangerouslySetInnerHTML={{ __html: appWindowPrePaintScript() }} />
-      <TabStrip />
-      {/* 70c: opened from the icon with a page to go back to, the start page
+        <script
+          dangerouslySetInnerHTML={{ __html: appWindowPrePaintScript() }}
+        />
+        <TabStrip />
+        {/* 70c: opened from the icon with a page to go back to, the start page
           isn't shown on the way (`shell.css`, `data-resuming`). */}
-      <script
-        dangerouslySetInnerHTML={{
-          __html: resumePrePaintScript(SHELL_NAME, START_URL),
-        }}
-      />
-      {/* 69x review (as the export's 67b): the status bar follows the mode
+        <script
+          dangerouslySetInnerHTML={{
+            __html: resumePrePaintScript(SHELL_NAME, START_URL),
+          }}
+        />
+        {/* 69x review (as the export's 67b): the status bar follows the mode
           the page shows — the reader's own Light or Dark, or the system's. */}
-      <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
-      {/* 65h: the installed app's icon badge — what waits on you, where
+        <ThemeColorSync light={colors.light.chrome} dark={colors.dark.chrome} />
+        {/* 65h: the installed app's icon badge — what waits on you, where
           the curator is set up; cleared signed out (or without one). */}
-      <AppBadge signedIn={curator} />
-      {/* 64d (D8): signing out with unsynced shopping changes asks first. */}
-      {isOwner && session && (
-        <SignOutGuard owner={sessionKeyOf(session.user.id)} />
-      )}
-      {/* "Filled in from" over a page Ask opened (`?ask=`). */}
-      <Suspense fallback={null}>
-        <AskBanner />
-      </Suspense>
-      {/* 69n: kitchen timers tell the editor when they end, for a push to
-          a device that gets notifications (signed in, push set up); a meal
-          plan's Eat at, when each dish is to start. */}
-      {isOwner && pushEnabled() ? (
-        <TimerPush testSeam={!!process.env.TEST_MODE}>
-          <DinnerPush>
-            <ShellProvider>{children}</ShellProvider>
-          </DinnerPush>
-        </TimerPush>
-      ) : (
-        <ShellProvider>{children}</ShellProvider>
-      )}
-      {/* 64b: the service worker (the HTTPS origin; loopback under
+        <AppBadge signedIn={curator} />
+        {/* 64d (D8): signing out with unsynced shopping changes asks first. */}
+        {isOwner && session && (
+          <SignOutGuard owner={sessionKeyOf(session.user.id)} />
+        )}
+        {/* "Filled in from" over a page Ask opened (`?ask=`). */}
+        <Suspense fallback={null}>
+          <AskBanner />
+        </Suspense>
+        {/* 69n: kitchen timers tell the editor when they end, for a push to
+          a device that gets notifications (signed in, push set up); a
+           meal plan's Eat at, when each dish is to start. */}
+        {isOwner && pushEnabled() ? (
+          <TimerPush testSeam={!!process.env.TEST_MODE}>
+            <DinnerPush>
+              <ShellProvider>{children}</ShellProvider>
+            </DinnerPush>
+          </TimerPush>
+        ) : (
+          <ShellProvider>{children}</ShellProvider>
+        )}
+        {/* 64b: the service worker (the HTTPS origin; loopback under
           TEST_MODE), "New version — Reload", and kept copies cleared when
           the session changes: a hash of the user's id, never the id. */}
-      {/* `useSearchParams` (a kept `/shopping?list=…`) wants a boundary. */}
-      <Suspense fallback={null}>
-        <ServiceWorker
-          session={
-            session
-              ? {
-                  key: sessionKeyOf(session.user.id),
-                  until: session.session.expiresAt.getTime(),
-                }
-              : null
-          }
-          /* 72a: where the app reads the recipes with the editor out of
-           * reach; the public address, but an owner's app alone uses it. */
-          publicSite={isOwner ? siteAddress : undefined}
-          allowLoopback={!!process.env.TEST_MODE}
-        />
-      </Suspense>
-      {/* 70b: the installed app's one window and its tabs; here, above
+        {/* `useSearchParams` (a kept `/shopping?list=…`) wants a boundary. */}
+        <Suspense fallback={null}>
+          <ServiceWorker
+            session={
+              session
+                ? {
+                    key: sessionKeyOf(session.user.id),
+                    until: session.session.expiresAt.getTime(),
+                  }
+                : null
+            }
+            /* 72a: where the app reads the recipes with the editor out of
+             * reach; the public address, but an owner's app alone uses it. */
+            publicSite={isOwner ? siteAddress : undefined}
+            allowLoopback={!!process.env.TEST_MODE}
+          >
+            <OutboxBar />
+          </ServiceWorker>
+        </Suspense>
+        {/* 70b: the installed app's one window and its tabs; here, above
           every route, since a refresh drops what a page holds (the epic
           70 doc's Router traps). Nothing in a browser tab. */}
-      <Suspense fallback={null}>
-        <AppShell session={session ? sessionKeyOf(session.user.id) : null} />
-      </Suspense>
-      {/* 70i: what an owner can do from the app's menu on a held link. */}
-      {isOwner ? <OwnerItemActions /> : null}
-      {/* 64c: saved recipes kept for offline reading — an owner's only. */}
-      {isOwner ? <SavedOffline /> : null}
+        <Suspense fallback={null}>
+          <AppShell session={session ? sessionKeyOf(session.user.id) : null} />
+        </Suspense>
+        {/* 70i: what an owner can do from the app's menu on a held link. */}
+        {isOwner ? <OwnerItemActions /> : null}
+        {/* 64c: saved recipes kept for offline reading — an owner's only. */}
+        {isOwner ? <SavedOffline /> : null}
+      </OutboxProvider>
     </AppLayout>
   );
 }

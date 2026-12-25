@@ -32,7 +32,7 @@ import {
  * other didn't line up. Do not reach for this to style a new input.
  */
 export const baseInputStyle =
-  "text-foreground bg-background border border-input rounded-md outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]";
+  "text-foreground bg-background border border-input rounded-md outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-[3px] aria-invalid:border-destructive aria-invalid:ring-destructive";
 
 export function Label({
   children,
@@ -76,6 +76,40 @@ export function FieldWrapper({
   );
 }
 
+/** The id of a field's `Errors`, from the field's own; none without one. */
+export function errorsId(id: string | undefined): string | undefined {
+  return id ? `${id}-errors` : undefined;
+}
+
+/**
+ * What ties a control to the `Errors` above it: `aria-invalid` (which also
+ * turns its edge red) and `aria-describedby`, the errors first and then
+ * whatever else describes the field. Empty when nothing is wrong and nothing
+ * describes it. Spread on the element that takes focus.
+ */
+export function errorProps({
+  id,
+  errors,
+  describedBy,
+  invalid,
+}: {
+  id?: string;
+  errors?: string[];
+  /** Ids that describe the field whether or not it has errors. */
+  describedBy?: string;
+  /** Marks the field wrong for a reason `errors` doesn't carry. */
+  invalid?: boolean;
+}): { "aria-invalid"?: true; "aria-describedby"?: string } {
+  const wrong = Boolean(errors?.length);
+  const description = [wrong && errorsId(id), describedBy]
+    .filter(Boolean)
+    .join(" ");
+  return {
+    ...(wrong || invalid ? { "aria-invalid": true as const } : {}),
+    ...(description ? { "aria-describedby": description } : {}),
+  };
+}
+
 /**
  * Server- and client-side field errors.
  *
@@ -83,17 +117,19 @@ export function FieldWrapper({
  * these render on a server round-trip *after* the page has settled, so a
  * screen-reader user is only told about them if the region announces. Renders
  * nothing (not an empty live region) when there are no errors.
+ *
+ * Give it the field's `id` and the control `errorProps`, so the control is
+ * marked wrong and read out with its message.
  */
-export function Errors({ errors }: { errors?: string[] }) {
+export function Errors({ errors, id }: { errors?: string[]; id?: string }) {
+  if (!errors?.length) return null;
   return (
-    errors && (
-      <div aria-live="polite" aria-atomic="true">
-        {errors.map((error: string) => (
-          <FieldError className="mt-2 text-sm" key={error}>
-            {error}
-          </FieldError>
-        ))}
-      </div>
-    )
+    <div id={errorsId(id)} aria-live="polite" aria-atomic="true">
+      {errors.map((error: string) => (
+        <FieldError className="mt-2 text-sm" key={error}>
+          {error}
+        </FieldError>
+      ))}
+    </div>
   );
 }
