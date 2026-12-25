@@ -1011,20 +1011,23 @@ test.describe("Curator", () => {
       const box = await button.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
     }
-    /* 51d: the idle page (the ready asks) runs past the fold, and the
-     * pinned tab bar covers whatever straddles it, which axe's target-size
-     * counts (41f's Tf2): release the chrome for the sweep, then put it back. */
-    const chrome = await page.evaluate(() => {
-      const was = document.documentElement.dataset.stickyChrome;
-      document.documentElement.dataset.stickyChrome = "off";
-      return was;
-    });
-    await expectNoViolations(page);
-    await page.evaluate((was) => {
-      if (was === undefined)
-        delete document.documentElement.dataset.stickyChrome;
-      else document.documentElement.dataset.stickyChrome = was;
-    }, chrome);
+    /* 51d: the page runs past the fold, and the pinned tab bar covers
+     * whatever straddles it, which axe's target-size counts (41f's Tf2):
+     * release the chrome for each sweep, then put it back. */
+    const sweep = async () => {
+      const chrome = await page.evaluate(() => {
+        const was = document.documentElement.dataset.stickyChrome;
+        document.documentElement.dataset.stickyChrome = "off";
+        return was;
+      });
+      await expectNoViolations(page);
+      await page.evaluate((was) => {
+        if (was === undefined)
+          delete document.documentElement.dataset.stickyChrome;
+        else document.documentElement.dataset.stickyChrome = was;
+      }, chrome);
+    };
+    await sweep();
 
     await start(page, "Find a pork shoulder braise I don't have yet");
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
@@ -1062,11 +1065,11 @@ test.describe("Curator", () => {
     );
     const send = page.getByRole("button", { name: "Send", exact: true });
     expect((await send.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
-    await expectNoViolations(page);
+    await sweep();
     await snapshotMain(page, "curator-phone.png");
     await showSteps(page);
     expect(await overflow()).toBeLessThanOrEqual(0);
-    await expectNoViolations(page);
+    await sweep();
   });
 
   /* 66c: the wizard keeps every way in that worked before it — ⌘K's and
