@@ -181,7 +181,19 @@ const GLYPHS: Readonly<Record<string, string>> = {
   "¾": ".75",
 };
 
-/** Sizes in one spelling: "8 1/2-by-4½-inch" is "8.5 x 4.5 inch". */
+/** "2 dozen", "2 to 3 dozen", "a dozen", "half a dozen", "1/2 dozen". */
+const DOZENS =
+  /(?<![\w./])(\d+(?:\.\d+)?|1\/2|half(?: an?)?|an?|one|two|three|four|six)(?: ?(?:-|to) ?(\d+(?:\.\d+)?))?[ -]dozen\b/g;
+
+const dozensOf = (word: string): number =>
+  word === "1/2" || word.startsWith("half")
+    ? 0.5
+    : (NUMBER_WORDS[word] ?? Number(word));
+
+/**
+ * Sizes and counts in one spelling: "8 1/2-by-4½-inch" is "8.5 x 4.5 inch",
+ * and "2 dozen" is "24".
+ */
 function plainSizes(text: string): string {
   return (
     text
@@ -205,6 +217,12 @@ function plainSizes(text: string): string {
       )
       .replace(/[–—]/g, "-")
       .replace(/\s+/g, " ")
+      .replace(DOZENS, (_all, low: string, high?: string) =>
+        [low, high]
+          .filter((each) => each !== undefined)
+          .map((each) => Math.round(dozensOf(each) * 12))
+          .join(" to "),
+      )
   );
 }
 

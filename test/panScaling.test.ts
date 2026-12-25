@@ -71,6 +71,22 @@ describe("the pan a recipe is for", () => {
     expect(read([], "8 servings")).toEqual([]);
   });
 
+  it.each([
+    ["2 dozen cupcakes", "24 muffins"],
+    ["1 dozen muffins", "12 muffins"],
+    ["A dozen muffins", "12 muffins"],
+    ["About one dozen muffins", "12 muffins"],
+    ["1 1/2 dozen cupcakes", "18 muffins"],
+    ["1½ dozen muffins", "18 muffins"],
+    ["Half a dozen jumbo muffins", "6 jumbo muffins"],
+    ["½ dozen muffins", "6 muffins"],
+    ["1/2 dozen muffins", "6 muffins"],
+    ["2 to 3 dozen mini muffins", "24 mini muffins"],
+  ])("counts the dozens in %j", (recipeYield, label) => {
+    expect(read([], recipeYield)).toBe(label);
+    expect(read("Line a muffin tin with liners.", recipeYield)).toBe(label);
+  });
+
   it("asks rather than guess between two, or how many", () => {
     expect(read(["Grease a 9-inch pie dish.", "Pour into an 8x8 pan."])) //
       .toEqual(["9 inch pie", "8 × 8"]);
@@ -103,6 +119,7 @@ describe("a pan as typed", () => {
     ["24 mini muffins", "24 mini muffins"],
     ["20 x 30 cm", "20 × 30 cm"],
     ["10 cup bundt", "10 cup Bundt"],
+    ["2 dozen muffins", "24 muffins"],
   ])("%s", (typed, label) => {
     expect(readPan(typed)?.label).toBe(label);
   });
