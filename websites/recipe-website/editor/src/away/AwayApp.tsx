@@ -10,6 +10,14 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import {
+  awayPageOf,
+  drawsHere,
+} from "recipe-website-common/components/LibraryPages/pages";
+import {
+  AwayView,
+  Drawing,
+} from "recipe-website-common/components/LibraryPages/views";
 import { TagLabelsProvider } from "recipe-website-common/context/TagLabelsContext";
 import type { LibrarySource } from "recipe-website-common/library/library";
 import { useEditorBack } from "../pwa/editorBack";
@@ -21,8 +29,6 @@ import {
   readKeptLibrary,
   type KeptLibrary,
 } from "./library";
-import { awayPageOf, drawsHere } from "./pages";
-import { AwayView, Drawing } from "./views";
 
 /** "Dec 24, 2026, 12:29 PM", in the reader's own way. */
 function when(at: number): string {

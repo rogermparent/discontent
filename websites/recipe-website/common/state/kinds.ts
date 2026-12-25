@@ -304,6 +304,13 @@ export const phoneBar = defineState<string[]>({
   },
 });
 
+/** "Not now" to installing the public site: not offered for three months. */
+export const installHidden = defineState<boolean>({
+  name: "install-hidden",
+  forMs: 90 * 24 * 60 * 60_000,
+  read: (value) => (value === true ? true : undefined),
+});
+
 /** How many lines were left to buy, and on which list. */
 export interface ShoppingLeft {
   list: string;
