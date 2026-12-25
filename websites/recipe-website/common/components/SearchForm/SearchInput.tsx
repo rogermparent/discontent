@@ -132,7 +132,7 @@ export function SearchInput({
       className={cn(
         "flex flex-row items-center gap-3 border border-input bg-card px-4",
         page ? "rounded-xl shadow-xs" : "rounded-lg",
-        "transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+        "transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring focus-within:ring-[3px]",
       )}
     >
       <Search
@@ -169,7 +169,7 @@ export function SearchInput({
             submitSearch("");
             inputRef.current?.focus();
           }}
-          className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           <X aria-hidden className="size-4" />
         </button>

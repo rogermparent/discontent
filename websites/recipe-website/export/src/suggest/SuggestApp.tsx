@@ -687,7 +687,7 @@ function Choose({
               className={cn(
                 "flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-lg border border-border bg-background px-3 py-2 transition-colors hover:bg-accent/60",
                 "has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground",
-                "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring",
               )}
             >
               <input
