@@ -70,6 +70,7 @@ const nextConfig = {
       { source: "/sw.js", headers: noCache },
       { source: "/sw-routes.js", headers: noCache },
       { source: "/sw-shopping.js", headers: noCache },
+      { source: "/sw-outbox.js", headers: noCache },
       { source: "/sw-push.js", headers: noCache },
       { source: "/sw-away.js", headers: noCache },
     ];

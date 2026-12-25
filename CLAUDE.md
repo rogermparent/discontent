@@ -740,6 +740,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   a gone editor from a slow one in about two seconds. The public site is only
   read: no cookies, no scripts of it. A new page field is published only when
   named in `library.ts`.
+- `websites/recipe-website/docs/away-changes.md` — changes made away from home:
+  adding to a list or a plan, Made it and a shared link wait on the device and are
+  sent once the editor answers; how each is made once however often it is sent,
+  how a clash is settled, and what a new kind of change needs.
 - `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
   and Done shopping asks whether what was bought goes on the shelf (what's on
   hand): what is offered, both lists it goes on, and how it waits offline in the

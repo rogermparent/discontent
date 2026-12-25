@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -96,12 +96,15 @@ export function ServiceWorker({
   session,
   publicSite,
   allowLoopback,
+  children,
 }: {
   /** The signed-in session: a hash of the user's id, and when it ends. */
   session: { key: string; until: number } | null;
   /** 72a: Settings › Export › Site address, for a signed-in owner. */
   publicSite?: string;
   allowLoopback: boolean;
+  /** Notices that share this one's place, under the others. */
+  children?: ReactNode;
 }) {
   const [ready, setReady] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -483,6 +486,7 @@ export function ServiceWorker({
           )}
         </div>
       ) : null}
+      {children}
     </div>
   );
 }
