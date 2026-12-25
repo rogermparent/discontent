@@ -148,7 +148,7 @@ test.describe("70i: the menu on a link", () => {
       "Open in new window",
       "Start cooking",
       "Save",
-      "Add to a plan or group…",
+      "Add to a plan…",
       "Add to shopping list",
       "Edit",
       "Feature on the homepage",
