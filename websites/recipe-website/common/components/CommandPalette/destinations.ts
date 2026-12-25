@@ -117,15 +117,6 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     keywords: ["make", "inventory", "on hand", "pantry"],
   },
-  /* The Made it log by month (72c): the cook's own, editor only. */
-  {
-    name: "Kitchen diary",
-    href: "/made",
-    icon: NotebookPen,
-    group: "Browse",
-    ownerOnly: true,
-    keywords: ["made it", "cooked", "photos", "log"],
-  },
   /* The editor's shared shopping list (35d): signed-in only, like its page. */
   {
     name: "Shopping list",
@@ -134,6 +125,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     ownerOnly: true,
     keywords: ["groceries", "shop", "buy", "store", "list"],
+  },
+  /* The Made it log by month (72c): the cook's own, editor only. */
+  {
+    name: "Kitchen diary",
+    href: "/made",
+    icon: NotebookPen,
+    group: "Browse",
+    ownerOnly: true,
+    keywords: ["made it", "cooked", "photos", "log"],
   },
   /* A page for the turn of the year, so not a row all year round. */
   {
