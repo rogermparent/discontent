@@ -28,6 +28,7 @@ import {
 } from "recipe-editor/controller/actions/shoppingTidy";
 import { isShoppingAskResult } from "recipe-website-common/util/shoppingAsk";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
+import type { ShoppingPlanAhead } from "recipe-website-common/util/shoppingPlansAhead";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 import {
@@ -196,6 +197,7 @@ export default function ShoppingWithModel({
   listNamed,
   lists,
   mealPlans,
+  plansAhead,
   listActions,
 }: {
   initial: ShoppingListState;
@@ -221,6 +223,8 @@ export default function ShoppingWithModel({
   lists: ShoppingListSummary[];
   /** 50d: the meal plans "New from a meal plan…" offers. */
   mealPlans: { slug: string; name: string }[];
+  /** The dated meal plans an empty list may point at. */
+  plansAhead: ShoppingPlanAhead[];
   /** 50d: the list actions (`createSavedShoppingList`, `editSavedShoppingList`). */
   listActions: Pick<ShoppingListsSurface, "create" | "edit">;
 }) {
@@ -284,6 +288,7 @@ export default function ShoppingWithModel({
       reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}
+      plansAhead={plansAhead}
       {...(ask ? { ask } : {})}
       {...(tidy ? { tidy } : {})}
     />

@@ -26,6 +26,7 @@ import {
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
+import { groupItems } from "recipe-website-common/controller/data/readGroupItem";
 import {
   readShopping,
   readShoppingLists,
@@ -40,6 +41,7 @@ import {
   readTidyModels,
   tidyModelAsk,
 } from "recipe-editor/controller/llm/shoppingTidy";
+import { plansAhead } from "recipe-website-common/util/shoppingPlansAhead";
 import {
   TIDY_RUNS_SHOWN,
   tidyRunView,
@@ -115,6 +117,11 @@ export default async function ShoppingListPage({
     readShoppingLists(ctx),
     listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
   ]);
+  const ahead = await plansAhead(
+    groups.groups,
+    async (slug) => (await groupItems.read(slug))?.items,
+    readAt(),
+  );
   const models = editModels();
   /* 61b: Tidy's model on the shared registry — Auto / Local / Claude — its
    * Local being Tidy's own default local model (`RECIPE_LLM_TIDY_MODEL`). */
@@ -148,6 +155,7 @@ export default async function ShoppingListPage({
             slug,
             name: name || slug,
           }))}
+          plansAhead={ahead}
           listActions={{
             create: createSavedShoppingList,
             edit: editSavedShoppingList,

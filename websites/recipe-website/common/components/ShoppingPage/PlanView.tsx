@@ -22,6 +22,7 @@ import type {
   ShoppingView,
 } from "../../util/shoppingView";
 import { AsWrittenSwitch, ChangesPanel, LeftOffPanel } from "./Layers";
+import { EmptyList, type EmptyListNext } from "./EmptyList";
 import { ExportList } from "./ExportList";
 import { RefreshFromRecipes } from "./Refresh";
 import type { ShoppingTidySurface } from "./Tidy";
@@ -360,6 +361,7 @@ export function PlanView({
   fullView,
   view,
   exportTitle,
+  next,
   held,
   expired,
   subRecipes,
@@ -381,6 +383,8 @@ export function PlanView({
   view: ShoppingView;
   /** What the exported text is headed: the list's name. */
   exportTitle: string;
+  /** Where an empty list points. */
+  next: EmptyListNext;
   held: number;
   expired: number;
   subRecipes: ShoppingSubRecipeGroup[];
@@ -557,11 +561,7 @@ export function PlanView({
             className={cn("flex flex-col gap-4", phoneHidden)}
           >
             {view.counts.remaining === 0 && (
-              <p className="py-6 text-center text-muted-foreground">
-                {view.counts.items === 0
-                  ? "The list is empty. Add lines above, or add a recipe or a meal plan from its page."
-                  : "Nothing left to buy."}
-              </p>
+              <EmptyList view={view} add="above" {...next} />
             )}
             {view.stores.map((storeList) =>
               storeList.count === 0 ? null : (
