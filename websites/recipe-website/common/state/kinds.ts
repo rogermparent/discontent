@@ -3,6 +3,7 @@
  * What is still kept elsewhere, and should come here: `docs/app-state.md`.
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
+import type { PartyPlan } from "../util/partyAmounts";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -241,6 +242,45 @@ export const drinkRound = defineState<DrinkRoundState>({
       typeof pouring === "boolean" &&
       Array.isArray(done)
       ? { items, pouring, done }
+      : undefined;
+  },
+});
+
+const isCount = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 0;
+
+/** The party being shopped for (`/drinks/party`): a month outlasts any. */
+export const drinkParty = defineState<PartyPlan>({
+  name: "drink-party",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { people, sober, hours, toast, items, rules, off } = (value ??
+      {}) as Partial<PartyPlan>;
+    return isCount(people) &&
+      isCount(sober) &&
+      isCount(hours) &&
+      typeof toast === "boolean" &&
+      Array.isArray(items) &&
+      items.every(
+        (item) =>
+          typeof item?.id === "string" &&
+          (item.count === undefined || isCount(item.count)),
+      ) &&
+      isRecord(rules) &&
+      Object.values(rules).every(
+        (each) => typeof each === "number" && each >= 0,
+      ) &&
+      Array.isArray(off)
+      ? ({
+          people,
+          sober,
+          hours,
+          toast,
+          items,
+          rules,
+          off: words(off),
+        } as PartyPlan)
       : undefined;
   },
 });
