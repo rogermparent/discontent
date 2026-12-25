@@ -286,7 +286,7 @@ describe("a line's swaps", () => {
       "1 cup milk, nonfat",
       "1/2 cup cold butter, cut into pea-sized pieces",
       "1/2 cup butter, cut into almond-size bits",
-      "1 cup fat-free sour cream",
+      "1 cup sour cream, fat-free",
     ]) {
       expect([line, !!uses(line)]).toEqual([line, true]);
     }
