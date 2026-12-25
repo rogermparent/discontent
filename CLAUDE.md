@@ -807,6 +807,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/prep-groups.md` — prep groups: a step's
+  ingredients under a name and a note (`Instruction.prep`), listed up front to
+  measure out first; what is stored, how the model's are held to the recipe's
+  words.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.

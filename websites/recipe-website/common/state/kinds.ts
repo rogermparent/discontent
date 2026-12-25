@@ -87,6 +87,13 @@ export const showGrams = defineState<boolean>({
   },
 });
 
+/** Ingredients laid out by prep group, on every recipe that has any: this
+ * device's. */
+export const byPrepGroup = defineState<boolean>({
+  name: "prep-groups",
+  read: (value) => (typeof value === "boolean" ? value : undefined),
+});
+
 /** Shop holds the screen awake; false on a device where it was turned off. */
 export const shopScreenOn = defineState<boolean>({
   name: "shop-screen-on",

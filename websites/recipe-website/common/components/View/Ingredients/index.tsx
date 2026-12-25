@@ -29,6 +29,8 @@ import { choiceSetId, offPath, useChoices } from "../Choices";
 import { GramsEstimate, ShowGramsToggle } from "../Grams";
 import { TickBox, useCookAbout } from "../Ticks";
 import { changeProgress, ingredientTicks } from "../Ticks/cookProgress";
+import type { RecipePrep } from "../../../util/prepGroups";
+import { PrepGroups, PrepToggle, usePrepList } from "../Prep";
 
 export function IngredientItem({
   ingredient,
@@ -39,7 +41,10 @@ export function IngredientItem({
   picked,
   about,
   tick,
+  note,
 }: Ingredient & {
+  /** Small words after the line. */
+  note?: string;
   /** Whose tick its box is (`TickBox`). */
   about: string;
   tick: string;
@@ -117,6 +122,9 @@ export function IngredientItem({
           </button>
         )}
         {line !== undefined ? <GramsEstimate line={line} /> : null}
+        {note && (
+          <span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+        )}
       </label>
     </li>
   );
@@ -179,6 +187,7 @@ export function BatchingNote({
 export function Ingredients({
   slug,
   ingredients,
+  prep,
   drink,
   actions,
   footer,
@@ -187,6 +196,8 @@ export function Ingredients({
   /** The recipe's: what its ticks are kept under. */
   slug: string;
   ingredients?: Ingredient[];
+  /** The groups its steps name, when any does. */
+  prep?: RecipePrep;
   drink?: DrinkSpec;
   /** Placement in the recipe page's grid (42c1). */
   className?: string;
@@ -238,6 +249,11 @@ export function Ingredients({
       onAsWritten: () => context.choose(choice.key, ""),
     };
   };
+  const { list: prepGroups, on: byGroup } = usePrepList(
+    ingredients ?? [],
+    prep,
+    context?.path,
+  );
   const shownIngredients = shownLines
     ? pathLines.filter((_, i) => shownLines[i] !== false)
     : pathLines;
@@ -296,23 +312,45 @@ export function Ingredients({
             <MultiplierInput />
             {/* 51f: the bank's grams, at view time. */}
             <ShowGramsToggle />
+            {prep && <PrepToggle />}
           </div>
         </div>
-        <ul aria-label="Ingredients" className="text-lg print:text-sm">
-          {pathLines.map(({ ingredient, type }, i) => (
-            <IngredientItem
-              key={i}
-              ingredient={ingredient}
-              type={type}
-              shown={shownLines?.[i] !== false}
-              option={type === "heading" ? optionAt(i) : undefined}
-              line={i}
-              picked={pickedAt(i)}
-              about={about}
-              tick={ticks[i]}
-            />
-          ))}
-        </ul>
+        {prepGroups && byGroup ? (
+          <PrepGroups
+            list={prepGroups}
+            ticks={ticks}
+            about={about}
+            headingClassName="mt-3 text-lg"
+            className="mb-2 text-lg print:text-sm"
+            row={(line, tick, note) => (
+              <IngredientItem
+                key={line}
+                ingredient={pathLines[line].ingredient}
+                line={line}
+                picked={pickedAt(line)}
+                about={about}
+                tick={tick}
+                note={note}
+              />
+            )}
+          />
+        ) : (
+          <ul aria-label="Ingredients" className="text-lg print:text-sm">
+            {pathLines.map(({ ingredient, type }, i) => (
+              <IngredientItem
+                key={i}
+                ingredient={ingredient}
+                type={type}
+                shown={shownLines?.[i] !== false}
+                option={type === "heading" ? optionAt(i) : undefined}
+                line={i}
+                picked={pickedAt(i)}
+                about={about}
+                tick={ticks[i]}
+              />
+            ))}
+          </ul>
+        )}
         <BatchingNote ingredients={shownIngredients ?? []} drink={drink} />
         {/* Below the list, not in the sticky header: a result line there
             would ride along over the recipe. */}

@@ -4,6 +4,7 @@ import {
   Instruction,
   InstructionEntry,
   InstructionGroup,
+  PrepGroup,
 } from "../../../controller/types";
 import { Button } from "@discontent/component-library/components/Button";
 import { Toggle } from "@discontent/component-library/components/ui/toggle";
@@ -88,17 +89,21 @@ import {
   lineNames,
   stepSection,
   usesLine,
+  usesName,
   type LineNames,
   type ResolvedStepUses,
 } from "../../../util/stepIngredients";
+import { cleanPrep } from "../../../util/prepGroups";
 import {
   numberList,
-  sameLines,
+  stepChange,
   stepKey,
   usesChanges,
+  type StepChange,
   type SuggestedUses,
 } from "../../../util/usesSuggestions";
 import { StepUsesEditor } from "./StepUses";
+import { newPrep, PrepEditor, prunePrep } from "./PrepEditor";
 import {
   StepUsesSuggestion,
   UsesSuggestionsSummary,
@@ -122,6 +127,9 @@ interface StepInfo {
   /** Each entry's group as a `sectionKey`, "" for a step on its own. */
   sections: string[];
   numbers: number[][];
+  /** What the recipe's prep groups are called, and say. */
+  prepNames: string[];
+  prepNotes: string[];
   /** The model's suggestions in play (47g), when a fill brought any. */
   suggestions?: UsesSuggestions | null;
 }
@@ -189,52 +197,129 @@ function StepNotes({
       {info ? (
         <form.Field name={`${namePrefix}.uses`}>
           {(field) => (
-            <>
-              <StepUsesEditor
-                namePrefix={namePrefix}
-                number={info.numbers[entry]?.[step]}
-                section={info.sections[entry] ?? ""}
-                ingredients={info.ingredients}
-                lines={info.lineNames}
-                labels={info.labels}
-                pickable={info.pickable}
-                guess={info.uses.lines[entry]?.[step] ?? []}
-                stored={
-                  Array.isArray(field.state.value)
-                    ? (field.state.value as string[])
-                    : undefined
-                }
-                onChange={(uses) => field.handleChange(uses as never)}
-              />
-              {suggestions && suggestion ? (
-                <StepUsesSuggestion
-                  number={info.numbers[entry]?.[step]}
-                  model={suggestions.model}
-                  suggestion={suggestion}
-                  labels={info.labels}
-                  onAccept={() => {
-                    focusNext.current = ["data-uses-undo", "data-uses-add"];
-                    suggestions.accept(
-                      entry,
-                      step,
-                      Array.isArray(field.state.value)
-                        ? [...(field.state.value as string[])]
-                        : undefined,
-                    );
-                    field.handleChange([...suggestion.uses] as never);
-                  }}
-                  onDismiss={() => {
-                    focusNext.current = ["data-uses-add", "data-uses-remove"];
-                    suggestions.dismiss(entry, step);
-                  }}
-                  onUndo={() => {
-                    focusNext.current = ["data-uses-accept", "data-uses-add"];
-                    /* Exactly what the step had before Accept. */
-                    field.handleChange(suggestions.undo(entry, step) as never);
-                  }}
-                />
-              ) : null}
-            </>
+            <form.Field name={`${namePrefix}.prep`}>
+              {(prepField) => {
+                const number = info.numbers[entry]?.[step];
+                const section = info.sections[entry] ?? "";
+                const uses = field.state.value as string[] | undefined;
+                const prep = prepField.state.value as PrepGroup[] | undefined;
+                const lines = info.uses.lines[entry]?.[step] ?? [];
+                const lineOf = (name: string) =>
+                  usesLine(info.ingredients, name, section, info.lineNames);
+                const setUses = (next: string[] | undefined) =>
+                  field.handleChange(next as never);
+                const setPrep = (next: PrepGroup[] | undefined) =>
+                  prepField.handleChange(next as never);
+                const store = (change: StepChange) => {
+                  if ("uses" in change) setUses(change.uses);
+                  if ("prep" in change) setPrep(change.prep);
+                };
+                return (
+                  <>
+                    <StepUsesEditor
+                      namePrefix={namePrefix}
+                      number={number}
+                      section={section}
+                      ingredients={info.ingredients}
+                      lines={info.lineNames}
+                      labels={info.labels}
+                      pickable={info.pickable}
+                      guess={lines}
+                      stored={Array.isArray(uses) ? uses : undefined}
+                      onChange={(next) => {
+                        setUses(next);
+                        if (next && prep) {
+                          const used = new Set(next.map(lineOf));
+                          setPrep(
+                            prunePrep(prep, (name) => used.has(lineOf(name))),
+                          );
+                        }
+                      }}
+                    >
+                      {!prep && lines.length > 0 ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-prep-add
+                          /* No taller than the row: nothing below it moves. */
+                          className="-my-1 h-7 px-2 text-xs max-sm:h-9"
+                          aria-label={`Name the group of step ${number}`}
+                          onClick={() => {
+                            focusNext.current = ["data-prep-name"];
+                            setPrep(newPrep(text));
+                          }}
+                        >
+                          Name this group
+                        </Button>
+                      ) : null}
+                    </StepUsesEditor>
+                    {prep ? (
+                      <PrepEditor
+                        namePrefix={namePrefix}
+                        number={number}
+                        text={text}
+                        lines={lines}
+                        labels={info.labels}
+                        names={info.prepNames}
+                        notes={info.prepNotes}
+                        nameOf={(line) =>
+                          usesName(
+                            info.ingredients,
+                            line,
+                            info.labels[line] ?? "",
+                            section,
+                            info.lineNames,
+                          )
+                        }
+                        linesOf={(names) =>
+                          names.map(lineOf).filter((line) => line !== undefined)
+                        }
+                        value={prep}
+                        onChange={(next) => {
+                          if (!next) focusNext.current = ["data-prep-add"];
+                          setPrep(next);
+                        }}
+                      />
+                    ) : null}
+                    {suggestions && suggestion ? (
+                      <StepUsesSuggestion
+                        number={number}
+                        model={suggestions.model}
+                        suggestion={suggestion}
+                        labels={info.labels}
+                        onAccept={() => {
+                          focusNext.current = [
+                            "data-uses-undo",
+                            "data-uses-add",
+                          ];
+                          const { change } = suggestion;
+                          suggestions.accept(entry, step, {
+                            ...(change.uses ? { uses } : {}),
+                            ...(change.prep ? { prep } : {}),
+                          });
+                          store(change);
+                        }}
+                        onDismiss={() => {
+                          focusNext.current = [
+                            "data-uses-add",
+                            "data-uses-remove",
+                          ];
+                          suggestions.dismiss(entry, step);
+                        }}
+                        onUndo={() => {
+                          focusNext.current = [
+                            "data-uses-accept",
+                            "data-uses-add",
+                          ];
+                          /* Exactly what the step had before Accept. */
+                          store(suggestions.undo(entry, step));
+                        }}
+                      />
+                    ) : null}
+                  </>
+                );
+              }}
+            </form.Field>
           )}
         </form.Field>
       ) : null}
@@ -703,6 +788,11 @@ export function InstructionsListInput({
       const size = "instructions" in entry ? entry.instructions.length : 1;
       numbers.push(Array.from({ length: size }, (_, i) => start + i + 1));
     }
+    const groups = instructions
+      .flatMap((entry) =>
+        "instructions" in entry ? entry.instructions : [entry],
+      )
+      .flatMap((step) => cleanPrep(step?.prep) ?? []);
     return {
       uses,
       ingredients,
@@ -711,23 +801,25 @@ export function InstructionsListInput({
       pickable: pickableLines(ingredients),
       sections: instructions.map((entry) => stepSection(entry)),
       numbers,
+      prepNames: groups.flatMap(({ name }) => name ?? []),
+      prepNotes: groups.flatMap(({ note }) => note ?? []),
     };
   }, [ingredients, instructions]);
 
   /*
    * 47g: where each of the model's suggestions stands. One is in play while
    * its step still has the text the model read and its names still find
-   * lines. Offered: the step stores nothing, shows something else, and the
-   * offer was not dismissed. Accepted: the person pressed Accept (or Accept
+   * lines. Offered: it would change the step (`stepChange`: never a list or
+   * a group a person made), and the offer was not dismissed. Accepted: the person pressed Accept (or Accept
    * all) in this form — kept here, with what the step stored before — and
-   * the step still stores exactly those names. A stored list nobody accepted
+   * the step still stores exactly what was accepted. A stored list nobody accepted
    * here is the person's: no mark, no Undo.
    */
   const [dismissedUses, setDismissedUses] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [acceptedUses, setAcceptedUses] = useState<
-    ReadonlyMap<string, string[] | undefined>
+    ReadonlyMap<string, { before: StepChange; after: StepChange }>
   >(() => new Map());
   /* What the last press did, for a screen reader (the buttons move). */
   const [usesStatus, setUsesStatus] = useState("");
@@ -754,27 +846,30 @@ export function InstructionsListInput({
       );
       if (lines.some((line) => line === undefined)) continue;
       const key = `${suggestion.entry}:${suggestion.step}`;
-      const found = { uses: suggestion.uses, lines: lines as number[] };
-      if (Array.isArray(step.uses)) {
-        if (
-          acceptedUses.has(`${key}:${text}`) &&
-          step.uses.length === suggestion.uses.length &&
-          step.uses.every((name, i) => name === suggestion.uses[i])
-        ) {
-          at.set(key, { status: "accepted", ...found });
-        }
+      const accepted = acceptedUses.get(`${key}:${text}`)?.after;
+      if (
+        accepted &&
+        (!accepted.uses ||
+          JSON.stringify(step.uses) === JSON.stringify(accepted.uses)) &&
+        (!accepted.prep ||
+          JSON.stringify(cleanPrep(step.prep)) ===
+            JSON.stringify(accepted.prep))
+      ) {
+        at.set(key, {
+          status: "accepted",
+          change: accepted,
+          lines: lines as number[],
+        });
         continue;
       }
       if (dismissedUses.has(`${key}:${text}`)) continue;
-      if (
-        sameLines(
-          baseInfo.uses.lines[suggestion.entry]?.[suggestion.step],
-          found.lines,
-        )
-      ) {
-        continue;
-      }
-      at.set(key, { status: "offered", ...found });
+      const change = stepChange(
+        step,
+        baseInfo.uses.lines[suggestion.entry]?.[suggestion.step],
+        { ...suggestion, lines: lines as number[] },
+      );
+      if (!change) continue;
+      at.set(key, { status: "offered", change, lines: lines as number[] });
     }
     const sessionKey = (entry: number, step: number) => {
       const one = suggestedUses.steps.find(
@@ -791,10 +886,13 @@ export function InstructionsListInput({
       at,
       accept: (entry, step, previous) => {
         const key = sessionKey(entry, step);
-        if (!key) return;
-        setAcceptedUses((old) => new Map(old).set(key, previous));
+        const after = at.get(`${entry}:${step}`)?.change;
+        if (!key || !after) return;
+        setAcceptedUses((old) =>
+          new Map(old).set(key, { before: previous, after }),
+        );
         setUsesStatus(
-          `Accepted the suggested ingredients for ${named(entry, step)}. Not saved yet.`,
+          `Accepted the suggested ${after.uses ? "ingredients" : "group"} for ${named(entry, step)}. Not saved yet.`,
         );
       },
       dismiss: (entry, step) => {
@@ -802,12 +900,12 @@ export function InstructionsListInput({
         if (!key) return;
         setDismissedUses((old) => new Set([...old, key]));
         setUsesStatus(
-          `Dismissed the suggested ingredients for ${named(entry, step)}.`,
+          `Dismissed the suggested ${at.get(`${entry}:${step}`)?.change.uses ? "ingredients" : "group"} for ${named(entry, step)}.`,
         );
       },
       undo: (entry, step) => {
         const key = sessionKey(entry, step);
-        const previous = key ? acceptedUses.get(key) : undefined;
+        const previous = (key && acceptedUses.get(key)?.before) || {};
         if (key) {
           setAcceptedUses((old) => {
             const next = new Map(old);
@@ -941,11 +1039,18 @@ export function InstructionsListInput({
     if (changes.changed.length === 0) return;
     setAcceptedUses((old) => {
       const next = new Map(old);
-      for (const answer of changes.changed) {
-        next.set(
-          `${answer.entry}:${answer.step}:${stepKey(answer.text)}`,
-          undefined,
-        );
+      for (const { entry, step, text } of changes.changed) {
+        const after = changes.changes.get(`${entry}:${step}`);
+        if (!after) continue;
+        const at = instructions[entry];
+        const had = "instructions" in at ? at.instructions[step] : at;
+        next.set(`${entry}:${step}:${stepKey(text)}`, {
+          before: {
+            ...(after.uses ? { uses: had.uses } : {}),
+            ...(after.prep ? { prep: had.prep } : {}),
+          },
+          after,
+        });
       }
       return next;
     });
@@ -1289,6 +1394,9 @@ export function InstructionsListInput({
               <UsesSuggestionsSummary
                 model={usesSuggestions.model}
                 offered={offeredUses}
+                groups={[...usesSuggestions.at.values()].some(
+                  ({ status, change }) => status === "offered" && change.prep,
+                )}
                 onAcceptAll={acceptAllUses}
               />
               <p

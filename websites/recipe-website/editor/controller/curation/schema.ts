@@ -64,6 +64,12 @@ import {
   USES_MAX_NAME_LENGTH,
 } from "recipe-website-common/util/stepIngredients";
 import {
+  PREP_GROUPS_MAX,
+  PREP_NAME_MAX,
+  PREP_NOTE_MAX,
+  cleanPrep,
+} from "recipe-website-common/util/prepGroups";
+import {
   NOTES_MAX,
   NOTE_MAX_CHARS,
   cleanNotes,
@@ -137,6 +143,32 @@ export const IngredientInputSchema = z.union([
   IngredientObjectSchema,
 ]);
 
+/** Names of a step's ingredient lines, as `uses` holds them. */
+const stepLineNames = (field: string) =>
+  z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, { error: `A step's \`${field}\` names can't be blank` })
+        .max(USES_MAX_NAME_LENGTH, {
+          error: `A step's \`${field}\` name is too long`,
+        }),
+    )
+    .max(USES_MAX_NAMES, {
+      error: `A step's \`${field}\` lists too many names`,
+    });
+
+/**
+ * One of a step's prep groups: ingredients measured out together before
+ * cooking starts, with a name, a note, or both.
+ */
+export const PrepGroupSchema = z.strictObject({
+  name: z.string().trim().max(PREP_NAME_MAX).optional(),
+  note: z.string().trim().max(PREP_NOTE_MAX).optional(),
+  uses: stepLineNames("prep").optional(),
+});
+
 const InstructionObjectSchema = z.strictObject({
   name: z.string().optional(),
   text: z.string(),
@@ -147,18 +179,9 @@ const InstructionObjectSchema = z.strictObject({
    * error here — the list may be written before the lines are — and shows
    * nowhere but the edit form.
    */
-  uses: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1, { error: "A step's `uses` names can't be blank" })
-        .max(USES_MAX_NAME_LENGTH, {
-          error: "A step's `uses` name is too long",
-        }),
-    )
-    .max(USES_MAX_NAMES, { error: "A step's `uses` lists too many names" })
-    .optional(),
+  uses: stepLineNames("uses").optional(),
+  /** Its lines in named groups, to measure out up front. */
+  prep: z.array(PrepGroupSchema).max(PREP_GROUPS_MAX).optional(),
 });
 
 /**
@@ -1609,11 +1632,19 @@ export function toIngredients(
 export function toInstructions(
   input: z.infer<typeof InstructionInputSchema>[],
 ): InstructionEntry[] {
-  return input.map((entry) =>
-    typeof entry === "string"
-      ? ({ text: entry } as Instruction)
-      : (entry as Instruction | InstructionGroup),
-  );
+  const step = ({ prep, ...one }: Instruction): Instruction => {
+    const groups = cleanPrep(prep);
+    return groups ? { ...one, prep: groups } : one;
+  };
+  return input.map((entry) => {
+    if (typeof entry === "string") return { text: entry };
+    return "instructions" in entry
+      ? ({
+          ...entry,
+          instructions: entry.instructions.map(step),
+        } as InstructionGroup)
+      : step(entry);
+  });
 }
 
 /**

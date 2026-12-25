@@ -18,6 +18,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { useGroups } from "recipe-website-common/components/Form/groupsMark";
 import { useReady } from "recipe-website-common/components/Form/readyMark";
 import type { RecipeFormValues } from "recipe-website-common/components/Form/formContext";
+import { stepStored } from "recipe-website-common/util/prepGroups";
 import type { SourceGroups } from "recipe-website-common/util/lineGroups";
 import { cookViewWords } from "recipe-website-common/util/stepGroups";
 import {
@@ -73,13 +74,13 @@ function draftOf(
             instructions: entry.instructions.map((step) => ({
               text: step.text ?? "",
               ...(step.name ? { name: step.name } : {}),
-              ...(Array.isArray(step.uses) ? { uses: [...step.uses] } : {}),
+              ...stepStored(step),
             })),
           }
         : {
             text: entry.text ?? "",
             ...(entry.name ? { name: entry.name } : {}),
-            ...(Array.isArray(entry.uses) ? { uses: [...entry.uses] } : {}),
+            ...stepStored(entry),
           },
     ),
     prepTime: values.prepTime || 0,

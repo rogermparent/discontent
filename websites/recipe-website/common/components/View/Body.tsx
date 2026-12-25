@@ -26,7 +26,8 @@ import { tagSearchHref } from "../SearchForm/queryLanguage";
 import { tagLabel, type TagLabels } from "../../controller/tagRefs";
 import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
-import { stepUses } from "../../util/stepIngredients";
+import { stepPrep, stepUses } from "../../util/stepIngredients";
+import { hasPrep, type RecipePrep } from "../../util/prepGroups";
 import { headsUpCandidates } from "../../util/headsUp";
 import { readVariations } from "../../util/readChoices";
 import { ChoicesProvider, PathTime, PathYield } from "./Choices";
@@ -163,6 +164,12 @@ export function RecipeViewBody({
   /* 42c1 (D3): worked out here, so neither the matcher nor `ingredientNames`
      ships to a page the server renders. */
   const stepLines = stepUses(ingredients, instructions);
+  /* Nothing at all for a recipe whose steps nobody grouped. */
+  const prepGroups = stepPrep(ingredients, instructions, stepLines);
+  const prep: RecipePrep | undefined =
+    instructions && hasPrep(prepGroups)
+      ? { instructions, uses: stepLines, groups: prepGroups }
+      : undefined;
   /* 45e: every heads-up sentence, where it was found; the notes on the
      reader's path are chosen in the browser (`PathHeadsUpNotes`). */
   const headsUps = headsUpCandidates(instructions, timelines);
@@ -301,6 +308,7 @@ export function RecipeViewBody({
                             ingredients={ingredients}
                             instructions={instructions}
                             uses={stepLines}
+                            prep={prep}
                             notes={notes}
                             afterCooking={afterCooking}
                           />
@@ -408,6 +416,7 @@ export function RecipeViewBody({
                     <Ingredients
                       slug={slug}
                       ingredients={ingredients}
+                      prep={prep}
                       drink={recipe.drink}
                       actions={ingredientActions}
                       footer={
@@ -424,6 +433,7 @@ export function RecipeViewBody({
                           instructions={instructions}
                           ingredients={ingredients}
                           uses={stepLines}
+                          prep={prep}
                           noteCount={notes.length}
                         />
                         <RecipeNotes notes={notes} />
@@ -434,6 +444,7 @@ export function RecipeViewBody({
                         instructions={instructions}
                         ingredients={ingredients}
                         uses={stepLines}
+                        prep={prep}
                         className="recipe-area-steps"
                       />
                     )}

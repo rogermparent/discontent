@@ -23,7 +23,11 @@
  * filling the stored recipe would change (`filled`, `estimated`,
  * `uses.steps`) and that as a patch `recipes update` takes. Nothing is written: the form's Save, or `update`, is the write.
  */
-import type { InstructionEntry } from "recipe-website-common/controller/types";
+import type {
+  Instruction,
+  InstructionEntry,
+} from "recipe-website-common/controller/types";
+import { stepStored } from "recipe-website-common/util/prepGroups";
 import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
 import {
@@ -201,13 +205,15 @@ export function fillPatch(
 export function patchInstructions(
   instructions: readonly InstructionEntry[],
 ): NonNullable<RecipePatch["instructions"]> {
-  const object = (one: { name?: string; text: string; uses?: string[] }) => ({
+  const object = (one: Instruction) => ({
     ...(one.name ? { name: one.name } : {}),
     text: one.text,
-    ...(Array.isArray(one.uses) ? { uses: [...one.uses] } : {}),
+    ...stepStored(one),
   });
-  const step = (one: { name?: string; text: string; uses?: string[] }) =>
-    one.name || Array.isArray(one.uses) ? object(one) : one.text;
+  const step = (one: Instruction) => {
+    const whole = object(one);
+    return Object.keys(whole).length > 1 ? whole : one.text;
+  };
   return instructions.flatMap(
     (entry): NonNullable<RecipePatch["instructions"]> => {
       if (!("instructions" in entry)) return [step(entry)];
@@ -284,7 +290,10 @@ export async function fillUses(
         const at = instructions[answer.entry];
         const step =
           at && "instructions" in at ? at.instructions?.[answer.step] : at;
-        return Array.isArray(step?.uses);
+        return (
+          Array.isArray(step?.uses) &&
+          changes.changes.get(`${answer.entry}:${answer.step}`)?.uses
+        );
       })
       .map((answer) => answer.number);
     return {
