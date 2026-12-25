@@ -32,6 +32,11 @@ Phase 71f of epic 71. Mark a dish as cooked, with a note for next time. Since
   made before 72a stay where they are and aren't logged.
 - **"Next time: …"** shows under each dish with a note, in Plan and Cook.
 
+- **A deleted plan** lets go of its entries, which stay in the log, so a new
+  plan at its address opens with nothing ticked. A known limit: give another
+  plan a renamed plan's old address, and ticks made before the rename show
+  there instead.
+
 ## The planner (72a)
 
 A dish cooked in the three weeks before a plan, or on a saved meal plan in

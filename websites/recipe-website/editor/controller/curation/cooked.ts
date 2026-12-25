@@ -397,6 +397,8 @@ const PlanRowsSchema = z.strictObject({
 export async function untickCooked(
   ctx: CurationContext,
   raw: unknown,
+  /** All of them: the commit's words. */
+  allMessage = "Start a plan over: its cookings stay in the log",
 ): Promise<{ removed: number; kept: number }> {
   const { plans, tick } = parseInput(PlanRowsSchema, raw);
   return withWriteLock(ctx.contentDirectory, "cooked: untick", async () => {
@@ -425,12 +427,27 @@ export async function untickCooked(
         ctx,
         changes,
         tick === undefined
-          ? "Start a plan over: its cookings stay in the log"
+          ? allMessage
           : `Untick made it: ${ticks[0].name} (${ticks[0].date})`,
       );
     }
     return { removed, kept: changes.length - removed };
   });
+}
+
+/**
+ * A deleted plan's cookings leave it and stay in the log: a new plan at its
+ * slug must not open with them ticked. `plans` as `untickCooked`'s.
+ */
+export async function releaseDeletedPlan(
+  ctx: CurationContext,
+  plans: readonly string[],
+): Promise<void> {
+  await untickCooked(
+    ctx,
+    { plans },
+    `Delete group: ${plans[0]}: its cookings stay in the log`,
+  );
 }
 
 async function existing(

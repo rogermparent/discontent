@@ -31,6 +31,11 @@ import {
   updateCooked,
 } from "../websites/recipe-website/editor/controller/curation/cooked";
 import {
+  createGroup,
+  deleteGroup,
+  updateGroup,
+} from "../websites/recipe-website/editor/controller/curation/groups";
+import {
   createRecipe,
   deleteRecipe,
   updateRecipe,
@@ -362,6 +367,32 @@ describe("a plan's ticks", () => {
     await updateCooked(ctx, id, { date: "2026-12-09" });
     expect(await untick()).toEqual({ removed: 0, kept: 1 });
     expect((await git.status()).isClean()).toBe(true);
+  });
+
+  it("leaves a deleted plan, so a new one at its slug opens unticked", async () => {
+    const plan = {
+      name: "Week 1",
+      slug: "week-1",
+      items: [{ recipe: "pie" }],
+    };
+    await createGroup(ctx, { ...plan, slug: "old-week" });
+    await tickCooked(ctx, { ...tick, plan: "old-week" });
+    await updateGroup(ctx, "old-week", { slug: "week-1" });
+    await tickCooked(ctx, { ...tick, date: "2026-12-11" });
+    await tickCooked(ctx, { ...tick, plan: "week-2" });
+    await deleteGroup(ctx, "week-1");
+    expect((await git.status()).isClean()).toBe(true);
+    await createGroup(ctx, plan);
+    const log = await readCookedLog(ctx);
+    expect(log).toHaveLength(3);
+    expect(
+      loggedTicks(log, [{ slug: "week-1" }, { slug: "old-week" }]),
+    ).toEqual({});
+    expect(log.flatMap(({ plan }) => plan ?? [])).toEqual(["week-2"]);
+    /* Nothing of it in the log: nothing committed for it. */
+    const commits = (await subjects()).length;
+    await deleteGroup(ctx, "week-1");
+    expect(await subjects()).toHaveLength(commits + 1);
   });
 
   it("follows a recipe's rename, its row's key too", async () => {
