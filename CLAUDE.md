@@ -744,9 +744,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   and Done shopping asks whether what was bought goes on the shelf (what's on
   hand): what is offered, both lists it goes on, and how it waits offline in the
   shopping outbox.
-- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
-  produce with the recipes for it: whose charts the months come from, which
-  recipes count, and the region setting.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -759,6 +756,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
   Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
+- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
+  produce with the recipes for it: whose charts the months come from, which
+  recipes count, and the region setting.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.
