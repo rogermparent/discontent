@@ -38,6 +38,7 @@ import { LineExtrasProvider } from "./Swaps";
 import { swapsForLines } from "../../util/swaps";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
+import { scaleHelpOf } from "../../util/scaleHelp";
 import {
   nutritionTableOfBank,
   type NutritionBank,
@@ -217,9 +218,11 @@ export function RecipeViewBody({
     ? []
     : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
+  /* "My pan" and "What I have", beside a food's scaler. */
+  const scaleHelp = isDrink ? undefined : scaleHelpOf(recipe, gramsShown);
 
   return (
-    <MultiplierProvider slug={slug} drinkBase={drinkBase}>
+    <MultiplierProvider slug={slug} drinkBase={drinkBase} scaleHelp={scaleHelp}>
       {/* oz · ml · parts (27c): one mode for the list, the batching note and
           the focus view, worked out from the stored lines. */}
       <UnitProvider

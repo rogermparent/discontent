@@ -7,6 +7,7 @@ import { TextInput } from "@discontent/component-library/components/Form/inputs/
 import { cn } from "@discontent/component-library/lib/utils";
 import { Recipe } from "../../../controller/types";
 import { useDrinkBase, useMultiplier } from "./Provider";
+import { ScaleToFit } from "./ScaleToFit";
 import { Multiplyable } from "./Multiplyable";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
@@ -52,7 +53,12 @@ const fieldClassName = (parts: boolean) =>
  * On a drink (42c2) the same multiplier counts drinks instead: "1 drink · 2
  * drinks · 4 drinks" and a "Drinks" field (`DrinkScaler`).
  */
-export function MultiplierInput() {
+export function MultiplierInput({
+  fit = true,
+}: {
+  /** With "My pan" beside it; a host with a better place for it says no. */
+  fit?: boolean;
+}) {
   const [{ input }, setMultiplier] = useMultiplier();
   const drinkBase = useDrinkBase();
   /*
@@ -117,6 +123,7 @@ export function MultiplierInput() {
               }}
             />
           </label>
+          {fit && <ScaleToFit />}
         </>
       )}
       <UnitToggle />
