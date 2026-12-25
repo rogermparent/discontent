@@ -54,6 +54,9 @@ import { DEFAULT_STAPLES } from "recipe-website-common/util/makeable";
 import { expandRecipeLines } from "recipe-website-common/util/shoppingLines";
 import type { Picks } from "recipe-website-common/util/alternatives";
 import { parseScale } from "recipe-website-common/util/scale";
+import { rowDays, scheduleRow } from "recipe-website-common/util/planCalendar";
+import { readPrepSteps } from "recipe-website-common/util/prepSteps";
+import { recipeOnPath } from "recipe-website-common/util/readChoices";
 import {
   canonicalShoppingItem,
   normalizeShoppingSettings,
@@ -1119,6 +1122,19 @@ interface Expansion {
 }
 
 /**
+ * The day a dish's shopping has to be home: the day it is eaten, or the day
+ * before for one that marinates overnight (`shoppingTrips.ts`).
+ */
+function neededBy(eat: string, recipe: Recipe, picks?: Picks): string {
+  const waits = readPrepSteps(recipeOnPath(recipe, picks)).filter(
+    (step) => step.kind !== "thaw",
+  );
+  return scheduleRow({ eat, recipe: { slug: "", name: "" }, prep: waits })
+    .filter((task) => !task.easy)
+    .reduce((first, { start }) => (start < first ? start : first), eat);
+}
+
+/**
  * A recipe's lines as items, at `scale` (`null`: 1). With sub-recipes on
  * (38-D4), a line that is another recipe goes on as that recipe's lines,
  * each scaled by the batches it asks for and carrying the path in `for`;
@@ -1133,6 +1149,8 @@ async function itemsFor(
   picks?: Picks,
   /** 65k2: a plan row's (or the page's) fill-ins. */
   fills?: Record<string, string>,
+  /** The day the plan cooks it for. */
+  eat?: string,
 ): Promise<ShoppingItem[]> {
   const { lines, warnings } = await expandRecipeLines(slug, recipe, {
     readRecipe: expansion.readRecipe,
@@ -1147,6 +1165,7 @@ async function itemsFor(
       expansion.warnings.push(warning);
     }
   }
+  const day = eat && neededBy(eat, recipe, picks);
   return lines.map(({ text, line, optional, factor, for: path, pick, fill }) =>
     canonicalShoppingItem({
       id: newId(),
@@ -1162,6 +1181,7 @@ async function itemsFor(
       pick: path.length === 0 ? pick : undefined,
       /* 65k2: a filled line, so a refresh reads it filled again. */
       fills: path.length === 0 ? fill : undefined,
+      day,
     }),
   );
 }
@@ -1298,7 +1318,11 @@ async function collectAdd(
       input.group,
       (slug) =>
         slug === input.group ? Promise.resolve(root) : readGroup(ctx, slug),
-      { maxRecipes: MAX_WALKED_RECIPES, maxVisits: MAX_WALKED_GROUPS },
+      {
+        maxRecipes: MAX_WALKED_RECIPES,
+        maxVisits: MAX_WALKED_GROUPS,
+        daysOf: ({ date, items }) => rowDays({ date }, items ?? [], Date.now()),
+      },
     );
     if (walk.truncated) {
       throw new ValidationError(
@@ -1332,6 +1356,7 @@ async function collectAdd(
           walked.picks,
           /* 65k2: and its fill-ins: apricot jam for the apricot batch. */
           walked.fills,
+          walked.day,
         )),
       );
     }
@@ -1507,6 +1532,16 @@ async function patchLocked(
         item,
         { store: store ?? undefined },
         `${labelOf(item)}→${store ?? "any store"}`,
+      );
+    }
+  }
+  if (input.buyOn) {
+    const { day } = input.buyOn;
+    for (const item of lookup(input.buyOn.ids)) {
+      change(
+        item,
+        { buyOn: day ?? undefined },
+        `${labelOf(item)}→${day ?? "this trip"}`,
       );
     }
   }
