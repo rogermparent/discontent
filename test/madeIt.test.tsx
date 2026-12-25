@@ -134,7 +134,7 @@ describe("the recipe page", () => {
   });
 
   it("keeps how long it took, as typed", async () => {
-    render(<CookedLog recipe="pie" entries={[]} />);
+    render(<CookedLog recipe="pie" name="Pie" entries={[]} />);
     open();
     fireEvent.change(screen.getByLabelText("Hours"), {
       target: { value: "1" },
@@ -155,7 +155,12 @@ describe("the recipe page", () => {
   it("shows the cook's own time beside the recipe's, and changes it", async () => {
     const timed = [{ ...ENTRIES[0], minutes: 80 }];
     const { container } = render(
-      <CookedLog recipe="pie" entries={timed} pace={{ steps: 2, says: 45 }} />,
+      <CookedLog
+        recipe="pie"
+        name="Pie"
+        entries={timed}
+        pace={{ steps: 2, says: 45 }}
+      />,
     );
     expect(screen.getByTestId("took-you")).toHaveTextContent(
       "Took you 1 hr 20 min; the recipe says 45 min.",
@@ -227,7 +232,13 @@ describe("the cook view", () => {
   it("offers the time by the ticks, and keeps it only when asked", async () => {
     vi.useFakeTimers({ now: Date.UTC(2026, 11, 25, 17), toFake: ["Date"] });
     try {
-      view(<MadeItAfterCooking recipe="pie" pace={{ steps: 2, says: 45 }} />);
+      view(
+        <MadeItAfterCooking
+          recipe="pie"
+          name="Pie"
+          pace={{ steps: 2, says: 45 }}
+        />,
+      );
       fireEvent.click(screen.getByRole("button", { name: "Cook view" }));
       vi.setSystemTime(Date.UTC(2026, 11, 25, 17, 30));
       fireEvent.click(screen.getByTestId("cook-done"));

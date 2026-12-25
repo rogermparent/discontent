@@ -92,6 +92,7 @@ const madePie: AwayChange = {
   name: "Pie",
   date: "2026-12-24",
   note: "Less sugar",
+  minutes: 80,
 };
 
 beforeEach(async () => {
@@ -184,6 +185,7 @@ describe("each change is made once, however often it is sent", () => {
         name: "Pie",
         date: "2026-12-24",
         note: "Less sugar",
+        minutes: 80,
       },
     ]);
     await removeCooked(ctx, change.id);
