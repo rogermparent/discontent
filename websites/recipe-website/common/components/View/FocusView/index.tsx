@@ -49,6 +49,7 @@ import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
 import { AlsoCooking, ElsewhereOffer } from "../../CookingNow/Elsewhere";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
+import { LineSides } from "../Choices/LineSides";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
 import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
@@ -385,6 +386,7 @@ function IngredientChecklist({
               checked={gathered.has(i)}
               onToggle={() => onToggle(i)}
             />
+            <LineSides line={i} className="mt-2 pl-10" />
           </li>
         ),
       )}
@@ -870,6 +872,7 @@ function FocusOverlay({
                         checked={gathered.has(index)}
                         onToggle={() => toggleIngredient(index)}
                       />
+                      <LineSides line={index} className="mt-2 pl-10" />
                     </li>
                   ))}
                 </ul>
