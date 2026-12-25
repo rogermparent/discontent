@@ -794,6 +794,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
+  recipe's page and shrinks back on Back: when it runs, why it isn't the
+  browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
