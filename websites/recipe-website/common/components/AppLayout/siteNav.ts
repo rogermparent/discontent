@@ -28,7 +28,10 @@ export interface SiteNavItem {
   icon: ComponentType<{ className?: string }>;
   /** A shorter label for tight spots: the phone tab, the narrow masthead. */
   shortName?: string;
-  /** In the phone tab bar (four, thumb reach). The rest live in the sheet. */
+  /**
+   * In the phone's bottom bar until the reader picks their own four
+   * (`phoneBarItems`). What isn't in the bar lives in the sheet.
+   */
   tab?: boolean;
   /** Signed-in only — the page itself sends a guest to sign in. */
   ownerOnly?: boolean;
@@ -40,6 +43,8 @@ export interface SiteNavItem {
   /** Drawn in the accent: the one destination the design promotes. */
   promoted?: boolean;
 }
+
+export const SHOPPING_HREF = "/shopping";
 
 export const SITE_NAV: SiteNavItem[] = [
   { name: "Recipes", href: "/recipes", icon: BookOpenIcon, tab: true },
@@ -59,7 +64,7 @@ export const SITE_NAV: SiteNavItem[] = [
    * (`inExport`). */
   {
     name: "Shopping",
-    href: "/shopping",
+    href: SHOPPING_HREF,
     icon: ShoppingCartIcon,
     ownerOnly: true,
     inExport: true,
@@ -98,6 +103,55 @@ export function siteNavFor(
   return SITE_NAV.filter(
     (item) => isOwner || !item.ownerOnly || (inExport && item.inExport),
   );
+}
+
+/** How many destinations the phone's bottom bar holds, the app's Tabs apart. */
+export const PHONE_BAR_SIZE = 4;
+
+/**
+ * The bar's order, whatever is picked: a tab never moves because another was
+ * ticked later. The four `tab` ones keep the order they always had.
+ */
+const PHONE_BAR_ORDER = [
+  "/recipes",
+  "/drinks",
+  "/groups",
+  "/shopping",
+  "/make",
+  "/bookmarks",
+];
+
+/** What this viewer may put in the bottom bar: only pages they can open. */
+export function phoneBarChoices(
+  isOwner: boolean,
+  inExport: boolean = IN_EXPORT,
+): SiteNavItem[] {
+  return siteNavFor(isOwner, inExport).sort(
+    (a, b) => PHONE_BAR_ORDER.indexOf(a.href) - PHONE_BAR_ORDER.indexOf(b.href),
+  );
+}
+
+/**
+ * The bottom bar for this viewer: the pages picked on this device (`phoneBar`
+ * in `state/kinds.ts`), or the four it starts with. A picked page they can't
+ * open (Shopping, signed out) gives its place to one of those four.
+ */
+export function phoneBarItems(
+  picked: readonly string[] | undefined,
+  isOwner: boolean,
+  inExport: boolean = IN_EXPORT,
+): SiteNavItem[] {
+  const choices = phoneBarChoices(isOwner, inExport);
+  const wanted = picked?.length
+    ? picked.slice(0, PHONE_BAR_SIZE)
+    : choices.filter((item) => item.tab).map((item) => item.href);
+  const shown = new Set(
+    wanted.filter((href) => choices.some((item) => item.href === href)),
+  );
+  for (const item of choices) {
+    if (shown.size < wanted.length && item.tab) shown.add(item.href);
+  }
+  return choices.filter((item) => shown.has(item.href));
 }
 
 /**

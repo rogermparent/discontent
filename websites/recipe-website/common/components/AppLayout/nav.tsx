@@ -22,11 +22,13 @@ import { PaletteTrigger } from "../CommandPalette/PaletteTrigger";
 import { askNewTimer } from "../View/Timers/askNewTimer";
 import { StickyChromeToggle } from "./useStickyChrome";
 import { WideRecipeToggle } from "./useWideRecipe";
+import { useIsOwner } from "./OwnerContext";
+import { BottomBarField, usePhoneBar } from "./PhoneBarPicker";
 import {
   HOLIDAYS_HREF,
-  isCurrentPath,
   navCurrent,
   NAV_ICONS,
+  SHOPPING_HREF,
   SITE_NAV,
   siteNavFor,
   withHolidaysItem,
@@ -110,9 +112,9 @@ function MastheadLink({
 /**
  * Header navigation (U2): the site's destinations inline from `md` up, then
  * the search field, `extraNavItems` and Appearance; below `md` the masthead
- * keeps a search icon and the sheet. On a phone the four thumb-reach
- * destinations move to `PhoneTabBar` and the sheet holds the rest — Plans,
- * Shopping, the owner's menu items. Between `sm` and `md` (a small tablet,
+ * keeps a search icon and the sheet. On a phone the four destinations in the
+ * bottom bar are `PhoneTabBar`'s and the sheet holds the rest, the owner's
+ * menu items, and what picks the four (`PhoneBarPicker`). Between `sm` and `md` (a small tablet,
  * where the signed-in row of six collided with the search field at 640 px)
  * there is no tab bar, so the sheet holds every destination.
  *
@@ -166,7 +168,7 @@ export function HeaderNav({
   const extras = menuItems.filter(
     (item) => item.href !== "/search" && !known.has(item.href),
   );
-  const sheetItems: (MenuItem & { tab?: boolean })[] = [...items, ...extras];
+  const sheetItems: MenuItem[] = [...items, ...extras];
 
   /*
    * Built once and handed to *both* surfaces. The desktop popover and the
@@ -234,18 +236,10 @@ export function HeaderNav({
               <MenuIcon />
             </Button>
           </SheetTrigger>
-          <SheetContent side="right" className="p-4">
+          <SheetContent side="right" className="overflow-y-auto p-4">
             <SheetTitle className="mb-2">Menu</SheetTitle>
             <nav aria-label="Menu" className="flex flex-col gap-1 text-lg">
-              {sheetItems.map((item) => (
-                <NavLink
-                  key={item.href}
-                  item={item}
-                  /* The tab bar's four are its own below `sm`. */
-                  className={cn("p-2", item.tab && "hidden sm:inline-flex")}
-                  onNavigate={close}
-                />
-              ))}
+              <SheetLinks items={sheetItems} onNavigate={close} />
               {extraNavItems}
               <button
                 type="button"
@@ -261,6 +255,9 @@ export function HeaderNav({
               <div className="mt-3 border-t border-border pt-3">
                 <AppearanceControls extraControls={stickyChromeField} />
               </div>
+              <div className="mt-3 border-t border-border pt-3 sm:hidden">
+                <BottomBarField />
+              </div>
             </nav>
           </SheetContent>
         </Sheet>
@@ -269,13 +266,40 @@ export function HeaderNav({
   );
 }
 
+/**
+ * The sheet's destinations, less what the phone's bottom bar has (it has none
+ * from `sm`). What the bar had when the sheet opened: a page ticked in the
+ * sheet doesn't move the rows below it under the finger.
+ */
+function SheetLinks({
+  items,
+  onNavigate,
+}: {
+  items: MenuItem[];
+  onNavigate: () => void;
+}) {
+  const bar = usePhoneBar(useIsOwner());
+  const [inBar] = useState(() => bar.items.map((item) => item.href));
+  return items.map((item) => (
+    <NavLink
+      key={item.href}
+      item={item}
+      className={cn(
+        "p-2",
+        inBar.includes(item.href) && "hidden sm:inline-flex",
+      )}
+      onNavigate={onNavigate}
+    />
+  ));
+}
+
 /** One destination in the phone's bar. */
 export const phoneTabClass =
-  "flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary";
+  "relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary aria-[current=true]:text-primary";
 
 /**
- * The phone's tab bar (U2): Recipes · Drinks · Make · Saved within thumb
- * reach, `sm:hidden`; between `sm` and `md` the sheet carries them instead.
+ * The phone's tab bar (U2): four destinations within thumb reach, `sm:hidden`:
+ * Recipes · Drinks · Make · Saved, or the ones picked on this device; between `sm` and `md` the sheet carries them instead.
  *
  * Rendered after the footer as the body's last child and **sticky** to the
  * bottom rather than fixed, through `.sticky-chrome` — the reader's
@@ -287,10 +311,18 @@ export const phoneTabClass =
  * see theme.css.
  *
  * `tabs` is the installed app's Tabs button (70e, 70f): a fifth column there
- * and nothing at all in a browser.
+ * and nothing at all in a browser. `shoppingCount` is how many things are left
+ * to buy (`TabCount`), each app's own: drawn only while Shopping is in the bar.
  */
-export function PhoneTabBar({ tabs }: { tabs?: ReactNode }) {
+export function PhoneTabBar({
+  tabs,
+  shoppingCount,
+}: {
+  tabs?: ReactNode;
+  shoppingCount?: ReactNode;
+}) {
   const pathname = usePathname();
+  const { items, settled } = usePhoneBar(useIsOwner());
   return (
     <nav
       aria-label="Sections"
@@ -300,20 +332,24 @@ export function PhoneTabBar({ tabs }: { tabs?: ReactNode }) {
       {/* A `<div>`, not a list: this is on every page, and listitems here
           would pollute the unscoped `getByRole('listitem')` recipe counts
           the mobile specs rely on (the footer's reason, below). */}
-      <div className="grid auto-cols-fr grid-flow-col">
-        {SITE_NAV.filter((item) => item.tab).map((item) => {
+      <div
+        className={cn(
+          "grid auto-cols-fr grid-flow-col",
+          !settled && "in-data-phone-bar:invisible",
+        )}
+      >
+        {items.map((item) => {
           const Icon = item.icon;
           return (
             <Link
               key={item.href}
               href={item.href}
-              aria-current={
-                isCurrentPath(pathname, item.href) ? "page" : undefined
-              }
+              aria-current={navCurrent(pathname, item.href)}
               className={phoneTabClass}
             >
               <Icon className="size-5" />
               {item.shortName ?? item.name}
+              {item.href === SHOPPING_HREF ? shoppingCount : null}
             </Link>
           );
         })}
