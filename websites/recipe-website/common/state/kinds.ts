@@ -3,6 +3,7 @@
  * What is still kept elsewhere, and should come here: `docs/app-state.md`.
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
+import type { ReadyPlan } from "../util/readyBy";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -149,6 +150,33 @@ export const dinnerPlan = defineState<DinnerPlan>({
           at,
           ...(shifts ? { shifts } : {}),
           ...(today ? { today } : {}),
+          ...(started ? { started } : {}),
+        }
+      : undefined;
+  },
+});
+
+/** When one recipe should be ready ("Ready by", `readyBy.ts`), by recipe and
+ * path (`cookAbout`), since a step's number is its path's. */
+export const readyBy = defineState<ReadyPlan>({
+  name: "ready-by",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { ready, longer, started } = (value ?? {}) as Partial<ReadyPlan>;
+    return typeof ready === "number" &&
+      Number.isFinite(ready) &&
+      (started === undefined ||
+        (isRecord(started) &&
+          Object.values(started).every(
+            (each) =>
+              isRecord(each) &&
+              typeof each.at === "number" &&
+              typeof each.due === "number",
+          )))
+      ? {
+          ready,
+          ...(longer === true ? { longer } : {}),
           ...(started ? { started } : {}),
         }
       : undefined;
