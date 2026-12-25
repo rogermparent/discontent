@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { errorProps, Errors } from "../..";
 import { FileInput } from "../File";
 import { CheckboxInput } from "../Checkbox";
 import { StickyVideoPlayer } from "../../../StickyVideoPlayer";
@@ -56,6 +57,12 @@ export function VideoInput({
   });
 
   const [urlError, setUrlError] = useState("");
+  /* The URL box's own check and what the save said, one of each. */
+  const urlErrors = [
+    ...new Set([...(urlError ? [urlError] : []), ...(errors ?? [])]),
+  ];
+  const ownId = useId();
+  const urlId = id ?? ownId;
   const [validatedUrl, setValidatedUrl] = useState(() => {
     if (initial?.url !== undefined) {
       return URL.canParse(initial.url) ? initial.url : "";
@@ -224,20 +231,12 @@ export function VideoInput({
             onBlur={() => {
               validateUrl(urlValue);
             }}
-            className="px-2 py-1 border rounded w-full"
+            className="px-2 py-1 border rounded w-full aria-invalid:border-destructive"
             placeholder="https://www.youtube.com/watch?v=..."
             aria-label="Video URL"
+            {...errorProps({ id: urlId, errors: urlErrors })}
           />
-          {urlError && (
-            <p className="text-destructive text-sm mt-1">{urlError}</p>
-          )}
-          {errors && errors.length > 0 && (
-            <div className="text-destructive text-sm mt-1">
-              {errors.map((error, i) => (
-                <p key={i}>{error}</p>
-              ))}
-            </div>
-          )}
+          <Errors id={urlId} errors={urlErrors} />
           {/* Hidden input to submit the URL value */}
           <input type="hidden" name="videoUrl" value={urlValue} />
           {videoToImport && (
