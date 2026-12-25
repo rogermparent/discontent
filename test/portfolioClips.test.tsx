@@ -8,6 +8,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectView } from "@discontent/projects-collection/components/View";
 import { readClips } from "@discontent/projects-collection/controller/data/readClips";
@@ -20,17 +21,22 @@ import { readClips } from "@discontent/projects-collection/controller/data/readC
 const CLIP = "/uploads/project/editor/uploads/import.mp4";
 const STILL = "/uploads/project/editor/uploads/import.jpg";
 const content = `Before.\n\n![Importing a recipe](${CLIP})\n\nAfter.`;
+const DARK_CLIP = CLIP.replace(".mp4", "-dark.mp4");
+const DARK_STILL = CLIP.replace(".mp4", "-dark.jpg");
+const files = (...names: string[]) =>
+  Object.fromEntries(names.map((name) => [name, {}]));
 const show = (clips: string[], text = content) =>
   render(
     <ProjectView
       slug="editor"
       project={{ name: "Editor", date: 0, content: text }}
-      clips={clips}
+      clips={files(...clips)}
     />,
   );
 
-let see: (visible: boolean) => void;
+let see: (visible: boolean) => Promise<void>;
 let calm = false;
+const ask = vi.fn(async () => new Response("clip", { status: 200 }));
 const play = vi.fn(async function (this: HTMLVideoElement) {
   Object.defineProperty(this, "paused", { value: false, configurable: true });
 });
@@ -43,11 +49,15 @@ beforeEach(() => {
   calm = false;
   play.mockClear();
   pause.mockClear();
+  ask.mockClear();
+  vi.stubGlobal("fetch", ask);
+  URL.createObjectURL = () => "blob:clip";
+  URL.revokeObjectURL = () => undefined;
   vi.stubGlobal(
     "IntersectionObserver",
     class {
       constructor(tell: (entries: { isIntersecting: boolean }[]) => void) {
-        see = (isIntersecting) => act(() => tell([{ isIntersecting }]));
+        see = (isIntersecting) => act(async () => tell([{ isIntersecting }]));
       }
       observe() {}
       disconnect() {}
@@ -77,37 +87,97 @@ describe("a clip that is there", () => {
     expect(screen.getByText("Importing a recipe")).toBeTruthy();
   });
 
-  it("starts in view, rests out of view, and goes on when it is back", () => {
+  it("starts in view, rests out of view, and goes on when it is back", async () => {
     show([CLIP, STILL]);
-    see(true);
+    await see(true);
     expect(play).toHaveBeenCalledTimes(1);
-    see(false);
+    await see(false);
     expect(pause).toHaveBeenCalledTimes(1);
-    see(true);
+    await see(true);
     expect(play).toHaveBeenCalledTimes(2);
   });
 
-  it("stays paused once the reader has paused it", () => {
+  /* Safari asks for parts, and Cloudflare Pages answers with the whole. */
+  it("plays a copy fetched whole, once, and not before it is wanted", async () => {
     const { container } = show([CLIP, STILL]);
-    see(true);
-    act(() => container.querySelector("video")!.pause());
-    see(false);
-    see(true);
+    const video = container.querySelector("video")!;
+    expect(video.getAttribute("preload")).toBe("none");
+    expect(ask).not.toHaveBeenCalled();
+    await see(true);
+    await see(false);
+    await see(true);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith(CLIP);
+    expect(video.getAttribute("src")).toBe("blob:clip");
+  });
+
+  it("plays from its address when it can't be fetched", async () => {
+    ask.mockRejectedValueOnce(new Error("offline"));
+    const { container } = show([CLIP, STILL]);
+    await see(true);
+    expect(container.querySelector("video")!.getAttribute("src")).toBe(CLIP);
     expect(play).toHaveBeenCalledTimes(1);
   });
 
-  it("never starts itself for a reader who asked for less motion", () => {
-    calm = true;
-    show([CLIP, STILL]);
-    see(true);
-    expect(play).not.toHaveBeenCalled();
+  it("stays paused once the reader has paused it", async () => {
+    const { container } = show([CLIP, STILL]);
+    await see(true);
+    act(() => container.querySelector("video")!.pause());
+    await see(false);
+    await see(true);
+    expect(play).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to its still when the file won't play", () => {
+  it("starts only when asked for a reader who wants less motion", async () => {
+    calm = true;
     const { container } = show([CLIP, STILL]);
-    fireEvent.error(container.querySelector("video")!);
+    await see(true);
+    expect(play).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    /* Their own press, as the browser reports it. */
+    await act(async () => {
+      fireEvent.play(container.querySelector("video")!);
+    });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries the fetched copy when its address won't play, then the still", async () => {
+    const { container } = show([CLIP, STILL]);
+    const fail = () =>
+      act(async () => {
+        fireEvent.error(container.querySelector("video")!);
+      });
+    await fail();
+    expect(container.querySelector("video")!.getAttribute("src")).toBe(
+      "blob:clip",
+    );
+    await fail();
     expect(container.querySelector("video")).toBeNull();
     expect(container.querySelector("img")!.getAttribute("src")).toBe(STILL);
+  });
+
+  it("shows each theme its own, and says its words once", () => {
+    const { container } = show([CLIP, STILL, DARK_CLIP, DARK_STILL]);
+    const [light, dark] = container.querySelectorAll("video");
+    expect(light.className).toContain("dark:hidden");
+    expect(dark.className).toContain("hidden dark:block");
+    expect(dark.getAttribute("src")).toBe(DARK_CLIP);
+    expect(dark.getAttribute("poster")).toBe(DARK_STILL);
+    expect(screen.getAllByText("Importing a recipe")).toHaveLength(1);
+  });
+
+  it("keeps the place its still has the shape of", () => {
+    const { container } = render(
+      <ProjectView
+        slug="editor"
+        project={{ name: "Editor", date: 0, content }}
+        clips={{ [CLIP]: {}, [STILL]: { width: 1200, height: 900 } }}
+      />,
+    );
+    expect(container.querySelector("video")!.style.aspectRatio).toBe(
+      "1200 / 900",
+    );
   });
 });
 
@@ -142,7 +212,11 @@ describe("readClips", () => {
     vi.stubEnv("CONTENT_DIRECTORY", dir);
     const uploads = join(dir, "uploads/project/editor/uploads");
     await mkdir(uploads, { recursive: true });
-    await writeFile(join(uploads, "import.jpg"), "");
+    await sharp({
+      create: { width: 40, height: 30, channels: 3, background: "teal" },
+    })
+      .jpeg()
+      .toFile(join(uploads, "import.jpg"));
     await writeFile(join(uploads, "build.mp4"), "");
     await writeFile(join(dir, "secret.mp4"), "");
   });
@@ -153,15 +227,15 @@ describe("readClips", () => {
 
   it("names the files that are there, clips and stills apart", async () => {
     const build = CLIP.replace("import", "build");
-    expect(await readClips(`${content}\n\n![Build](${build})`)).toEqual([
-      STILL,
-      build,
-    ]);
+    expect(await readClips(`${content}\n\n![Build](${build})`)).toEqual({
+      [STILL]: { width: 40, height: 30 },
+      [build]: {},
+    });
   });
 
   it("answers for a study with no clips, no text, or a path out of the site", async () => {
-    expect(await readClips("Prose.")).toEqual([]);
-    expect(await readClips()).toEqual([]);
-    expect(await readClips("![x](/uploads/../../../../etc/x.mp4)")).toEqual([]);
+    expect(await readClips("Prose.")).toEqual({});
+    expect(await readClips()).toEqual({});
+    expect(await readClips("![x](/uploads/../../../../etc/x.mp4)")).toEqual({});
   });
 });

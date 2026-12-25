@@ -38,11 +38,16 @@ closes. The address and rename rules are the engine's own functions, not a copy.
 
 A picture line whose file is a video is a clip:
 `![What it shows](/uploads/project/<slug>/uploads/import.mp4)`, with `import.jpg`
-beside it as its still. It plays once, silently, when it comes into view, and
+beside it as its still, and `import-dark.mp4` and `import-dark.jpg` for the dark
+theme if there are any. It plays once, silently, when it comes into view, and
 waits for the reader who has asked for less motion or less data. Until the video
 is there the page shows the still, and without a still it shows nothing, so a page
 can be written before its clips are made
 (`packages/projects-collection/components/View/Clip.tsx`).
+
+Keep a clip to a megabyte or two: it is fetched whole before it plays. Cloudflare
+Pages answers a request for part of a file with all of it, and Safari can refuse to
+play a video served that way, so the player doesn't leave the asking to Safari.
 
 ## Sub-packages
 

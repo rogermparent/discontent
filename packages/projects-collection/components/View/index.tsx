@@ -3,8 +3,8 @@ import { getProjectUploadUrl } from "../../controller/uploadUrl";
 
 import { Fragment, type ComponentProps, type ReactNode } from "react";
 import Markdown from "@discontent/component-library/components/Markdown";
-import { Clip, Still } from "./Clip";
-import { isClip, isUpload, stillOf } from "./clips";
+import { Clip, type ClipSource } from "./Clip";
+import { darkOf, isClip, isUpload, stillOf, type ClipFiles } from "./clips";
 
 /**
  * A work's case study.
@@ -54,7 +54,17 @@ export function splitEmbeds(content: string, names: string[]): string[] {
 }
 
 /** A picture in the text, or a clip when the file is a video (`clips.ts`). */
-function pictureOrClip(clips: string[]) {
+function pictureOrClip(files: ClipFiles) {
+  const source = (src: string): ClipSource | undefined => {
+    const still = stillOf(src);
+    const { width, height } = files[still] ?? {};
+    const found = {
+      src: src in files || !isUpload(src) ? src : undefined,
+      still: still in files ? still : undefined,
+      shape: width && height ? `${width} / ${height}` : undefined,
+    };
+    return found.src || found.still ? found : undefined;
+  };
   return function PictureOrClip({
     src = "",
     alt = "",
@@ -64,12 +74,11 @@ function pictureOrClip(clips: string[]) {
       // eslint-disable-next-line @next/next/no-img-element
       return <img src={src} alt={alt} {...rest} />;
     }
-    const still = clips.includes(stillOf(src)) ? stillOf(src) : undefined;
-    return isUpload(src) && !clips.includes(src) ? (
-      <Still src={still} description={alt} />
-    ) : (
-      <Clip src={src} poster={still} description={alt} />
-    );
+    const light = source(src);
+    /* Not made yet, and no still to stand in: nothing to show. */
+    if (!light) return null;
+    const dark = isUpload(src) ? source(darkOf(src)) : undefined;
+    return <Clip light={light} dark={dark} description={alt} />;
   };
 }
 
@@ -77,7 +86,7 @@ export const ProjectView = ({
   project,
   slug,
   embeds = {},
-  clips = [],
+  clips = {},
 }: {
   project?: Project;
   /**
@@ -89,7 +98,7 @@ export const ProjectView = ({
   /** Live pieces a case study can hold, by the name it writes: `<Name />`. */
   embeds?: Record<string, ReactNode>;
   /** The clips and stills that are there to show (`readClips`). */
-  clips?: string[];
+  clips?: ClipFiles;
 }) => {
   if (!project) {
     throw new Error("Project data not found!");
