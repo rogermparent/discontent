@@ -4,6 +4,7 @@ import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { withWriteLock } from "../git/writeLock";
 import { contentSpace, indexesOf } from "../store/indexes";
 import {
+  assertWritable,
   getUploadInfo,
   processUploadChanges,
   readContentFromFilesystem,
@@ -27,6 +28,8 @@ import {
   createReferenceResolver,
   resolveReferences,
 } from "./references";
+import { RecordUpgradeError } from "./errors";
+import { recordToStore } from "./schema";
 import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
 import { assertVersion } from "./expectVersion";
@@ -99,6 +102,11 @@ export async function updateContent<TData, TIndexValue, TKey extends Key>(
     `update ${options.config.contentType}/${options.currentSlug}`,
     async () => {
       await assertNoMergeInProgress(contentDirectory);
+      await assertWritable(
+        options.config as ContentTypeConfig,
+        options.currentSlug,
+        contentDirectory,
+      );
       /* The version guard first of all: a refused write has touched nothing. */
       await assertVersion(
         options.config,
@@ -145,6 +153,8 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
     currentSlug,
     contentDirectory,
   ).catch((error: unknown) => {
+    /* It is there and readable: a bad step must not cost the record. */
+    if (error instanceof RecordUpgradeError) throw error;
     if ((error as { code?: unknown })?.code !== "ENOENT") {
       console.warn(
         `${config.contentType}/${currentSlug}: could not read the stored item (${error instanceof Error ? error.message : String(error)}); ${config.formerSlugs ? "its former slugs are not kept by this write" : "this write replaces it"}`,
@@ -156,6 +166,9 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
     borrowedFieldsOf(config as ContentTypeConfig).length > 0
       ? stored
       : undefined;
+
+  /* The version it is stored under (`schema.ts`): refused here if newer. */
+  const given = recordToStore(config, slug, options.data);
 
   /*
    * 0a. Former slugs (`formerSlugs.ts`), for a type that keeps them: a rename
@@ -188,11 +201,11 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   const alongside = await runAlongside(
     options.alongside,
     contentDirectory,
-    options.data,
+    given,
   );
   const data = config.formerSlugs
-    ? withFormerSlugs(alongside?.data ?? options.data, formerSlugs)
-    : (alongside?.data ?? options.data);
+    ? withFormerSlugs(alongside?.data ?? given, formerSlugs)
+    : (alongside?.data ?? given);
   touchedPaths.push(...(alongside?.paths ?? []));
   try {
     return await writeItem();

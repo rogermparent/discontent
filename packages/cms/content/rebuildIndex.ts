@@ -5,6 +5,7 @@ import { contentSpace, indexesOf } from "../store/indexes";
 import { recordPaginationChanges } from "../pagination/changes";
 import { updateAggregates } from "../aggregates/updateAggregates";
 import { updatePaginationIndexes } from "../pagination/updatePaginationIndexes";
+import { RecordUpgradeError } from "./errors";
 import { getDataDirectory, readContentFromFilesystem } from "./filesystem";
 import {
   borrowsFrom,
@@ -72,10 +73,13 @@ export async function collectIndexEntries<TData, TIndexValue, TKey extends Key>(
           key: config.buildIndexKey(slug, data),
           value: config.buildIndexValue(data, refs),
         };
-      } catch {
-        // Skip entries that fail to read
+      } catch (error) {
+        // Skip entries that fail to read, saying why when the site's own
+        // upgrade step is the reason.
         console.warn(
-          `Failed to read ${config.contentType} at ${slug}, skipping`,
+          error instanceof RecordUpgradeError
+            ? `${error.message}, skipping`
+            : `Failed to read ${config.contentType} at ${slug}, skipping`,
         );
       }
     }

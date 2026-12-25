@@ -5,6 +5,7 @@ import { withWriteLock } from "../git/writeLock";
 import { contentSpace, indexesOf } from "../store/indexes";
 import { syncPaginationIndexes } from "../pagination/syncContentItem";
 import {
+  assertWritable,
   deleteContentFromFilesystem,
   readContentFromFilesystem,
 } from "./filesystem";
@@ -47,6 +48,13 @@ export async function deleteContent<TData, TIndexValue, TKey extends Key>(
     `delete ${options.config.contentType}/${options.slug}`,
     async () => {
       await assertNoMergeInProgress(contentDirectory);
+      /* Where newer code filed the item can't be known here, so nor can
+       * which list entries go with it. */
+      await assertWritable(
+        options.config as ContentTypeConfig,
+        options.slug,
+        contentDirectory,
+      );
       return deleteContentLocked({ ...options, contentDirectory });
     },
   );

@@ -10,6 +10,7 @@ import type {
 } from "../pagination/types";
 import type { TaxonomyConfig } from "../taxonomies/types";
 import type { ReferenceDeclaration, ResolvedReferences } from "./references";
+import type { ContentSchema } from "./schema";
 
 /**
  * What one *other* content type's items did as a consequence of this write.
@@ -188,6 +189,16 @@ export interface ContentTypeConfig<
    * (to `"2"`, and so on) when either function changes its output.
    */
   indexVersion?: string;
+
+  /**
+   * How this type's stored records have changed shape (`content/schema.ts`):
+   * the current version, and a step up from each older one. An older record is
+   * upgraded wherever the engine reads it and stored in the new shape when it
+   * is next saved, so a change of shape needs no migration; one written by
+   * newer code is never saved over. The version feeds `computeIndexVersion`.
+   * Without it every record is version 1, as they all were.
+   */
+  schema?: ContentSchema;
 
   /** Optional function to generate a default slug from data */
   createDefaultSlug?: (data: TData) => string;

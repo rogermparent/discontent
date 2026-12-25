@@ -8,6 +8,7 @@ import type { SyncPaginationItem } from "../pagination/types";
 import { contentSpace, indexesOf } from "../store/indexes";
 import { FormerSlugConflictError } from "./errors";
 import {
+  assertWritable,
   readContentFromFilesystem,
   writeContentToFilesystem,
 } from "./filesystem";
@@ -42,6 +43,8 @@ export async function claimSlug(
   if (!reuse) {
     throw new FormerSlugConflictError(slug, owner, config.contentType);
   }
+  /* The slug comes off that item later in this write, so it has to be able to. */
+  await assertWritable(config as ContentTypeConfig, owner, contentDirectory);
   return owner;
 }
 
