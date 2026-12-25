@@ -44,6 +44,21 @@ const picture = async (page: Page, name: string) =>
     body: await page.screenshot(),
     contentType: "image/png",
   });
+/*
+ * Scrolled down here, so the pinned masthead and tab bar cover whatever
+ * straddles their edges: target size is judged with the chrome released, as
+ * `my-days.spec.ts` does.
+ */
+const sweep = async (page: Page) => {
+  await expectNoViolations(page, { disable: ["target-size"] });
+  await page.evaluate(() => {
+    document.documentElement.dataset.stickyChrome = "off";
+  });
+  await expectNoViolations(page, { only: ["target-size"] });
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.stickyChrome;
+  });
+};
 
 test.describe("Prep groups", () => {
   test.beforeEach(async ({ resetData, request, createApiToken }) => {
@@ -102,7 +117,7 @@ test.describe("Prep groups", () => {
       .getByRole("button", { name: "Move vegetable oil to Oil" })
       .click();
     await picture(page, "editor-phone");
-    await expectNoViolations(page);
+    await sweep(page);
     await page.setViewportSize(DESKTOP);
     await picture(page, "editor-desktop");
     await page.setViewportSize(PHONE);
@@ -145,7 +160,7 @@ test.describe("Prep groups", () => {
     await expect(dry.getByTestId("prep-done")).toBeVisible();
     await dry.scrollIntoViewIfNeeded();
     await picture(page, "groups-phone");
-    await expectNoViolations(page);
+    await sweep(page);
     expect(
       await page.evaluate(
         () =>
