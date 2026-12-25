@@ -151,7 +151,7 @@ export function TonightIdeas({
       <Link
         href="/make"
         data-testid="curator-ideas-make"
-        className="group flex min-h-11 items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-card-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="group flex min-h-11 items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-card-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
       >
         <CookingPotIcon aria-hidden className="size-5 shrink-0 text-primary" />
         <span className="flex min-w-0 flex-1 flex-col">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PaletteFiles } from "recipe-website-common/components/CommandPalette/loadPalette";
 import {
   PageMain,
   PageSection,
@@ -12,6 +13,7 @@ import {
  * have visited, open offline as they were; with every recipe kept (the
  * installed app, or Saved's button) few pages are left for this one. Also shown
  * for a signal too weak to bring a page in half a minute.
+ * It names ⌘K's files, which no other page does, so the worker keeps them too.
  */
 export const metadata = {
   title: "Offline",
@@ -24,6 +26,7 @@ const LINK =
 export default function OfflinePage() {
   return (
     <PageMain>
+      <PaletteFiles />
       <PageSection maxWidth="xl" grow>
         <PageHeading>You&apos;re offline</PageHeading>
         <div

@@ -2,8 +2,14 @@
 
 import clsx from "clsx";
 import { Badge } from "@discontent/component-library/components/ui/badge";
-import { useSearch } from "../SearchForm/SearchContext";
-import { fold, positiveTagValues } from "../SearchForm/queryLanguage";
+import { useMemo } from "react";
+import {
+  fold,
+  parseQuery,
+  positiveTagValues,
+} from "../SearchForm/queryLanguage";
+import { useSearchQuery } from "../SearchForm/searchSession";
+import { toggleSearchTag } from "../SearchForm/toggleTag";
 import { useTagLabel } from "../../context/TagLabelsContext";
 
 /** Max tag chips shown on a card before collapsing to "+N". */
@@ -15,10 +21,13 @@ const MAX_CARD_TAGS = 3;
  * both reflect it). Kept to one non-wrapping row so card heights stay uniform.
  */
 export function CardTags({ tags }: { tags: string[] }) {
-  const { toggleTagTerm, parsedQuery } = useSearch();
+  const query = useSearchQuery();
   /* Slug refs: the chip reads the term's label; the query keeps the slug. */
   const label = useTagLabel();
-  const selected = new Set(positiveTagValues(parsedQuery.filter));
+  const selected = useMemo(
+    () => new Set(positiveTagValues(parseQuery(query).filter)),
+    [query],
+  );
   const shown = tags.slice(0, MAX_CARD_TAGS);
   const extra = tags.length - shown.length;
   return (
@@ -27,7 +36,7 @@ export function CardTags({ tags }: { tags: string[] }) {
         <button
           key={tag}
           type="button"
-          onClick={() => toggleTagTerm(tag)}
+          onClick={() => toggleSearchTag(tag)}
           aria-label={`Filter by tag ${label(tag)}`}
           /*
            * 24 px tall at least (41f, WCAG 2.2 target size 2.5.8): the badge
