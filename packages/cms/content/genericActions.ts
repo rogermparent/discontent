@@ -9,6 +9,7 @@ import {
   ContentChangedError,
   ContentGoneError,
   FormerSlugConflictError,
+  NewerRecordError,
   UploadImportError,
 } from "./errors";
 import { assertVersion, locateContent } from "./expectVersion";
@@ -16,7 +17,8 @@ import { assertVersion, locateContent } from "./expectVersion";
 /**
  * A write the repository refused rather than one that broke: busy (another
  * write holds the lock — retry) or mid-merge — or an upload's import URL
- * that was refused or did not download (47b's `UploadImportError`). Its own
+ * that was refused or did not download (47b's `UploadImportError`), or a
+ * record newer code wrote (`NewerRecordError`). Its own
  * message, not "Failed to …", so the person knows to wait, to finish the
  * merge, or to pick another image.
  */
@@ -24,6 +26,7 @@ function refusalMessage(error: unknown): string | undefined {
   if (
     error instanceof RepositoryBusyError ||
     error instanceof MergeInProgressError ||
+    error instanceof NewerRecordError ||
     error instanceof UploadImportError
   ) {
     return error.message;

@@ -7,9 +7,10 @@ import { RefreshCwIcon, ShuffleIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
-  fetchIngredients,
-  useSearch,
-} from "recipe-website-common/components/SearchForm/SearchContext";
+  ingredientsCorpusQuery,
+  useAllRecipes,
+  useAllTerms,
+} from "recipe-website-common/components/SearchForm/searchCorpus";
 import { StaticTape } from "recipe-website-common/components/MakePage/Tape";
 import { AddGroupToShopping } from "recipe-website-common/components/ShoppingPage/AddToShopping";
 import { browserListSummary } from "recipe-website-common/util/browserShoppingLists";
@@ -165,12 +166,9 @@ const WHATS: ReadonlyArray<{ value: SuggestWhat; name: string; note: string }> =
  * so it works offline. The set is first; the choices that make it follow.
  */
 export function SuggestApp() {
-  const { allRecipes, allTerms, status } = useSearch();
-  const ingredients = useQuery({
-    queryKey: ["recipe-ingredients"],
-    queryFn: fetchIngredients,
-    staleTime: Infinity,
-  });
+  const { allRecipes, status } = useAllRecipes();
+  const allTerms = useAllTerms();
+  const ingredients = useQuery(ingredientsCorpusQuery);
   const linesReady = ingredients.isSuccess || ingredients.isError;
   const raw = useSyncExternalStore(subscribeSaved, savedSnapshot, noSaved);
   const saved = useMemo(() => parseSaved(raw), [raw]);
@@ -687,7 +685,7 @@ function Choose({
               className={cn(
                 "flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-lg border border-border bg-background px-3 py-2 transition-colors hover:bg-accent/60",
                 "has-[:checked]:border-primary has-[:checked]:bg-accent has-[:checked]:text-accent-foreground",
-                "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+                "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring",
               )}
             >
               <input

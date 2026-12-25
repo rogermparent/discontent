@@ -50,6 +50,7 @@ import {
   newestCookedFirst,
   type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
+import { isChangeId } from "./committedBefore";
 import type { CurationContext } from "./context";
 import { NotFoundError, UnknownRecipeError } from "./errors";
 import { parseInput } from "./schema";
@@ -83,6 +84,8 @@ export const CookedNoteSchema = z
   .max(COOKED_NOTE_MAX, `A note is at most ${COOKED_NOTE_MAX} characters`);
 
 export const CookedAddSchema = z.strictObject({
+  /** A device's own: `logCookedOnce`'s (`cookedOnce.ts`). */
+  id: z.string().refine(isChangeId, "Not an entry's id").optional(),
   recipe: z.string().min(1),
   date: CookedDaySchema,
   note: CookedNoteSchema.optional(),
@@ -327,7 +330,7 @@ export async function addCooked(
       return noted;
     }
     const entry: CookedEntry = {
-      id: ulid().toLowerCase(),
+      id: input.id ?? ulid().toLowerCase(),
       recipe: input.recipe,
       name: recipe.name,
       date: input.date,

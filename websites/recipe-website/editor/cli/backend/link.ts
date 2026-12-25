@@ -1,3 +1,5 @@
+import type { HealthResult } from "../../controller/curation/health";
+
 /**
  * A site path made absolute on an editor (41i, Di5): `inventory_makeable`'s
  * `link` (`/make?q=…`) on the editor that answered — the `--remote` origin,
@@ -15,4 +17,19 @@ export function absoluteLink(link: string, base?: string): string {
   } catch {
     return link;
   }
+}
+
+/** A health report whose pages to fix (never a file's path) are absolute. */
+export function withFixLinks(
+  result: HealthResult,
+  base?: string,
+): HealthResult {
+  return {
+    ...result,
+    problems: result.problems.map((problem) =>
+      problem.fix.startsWith("/")
+        ? { ...problem, fix: absoluteLink(problem.fix, base) }
+        : problem,
+    ),
+  };
 }

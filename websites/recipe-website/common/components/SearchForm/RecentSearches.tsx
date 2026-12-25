@@ -35,7 +35,7 @@ export function RecentSearches() {
             type="button"
             onClick={() => submitSearch(entry)}
             aria-label={`Search again for ${entry}`}
-            className="rounded-l-md focus-visible:outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+            className="rounded-l-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
           >
             <Badge
               variant="outline"
@@ -48,7 +48,7 @@ export function RecentSearches() {
             type="button"
             onClick={() => removeRecentSearch(entry)}
             aria-label={`Remove ${entry} from recent searches`}
-            className="flex items-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+            className="flex items-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
           >
             <X className="size-3" aria-hidden />
           </button>

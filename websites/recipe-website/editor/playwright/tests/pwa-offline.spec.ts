@@ -1,7 +1,14 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectHydrated } from "../support/hydration";
-import { fillSignInForm, searchFor, signIn } from "../support/helpers";
+import {
+  fillSignInForm,
+  openPalette,
+  palette,
+  paletteInput,
+  searchFor,
+  signIn,
+} from "../support/helpers";
 
 /*
  * 64b (69b): the editor's service worker (`public/sw.js`). Online, every
@@ -249,6 +256,17 @@ test.describe("The editor's service worker (64b)", () => {
       ).toBeVisible();
       await expect(page.getByTestId("kept-copy")).toBeVisible();
       await expect(page.getByTestId("search-select-toggle")).toHaveCount(0);
+
+      /* And ⌘K, never opened on this device: its code came with the worker. */
+      await page.goto("/");
+      await expectHydrated(
+        page.getByRole("banner").getByRole("button", { name: "Search" }),
+      );
+      await openPalette(page);
+      await paletteInput(page).fill("potatoes");
+      await expect(
+        palette(page).getByRole("option", { name: /Spanish Omelette/ }),
+      ).toBeVisible({ timeout: 20_000 });
     } finally {
       await context.setOffline(false);
     }

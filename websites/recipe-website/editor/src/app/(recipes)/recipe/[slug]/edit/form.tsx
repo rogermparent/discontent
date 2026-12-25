@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import UpdateRecipeFields from "recipe-website-common/components/Form/Update";
 import { RecipeFormShell } from "recipe-website-common/components/Form/RecipeFormShell";
 import {
@@ -266,6 +267,7 @@ export default function EditRecipeForm({
   recipe: openedRecipe,
   slug: openedSlug,
   version: openedVersion,
+  history = false,
   defaultImage: openedImage,
   tagPicker,
   fillSource,
@@ -283,6 +285,8 @@ export default function EditRecipeForm({
   recipe: Recipe;
   /** `contentVersion` of `recipe`: Save is refused over any other. */
   version: string;
+  /** It has saved versions to go back to. */
+  history?: boolean;
   defaultImage?: StaticImageProps | undefined;
   /** The tag picker's vocabulary and counts (43e2). */
   tagPicker?: TagPickerData;
@@ -824,6 +828,13 @@ export default function EditRecipeForm({
           }
           title={recipe.name}
         >
+          {history ? (
+            <p className="-mt-4 text-sm">
+              <Link href={`/recipe/${slug}/history`} className="underline">
+                Earlier versions
+              </Link>
+            </p>
+          ) : null}
           <DraftBar keeper={keeper} view={drafts} noun="recipe" />
           <EditWithAi
             slug={slug}

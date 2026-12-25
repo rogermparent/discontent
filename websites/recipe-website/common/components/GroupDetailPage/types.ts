@@ -106,6 +106,8 @@ export interface PlanSlots {
    * editor's own panel goes; ignored when there is an `editor`.
    */
   shoppingPanel?: ReactNode;
+  /** The editor's "Take it with me", under the head in every mode. */
+  takeAway?: ReactNode;
 }
 
 export interface PlanPageProps extends PlanSlots {

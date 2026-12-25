@@ -1,5 +1,5 @@
 import { ChangeEventHandler } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Input } from "@discontent/component-library/components/ui/input";
 
 export function PasswordInput({
@@ -21,7 +21,7 @@ export function PasswordInput({
 }) {
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <Input
         type="password"
         name={name}
@@ -29,6 +29,7 @@ export function PasswordInput({
         defaultValue={defaultValue}
         onChange={onChange}
         placeholder={placeholder}
+        {...errorProps({ id, errors })}
       />
     </FieldWrapper>
   );

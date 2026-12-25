@@ -26,12 +26,14 @@ import {
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
+  alertTimer,
   anyRinging,
   anyRunning,
   extendTimer,
   finishDue,
   heardTimers,
   keptTimers,
+  lostTimers,
   ownTimer,
   pauseTimer,
   quietOverdue,
@@ -47,6 +49,7 @@ import {
   type HeardTimer,
   type KitchenTimer,
   type KitchenTimerStart,
+  type TimerAlert,
 } from "../../../util/kitchenTimers";
 import {
   durationWords,
@@ -104,8 +107,8 @@ import {
  * set up), the timers are the page's alone, as before.
  *
  * `started` is told each start and resume with when it ends; `stopped` each
- * pause, cancel and clear. A timer that finishes on the page says nothing:
- * its push was due at the same moment, and the service worker asks the page
+ * pause, cancel and clear. `finished` is not a stop: the push was due at the
+ * same moment, and the service worker asks the page
  * (`attach`) whether it rings the timer itself.
  */
 export interface TimerEvents {
@@ -123,16 +126,21 @@ export interface TimerEvents {
     keepRinging: boolean;
   }): void;
   stopped(id: string, page?: string, run?: string): void;
+  /** One ended on the page, as it was while it ran. */
+  finished?(timer: KitchenTimer): void;
   /**
    * A provider's timers, readable while it is mounted: the service worker
    * asks whether a timer still rings here. `heard` tells the provider of one
    * answered on its notification: quiet here too, with `gone` ("Stop") taken
    * out, and with `next` ("+5 min") running on. The editor has been told by
-   * then, so neither comes back as `started` or `stopped`. Answers the detach.
+   * then, so neither comes back as `started` or `stopped`. `alerted` says
+   * whether the editor took a run of a timer (`KitchenTimer.alert`). Answers
+   * the detach.
    */
   attach(
     timers: () => readonly KitchenTimer[],
     heard: (heard: HeardTimer) => void,
+    alerted?: (id: string, run: string, alert?: TimerAlert) => void,
   ): () => void;
 }
 
@@ -264,6 +272,7 @@ function TimersHost({
   const check = useCallback(() => {
     const at = Date.now();
     setNow(at);
+    const before = timersRef.current;
     const { timers: due, finished } = finishDue(
       timersRef.current,
       at,
@@ -274,7 +283,11 @@ function TimersHost({
     timersRef.current = next;
     setTimers(next);
     if (finished.length > 0) ring(finished, anyRinging(next));
-  }, [ring]);
+    for (const { id } of finished) {
+      const timer = before.find((one) => one.id === id);
+      if (timer) events?.finished?.(timer);
+    }
+  }, [ring, events]);
 
   const ringing = anyRinging(timers);
   const going = anyRunning(timers) || ringing;
@@ -343,9 +356,19 @@ function TimersHost({
     /* Running on: its countdown reads from now, not from its old end. */
     if (one.next !== undefined) setNow(Date.now());
   }, []);
+  const alerted = useCallback((id: string, run: string, alert?: TimerAlert) => {
+    const before = timersRef.current;
+    const after = alertTimer(before, id, run, alert);
+    if (after === before) return;
+    timersRef.current = after;
+    setTimers((current) => alertTimer(current, id, run, alert));
+    if (alert === "lost") {
+      setAnnouncement(lostWords(after.filter((timer) => timer.id === id)));
+    }
+  }, []);
   useEffect(
-    () => events?.attach(() => timersRef.current, heard),
-    [events, heard, restores],
+    () => events?.attach(() => timersRef.current, heard, alerted),
+    [events, heard, alerted, restores],
   );
 
   const host = useCallback(() => {
@@ -541,7 +564,7 @@ export function TimerButton({
       }}
       className={cn(
         "mx-0.5 inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 align-baseline font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal",
-        "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
         status === "idle" &&
           "bg-accent text-accent-foreground hover:bg-accent/80",
         status === "running" && "bg-primary text-primary-foreground",
@@ -666,6 +689,11 @@ export function TimerAnnouncer() {
   );
 }
 
+/** That only the open app will ring these. */
+function lostWords(timers: readonly KitchenTimer[]): string {
+  return `Keep the app open to hear ${timers.map(({ label }) => label).join(", ")}: the editor couldn’t set ${timers.length === 1 ? "its alert" : "their alerts"}.`;
+}
+
 /**
  * The running timers, in a small tray (canvas C): the step and words, the
  * countdown, pause or resume, cancel, and more minutes behind the clock at
@@ -718,7 +746,11 @@ function Tray({
     ({ id, status }) =>
       status !== "running" || (id !== onStrip?.id && !without?.has(id)),
   );
-  const shown = Boolean(context && (timers.length > 0 || lead));
+  /* Said wherever they are shown: the strip and the cook view's own steps too. */
+  const lost = lostTimers(all);
+  const shown = Boolean(
+    context && (timers.length > 0 || lead || lost.length > 0),
+  );
   /* The dialog with an announcer in it (the cook view) has its own tray. */
   const ringing = anyRinging(context?.timers ?? []);
   /*
@@ -776,6 +808,14 @@ function Tray({
         className,
       )}
     >
+      {lost.length > 0 && (
+        <p
+          data-testid="timer-lost"
+          className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-card-foreground shadow-sm"
+        >
+          {lostWords(lost)}
+        </p>
+      )}
       {timers.length > 0 && (
         <section
           aria-label="Timers"
@@ -847,7 +887,7 @@ function MoreMinutes({
       onClick={() => onExtend(minutes)}
       aria-label={`+${minutes} min, ${timer.label}`}
       className={cn(
-        "rounded-lg border border-current/60 font-semibold whitespace-nowrap outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "rounded-lg border border-current/60 font-semibold whitespace-nowrap outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring",
         className,
       )}
     >
@@ -877,7 +917,7 @@ function TimerRow({
   const done = timer.status === "done";
   const running = timer.status === "running";
   const iconButton =
-    "inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring";
   return (
     <div
       data-testid="timer-row"
@@ -907,7 +947,7 @@ function TimerRow({
         {elsewhere && timer.page && (
           <Link
             href={cookHref(timer.page)}
-            className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {elsewhere}
           </Link>
@@ -916,7 +956,7 @@ function TimerRow({
           <button
             type="button"
             onClick={onKeepRinging}
-            className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="block min-h-6 rounded-sm text-left text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             Keep ringing next time
           </button>
@@ -1005,7 +1045,7 @@ function RingingRow({
           {elsewhere && timer.page && (
             <Link
               href={cookHref(timer.page)}
-              className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               {elsewhere}
             </Link>
@@ -1038,7 +1078,7 @@ function RingingRow({
       <button
         type="button"
         onClick={onOnce}
-        className="min-h-6 self-center rounded-sm px-2 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="min-h-6 self-center rounded-sm px-2 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         Ring once from now on
       </button>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Input } from "@discontent/component-library/components/ui/input";
 
 export function DateTimeInput({
@@ -29,12 +29,13 @@ export function DateTimeInput({
     currentDate === undefined ? undefined : new Date(currentDate);
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <Input
         step="any"
         name={name}
         id={id}
         type="datetime-local"
+        {...errorProps({ id, errors })}
         defaultValue={dateObject?.toISOString().slice(0, -1) || undefined}
         onChange={(e) => {
           const value = e.target?.value;

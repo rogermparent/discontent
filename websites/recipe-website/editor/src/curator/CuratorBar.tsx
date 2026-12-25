@@ -37,7 +37,7 @@ export function CuratorBar({
     return () => window.removeEventListener(CURATOR_DECIDED_EVENT, decided);
   }, []);
   const link =
-    "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring";
   return (
     <header
       data-testid="curator-bar"
