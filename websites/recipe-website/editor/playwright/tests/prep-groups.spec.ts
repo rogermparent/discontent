@@ -70,7 +70,7 @@ test.describe("Prep groups", () => {
     await fillSignInForm(page);
     await markdownEditorReady(page, "description");
     const name = page.getByRole("button", {
-      name: "Name the group of step 1",
+      name: "Name this group, step 1",
       exact: true,
     });
     await expectHydrated(name);
@@ -83,9 +83,7 @@ test.describe("Prep groups", () => {
       }),
     ).toHaveValue("large bowl");
     await field.fill("Dry mix");
-    await page
-      .getByRole("button", { name: "Name the group of step 2" })
-      .click();
+    await page.getByRole("button", { name: "Name this group, step 2" }).click();
     await page
       .getByRole("combobox", { name: "Group name, step 2" })
       .fill("Wet mix");

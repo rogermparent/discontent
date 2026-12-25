@@ -243,7 +243,7 @@ function StepNotes({
                           data-prep-add
                           /* No taller than the row: nothing below it moves. */
                           className="-my-1 h-7 px-2 text-xs max-sm:h-9"
-                          aria-label={`Name the group of step ${number}`}
+                          aria-label={`Name this group, step ${number}`}
                           onClick={() => {
                             focusNext.current = ["data-prep-name"];
                             setPrep(newPrep(text));

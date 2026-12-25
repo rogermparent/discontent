@@ -428,7 +428,7 @@ describe("the edit form", () => {
 
   it("names a group in one press and one word, the step's vessel filled in", async () => {
     const posted = await openForm(PLAIN);
-    fireEvent.click(button("Name the group of step 1"));
+    fireEvent.click(button("Name this group, step 1"));
     const name = field("Group name, step 1");
     expect(document.activeElement).toBe(name);
     const note = field("What it goes into, or a note, step 1");
@@ -438,7 +438,7 @@ describe("the edit form", () => {
 
     fireEvent.click(button("Remove the group from step 1"));
     expect(posted()).toEqual(PLAIN);
-    expect(document.activeElement).toBe(button("Name the group of step 1"));
+    expect(document.activeElement).toBe(button("Name this group, step 1"));
   });
 
   it("splits a step in two by tapping what moves", async () => {
