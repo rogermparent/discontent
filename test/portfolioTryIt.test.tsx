@@ -305,7 +305,7 @@ describe("the page", () => {
 
   it("scales the recipe on its page and nowhere else", () => {
     render(<TryIt samples={samples} />);
-    fireEvent.click(screen.getByRole("button", { name: "Half" }));
+    fireEvent.click(screen.getByRole("button", { name: "½× half" }));
     expect(screen.getByTestId("try-ingredients").textContent).toContain(
       "1/4 cup raspberry jam",
     );

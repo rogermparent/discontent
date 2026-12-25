@@ -12,9 +12,9 @@ import { scaleIngredient } from "./scale";
  */
 
 const SCALES = [
-  { label: "½×", name: "Half", factor: [1, 2] },
-  { label: "1×", name: "As written", factor: [1, 1] },
-  { label: "2×", name: "Double", factor: [2, 1] },
+  { label: "½×", name: "half", factor: [1, 2] },
+  { label: "1×", name: "as written", factor: [1, 1] },
+  { label: "2×", name: "double", factor: [2, 1] },
 ] as const;
 
 /** Three linzer cookies, drawn: the sample needs no photo to download. */
@@ -99,7 +99,7 @@ function RecipePage({ values }: { values: Values }) {
           <button
             key={label}
             type="button"
-            aria-label={name}
+            aria-label={`${label} ${name}`}
             aria-pressed={index === scale}
             onClick={() => setScale(index)}
             className="min-h-9 min-w-11 px-3 font-mono text-sm first:rounded-l-md last:rounded-r-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground"

@@ -367,7 +367,7 @@ export function TryIt({
                   variant={other === kind ? "default" : "outline"}
                   size="lg"
                   aria-pressed={other === kind}
-                  aria-label={`Edit: ${name}`}
+                  aria-label={`${other === kind ? "Editing" : "Edit"}: ${name}`}
                   onClick={() => {
                     setKind(other);
                     top.current?.scrollIntoView({ block: "start" });
