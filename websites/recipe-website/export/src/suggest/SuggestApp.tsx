@@ -7,9 +7,10 @@ import { RefreshCwIcon, ShuffleIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
-  fetchIngredients,
-  useSearch,
-} from "recipe-website-common/components/SearchForm/SearchContext";
+  ingredientsCorpusQuery,
+  useAllRecipes,
+  useAllTerms,
+} from "recipe-website-common/components/SearchForm/searchCorpus";
 import { StaticTape } from "recipe-website-common/components/MakePage/Tape";
 import { AddGroupToShopping } from "recipe-website-common/components/ShoppingPage/AddToShopping";
 import { browserListSummary } from "recipe-website-common/util/browserShoppingLists";
@@ -165,12 +166,9 @@ const WHATS: ReadonlyArray<{ value: SuggestWhat; name: string; note: string }> =
  * so it works offline. The set is first; the choices that make it follow.
  */
 export function SuggestApp() {
-  const { allRecipes, allTerms, status } = useSearch();
-  const ingredients = useQuery({
-    queryKey: ["recipe-ingredients"],
-    queryFn: fetchIngredients,
-    staleTime: Infinity,
-  });
+  const { allRecipes, status } = useAllRecipes();
+  const allTerms = useAllTerms();
+  const ingredients = useQuery(ingredientsCorpusQuery);
   const linesReady = ingredients.isSuccess || ingredients.isError;
   const raw = useSyncExternalStore(subscribeSaved, savedSnapshot, noSaved);
   const saved = useMemo(() => parseSaved(raw), [raw]);

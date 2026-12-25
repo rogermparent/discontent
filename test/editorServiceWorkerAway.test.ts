@@ -7,6 +7,7 @@ import {
   awayPageOf,
   drawsHere,
 } from "../websites/recipe-website/common/components/LibraryPages/pages";
+import { isOutbox } from "../websites/recipe-website/editor/src/pwa/shareTarget";
 import { OWN_CACHE } from "../websites/recipe-website/editor/src/pwa/serviceWorkerRules";
 import {
   LIBRARY_FORMAT,
@@ -199,7 +200,7 @@ async function world() {
     importScripts: (url: string) => {
       const name = url.slice(1).split("?")[0];
       /* The outbox and push scripts listen for events of their own. */
-      if (name === "sw-routes.js" || name === "sw-away.js") {
+      if (["sw-routes.js", "sw-away.js", "sw-taken.js"].includes(name)) {
         vm.runInContext(read(name), context);
       }
     },
@@ -651,10 +652,16 @@ describe("the pages `/away` draws (72a)", () => {
       "/settings",
       "/away",
       "/offline",
+      "/outbox",
+      "/outbox/",
+      "/outbox/x",
+      "/share",
     ]) {
-      expect(awayPageOf(pathname) !== undefined, pathname).toBe(
-        isAwayPage(pathname),
-      );
+      /* What waits to be sent is the editor's own, and needs no library. */
+      expect(
+        awayPageOf(pathname) !== undefined || isOutbox(pathname),
+        pathname,
+      ).toBe(isAwayPage(pathname));
     }
   });
 

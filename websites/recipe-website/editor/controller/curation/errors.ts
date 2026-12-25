@@ -10,6 +10,7 @@
  */
 import {
   FormerSlugConflictError,
+  NewerRecordError,
   SlugConflictError,
 } from "@discontent/cms/content/errors";
 import {
@@ -651,6 +652,12 @@ function errorObjectOf(error: unknown): ErrorObject {
   }
   if (error instanceof MergeInProgressError) {
     return { error: { code: "dirty_tree", message: error.message } };
+  }
+  /* Newer code wrote the record: this one can't take the change. */
+  if (error instanceof NewerRecordError) {
+    return {
+      error: { code: "validation", message: error.message, slug: error.slug },
+    };
   }
   if (error instanceof z.ZodError) {
     return {

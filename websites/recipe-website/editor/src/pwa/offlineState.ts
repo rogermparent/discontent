@@ -40,6 +40,10 @@ function subscribe(callback: () => void) {
 }
 
 const snapshot = () => keptCopy || navigator.onLine === false;
+
+/** The same, asked once: before a write that waits when it can't be sent. */
+export const isOffline = snapshot;
+
 /* The server renders the page as online: the controls are there, and go
  * quiet after hydration when they can't work. */
 const serverSnapshot = () => false;

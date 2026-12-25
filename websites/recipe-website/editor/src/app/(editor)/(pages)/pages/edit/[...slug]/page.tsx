@@ -1,5 +1,6 @@
-import getPageBySlug from "@discontent/pages-collection/controller/data/read";
 import { contentVersion } from "@discontent/cms/content/contentVersion";
+import { readContentFile } from "@discontent/cms/content/readContentFile";
+import { pageContentConfig } from "@discontent/pages-collection/controller/pageContentConfig";
 import EditForm from "./form";
 import { notFound } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
@@ -22,7 +23,8 @@ export default async function Page({
   }
   let page;
   try {
-    page = await getPageBySlug(slug);
+    /* As the save reads it, so the two versions can agree. */
+    page = await readContentFile({ config: pageContentConfig, slug });
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

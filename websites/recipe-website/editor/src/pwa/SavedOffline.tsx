@@ -24,12 +24,13 @@ function readSaved() {
 }
 
 /**
- * Asked once, on the first save under a worker, and the answer recorded
- * whatever it is: never asked again (no nagging). Chrome answers by its
+ * Asked once, on the first save under a worker or the first plan taken along,
+ * and the answer recorded whatever it is: never asked again (no nagging). Chrome answers by its
  * own measure, without a prompt.
  */
-async function askPersist(): Promise<void> {
+export async function askPersist(): Promise<void> {
   try {
+    if (readPersistAnswer(localStorage.getItem(PERSIST_KEY))) return;
     const record = { at: Date.now(), persisted: false };
     localStorage.setItem(PERSIST_KEY, JSON.stringify(record));
     const storage = navigator.storage;
