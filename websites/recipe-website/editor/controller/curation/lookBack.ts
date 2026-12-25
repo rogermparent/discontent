@@ -35,6 +35,7 @@ import type {
   GroupEntryValue,
 } from "recipe-website-common/controller/types";
 import {
+  COOKED_NOTE_MAX,
   COOKED_ROW_MAX,
   isCookedDay,
   type CookedEntry,
@@ -165,6 +166,12 @@ async function holidayRuleOf(
   return planHoliday(tags, tree)?.rule;
 }
 
+/** The note already in the log, then the one typed now; one said twice, once. */
+function bothNotes(said = "", typed = ""): string {
+  if (!said || !typed || said === typed) return said || typed;
+  return `${said}\n${typed}`;
+}
+
 /** Save a plan's answers. */
 export async function saveLookBack(
   ctx: CurationContext,
@@ -221,7 +228,13 @@ export async function saveLookBack(
       );
       /* Logged that day from the recipe's own page: the same cooking. */
       const loose =
-        ticked ?? mine.find((entry) => entry.date === date && !entry.plan);
+        ticked ??
+        mine.find(
+          (entry) =>
+            entry.date === date &&
+            !entry.plan &&
+            bothNotes(entry.note, note).length <= COOKED_NOTE_MAX,
+        );
       const { note: said, ...entry }: CookedEntry = loose ?? {
         id: ulid().toLowerCase(),
         recipe,
@@ -229,8 +242,9 @@ export async function saveLookBack(
         date,
       };
       taken.add(entry.id);
-      /* The form shows a ticked row's note, so an emptied one goes. */
-      const words = note || (ticked ? undefined : said);
+      /* The form shows a ticked row's note, so what it says is the note, an
+       * emptied one included. It never showed the other's: both are kept. */
+      const words = ticked ? note : bothNotes(said, note);
       const before = loose ? serializeCooked(loose) : null;
       /* An answer is the cook saying it was made, no longer only a tick. */
       const after = serializeCooked({
