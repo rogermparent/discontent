@@ -151,6 +151,10 @@ describe("recipeTools: what it can be made without", () => {
         notes: ["Slow cooker: cook on low for 6 hours."],
       }),
     ).toEqual(["slow-cooker?"]);
+    /* The search for the words found these before; it still does. */
+    expect(
+      recipeTools({ name: "Chili", description: "Great in a slow cooker." }),
+    ).toEqual(["slow-cooker?"]);
   });
 
   it("of several methods, only what all of them use is needed", () => {

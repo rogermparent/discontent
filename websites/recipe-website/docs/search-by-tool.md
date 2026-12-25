@@ -33,7 +33,7 @@ notes".
 
 `mixer` means the recipe needs one. `mixer?` means it uses one but says how to
 do without: "by hand or mixer", "if you don't have a mixer, whisk it", one of
-several methods, or only a note. `tool:mixer` finds both; "no mixer" leaves out
+several methods, or only a note or the description. `tool:mixer` finds both; "no mixer" leaves out
 only the first. When a step gives no other way, the tool counts as needed: a
 recipe wrongly offered to someone with no mixer is worse than one missed.
 

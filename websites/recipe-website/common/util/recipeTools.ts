@@ -11,7 +11,7 @@
  *   have a food processor, grate it") is used, but not needed, and is kept
  *   with a `?`;
  * - so is one that only some of the recipe's own methods use ("Slow cooker:
- *   …", "Stovetop: …"), and one that only a note mentions;
+ *   …", "Stovetop: …"), and one that only a note or the description names;
  * - "no mixer needed" and "instead of a blender" are not uses at all.
  */
 import { flatSteps } from "../components/Form/Instructions/stepChecks";
@@ -410,7 +410,13 @@ function equipmentLines(recipe: Pick<Recipe, "ingredients">): string[] {
 export function recipeTools(
   recipe: Pick<
     Recipe,
-    "name" | "tags" | "ingredients" | "instructions" | "notes" | "drink"
+    | "name"
+    | "description"
+    | "tags"
+    | "ingredients"
+    | "instructions"
+    | "notes"
+    | "drink"
   >,
 ): string[] {
   const options = { drink: recipe.drink !== undefined };
@@ -432,8 +438,12 @@ export function recipeTools(
     }
   }
   take(readTexts([recipe.name ?? ""], options).uses);
-  /* A note's tool is another way to make it; what a note spares is spared. */
-  const notes = readTexts(cleanNotes(recipe.notes).map(stepPlainText), options);
+  /* A tool only a note or the description names is another way to make it,
+     and what they spare is spared. */
+  const notes = readTexts(
+    [recipe.description ?? "", ...cleanNotes(recipe.notes)].map(stepPlainText),
+    options,
+  );
   for (const id of notes.uses.keys()) add(uses, id, false);
   for (const id of [...spared, ...notes.spared]) {
     if (uses.has(id)) uses.set(id, false);
