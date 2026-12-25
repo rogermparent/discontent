@@ -2,6 +2,8 @@
 
 The core CMS engine providing generic, reusable primitives for managing file-backed content. All functionality is driven by a `ContentTypeConfig` that consumers define to describe their specific content type.
 
+> Planned: records, lists and media behind small adapters, with files in git and LMDB as the reference. The design and a working proof are in [`docs/flexible-core.md`](docs/flexible-core.md).
+
 ## ContentTypeConfig
 
 `ContentTypeConfig<TData, TIndexValue, TKey>` is the central abstraction. It describes how a content type is stored, indexed, and referenced:
