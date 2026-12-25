@@ -49,6 +49,7 @@ import {
   readIndexVersion,
   writeIndexVersion,
 } from "@discontent/cms/git/indexStamp";
+import { contentSpace, indexesOf } from "@discontent/cms/store/indexes";
 import { contentGit } from "@discontent/cms/git/client";
 import { readContentIndex } from "@discontent/cms/content/readContentIndex";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
@@ -57,6 +58,7 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import { createLocalBackend } from "../websites/recipe-website/editor/cli/backend/local";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
+import { rebuildIndexesAction } from "../websites/recipe-website/editor/controller/actions/sync";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import { reindex } from "../websites/recipe-website/editor/controller/curation/reindex";
 import { createSyncRunner } from "../websites/recipe-website/editor/controller/instance/runner";
@@ -82,6 +84,7 @@ import {
   getJobView,
   listJobSummaries,
 } from "../websites/recipe-website/editor/controller/jobs/views";
+import { auth } from "./stub_auth.js";
 
 const scratch: string[] = [];
 
@@ -293,6 +296,24 @@ describe("reindex as a job (39-D2)", () => {
     );
     expect(view.lines.some((line) => line.step === "job.sealed")).toBe(true);
     expect(view.meta.resources).toEqual([repoResource(dir)]);
+  });
+
+  it("reads everything when a person presses Rebuild indexes", async () => {
+    const dir = await scratchRepo();
+    const ctx = { contentDirectory: dir };
+    await createRecipe(ctx, { name: "Naan" });
+    await reindex(ctx);
+    /* Wrong lists under a stamp that says they are right. */
+    const recipes = contentSpace(recipeContentConfig);
+    const [row] = await indexesOf(dir).range(recipes, { start: null });
+    await indexesOf(dir).batch(recipes, [{ remove: row.key }]);
+
+    vi.stubEnv("CONTENT_DIRECTORY", dir);
+    vi.mocked(auth).mockResolvedValue({ user: { email: "a@example.com" } });
+    await rebuildIndexesAction();
+    expect(await indexesOf(dir).range(recipes, { start: null })).toHaveLength(
+      1,
+    );
   });
 
   it("reads only what a foreign commit changed, and everything when it must", async () => {

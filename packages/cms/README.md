@@ -221,7 +221,11 @@ the changes they make to the disk (`WHOLE_SAVES_EVERY=1`: at every one).
 `catchUpIndexes({ types, version })` brings every list up to HEAD by reading
 only the records that changed since the lists were last right, and the ones that
 borrow a field from them. It is for what moves the files without the engine: a
-pull, a revert, a restore, a push from elsewhere.
+pull, a revert, a restore, a push from elsewhere. Each record it reads moves its
+type's stamp (`readContentStamps`), also when its row reads as before; a changed
+file that is no record moves the stamp of its folder's type, or of every type.
+It can't see lists that are wrong under a stamp that says they are right, so
+what a person presses to repair them should be a full rebuild.
 
 ```ts
 const result = await catchUpIndexes({ types, version });

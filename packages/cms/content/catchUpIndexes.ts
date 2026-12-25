@@ -13,7 +13,6 @@ import {
 } from "../git/indexStamp";
 import { GitCommandError, runGit } from "../git/run";
 import { withWriteLock } from "../git/writeLock";
-import { hashValue } from "../pagination/hash";
 import { syncPaginationItems } from "../pagination/syncContentItems";
 import type { SyncPaginationItem } from "../pagination/types";
 import { contentSpace, indexesOf } from "../store/indexes";
@@ -185,9 +184,15 @@ async function catchUpLocked({
 
   const resolver = createReferenceResolver(contentDirectory);
   const read: Record<string, string[]> = {};
+  const beside = besideRecords(configs, paths);
   for (const config of configs) {
     const slugs = [...changed.get(config)!].sort();
-    if (slugs.length === 0) continue;
+    if (slugs.length === 0) {
+      if (beside.has(config)) {
+        await touch(config, await rowsOf(config), contentDirectory);
+      }
+      continue;
+    }
     await readAgain(
       config,
       slugs,
@@ -201,7 +206,14 @@ async function catchUpLocked({
   return { caughtUp: true, changed: read };
 }
 
-/** Put `slugs` of one type right, in its list and all that is made from it. */
+/**
+ * Put `slugs` of one type right, in its list and all that is made from it.
+ *
+ * Every row is written, also one that reads as it did: what a site made from
+ * the record itself, steps and notes included, is kept for as long as its
+ * type's stamp stands (`lmdb/contentStamp.ts`). And what is made from the list
+ * is checked each time, for the last one may have stopped between the two.
+ */
 async function readAgain(
   config: Config,
   slugs: string[],
@@ -228,14 +240,45 @@ async function readAgain(
     const kept =
       entry && before.find(({ key }) => same(plain(key), plain(entry.key)));
     for (const row of before) if (row !== kept) ops.push({ remove: row.key });
-    if (entry && (!kept || hashValue(kept.value) !== hashValue(entry.value))) {
-      ops.push({ put: entry.key, value: entry.value });
-    }
+    if (entry) ops.push({ put: entry.key, value: entry.value });
     items.push({ id: slug, ...(entry ? { entry } : {}) });
   }
-  if (ops.length === 0) return;
-  await indexesOf(contentDirectory).batch(contentSpace(config), ops);
+  if (ops.length > 0) {
+    await indexesOf(contentDirectory).batch(contentSpace(config), ops);
+  }
   await syncPaginationItems({ config, contentDirectory, items });
+}
+
+/** Move a type's stamp without changing its list. */
+async function touch(
+  config: Config,
+  rows: IndexEntry<Record<string, unknown>>[],
+  contentDirectory: string,
+): Promise<void> {
+  const [row] = rows;
+  if (!row) return;
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    { put: row.key, value: row.value },
+  ]);
+}
+
+/**
+ * The types a changed file that is no record may show in: its own, for one in
+ * a record's folder, and all of them for one that belongs to no type, since a
+ * site can read any file beside its records.
+ */
+function besideRecords(
+  configs: readonly Config[],
+  paths: Iterable<string>,
+): Set<Config> {
+  const touched = new Set<Config>();
+  for (const path of paths) {
+    const own = configs.filter((config) =>
+      path.startsWith(`${config.dataDirectory.replace(/\/+$/, "")}/`),
+    );
+    for (const config of own.length > 0 ? own : configs) touched.add(config);
+  }
+  return touched;
 }
 
 /** The record a row is of. */

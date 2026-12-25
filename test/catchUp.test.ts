@@ -30,7 +30,10 @@ import {
   computeIndexVersion,
   readIndexFreshness,
 } from "@discontent/cms/git/indexStamp";
-import { typeSpaces } from "@discontent/cms/lmdb/contentStamp";
+import {
+  readContentStamps,
+  typeSpaces,
+} from "@discontent/cms/lmdb/contentStamp";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import { indexesOf } from "@discontent/cms/store/indexes";
 import { recipe, recipeTypes } from "./support/recipeHistory";
@@ -379,6 +382,84 @@ describe("what the lists picked up on their own", () => {
     expect(await expectCaughtUp(hands)).toEqual({
       recipes: ["recipe-22", "recipe-23"],
     });
+  });
+
+  /* What a site keeps of the records themselves goes by these. */
+  const stamps = ({ directory }: Hands) =>
+    readContentStamps(recipeTypes, directory);
+  const moved = (
+    a: Record<string, string>,
+    b: Record<string, string>,
+  ): string[] => Object.keys(a).filter((type) => a[type] !== b[type]);
+
+  it("moves the stamp for a change its list doesn't show", async () => {
+    const hands = copyOfSite();
+    const before = await stamps(hands);
+    const rows = await lists(hands.directory);
+    hands.editRecipe("recipe-3", {
+      instructions: [{ text: "Something else entirely." }],
+    });
+    hands.commit();
+    expect(await catchUp(hands)).toMatchObject({ caughtUp: true });
+    expect(await lists(hands.directory)).toEqual(rows);
+    expect(moved(before, await stamps(hands))).toContain("recipes");
+  });
+
+  it("moves every stamp for a file that is no record, and none for nothing", async () => {
+    const hands = copyOfSite();
+    await catchUp(hands);
+    const before = await stamps(hands);
+    await catchUp(hands);
+    expect(moved(before, await stamps(hands))).toEqual([]);
+    hands.write("conversions/grams.json", { flour: 120 });
+    hands.commit();
+    expect(await catchUp(hands)).toEqual({ caughtUp: true, changed: {} });
+    const withRows = [];
+    for (const config of recipeTypes) {
+      const space = typeSpaces(config)[0];
+      const rows = await indexesOf(hands.directory).range(space, {
+        start: null,
+      });
+      if (rows.length > 0) withRows.push(config.contentType);
+    }
+    expect(moved(before, await stamps(hands))).toEqual(
+      expect.arrayContaining(withRows),
+    );
+  });
+
+  it("carries on after one that was killed at any write", async () => {
+    const straight = copyOfSite();
+    const change = (hands: Hands) => {
+      hands.editRecipe("recipe-28", { date: 5, tags: ["soup", "new"] });
+      hands.editRecipe("recipe-3", { name: "Pulled" });
+      hands.remove("recipes/data/recipe-9");
+      hands.commit();
+    };
+    change(straight);
+    let writes = 0;
+    const counting = indexesOf(straight.directory);
+    const { batch } = counting;
+    counting.batch = async (...args) => {
+      writes += 1;
+      return batch(...args);
+    };
+    await catchUp(straight);
+    counting.batch = batch;
+    expect(writes).toBeGreaterThan(2);
+    for (let stop = 1; stop <= writes; stop++) {
+      const hands = copyOfSite();
+      change(hands);
+      const index = indexesOf(hands.directory);
+      const { batch } = index;
+      let left = stop;
+      index.batch = async (...args) => {
+        if (--left === 0) throw new Error("killed");
+        return batch(...args);
+      };
+      await expect(catchUp(hands)).rejects.toThrow("killed");
+      index.batch = batch;
+      await expectCaughtUp(hands);
+    }
   });
 
   it("carries on after one that stopped half way", async () => {

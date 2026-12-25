@@ -158,7 +158,10 @@ export async function getIndexFreshness() {
 }
 
 /**
- * The banner's one button: rebuild every index, which also stamps HEAD.
+ * "Rebuild indexes", on the banner and in the Search indexes row: every index
+ * from every file, which also stamps HEAD. It is the repair for lists that are
+ * wrong while the stamp says they are right, so it never settles for the
+ * records git says changed.
  *
  * Auth-gated here because it is a form action a page renders; `/git` is
  * revalidated so the banner goes away on the next render.
@@ -167,7 +170,7 @@ export async function rebuildIndexesAction(): Promise<void> {
   const session = await auth();
   if (!session?.user?.email) return;
   try {
-    await rebuildAllIndexes({ onlyChanged: true });
+    await rebuildAllIndexes();
   } catch (error) {
     /*
      * A form action with no message slot: a write holding the lock past the
