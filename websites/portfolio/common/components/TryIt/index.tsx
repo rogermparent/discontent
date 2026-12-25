@@ -95,6 +95,15 @@ function FormField({
   );
 }
 
+/** Past the diff's sign and the line's own spaces, and two more. */
+function hangingIndent(line: string) {
+  const depth = line.length - line.trimStart().length + 4;
+  return {
+    paddingLeft: `calc(1.25rem + ${depth}ch)`,
+    textIndent: `-${depth}ch`,
+  };
+}
+
 const DIFF_STYLE = {
   same: { className: "", sign: " ", spoken: "" },
   removed: { className: "bg-destructive/15", sign: "-", spoken: "Removed: " },
@@ -227,7 +236,12 @@ export function TryIt({
                 {file.map(({ type, text }, index) => {
                   const { className, sign, spoken } = DIFF_STYLE[type];
                   return (
-                    <span key={index} className={`block px-5 ${className}`}>
+                    <span
+                      key={index}
+                      className={`block pr-5 ${className}`}
+                      // A line too long for the pane carries on under itself.
+                      style={hangingIndent(text)}
+                    >
                       <span className="sr-only">{spoken}</span>
                       <span aria-hidden>{sign} </span>
                       {text}

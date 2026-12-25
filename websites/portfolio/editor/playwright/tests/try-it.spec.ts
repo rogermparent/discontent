@@ -15,7 +15,9 @@ test.describe("Try it posture", () => {
     await writeSettings({ posture: "try", statement: "Go on, change it." });
     await page.goto("/");
     await expect(page.locator("main")).toHaveAttribute("data-posture", "try");
-    await expectHydrated(page.getByRole("button", { name: "Save" }));
+    await expectHydrated(
+      page.getByRole("button", { name: "Save", exact: true }),
+    );
   });
 
   test("an edit reaches the page, the file and the history", async ({
@@ -36,7 +38,7 @@ test.describe("Try it posture", () => {
       "Raspberry linzers",
     );
 
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("Saved.");
     await expect(page.getByTestId("try-touched")).toContainText(
       "The recipe list",
