@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getProjectBySlug } from "@discontent/projects-collection/controller/data/read";
 import { readAllProjectIds } from "@discontent/projects-collection/controller/data/readAllProjectIds";
+import { readClips } from "@discontent/projects-collection/controller/data/readClips";
 import { ProjectView } from "@discontent/projects-collection/components/View";
 import { TryIt } from "portfolio-website-common/components/TryIt";
 import { samplesFor } from "portfolio-website-common/components/TryIt/samples";
@@ -58,6 +59,7 @@ export default async function ProjectPage({
       <ProjectView
         project={project}
         slug={slug}
+        clips={await readClips(project.content)}
         embeds={{ TryIt: <TryIt samples={samplesFor(slug, project)} /> }}
       />
     </main>

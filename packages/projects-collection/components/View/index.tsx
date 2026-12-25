@@ -1,8 +1,10 @@
 import { Project } from "../../controller/types";
 import { getProjectUploadUrl } from "../../controller/uploadUrl";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type ReactNode } from "react";
 import Markdown from "@discontent/component-library/components/Markdown";
+import { Clip, Still } from "./Clip";
+import { isClip, isUpload, stillOf } from "./clips";
 
 /**
  * A work's case study.
@@ -51,10 +53,31 @@ export function splitEmbeds(content: string, names: string[]): string[] {
   );
 }
 
+/** A picture in the text, or a clip when the file is a video (`clips.ts`). */
+function pictureOrClip(clips: string[]) {
+  return function PictureOrClip({
+    src = "",
+    alt = "",
+    ...rest
+  }: ComponentProps<"img">) {
+    if (typeof src !== "string" || !isClip(src)) {
+      // eslint-disable-next-line @next/next/no-img-element
+      return <img src={src} alt={alt} {...rest} />;
+    }
+    const still = clips.includes(stillOf(src)) ? stillOf(src) : undefined;
+    return isUpload(src) && !clips.includes(src) ? (
+      <Still src={still} description={alt} />
+    ) : (
+      <Clip src={src} poster={still} description={alt} />
+    );
+  };
+}
+
 export const ProjectView = ({
   project,
   slug,
   embeds = {},
+  clips = [],
 }: {
   project?: Project;
   /**
@@ -65,6 +88,8 @@ export const ProjectView = ({
   slug?: string;
   /** Live pieces a case study can hold, by the name it writes: `<Name />`. */
   embeds?: Record<string, ReactNode>;
+  /** The clips and stills that are there to show (`readClips`). */
+  clips?: string[];
 }) => {
   if (!project) {
     throw new Error("Project data not found!");
@@ -84,6 +109,7 @@ export const ProjectView = ({
   } = project;
 
   const year = date ? String(new Date(date).getUTCFullYear()) : undefined;
+  const picture = pictureOrClip(clips);
   const hasMeta = Boolean(role || client || status || year);
 
   return (
@@ -171,7 +197,14 @@ export const ProjectView = ({
             index % 2 === 1 ? (
               <Fragment key={index}>{embeds[part]}</Fragment>
             ) : (
-              part.trim() && <Markdown key={index}>{part}</Markdown>
+              part.trim() && (
+                <Markdown
+                  key={index}
+                  components={{ img: { component: picture } }}
+                >
+                  {part}
+                </Markdown>
+              )
             ),
           )}
         </div>

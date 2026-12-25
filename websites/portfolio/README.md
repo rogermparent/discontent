@@ -36,6 +36,14 @@ on. Everything happens in their browser (`common/components/TryIt/`): it calls
 nothing and changes nothing on the site, and what they typed is gone when the tab
 closes. The address and rename rules are the engine's own functions, not a copy.
 
+A picture line whose file is a video is a clip:
+`![What it shows](/uploads/project/<slug>/uploads/import.mp4)`, with `import.jpg`
+beside it as its still. It plays once, silently, when it comes into view, and
+waits for the reader who has asked for less motion or less data. Until the video
+is there the page shows the still, and without a still it shows nothing, so a page
+can be written before its clips are made
+(`packages/projects-collection/components/View/Clip.tsx`).
+
 ## Sub-packages
 
 | Package                                | Description                                                                                                                                                                                           |
