@@ -135,6 +135,9 @@ wave 2e).
 - A recipe's, group's, featured entry's or page's slug is written once.
   An update keeps it unless a _different_ slug is typed
   (`keepOrProposeSlug`). A blank slug field never renames.
+- On screen a slug is the **page address** and a group is a **plan**; code, the
+  API, the CLI and MCP keep `slug` and `group`. A plan refused for a taken
+  address is offered a free one (`freeGroupSlug`, `copySlugs.ts`).
 - New slugs come from `proposeSlug`, the npm slugify, which may change.
 - Every key derived on read (tags → `/tags/<slug>` and terms, `tag:`,
   choice picks, fill-in keys) goes through `slugKey`

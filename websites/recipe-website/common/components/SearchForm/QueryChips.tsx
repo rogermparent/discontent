@@ -89,7 +89,7 @@ export function QueryChips() {
               type="button"
               onClick={() => cycle(term)}
               aria-label={cycleLabel}
-              className="rounded-l-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
+              className="rounded-l-md max-sm:min-h-11 max-sm:min-w-11 max-sm:*:w-full focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
             >
               <Badge
                 data-testid="query-chip-face"
@@ -108,7 +108,7 @@ export function QueryChips() {
               type="button"
               onClick={() => remove(term)}
               aria-label={`Remove ${label}`}
-              className="flex items-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
+              className="flex items-center justify-center rounded-r-md border max-sm:min-w-11 border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
             >
               <X className="size-3" aria-hidden />
             </button>

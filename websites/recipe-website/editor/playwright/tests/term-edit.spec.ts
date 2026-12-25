@@ -335,7 +335,7 @@ test.describe("Term tools", () => {
     await expect(tools).toContainText("“Cookies” is on 8 recipes and 0 groups");
 
     await tools
-      .getByLabel("New slug or label", { exact: true })
+      .getByLabel("New address or label", { exact: true })
       .fill("Biscuits");
     await tools.getByRole("button", { name: "Rename…", exact: true }).click();
     const confirm = tools.getByRole("group", { name: "Confirm: Rename" });
@@ -349,7 +349,7 @@ test.describe("Term tools", () => {
       200,
     );
     await expect(
-      tools.getByLabel("New slug or label", { exact: true }),
+      tools.getByLabel("New address or label", { exact: true }),
     ).toHaveValue("Biscuits");
 
     await tools.getByRole("button", { name: "Rename…", exact: true }).click();

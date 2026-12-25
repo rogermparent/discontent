@@ -968,7 +968,7 @@ export default function EditRecipeForm({
                           shown.gone
                             ? "Save as a new recipe"
                             : shown.formerSlugOf
-                              ? "Take the slug"
+                              ? "Take the address"
                               : undefined
                         }
                         baseline={baseline}

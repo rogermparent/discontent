@@ -1769,7 +1769,7 @@ export default function NewOrImportRecipeForm({
                 submissionState.slugConflict ? overwriteDispatch : undefined
               }
               overwriteLabel={
-                submissionState.formerSlugOf ? "Take the slug" : undefined
+                submissionState.formerSlugOf ? "Take the address" : undefined
               }
               notice={wide ? copyNotice : undefined}
             />

@@ -179,7 +179,7 @@ export default function TermTools({
         ready={Boolean(tagSlug(to)) && tagSlug(to) !== slug}
         fields={
           <TextInput
-            label="New slug or label"
+            label="New address or label"
             name="to"
             id="term-rename-to"
             value={to}

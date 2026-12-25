@@ -650,7 +650,7 @@ describe("submitTermForm", () => {
       await submitTermRename(ctx, "biscuits", form({ to: "  " })),
     ).toMatchObject({
       ok: false,
-      state: { error: "Name the new slug or label." },
+      state: { error: "Name the new address or label." },
     });
 
     expect(

@@ -83,7 +83,7 @@ export function GroupItems({ items }: { items: ResolvedGroupItem[] }) {
                   testId="group-item-group"
                 />
               ) : (
-                <MissingCard>Group not found: {item.group}</MissingCard>
+                <MissingCard>Plan not found: {item.group}</MissingCard>
               )
             ) : recipe ? (
               <RecipeListItem

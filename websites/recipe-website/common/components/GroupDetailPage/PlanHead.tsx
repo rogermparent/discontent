@@ -232,7 +232,7 @@ function MoreMenu({ slug, editor }: { slug: string; editor: PlanEditor }) {
                 form="delete-group-form"
                 variant="destructive"
               >
-                Delete group
+                Delete plan
               </Button>
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -459,10 +459,10 @@ test.describe("Featured Recipes", () => {
           "",
         );
 
-        await expect(page.getByLabel("Slug")).toBeVisible();
-        await page.getByLabel("Slug").clear();
+        await expect(page.getByLabel("Page address")).toBeVisible();
+        await page.getByLabel("Page address").clear();
         const newSlug = "custom-featured-slug";
-        await page.getByLabel("Slug").fill(newSlug);
+        await page.getByLabel("Page address").fill(newSlug);
         await page.getByRole("button", { name: "Submit", exact: true }).click();
 
         await expect(page).toHaveURL(baseURL + "/");
@@ -830,8 +830,8 @@ test.describe("Featured Recipes", () => {
         await page.goto("/recipe/recipe-01");
         await signIn(page);
         await page.getByRole("link", { name: "Feature", exact: true }).click();
-        await page.getByLabel("Slug").clear();
-        await page.getByLabel("Slug").fill("feature-41");
+        await page.getByLabel("Page address").clear();
+        await page.getByLabel("Page address").fill("feature-41");
         await page.getByLabel("Date (UTC)").fill("2024-04-10T12:00");
         /* `recipe-01` is already featured: a deliberate duplicate (epic 31, D2). */
         await page
@@ -1132,7 +1132,7 @@ test.describe("Featured groups", () => {
     await expect(items.nth(1)).toContainText("Third Recipe");
 
     // Everything this page deliberately leaves out is one click away.
-    await page.getByRole("link", { name: "Open group", exact: true }).click();
+    await page.getByRole("link", { name: "Open plan", exact: true }).click();
     await expect(page).toHaveURL(/\/group\/weeknight-favourites$/);
   });
 
@@ -1155,7 +1155,7 @@ test.describe("Featured groups", () => {
     await expect(
       page.getByTestId("featured-target").locator('[data-state="on"]'),
     ).toHaveText("Group");
-    await expect(page.getByLabel("Group", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("Plan", { exact: true })).toHaveValue(
       "week-of-may-4",
     );
 
@@ -1197,7 +1197,7 @@ test.describe("Featured groups", () => {
      * exactly one of `recipe`/`group`, so a group field left in the DOM would
      * be submitting a slug the reader has just navigated away from.
      */
-    await expect(page.getByLabel("Group", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Plan", { exact: true })).toHaveCount(0);
 
     await page
       .getByRole("button", { name: "Select Recipe", exact: true })
@@ -1234,7 +1234,7 @@ test.describe("Featured groups", () => {
     await expect(
       page.getByTestId("featured-target").locator('[data-state="on"]'),
     ).toHaveText("Group");
-    await expect(page.getByLabel("Group", { exact: true })).toHaveValue(
+    await expect(page.getByLabel("Plan", { exact: true })).toHaveValue(
       "weeknight-favourites",
     );
   });
@@ -1287,12 +1287,12 @@ test.describe("Featured groups", () => {
 
     /*
      * Epic 32, D1: the delete takes the group's features with it. Until then
-     * the card stayed as "Group not found" — the nameless card `feature`
+     * the card stayed as "Plan not found" — the nameless card `feature`
      * refuses to make — until a curator found and removed it by hand.
      */
     await page.goto("/featured-recipes");
     await expect(page.getByTestId("featured-group-card")).toHaveCount(0);
-    await expect(page.getByText("Group not found")).toHaveCount(0);
+    await expect(page.getByText("Plan not found")).toHaveCount(0);
   });
 });
 
@@ -1422,7 +1422,7 @@ test.describe("Featured terms", () => {
     await page.getByRole("button", { name: "Submit", exact: true }).click();
 
     await expect(
-      page.getByText("Choose a recipe, a group or a term"),
+      page.getByText("Choose a recipe, a plan or a term"),
     ).toBeVisible();
   });
 });

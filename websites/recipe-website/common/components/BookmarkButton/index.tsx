@@ -26,6 +26,8 @@ export default function BookmarkButton({
       size="icon-sm"
       className={clsx(
         "bg-background/80 backdrop-blur-sm hover:bg-background",
+        /* 44 px to a thumb, 32 to the eye: a miss opens the recipe. */
+        "relative max-sm:after:absolute max-sm:after:-inset-1.5",
         className,
       )}
       onClick={(e) => {

@@ -53,7 +53,7 @@ const FeaturedRecipeFormSchema = z
   .refine(
     (data) => [data.recipe, data.group, data.term].filter(Boolean).length === 1,
     {
-      message: "Choose a recipe, a group or a term",
+      message: "Choose a recipe, a plan or a term",
       path: ["recipe"],
     },
   );

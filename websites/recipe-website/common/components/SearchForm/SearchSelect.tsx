@@ -14,6 +14,7 @@ import {
 import { cn } from "@discontent/component-library/lib/utils";
 import { groupSlugFromName } from "../../controller/createGroupSlug";
 import type { GroupFormState } from "../../controller/groupFormState";
+import { freeSlug } from "../../util/copySlugs";
 import { appendSummary, type GroupChoice } from "../../util/groupChoices";
 import { GroupPickerMenu } from "../GroupPicker";
 import type { RereadTags } from "../../util/rereadTags";
@@ -22,9 +23,9 @@ import { addSlugs, hiddenCount, orderPicks, recipeCount } from "./selection";
 
 /**
  * `/search`'s Select mode (65j): pick recipes off the results and make a
- * group of them, add them to one, or re-read their tags (71d). The editor's
- * page passes this in for a signed-in owner; the reader export never does, so
- * none of it renders there.
+ * plan (a group) of them, add them to one, or re-read their tags (71d). The
+ * editor's page passes this in for a signed-in owner; the reader export never
+ * does, so none of it renders there.
  *
  * The writes are the editor's own: `create` is the group form's action
  * (`createGroup` — the same parse, checks, commit and redirect as
@@ -130,7 +131,7 @@ export function SelectBar({
       </Button>
       <GroupPickerMenu
         groups={select.groups}
-        label="Add to a group"
+        label="Add to a plan"
         heading={`Add ${recipeCount(count)} to`}
         size="default"
         triggerClassName="min-h-11"
@@ -161,7 +162,7 @@ export function SelectBar({
         onClick={() => setMaking(true)}
         data-testid="search-select-make"
       >
-        Make a group
+        Make a plan
       </Button>
       {rereading && (
         <RereadTagsDialog
@@ -188,10 +189,11 @@ export function SelectBar({
 const NOTHING_SAID: GroupFormState = { message: "", errors: {} };
 
 /**
- * "Make a group": a name (the query's), the slug it makes — editable, and a
- * taken one said before Create as well as after — and the picks it will hold,
- * in order. Create posts the group form's own fields to the group form's
- * own action, which commits and lands on the new group's page.
+ * "Make a plan": a name (the query's), the address it makes — asked about only
+ * when a plan has it already, with a free one filled in (R42), before Create as
+ * well as after — and the picks it will hold, in order. Create posts the group
+ * form's own fields to the group form's own action, which commits and lands on
+ * the new group's page.
  */
 function MakeGroupDialog({
   open,
@@ -213,25 +215,46 @@ function MakeGroupDialog({
     NOTHING_SAID,
   );
   const [name, setName] = useState(defaultName);
-  const [slug, setSlug] = useState("");
+  /* The address as typed; until then it is the name's, or a free one like it. */
+  const [typed, setTyped] = useState<string>();
   const nameId = useId();
   const slugId = useId();
   const hintId = useId();
+  /* The plans the page knows, and what the last Create was refused. */
+  const isTaken = (slug: string) =>
+    slug === state?.slugConflict ||
+    select.groups.some((group) => group.slug === slug);
+  const freeLike = (slug: string) =>
+    slug === state?.slugConflict && state.freeSlug
+      ? state.freeSlug
+      : freeSlug(slug, isTaken);
+  const holder = (slug: string) =>
+    slug === state?.slugConflict && state.formerSlugOf
+      ? `Old links to /group/${slug} open another plan of yours`
+      : `You already have a plan at /group/${slug}`;
+  const own = groupSlugFromName(name);
+  const ownTaken = own !== "" && isTaken(own);
+  const slug = typed ?? (ownTaken ? (freeLike(own) ?? "") : "");
   const derived = groupSlugFromName(slug || name);
-  const taken =
-    derived !== "" && select.groups.some((group) => group.slug === derived);
+  const taken = derived !== "" && isTaken(derived);
+  const free = taken ? freeLike(derived) : undefined;
   const nameErrors = state?.errors?.name;
   const slugErrors = state?.errors?.slug;
+  /* The Name and Page address fields say what was wrong with them. */
   const said =
-    state?.message && state.message !== "Error parsing group"
+    state?.message &&
+    state.message !== "Error parsing group" &&
+    !state.slugConflict
       ? state.message
       : undefined;
+  /* Asked about only when the name alone doesn't settle it. */
+  const showAddress = typed !== undefined || ownTaken || Boolean(slugErrors);
   const itemErrors = state?.errors?.items;
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="make-group-dialog" className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Make a group</DialogTitle>
+          <DialogTitle>Make a plan</DialogTitle>
           <DialogDescription>
             {recipeCount(picks.length)}, in the order below.
           </DialogDescription>
@@ -265,22 +288,26 @@ function MakeGroupDialog({
             )}
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor={slugId}>Slug</Label>
-            <Input
-              id={slugId}
-              name="slug"
-              value={slug}
-              placeholder={groupSlugFromName(name) || "auto"}
-              autoComplete="off"
-              aria-describedby={hintId}
-              aria-invalid={taken || slugErrors ? true : undefined}
-              onChange={(event) => setSlug(event.target.value)}
-            />
+            {showAddress && (
+              <>
+                <Label htmlFor={slugId}>Page address</Label>
+                <Input
+                  id={slugId}
+                  name="slug"
+                  value={slug}
+                  placeholder={own || "auto"}
+                  autoComplete="off"
+                  aria-describedby={hintId}
+                  aria-invalid={taken || slugErrors ? true : undefined}
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+              </>
+            )}
             <p
               id={hintId}
               aria-live="polite"
               className={cn(
-                "text-sm",
+                "text-sm [overflow-wrap:anywhere]",
                 taken || slugErrors
                   ? "text-destructive"
                   : "text-muted-foreground",
@@ -288,11 +315,24 @@ function MakeGroupDialog({
               data-testid="make-group-slug-hint"
             >
               {taken
-                ? `A group with slug "${derived}" already exists. Change the slug, or use Add to a group.`
+                ? `${holder(derived)}.`
                 : slugErrors
                   ? slugErrors[0]
-                  : `The group's page: /group/${derived || "…"}`}
+                  : ownTaken
+                    ? `${holder(own)}, so this one goes to /group/${derived}.`
+                    : `The plan's page: /group/${derived || "…"}`}
             </p>
+            {free && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-auto min-h-11 self-start whitespace-normal text-left [overflow-wrap:anywhere]"
+                onClick={() => setTyped(free)}
+                data-testid="make-group-free"
+              >
+                Use {free}
+              </Button>
+            )}
           </div>
           <ol className="m-0 flex max-h-40 list-decimal flex-col gap-0.5 overflow-y-auto pl-6 text-sm">
             {picks.map((recipe) => (

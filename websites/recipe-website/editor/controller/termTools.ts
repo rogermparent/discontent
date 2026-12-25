@@ -100,7 +100,7 @@ export async function submitTermRename(
   if (!tagSlug(to)) {
     return {
       ok: false,
-      state: { error: "Name the new slug or label.", values },
+      state: { error: "Name the new address or label.", values },
     };
   }
   try {

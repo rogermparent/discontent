@@ -48,7 +48,7 @@ function suggestedSlug(item: ImportBatchItem, reading?: SplitReading): string {
 function formMessage(item: ImportBatchItem): string | undefined {
   if (!item.error) return item.warnings?.join(" ");
   if (item.error.code === "slug_conflict") {
-    return `a recipe already has the slug "${item.error.slug ?? item.slug}" — give this one another slug below and import it again`;
+    return `a recipe already has the address "${item.error.slug ?? item.slug}" — give this one another below and import it again`;
   }
   if (item.error.code === "import_failed" && item.partial) {
     return "the reading is not trusted — use “Edit this one first” to check it";
@@ -253,7 +253,7 @@ export default function BatchPicker({
                 )}
                 {slugs[reading.n] !== undefined && (
                   <label className="flex items-center gap-1">
-                    <span className="text-muted-foreground">slug</span>
+                    <span className="text-muted-foreground">address</span>
                     <input
                       className="rounded border px-1"
                       data-testid={`batch-slug-${reading.n}`}

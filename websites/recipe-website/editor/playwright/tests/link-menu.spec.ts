@@ -122,7 +122,7 @@ test.describe("70i: the menu on a link", () => {
     await initializeContentGit();
     await openRecipes(context, page, true);
     await recipe(page, "Third Recipe").click({ button: "right" });
-    await menuRow(page, "Add to a plan or group…").click();
+    await menuRow(page, "Add to a plan…").click();
     const groups = page.getByTestId("link-menu-group-row");
     await expect(groups).toHaveCount(2);
     await expect(groups.nth(1)).toContainText("Already in it");
@@ -147,7 +147,7 @@ test.describe("70i: the menu on a link", () => {
       .getByRole("link", { name: "Drinks", exact: true })
       .click({ button: "right" });
     await expect(menuRow(page, "Copy link")).toBeVisible();
-    await expect(menuRow(page, "Add to a plan or group…")).toHaveCount(0);
+    await expect(menuRow(page, "Add to a plan…")).toHaveCount(0);
   });
 
   test("an owner adds a recipe to the shopping list, asked only with several", async ({
@@ -261,7 +261,7 @@ test.describe("70i: a link held down on a phone @mobile", () => {
     await initializeContentGit();
     await openRecipes(context, page, true);
     await hold(page, recipe(page, "Third Recipe"), shows(page));
-    await menuRow(page, "Add to a plan or group…").click();
+    await menuRow(page, "Add to a plan…").click();
     await page.getByTestId("link-menu-group-row").first().click();
     await expect(notice(page)).toContainText("Added to Week of May 4");
     await expect(page).toHaveURL(/\/recipes$/);

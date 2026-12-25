@@ -331,7 +331,7 @@ export interface RecipeFormRailProps {
   /** Overwrite, offered after a slug conflict. */
   overwrite?: (formData: FormData) => void;
   /**
-   * The Overwrite button's words: "Take the slug" when the slug is one
+   * The Overwrite button's words: "Take the address" when it is one
    * another recipe was renamed away from (nothing is deleted then).
    */
   overwriteLabel?: string;
