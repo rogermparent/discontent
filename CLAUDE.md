@@ -752,9 +752,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
   widths and a trimmed `out/image`).
-- `websites/recipe-website/docs/shopping-usuals.md` — "Your usuals" on
-  `/shopping`: `shopping/usuals.json`, and what is typed most weeks read from the
-  content repository's history rather than a tally.
 - `websites/recipe-website/docs/public-site-offline.md` — the public site on a
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
@@ -792,6 +789,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
+- `websites/recipe-website/docs/shopping-usuals.md` — "Your usuals" on
+  `/shopping`: `shopping/usuals.json`, and what is typed most weeks read from the
+  content repository's history rather than a tally.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
