@@ -2,7 +2,7 @@ import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
 import type { APIRequestContext, Route } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
-import { signIn } from "../support/helpers";
+import { openPalette, palette, signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 import { expectNoViolations } from "../support/a11y";
 import { fixWidth, snapshotLocator } from "../support/visual";
@@ -1636,7 +1636,11 @@ test.describe("Curator by intent", () => {
     });
     await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    /* ⌘K has read them once: a page reads none by loading. */
+    await openPalette(page);
     await expect.poll(() => corpusReads).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(palette(page)).toHaveCount(0);
     const all = page.getByTestId("curator-import-all");
     const importAll = all.getByRole("button", { name: "Import all" });
     await expectHydrated(importAll);
@@ -1661,8 +1665,10 @@ test.describe("Curator by intent", () => {
       "Imported. Open it",
       { timeout: 10_000 },
     );
-    /* The queued path asked again when they landed, and fetched the corpus. */
+    /* The queued path asked again when they landed, and ⌘K reads the corpus
+     * again when it is next opened. */
     await expect.poll(() => versionReads).toBeGreaterThan(landedAsked);
+    await openPalette(page);
     await expect.poll(() => corpusReads).toBeGreaterThan(before);
     expect(
       await page.evaluate(

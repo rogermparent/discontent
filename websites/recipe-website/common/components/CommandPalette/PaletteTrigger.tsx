@@ -5,8 +5,7 @@ import { cn } from "@discontent/component-library/lib/utils";
 import { useCommandPalette } from ".";
 import { useShortcutModifier } from "./shortcutModifier";
 
-/* Its own module since 43s (the palette reads it too, and this file reads
- * the palette); re-exported here for the homepage's existing imports. */
+/* Its own module since 43s (the palette reads it too); re-exported here for the homepage's existing imports. */
 export { useShortcutModifier };
 
 /**
@@ -33,7 +32,10 @@ export function PaletteTrigger({
   count?: number;
   className?: string;
 }) {
-  const { openPalette } = useCommandPalette();
+  const { openPalette, preparePalette } = useCommandPalette();
+  /* The palette is fetched when it is first opened: a pointer or the focus
+   * on its trigger starts that a moment sooner. */
+  const prepare = { onPointerEnter: preparePalette, onFocus: preparePalette };
   const modifier = useShortcutModifier();
   const label =
     count === undefined ? "Search recipes" : `Search ${count} recipes`;
@@ -43,6 +45,7 @@ export function PaletteTrigger({
       <button
         type="button"
         onClick={openPalette}
+        {...prepare}
         aria-label={label}
         className={cn(
           "inline-flex size-11 items-center justify-center rounded-md hover:bg-accent hover:text-primary",
@@ -58,6 +61,7 @@ export function PaletteTrigger({
     <button
       type="button"
       onClick={openPalette}
+      {...prepare}
       aria-label={label}
       aria-keyshortcuts="Meta+K Control+K"
       className={cn(

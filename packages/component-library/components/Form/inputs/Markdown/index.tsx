@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -19,7 +19,7 @@ export function MarkdownInput({
 
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <div className="flex flex-col border rounded-xs">
         <div className="flex gap-1 border-b p-1">
           <Button
@@ -53,6 +53,7 @@ export function MarkdownInput({
             }}
             className="h-40 w-full grow"
             defaultValue={defaultValue}
+            {...errorProps({ id, errors })}
           />
         </div>
         {activeTab === "preview" ? (

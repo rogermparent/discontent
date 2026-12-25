@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { prefetchSearchCorpus } from "recipe-website-common/components/SearchForm/searchCorpus";
 import { bindKeptShoppingSession } from "recipe-website-common/util/shoppingOfflineDb";
 import { appState } from "recipe-website-common/state/appState";
 import { BUILD_STAMP } from "./build";
@@ -31,9 +32,16 @@ import {
 /** 71a: after a load, once the page has its own documents. */
 const KEEP_SEARCH_AFTER_MS = 4_000;
 
-/** 71a: ask the worker for what an offline search still lacks. */
+/**
+ * 71a: ask the worker for what an offline search still lacks, once this page
+ * has read the documents the worker compares the rest with (it keeps each
+ * as it is answered). No page reads them just by loading.
+ */
 function keepSearch(): void {
-  navigator.serviceWorker?.controller?.postMessage({ type: "keep-search" });
+  if (!navigator.serviceWorker?.controller) return;
+  void prefetchSearchCorpus().then(() =>
+    navigator.serviceWorker.controller?.postMessage({ type: "keep-search" }),
+  );
 }
 
 /** How often an open app looks for a new build. */
