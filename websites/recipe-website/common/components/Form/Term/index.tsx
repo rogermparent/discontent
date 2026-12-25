@@ -193,12 +193,13 @@ export default function TermFields({
           Recipe slugs shown first on the term&apos;s page, in this order. Each
           must already carry the term or a narrower one.
         </p>
-        <Errors errors={state?.errors?.pinned} />
+        <Errors id="term-form-pinned" errors={state?.errors?.pinned} />
         <ChipsInput
           field={pinnedField}
           name="pinned"
           id="term-form-pinned"
           itemLabel="pinned recipe"
+          errors={state?.errors?.pinned}
           suggestions={pinnedSuggestions}
         />
       </FieldWrapper>
@@ -208,12 +209,13 @@ export default function TermFields({
           visiting <code>/tags/</code> it, finds this term. Recipes keep the
           tags they have.
         </p>
-        <Errors errors={state?.errors?.aliases} />
+        <Errors id="term-form-aliases" errors={state?.errors?.aliases} />
         <ChipsInput
           field={aliasField}
           name="aliases"
           id="term-form-aliases"
           itemLabel="synonym"
+          errors={state?.errors?.aliases}
         />
       </FieldWrapper>
     </>

@@ -46,7 +46,7 @@ export function CorrectionNote({
           searchAsTyped();
           onAsTyped?.();
         }}
-        className="min-h-11 rounded-sm text-left font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="min-h-11 rounded-sm text-left font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         Search for “{correction.typed}” anyway
       </button>

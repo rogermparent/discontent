@@ -66,7 +66,7 @@ function LinkButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
         className,
       )}
     >
@@ -143,7 +143,7 @@ function AlsoLine({
             type="button"
             onClick={onMore}
             aria-label={moreLabel}
-            className="inline-flex min-h-6 items-center rounded-sm font-mono tabular-nums text-foreground underline decoration-border underline-offset-[3px] hover:decoration-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className="inline-flex min-h-6 items-center rounded-sm font-mono tabular-nums text-foreground underline decoration-border underline-offset-[3px] hover:decoration-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {more} more
           </button>
@@ -500,7 +500,7 @@ export function TermCard({
                   focusAfter("term");
                   submitSearch(toggleFacet(model, query, row.slug));
                 }}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-[0.8125rem] font-medium hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-[0.8125rem] font-medium hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 {row.label}{" "}
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">

@@ -859,7 +859,7 @@ export function RunSheet({
           (editor.shopping ? (
             <Docket summary={editor.shopping} />
           ) : (
-            <ShoppingPanel slug={data.slug} editor={editor} />
+            <ShoppingPanel slug={data.slug} name={data.name} editor={editor} />
           ))}
         <SheetShelf slug={data.slug} makeable={shelf} />
       </div>
