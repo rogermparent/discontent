@@ -84,7 +84,10 @@ describe("usePlanTicks", () => {
     });
     const { result } = hook(cooked);
     await act(async () => result.current.toggle("recipe:pie"));
-    expect(cooked.untick).toHaveBeenCalledWith("recipe:pie");
+    expect(cooked.untick).toHaveBeenCalledWith({
+      recipe: "pie",
+      row: "recipe:pie",
+    });
     expect(result.current.made.has("recipe:pie")).toBe(true);
     expect(result.current.notice?.text).toBe(
       "Another change is being saved. It is still ticked.",

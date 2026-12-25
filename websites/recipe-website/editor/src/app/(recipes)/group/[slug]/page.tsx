@@ -171,9 +171,9 @@ function planCooked(
       "use server";
       return tickPlanRow(slug, tick, date);
     },
-    untick: async (row) => {
+    untick: async (tick) => {
       "use server";
-      return untickPlanRow(slug, formerSlugs, row);
+      return untickPlanRow(slug, formerSlugs, tick);
     },
   };
 }

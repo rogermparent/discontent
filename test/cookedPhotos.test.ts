@@ -178,9 +178,25 @@ describe("an entry's photo", () => {
       expect.objectContaining({ ...row, photo: taken.name }),
     ]);
     expect(
-      await untickCooked(ctx, { plans: ["week"], row: "recipe:pie" }),
+      await untickCooked(ctx, {
+        plans: ["week"],
+        tick: { recipe: "pie", row: "recipe:pie" },
+      }),
     ).toEqual({ removed: 0, kept: 1 });
     expect(await photos()).toEqual(files(taken.name));
+  });
+
+  it("makes a ticked dish the cook's own once it is added in the log", async () => {
+    const tick = { recipe: "pie", row: "recipe:pie" };
+    const { id } = await tickCooked(ctx, { ...day, ...tick, plan: "week" });
+    expect((await readCookedLog(ctx))[0].ticked).toBe(true);
+    await updateCooked(ctx, id, {}, await picture());
+    expect((await readCookedLog(ctx))[0].ticked).toBeUndefined();
+    await updateCooked(ctx, id, {}, null);
+    expect(await untickCooked(ctx, { plans: ["week"], tick })).toEqual({
+      removed: 0,
+      kept: 1,
+    });
   });
 });
 

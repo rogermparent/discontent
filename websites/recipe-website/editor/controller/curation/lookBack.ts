@@ -53,6 +53,7 @@ import {
   COOKED_DIRECTORY,
   CookedDaySchema,
   CookedNoteSchema,
+  byHand,
   commitCookedFiles,
   cookedFile,
   cookedRecipe,
@@ -231,8 +232,9 @@ export async function saveLookBack(
       /* The form shows a ticked row's note, so an emptied one goes. */
       const words = note || (ticked ? undefined : said);
       const before = loose ? serializeCooked(loose) : null;
+      /* An answer is the cook saying it was made, no longer only a tick. */
       const after = serializeCooked({
-        ...entry,
+        ...byHand(entry),
         plan,
         row,
         ...(words ? { note: words } : {}),

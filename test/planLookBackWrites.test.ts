@@ -17,6 +17,7 @@ import {
   addCooked,
   readCookedLog,
   tickCooked,
+  untickCooked,
 } from "../websites/recipe-website/editor/controller/curation/cooked";
 import {
   createGroup,
@@ -146,6 +147,22 @@ describe("saveLookBack", () => {
       join(contentDirectory, "groups/data/dinner/group.json"),
     );
     expect(JSON.stringify(plan)).not.toContain("40 minutes");
+  });
+
+  it("makes a ticked dish the cook's own: an untick no longer deletes it", async () => {
+    const tick = { recipe: "roast", plan: "dinner", row: "recipe:roast" };
+    await tickCooked(ctx, { ...tick, date: "2026-12-20" });
+    await saveLookBack(
+      ctx,
+      answers([{ row: "recipe:roast", answer: "again" }]),
+    );
+    await untickCooked(ctx, {
+      plans: ["dinner"],
+      tick: { recipe: tick.recipe, row: tick.row },
+    });
+    expect(await readCookedLog(ctx)).toEqual([
+      expect.objectContaining({ recipe: "roast", date: "2026-12-20" }),
+    ]);
   });
 
   it("answers again: the same entries, changed; the same answers, no commit", async () => {
