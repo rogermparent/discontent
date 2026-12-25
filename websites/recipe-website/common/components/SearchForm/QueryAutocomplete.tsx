@@ -81,14 +81,17 @@ export interface CompletionOption {
 
 function fieldOptions(prefix: string): CompletionOption[] {
   const folded = fold(prefix);
-  return FILTER_FIELDS.filter((field) => field.startsWith(folded)).map(
-    (field) => ({
-      key: `field:${field}`,
-      label: `${field}:`,
-      hint: FIELD_HINTS[field],
-      replacement: `${field}:`,
-    }),
-  );
+  /* Plain words name a tool as well ("no mixer"), so `tool:` keeps out of the
+     way of `tag:` and `time:` until it is what's being typed. */
+  return FILTER_FIELDS.filter(
+    (field) =>
+      field.startsWith(folded) && !(field === "tool" && folded.length < 2),
+  ).map((field) => ({
+    key: `field:${field}`,
+    label: `${field}:`,
+    hint: FIELD_HINTS[field],
+    replacement: `${field}:`,
+  }));
 }
 
 /** One alias, and the label of the term it reaches (32i). */

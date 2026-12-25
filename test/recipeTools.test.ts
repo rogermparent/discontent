@@ -7,6 +7,7 @@ import {
   toolPhraseAt,
   usesTool,
 } from "recipe-website-common/util/kitchenTools";
+import { toolOptions } from "recipe-website-common/components/SearchForm/QueryAutocomplete";
 import { recipeTools } from "recipe-website-common/util/recipeTools";
 
 /** The tools of a recipe with these steps (each its own entry). */
@@ -307,5 +308,27 @@ describe("kitchenTools: names", () => {
     "slow",
   ])("%s is words", (text) => {
     expect(toolPhraseAt(text)).toBeUndefined();
+  });
+});
+
+describe("toolOptions: what tool: suggests", () => {
+  const recipes = [
+    { tools: ["mixer", "stand-mixer"] },
+    { tools: ["mixer?"] },
+    { tools: ["slow-cooker"] },
+    {},
+  ];
+  const offered = (prefix: string) =>
+    toolOptions(prefix, recipes).map(({ label, count }) => `${label} ${count}`);
+
+  it("offers what some recipe uses, by any name, most used first", () => {
+    expect(offered("")).toEqual(["Mixer 2", "Slow cooker 1", "Stand mixer 1"]);
+    expect(offered("crock")).toEqual(["Slow cooker 1"]);
+    expect(offered("air")).toEqual([]);
+    /* Typed out: only the narrower kind is left to offer. */
+    expect(offered("mixer")).toEqual(["Stand mixer 1"]);
+    expect(toolOptions("slow", recipes)[0].replacement).toBe(
+      'tool:"slow cooker"',
+    );
   });
 });

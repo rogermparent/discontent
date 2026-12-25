@@ -72,7 +72,7 @@ export function QueryChips() {
       {terms.map((term) => {
         const label = termText(query, term);
         /* "no mixer" already says it excludes: no strike through it, and
-           the button names the tool ("Include mixer"). */
+           the button doesn't say "Include no mixer". */
         const plainNo = saysNo(query, term);
         // Naming the *destination* where that costs nothing — negation has two
         // states and `term.negated` is one of them. For `time:` and the dates it
@@ -81,7 +81,7 @@ export function QueryChips() {
         const cycleLabel =
           term.node.type === "text"
             ? plainNo
-              ? `Include ${term.node.value}`
+              ? `${label}: include it instead`
               : `${term.negated ? "Include" : "Exclude"} ${label}`
             : `Cycle the operator on ${label}`;
         return (

@@ -49,7 +49,9 @@ test.describe("Search: by tool", () => {
     await expect(chip(page)).not.toHaveCSS("text-decoration-line", /through/);
     await expectNoViolations(page, { include: ["main"] });
 
-    await main(page).getByRole("button", { name: "Include oven" }).click();
+    await main(page)
+      .getByRole("button", { name: "no oven: include it instead" })
+      .click();
     await expect(field(page)).toHaveValue("tool:oven");
     await expect(ticker(page)).toHaveText(/^3 results/i);
     await expect(names(page).filter({ hasText: "Pork" })).toHaveCount(1);
