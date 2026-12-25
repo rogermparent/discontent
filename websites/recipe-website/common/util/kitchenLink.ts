@@ -117,6 +117,14 @@ interface Known {
 
 const NOBODY: KitchenLinkView = { with: [] };
 
+/** The event stream's reader (`ShoppingLive`): it asks less knowing these. */
+export interface KitchenHearer {
+  /** The version an answer had. */
+  holds(version: string): void;
+  /** A change is on its way, or has been answered. */
+  setSending(sending: boolean): void;
+}
+
 export class KitchenLink {
   private readonly now: () => number;
   private host: TimerShareHost | undefined;
@@ -148,10 +156,7 @@ export class KitchenLink {
   private with: readonly ScreenKind[] = [];
   private readonly listeners = new Set<() => void>();
   private stopped = false;
-  /** Told of the version an answer had (`ShoppingLive`). */
-  onVersion: ((version: string) => void) | undefined;
-  /** A change is on its way, or has been answered. */
-  onSending: ((sending: boolean) => void) | undefined;
+  private heard: KitchenHearer | undefined;
 
   constructor(private readonly options: KitchenLinkOptions) {
     this.now = options.now ?? Date.now;
@@ -166,6 +171,14 @@ export class KitchenLink {
       state.subscribe(cookingNow, "", () => this.dishesChanged()),
     );
     this.followDishes();
+  }
+
+  /** What is told as it is read and sent; the answer is to stop. */
+  tell(heard: KitchenHearer): () => void {
+    this.heard = heard;
+    return () => {
+      if (this.heard === heard) this.heard = undefined;
+    };
   }
 
   stop(): void {
@@ -293,7 +306,7 @@ export class KitchenLink {
     const join = this.joining;
     const leave = this.leaving;
     const asked = this.now();
-    if (changes.length > 0) this.onSending?.(true);
+    if (changes.length > 0) this.heard?.setSending(true);
     const run = this.options
       .send(
         {
@@ -323,7 +336,7 @@ export class KitchenLink {
       })
       .finally(() => {
         if (this.sending === run) this.sending = undefined;
-        if (changes.length > 0) this.onSending?.(false);
+        if (changes.length > 0) this.heard?.setSending(false);
         if (this.again || (this.met && this.unsent.size > 0 && !this.timer)) {
           this.again = false;
           this.soon();
@@ -382,7 +395,7 @@ export class KitchenLink {
     this.with = kitchen?.with ?? [];
     this.keep();
     this.show();
-    this.onVersion?.(answer.version);
+    this.heard?.holds(answer.version);
   }
 
   /** What the editor has, against what is here. */

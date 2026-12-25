@@ -212,12 +212,10 @@ export function CookingLink({
     live.bind({
       read: async () => ((await kitchen.visit()) ? "applied" : "failed"),
     });
-    kitchen.onVersion = (version) => live.holds(version);
-    kitchen.onSending = (sending) => live.setSending(sending);
+    const quiet = kitchen.tell(live);
     live.open();
     return () => {
-      kitchen.onVersion = undefined;
-      kitchen.onSending = undefined;
+      quiet();
       live.close();
     };
   }, [link, together]);
