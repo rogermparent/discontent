@@ -25,6 +25,7 @@ import { sendNotification, type RequestOptions } from "web-push";
 import { pushConfig, pushTestOverride, type PushConfig } from "./config";
 import type { PushKind } from "./kinds";
 import { allowedPushEndpoint, pushAgent } from "./endpoint";
+import type { SeenAlert } from "./seen";
 import { removeDevices, sessionHash, type PushDevice } from "./store";
 
 /** What the service worker gets (`public/sw-push.js` reads it). */
@@ -41,8 +42,19 @@ export interface PushMessage {
   timer?: string;
   /** Which run of the timer: one stopped on the phone names it. */
   run?: string;
+  /** The runs it took over from by "+5 min" on the notification. */
+  was?: string[];
+  /** The timer's own words and its recipe, for "+5 min" to send back. */
+  label?: string;
+  recipe?: string;
   /** The worker alerts again between pushes, until it is stopped. */
   keepRinging?: boolean;
+  /** A photo to show in it: a path on this editor, left out if it can't load. */
+  image?: string;
+  /** When it was sent, for "seen on another device" (`seen.ts`). */
+  at?: number;
+  /** Alerts seen since, on any device: the worker closes its own. */
+  seen?: SeenAlert[];
 }
 
 export interface SendResult {

@@ -233,19 +233,52 @@ export function timerRun(timer: KitchenTimer): string | undefined {
   return end === undefined ? undefined : String(end);
 }
 
+/** A timer answered on its notification. */
+export interface HeardTimer {
+  /** Its `timerKey`. */
+  id: string;
+  /** The run it was (`timerRun`): a later one is not this one. */
+  run: string;
+  /**
+   * The runs before it, each given more time on its notification: a page that
+   * slept through those still has one of them.
+   */
+  was?: readonly string[];
+  /** "Stop": taken out. */
+  gone: boolean;
+  /** "+5 min": the run it goes on as, so when that ends. */
+  next?: string;
+}
+
 /**
- * A run of a timer that was answered on its notification: Done and quiet, or
- * taken out (`gone`). The page may not have marked it done yet, having slept
- * through its end. The same list when it isn't here.
+ * A run of a timer that was answered on its notification: Done and quiet,
+ * taken out (`gone`), or running on (`next`). The page may not have marked it
+ * done yet, having slept through its end. The same list when it isn't here.
  */
 export function heardTimers(
   timers: readonly KitchenTimer[],
-  { id, run, gone }: { id: string; run: string; gone: boolean },
+  { id, run, was = [], gone, next }: HeardTimer,
 ): readonly KitchenTimer[] {
-  const answered = (timer: KitchenTimer) =>
-    timer.id === id && timerRun(timer) === run;
+  const answered = (timer: KitchenTimer) => {
+    const mine = timer.id === id ? timerRun(timer) : undefined;
+    return mine !== undefined && (mine === run || was.includes(mine));
+  };
   if (!timers.some(answered)) return timers;
   if (gone) return timers.filter((timer) => !answered(timer));
+  if (next !== undefined) {
+    return timers.map((timer): KitchenTimer =>
+      answered(timer)
+        ? {
+            ...timer,
+            status: "running",
+            endsAt: Number(next),
+            remainingMs: undefined,
+            since: undefined,
+            ringing: undefined,
+          }
+        : timer,
+    );
+  }
   return timers.map((timer) =>
     answered(timer)
       ? {

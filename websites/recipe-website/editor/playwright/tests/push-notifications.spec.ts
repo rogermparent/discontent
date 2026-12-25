@@ -34,6 +34,7 @@ interface TestPushState {
     url: string;
     label: string;
     endsAt: number;
+    run?: string;
     keepRinging?: boolean;
   }[];
 }
@@ -294,6 +295,83 @@ test.describe("Push notifications (69n)", () => {
       .poll(async () => (await pushState(request)).timers)
       .toHaveLength(0);
     expect((await pushState(request)).sent).toEqual([]);
+  });
+
+  test("+5 min on the notification moves the timer on the editor and the page", async ({
+    page,
+    request,
+  }) => {
+    await turnedOn(page);
+    await page.goto(`/recipe/${SLUG}`);
+    const timer = page.getByRole("button", {
+      name: /^Start timer: 30 minutes/,
+    });
+    await expectHydrated(timer);
+    await timer.click();
+    await expect
+      .poll(async () => (await pushState(request)).timers)
+      .toHaveLength(1);
+    const [before] = (await pushState(request)).timers;
+
+    /* What `sw-push.js` does for the button (`test/editorPushWorker.test.ts`),
+       tapped twice: the suite blocks service workers. */
+    const endpoint = await endpointOf(page);
+    const answers = await page.evaluate(
+      async ({ endpoint, timer }) => {
+        const more = async (run: string) =>
+          (await (
+            await fetch("/api/push/timer", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                endpoint,
+                timer: timer.timer,
+                url: timer.url,
+                label: timer.label,
+                keepRinging: true,
+                run,
+                from: timer.run,
+                was: [],
+                remainingMs: 5 * 60_000,
+              }),
+            })
+          ).json()) as { scheduled: boolean; run?: string };
+        const next = Date.now() + 5 * 60_000;
+        const first = await more(String(next));
+        const second = await more(String(next + 1000));
+        navigator.serviceWorker.dispatchEvent(
+          new MessageEvent("message", {
+            data: {
+              type: "timer-heard",
+              timer: timer.timer,
+              url: timer.url,
+              run: timer.run,
+              gone: false,
+              next: first.run,
+            },
+          }),
+        );
+        return [first, second];
+      },
+      { endpoint, timer: before },
+    );
+    expect(answers[0].scheduled).toBe(true);
+    expect(answers[1]).toEqual(answers[0]);
+    const { timers } = await pushState(request);
+    expect(timers).toHaveLength(1);
+    expect(timers[0].run).toBe(answers[0].run);
+    await expect(page.getByTestId("timer-tray").getByRole("timer")).toHaveText(
+      /^(5:00|4:\d\d)$/,
+    );
+
+    /* The page's own cancel names the new run, and takes it back. */
+    await page
+      .getByTestId("timer-tray")
+      .getByRole("button", { name: "Cancel Step 1 · 30 minutes" })
+      .click();
+    await expect
+      .poll(async () => (await pushState(request)).timers)
+      .toHaveLength(0);
   });
 
   test("Timers off on this device: a timer schedules nothing", async ({
