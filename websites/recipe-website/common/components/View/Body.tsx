@@ -335,6 +335,7 @@ export function RecipeViewBody({
                             site={publicSite}
                           />
                           <BookmarkButton
+                            className="touch-tall"
                             recipe={{ slug, date, name, image }}
                           />
                         </div>
@@ -345,7 +346,13 @@ export function RecipeViewBody({
                           aria-label="Tags"
                         >
                           {tags.map((tag) => (
-                            <Badge key={tag} asChild variant="secondary">
+                            <Badge
+                              key={tag}
+                              asChild
+                              variant="secondary"
+                              /* The 6px between two rows of them too. */
+                              className="relative overflow-visible after:absolute after:-inset-y-[3px] after:inset-x-0"
+                            >
                               <Link href={tagSearchHref(tag)}>
                                 {tagLabel(tagLabels, tag)}
                               </Link>

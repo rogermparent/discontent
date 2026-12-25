@@ -311,3 +311,27 @@
     }
   }
 }
+
+/*
+ * A 44px tall touch area round a shorter control, where the pointer is a
+ * finger. Nothing drawn changes: a clear `::before` over the space above and
+ * below takes the tap. The components layer, so a utility at the call site
+ * wins. Inside a label, `[--touch-z:-1]` (with `isolate` on its parent) puts
+ * it under the label's own words and buttons.
+ */
+@layer components {
+  .touch-tall {
+    position: relative;
+  }
+  @media (pointer: coarse) {
+    .touch-tall::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      z-index: var(--touch-z, auto);
+      height: max(100%, 2.75rem);
+      transform: translateY(-50%);
+    }
+  }
+}

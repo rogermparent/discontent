@@ -249,12 +249,17 @@ test.describe("Cook view, one step at a time (42c2)", () => {
       page.getByRole("checkbox", { name: /^Roll it out/ }),
     ).toBeChecked();
 
-    /* Reset clears each list, for good. */
-    for (const reset of await page
-      .getByRole("button", { name: "Reset" })
-      .all()) {
-      await reset.click();
-    }
+    /* Clear ticks takes each list's, and Undo brings them back. */
+    await page
+      .getByRole("button", { name: "Clear ticks, ingredients" })
+      .click();
+    await expect(flour).not.toBeChecked();
+    await page.getByRole("button", { name: "Undo, ingredients" }).click();
+    await expect(flour).toBeChecked();
+    await page
+      .getByRole("button", { name: "Clear ticks, ingredients" })
+      .click();
+    await page.getByRole("button", { name: "Clear ticks, steps" }).click();
     await expect(flour).not.toBeChecked();
     await page.reload();
     await expectHydrated(flour);
@@ -433,6 +438,51 @@ test.describe("Timer buttons in step text (42c2)", () => {
   });
 });
 
+/** What a tap at a point reaches, by its test id or its role. */
+function reaches(page: Page, x: number, y: number) {
+  return page.evaluate(
+    ([left, top]) =>
+      document
+        .elementFromPoint(left, top)
+        ?.closest("button, label")
+        ?.getAttribute("aria-label") ?? "",
+    [x, y],
+  );
+}
+
+test("a cancelled timer comes back with Undo", async ({
+  page,
+  resetData,
+  request,
+  createApiToken,
+}) => {
+  await resetData("two-pages");
+  await writePie(request, await createApiToken());
+  await page.clock.install({ time: new Date("2026-10-19T17:00:00Z") });
+  await page.goto(`/recipe/${SLUG}`);
+  const bake = page.getByRole("button", { name: "Start timer: 50 minutes" });
+  await expectHydrated(bake);
+  await bake.click();
+  await page.clock.fastForward("10:00");
+  await page
+    .getByRole("button", { name: "Cancel Step 4 · 50 minutes" })
+    .click();
+  await expect(page.getByTestId("timer-row")).toHaveCount(0);
+  await expectNoViolations(page);
+  await page.getByRole("button", { name: "Undo, Step 4 · 50 minutes" }).click();
+  await expect(
+    page.getByRole("timer", { name: /^Step 4 · 50 minutes:/ }),
+  ).toHaveText(countdown("40:00"));
+
+  /* Left alone, it is gone. */
+  await page
+    .getByRole("button", { name: "Cancel Step 4 · 50 minutes" })
+    .click();
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward("00:11");
+  await expect(page.getByTestId("timer-cancelled")).toHaveCount(0);
+});
+
 test.describe("Cook view accessibility (42c2)", () => {
   test.beforeEach(async ({ resetData, request, createApiToken }) => {
     await resetData("two-pages");
@@ -523,6 +573,21 @@ test.describe("Cook view on a phone @mobile", () => {
           document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+    /* 44px for a thumb, and a tap just off a timer's words is the timer's. */
+    for (const name of [/^1× /, "One step", "New timer", "Close cook view"]) {
+      const box = await view.getByRole("button", { name }).boundingBox();
+      expect(box!.height, String(name)).toBeGreaterThanOrEqual(40);
+    }
+    const cover = await view
+      .getByRole("button", { name: "Start timer: 25 minutes" })
+      .boundingBox();
+    expect(
+      await reaches(
+        page,
+        cover!.x + cover!.width / 2,
+        cover!.y + cover!.height + 4,
+      ),
+    ).toBe("Start timer: 25 minutes");
     /* The Back/Done bar is on screen at the bottom. */
     await expect(
       view.getByRole("navigation", { name: "Steps" }),

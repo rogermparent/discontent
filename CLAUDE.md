@@ -800,6 +800,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/whats-new.md` — what the app tells after an
   update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
+- `websites/recipe-website/docs/cook-screen.md` — cooking from the screen: a
+  finished step stays readable, 44px touch areas (`touch-tall`), Clear ticks and
+  a cancelled timer with Undo.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.

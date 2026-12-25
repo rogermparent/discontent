@@ -48,9 +48,9 @@ interface Picked {
 }
 
 /** The button and its sheet; nothing on a drink, or with nothing to scale. */
-export function ScaleToFit() {
+export function ScaleToFit({ big = false }: { big?: boolean }) {
   const help = useScaleHelp();
-  return help ? <FitSheet help={help} /> : null;
+  return help ? <FitSheet help={help} big={big} /> : null;
 }
 
 /**
@@ -58,7 +58,7 @@ export function ScaleToFit() {
  * ingredient there is. It only ever sets the scale. The times and the oven's
  * heat stay the recipe's, and the panel says so.
  */
-function FitSheet({ help }: { help: ScaleHelp }) {
+function FitSheet({ help, big }: { help: ScaleHelp; big: boolean }) {
   const { pans, food } = help;
   const [open, setOpen] = useState(false);
   const knowsPan = pans.pan !== undefined || pans.candidates.length > 0;
@@ -71,7 +71,12 @@ function FitSheet({ help }: { help: ScaleHelp }) {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button type="button" size="sm" variant="outline">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={big ? "h-11" : "touch-tall"}
+        >
           {knowsPan ? "My pan" : "What I have"}
         </Button>
       </SheetTrigger>

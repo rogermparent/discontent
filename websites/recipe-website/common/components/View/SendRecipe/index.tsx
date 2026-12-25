@@ -58,7 +58,7 @@ export function SendRecipe(props: SendRecipeProps) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground hover:text-primary"
+          className="touch-tall text-muted-foreground hover:text-primary"
           title="Send this recipe"
           aria-label="Send this recipe"
         >
