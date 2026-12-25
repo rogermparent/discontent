@@ -179,7 +179,7 @@ function Row({
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                aria-label={`Ate one portion of ${name}`}
+                aria-label={`Ate one: ${name}`}
                 onClick={() =>
                   void run(() => ateLeftover(id, false), {
                     words: `${name}: ${portionsText(portions - 1)} left.`,
@@ -195,7 +195,7 @@ function Row({
               size="sm"
               variant="outline"
               disabled={busy}
-              aria-label={`Ate all of ${name}`}
+              aria-label={`${portions > 1 ? "Ate it all" : "Ate it"}: ${name}`}
               onClick={() =>
                 void run(() => ateLeftover(id, true), {
                   words: `${name} is eaten.`,
@@ -211,9 +211,7 @@ function Row({
               variant="ghost"
               disabled={busy}
               aria-label={
-                place === "fridge"
-                  ? `Move ${name} to the freezer`
-                  : `Move ${name} to the fridge to thaw`
+                place === "fridge" ? `Freeze it: ${name}` : `Thaw it: ${name}`
               }
               onClick={() =>
                 void run(
