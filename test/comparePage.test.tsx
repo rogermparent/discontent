@@ -1,5 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ComparePage,
@@ -23,11 +25,10 @@ const BOOK = [
   { slug: "creamy-pie", name: "Creamy Pumpkin Pie", tags: [] },
   { slug: "soup", name: "Onion Soup", tags: [] },
 ];
-vi.mock(
-  "../websites/recipe-website/common/components/SearchForm/SearchContext",
-  () => ({
-    useSearch: () => ({ allRecipes: BOOK, status: "success", retry() {} }),
-  }),
+const client = new QueryClient();
+client.setQueryData(["recipes"], BOOK);
+const inClient = (page: ReactNode) => (
+  <QueryClientProvider client={client}>{page}</QueryClientProvider>
 );
 
 const tables = compareTables([], { entries: [] });
@@ -56,7 +57,7 @@ const READ: CompareRead = {
 };
 const show = (at: string, props = {}) => {
   search = at;
-  return render(<ComparePage read={READ} {...props} />);
+  return render(inClient(<ComparePage read={READ} {...props} />));
 };
 const row = (key: string) =>
   screen
@@ -142,7 +143,9 @@ describe("/compare", () => {
     const onRetry = vi.fn();
     search = "r=pie";
     render(
-      <ComparePage read={{}} trouble="No connection." onRetry={onRetry} />,
+      inClient(
+        <ComparePage read={{}} trouble="No connection." onRetry={onRetry} />,
+      ),
     );
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalled();

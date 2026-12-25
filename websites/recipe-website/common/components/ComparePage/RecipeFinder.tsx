@@ -1,13 +1,16 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
+import { fetchContentDocument } from "../../context/contentFreshness";
+import type { MassagedRecipeEntry } from "../../controller/data/read";
 import { findNamed, likeNamed } from "../../util/compareRecipes";
-import { useSearch } from "../SearchForm/SearchContext";
 
 const SHOWN = 8;
+const NONE: MassagedRecipeEntry[] = [];
 
 /** Finding a recipe to set beside the others, those like the first offered. */
 export function RecipeFinder({
@@ -24,7 +27,18 @@ export function RecipeFinder({
 }) {
   const id = useId();
   const [query, setQuery] = useState("");
-  const { allRecipes, status, retry } = useSearch();
+  /* The search's own copy of the list, by its key, without the search: names
+   * are all this looks through. */
+  const {
+    data: allRecipes = NONE,
+    status,
+    refetch,
+  } = useQuery({
+    queryKey: ["recipes"],
+    queryFn: () =>
+      fetchContentDocument<MassagedRecipeEntry[]>("recipes", "/search/all"),
+    staleTime: Infinity,
+  });
   const typed = query.trim() !== "";
   const found = useMemo(() => {
     const others = allRecipes.filter(({ slug }) => !chosen.includes(slug));
@@ -49,7 +63,11 @@ export function RecipeFinder({
       {status === "error" ? (
         <p role="alert" className="m-0 flex flex-wrap items-center gap-3">
           Couldn&apos;t read the list of recipes.
-          <Button type="button" variant="outline" onClick={retry}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void refetch()}
+          >
             Try again
           </Button>
         </p>
