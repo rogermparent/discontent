@@ -317,13 +317,14 @@
  * finger. Nothing drawn changes: a clear `::before` over the space above and
  * below takes the tap. The components layer, so a utility at the call site
  * wins. Inside a label, `[--touch-z:-1]` (with `isolate` on its parent) puts
- * it under the label's own words and buttons.
+ * it under the label's own words and buttons. Say `pointer-coarse:isolate`:
+ * plain `isolate` draws the words in it greyer on a computer's screen.
  */
 @layer components {
-  .touch-tall {
-    position: relative;
-  }
   @media (pointer: coarse) {
+    .touch-tall {
+      position: relative;
+    }
     .touch-tall::before {
       content: "";
       position: absolute;

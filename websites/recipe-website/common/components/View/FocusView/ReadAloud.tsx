@@ -235,7 +235,8 @@ function BigTimers({
             type="button"
             variant="secondary"
             className="h-auto min-h-16 min-w-0 gap-3 px-3 text-lg whitespace-normal tabular-nums [&_svg]:size-6"
-            aria-label={`${action} the ${time.text} timer${left && status !== "done" ? ` · ${left} left` : ""}`}
+            /* The words on it first, for who says them to press it. */
+            aria-label={`${action} ${words}${left && status !== "done" ? `, ${time.text}` : ""} timer`}
             onClick={() => {
               if (status === "running") pause(id);
               else if (status === "paused") resume(id);

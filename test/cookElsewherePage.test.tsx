@@ -110,6 +110,20 @@ describe("the offer", () => {
     expect(value.notNow).toHaveBeenCalledOnce();
   });
 
+  it("says the scale of the link a dish was opened by, too", () => {
+    const [{ dish }] = offer.dishes;
+    render(
+      <CookingElsewhereContext
+        value={elsewhere({ offer: { ...offer, dishes: [{ dish }] } })}
+      >
+        <KitchenTimers>
+          <p>Shopping</p>
+        </KitchenTimers>
+      </CookingElsewhereContext>,
+    );
+    expect(screen.getByText(/^step 4 of 6 · 2× · timer/)).toBeVisible();
+  });
+
   it("in a cook view is that dish's alone", () => {
     const at = (slug: string) => (
       <CookingElsewhereContext value={elsewhere({ offer, here: "phone" })}>

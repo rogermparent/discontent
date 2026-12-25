@@ -126,7 +126,7 @@ export function IngredientItem({
     </label>
   );
   return (
-    <li className="isolate" {...offPath(shown)}>
+    <li className="pointer-coarse:isolate" {...offPath(shown)}>
       {line === undefined || changed ? (
         label
       ) : (

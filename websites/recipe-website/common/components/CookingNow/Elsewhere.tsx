@@ -5,6 +5,7 @@ import Link from "next/link";
 import { MonitorSmartphone } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
+import { openingScale } from "../../state/kinds";
 import type { ScreenKind, SharedTimer } from "../../util/cookingShare";
 import type { KitchenLinkView, KitchenOffer } from "../../util/kitchenLink";
 import { formatScale, parseScale } from "../../util/scale";
@@ -56,7 +57,15 @@ function timersText(timers: readonly SharedTimer[]): string | undefined {
 
 function offerText({ dishes, timers }: KitchenOffer) {
   const lead = [...dishes].sort((a, b) => b.dish.at - a.dish.at)[0];
-  const scale = parseScale(lead?.scale?.input);
+  /* Set there, or the link's it was opened by: a plan's double batch. */
+  const scale =
+    lead &&
+    parseScale(
+      openingScale(
+        lead.scale,
+        new URLSearchParams(lead.dish.query).get("scale"),
+      ),
+    );
   const more = dishes.length - 1;
   return {
     lead,

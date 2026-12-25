@@ -711,7 +711,7 @@ export function TimerButton({
     >
       <span
         className={cn(
-          "relative z-[1] inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal",
+          "inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal pointer-coarse:relative pointer-coarse:z-[1]",
           "group-focus-visible/timer:ring-[3px] group-focus-visible/timer:ring-ring",
           status === "idle" &&
             "bg-accent text-accent-foreground group-hover/timer:bg-accent/80",
@@ -814,7 +814,7 @@ export function StepText({
 }) {
   return (
     /* A link by a timer keeps its own taps, over the timer's touch area. */
-    <span className="isolate [&_a]:relative [&_a]:z-[1]">
+    <span className="pointer-coarse:isolate pointer-coarse:[&_a]:relative pointer-coarse:[&_a]:z-[1]">
       <StyledMarkdown
         components={components}
         renderRule={timerRenderRule(step, timerKey)}

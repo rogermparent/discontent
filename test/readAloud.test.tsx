@@ -136,16 +136,16 @@ describe("read aloud", () => {
     open();
     press("Read aloud");
     press("Done, next");
-    press("Start the 40 minutes timer");
+    press("Start 40 minutes timer");
     expect(
       screen.getByRole("button", { name: /^Pause timer: 40 minutes/ }),
     ).toBeVisible();
-    press(/^Pause the 40 minutes timer · 40:00 left/);
+    press("Pause 40:00 left, 40 minutes timer");
     expect(
       screen.getByRole("button", { name: /^Resume timer: 40 minutes/ }),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Start the 10 minutes timer" }),
+      screen.getByRole("button", { name: "Start 10 minutes timer" }),
     ).toBeVisible();
   });
 
@@ -153,7 +153,7 @@ describe("read aloud", () => {
     open();
     press("Read aloud");
     press("Done, next");
-    press("Start the 10 minutes timer");
+    press("Start 10 minutes timer");
     cancel.mockClear();
     vi.useFakeTimers({ now: Date.UTC(2026, 11, 25, 12, 11) });
     fireEvent(document, new Event("visibilitychange"));

@@ -81,7 +81,7 @@ test("each step is said as it comes up, with buttons for a palm", async ({
   await taps.getByRole("button", { name: "Done, next" }).tap();
   await expect.poll(said).toContain("Bake for 40 minutes.");
   await expect(
-    taps.getByRole("button", { name: /^Start the 40 minutes timer/ }),
+    taps.getByRole("button", { name: "Start 40 minutes timer" }),
   ).toBeVisible();
   for (const mode of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: mode, reducedMotion: "reduce" });
