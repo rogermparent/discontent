@@ -139,7 +139,7 @@ import {
   UnknownRecipeError,
   ValidationError,
 } from "./errors";
-import { readInventory } from "./inventory";
+import { INVENTORY_FILE, readInventory } from "./inventory";
 import { readGramsBank } from "./conversions";
 import {
   gramsPerCupTable,
@@ -170,6 +170,11 @@ import {
   type ShoppingPatchInput,
   type ShoppingSettingsPatch,
 } from "./schema";
+import {
+  foldersVersion,
+  noteShoppingWrite,
+  watchFolders,
+} from "./shoppingWatch";
 
 /** Relative to the content directory — the paths `git add` is given. */
 export const SHOPPING_DIRECTORY = "shopping";
@@ -754,6 +759,40 @@ export async function readShopping(
   };
 }
 
+/** Every folder that holds something `/shopping` shows for one list. */
+function shoppingFolders(scope: ShoppingListScope): string[] {
+  return [
+    SHOPPING_DIRECTORY,
+    SHOPPING_MERGES_DIRECTORY,
+    SHOPPING_RULES_DIRECTORY,
+    scope.paths.items,
+    scope.paths.layers,
+    ...(scope.record ? [path.join(SHOPPING_LISTS_DIRECTORY, scope.id)] : []),
+    path.dirname(INVENTORY_FILE),
+  ];
+}
+
+/**
+ * The list's version (`shoppingWatch.ts`). Read it **before** the list: a
+ * write between the two then reads as a change still to come, never as one
+ * already shown.
+ */
+export async function readShoppingVersion(
+  ctx: CurationContext,
+): Promise<string> {
+  const scope = await resolveShoppingList(ctx);
+  return foldersVersion(ctx.contentDirectory, shoppingFolders(scope));
+}
+
+/** Hear the list's version now and at each change; the answer stops it. */
+export async function watchShopping(
+  ctx: CurationContext,
+  listener: (version: string) => void,
+): Promise<() => void> {
+  const scope = await resolveShoppingList(ctx);
+  return watchFolders(ctx.contentDirectory, shoppingFolders(scope), listener);
+}
+
 /** 50d: which list a read answered. */
 function listOfScope(scope: ShoppingListScope): ShoppingListRef {
   return scope.record
@@ -995,10 +1034,16 @@ async function applyFiles(
     } else {
       await restore(ctx, backups);
     }
+    noteShoppingWrite(ctx.contentDirectory);
     throw error;
   }
   if (done.length === 0) return false;
-  await commit(message);
+  try {
+    await commit(message);
+  } finally {
+    /* Committed, or put back: the pages open on a list look again. */
+    noteShoppingWrite(ctx.contentDirectory);
+  }
   return true;
 }
 

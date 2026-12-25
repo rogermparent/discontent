@@ -24,8 +24,9 @@ afterEach(async () => {
   await rm(contentDirectory, { recursive: true, force: true });
 });
 
-/* The routes never read the request. */
-const request = undefined as never;
+const asking = (headers: Record<string, string> = {}) =>
+  new Request("http://editor.example/uploads", { headers }) as never;
+const request = asking();
 
 describe("uploadHeaders", () => {
   it("leaves a photo, a video and a PDF as they are", () => {
@@ -74,5 +75,27 @@ describe("the portfolio's uploads routes", () => {
     expect(response.headers.get("content-security-policy")).toContain(
       "sandbox",
     );
+  });
+
+  it("sends a video player the part it asks for", async () => {
+    await outputFile(join(contentDirectory, "uploads/tour.mp4"), "0123456789");
+    await outputFile(
+      join(contentDirectory, "uploads/project/site/uploads/demo.mp4"),
+      "0123456789",
+    );
+    for (const response of [
+      await getUpload(asking({ Range: "bytes=4-6" }), {
+        params: Promise.resolve({ filename: "tour.mp4" }),
+      }),
+      await getProjectUpload(asking({ Range: "bytes=4-6" }), {
+        params: Promise.resolve({ slug: "site", filename: "demo.mp4" }),
+      }),
+    ]) {
+      expect(response.status).toBe(206);
+      expect(response.headers.get("content-range")).toBe("bytes 4-6/10");
+      expect(response.headers.get("content-type")).toBe("video/mp4");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await response.text()).toBe("456");
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readNews } from "../common/whatsNew/readNews.mjs";
 
 /*
  * 64b: this build's stamp — `RECIPE_EDITOR_BUILD_STAMP` when the build sets
@@ -30,6 +31,9 @@ function buildStamp() {
 }
 
 process.env.RECIPE_EDITOR_BUILD_STAMP ??= buildStamp();
+/* What changed lately, for the notice after an update (`docs/whats-new.md`).
+ * The Pi's image has no git history, so its build is given the list. */
+process.env.RECIPE_EDITOR_WHATS_NEW ||= JSON.stringify(readNews());
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -52,6 +56,7 @@ const nextConfig = {
     // one-time migration defers in the editor, where the saved list lives).
     NEXT_PUBLIC_RECIPE_APP: "editor",
     NEXT_PUBLIC_BUILD_STAMP: process.env.RECIPE_EDITOR_BUILD_STAMP,
+    NEXT_PUBLIC_WHATS_NEW: process.env.RECIPE_EDITOR_WHATS_NEW,
   },
   /*
    * 64b: what must reach an installed app fresh. The worker's scripts are

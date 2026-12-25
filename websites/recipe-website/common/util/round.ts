@@ -157,7 +157,7 @@ export interface Round {
 }
 
 /** Ounces of juice in one, as bartenders reckon it: about, never exactly. */
-const OUNCES_IN_ONE: Record<Citrus, number> = {
+export const OUNCES_IN_ONE: Record<Citrus, number> = {
   lime: 1,
   lemon: 1.5,
   orange: 2.5,

@@ -80,6 +80,8 @@ FROM pnpm AS build
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter recipe-editor...
 COPY . .
+# What changed lately, a JSON list: there is no git history here to read it from.
+ARG RECIPE_EDITOR_WHATS_NEW=
 RUN pnpm --filter recipe-editor build
 # The tree the runtime needs, without node_modules (those are this machine's
 # architecture) or the build cache — but with `.next/node_modules`: Turbopack
