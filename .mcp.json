@@ -11,6 +11,14 @@
         "RECIPE_EDITOR_URL": "${RECIPE_EDITOR_URL:-}",
         "YTDLP_PATH": "${YTDLP_PATH:-}"
       }
+    },
+    "resumes": {
+      "command": "pnpm",
+      "args": ["--silent", "--filter", "resume-builder", "mcp"],
+      "env": {
+        "RESUME_CONTENT_DIRECTORY": "${RESUME_CONTENT_DIRECTORY:-}",
+        "RESUME_AUTHOR": "${RESUME_AUTHOR:-}"
+      }
     }
   }
 }
