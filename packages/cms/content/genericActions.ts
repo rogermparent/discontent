@@ -44,7 +44,7 @@ function formerSlugMessage(label: string, error: FormerSlugConflictError) {
 
 /** The form's answer to a slug another item is stored at. */
 function slugTakenMessage(label: string, slug: string) {
-  return `A ${label} with the address "${slug}" already exists.`;
+  return `A ${label} already exists at "${slug}".`;
 }
 /**
  * The form's answer when the item is not the one it was opened on (nothing

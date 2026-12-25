@@ -1131,7 +1131,7 @@ test.describe("Groups", () => {
       await page.getByRole("button", { name: "Submit", exact: true }).click();
 
       await expect(page.locator("#missing-fields-error")).toHaveText(
-        'A plan with the address "week-of-may-4" already exists.',
+        'A plan already exists at "week-of-may-4".',
       );
       await page
         .getByRole("button", { name: "Save it at /group/week-of-may-4-2" })

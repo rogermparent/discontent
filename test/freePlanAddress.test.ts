@@ -84,7 +84,7 @@ describe("a plan form's save at a taken address", () => {
   it("offers the next free one for a new plan, and writes nothing", async () => {
     await plan("Cookout 2");
     expect(await createGroup(null, form("Cookout"))).toMatchObject({
-      message: 'A plan with the address "cookout" already exists.',
+      message: 'A plan already exists at "cookout".',
       slugConflict: "cookout",
       freeSlug: "cookout-3",
     });
@@ -100,7 +100,7 @@ describe("a plan form's save at a taken address", () => {
       form("Picnic", "cookout"),
     );
     expect(answer).toMatchObject({
-      message: 'A plan with the address "cookout" already exists.',
+      message: 'A plan already exists at "cookout".',
       freeSlug: "cookout-2",
     });
     /* Both are where they were. */
