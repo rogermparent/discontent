@@ -22,6 +22,8 @@ import {
 import { isContentSlug } from "../content/slugShape";
 import type { ContentTypeConfig, UploadSpec } from "../content/types";
 import { updateContent } from "../content/updateContent";
+import { commitContentChanges } from "./commit";
+import { OUTSIDE_CHANGES } from "./keepHistory";
 import { blobIds, hasCommits, inRepo, readBlob, readObjects } from "./objects";
 import { directoryIsGitRepo, runGit } from "./run";
 import { withWriteLock } from "./writeLock";
@@ -85,6 +87,15 @@ export interface HistoryKind {
     contentDirectory: string,
     slug: string,
   ): Promise<StoredRecord | undefined>;
+  /**
+   * Save the thing as it is now, when that isn't its own files as they are.
+   * `putBackVersion` calls it so that an edit made by hand is in the history
+   * before it is replaced.
+   */
+  keepNow?(
+    contentDirectory: string,
+    commit: { author?: Author; commitMessage: string },
+  ): Promise<void>;
   write(put: PutBackWrite): Promise<unknown>;
 }
 
@@ -213,6 +224,15 @@ const recordPath = (kind: HistoryKind, slug: string) =>
   kind.only
     ? `${kind.directory}/${kind.filename}`
     : `${kind.directory}/${slug}/${kind.filename}`;
+
+/** All of one thing's files: its record, what lies beside it, its uploads. */
+const itemPaths = (kind: HistoryKind, slug: string) =>
+  kind.only
+    ? [recordPath(kind, slug)]
+    : [
+        `${kind.directory}/${slug}`,
+        ...(kind.uploads ? [`${kind.uploads}/${slug}`] : []),
+      ];
 
 const uploadPath = (kind: HistoryKind, slug: string, file: string) =>
   `${kind.uploads}/${slug}/uploads/${file}`;
@@ -821,6 +841,20 @@ export async function putBackVersion(
       if (base !== undefined && !current) throw new ContentGoneError(today);
       if (current && contentVersion(current) !== base) {
         throw new ContentChangedError(today, contentVersion(current), current);
+      }
+      /* What was changed by hand since the last save is in no version yet. */
+      if (kind.keepNow) {
+        await kind.keepNow(contentDirectory, {
+          author,
+          commitMessage: OUTSIDE_CHANGES,
+        });
+      } else {
+        await commitContentChanges(
+          OUTSIDE_CHANGES,
+          author,
+          itemPaths(kind, today),
+          contentDirectory,
+        );
       }
       const record: StoredRecord = { ...current };
       const take = (key: string) => {

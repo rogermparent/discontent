@@ -38,6 +38,11 @@ export type HistoryOutcome =
   | { changed: true }
   | { error: string };
 
+interface Author {
+  name: string;
+  email: string;
+}
+
 export interface HistoryActionsConfig {
   kinds: readonly HistoryKind[];
   /** Null refuses. A site without sign-in answers `{}`. */
@@ -46,7 +51,6 @@ export interface HistoryActionsConfig {
   revalidate(): void;
   /** `derivedContentPaths` of the site's types. */
   ignore: string;
-  alsoIgnore?: readonly string[];
   /** Whose name a save carries where git has none. */
   committer: string;
   /** Once started: copy in what the site keeps outside its content. */
@@ -85,10 +89,7 @@ function refusal(error: unknown): HistoryOutcome {
 export function createHistoryActions(config: HistoryActionsConfig) {
   /** Signed in, on the site's own folder, and the pages drawn again. */
   async function act(
-    run: (
-      contentDirectory: string,
-      author?: { name: string; email: string },
-    ) => Promise<unknown>,
+    run: (contentDirectory: string, author?: Author) => Promise<unknown>,
   ): Promise<HistoryOutcome> {
     const who = await config.authenticate();
     if (!who) return { error: "Sign in first." };
@@ -105,18 +106,20 @@ export function createHistoryActions(config: HistoryActionsConfig) {
     }
   }
 
+  const keep = (contentDirectory: string, author?: Author) =>
+    keepOutsideChanges(contentDirectory, { ignore: config.ignore, author });
+
   return {
     start: () =>
       act(async (contentDirectory, author) => {
         await startHistory(contentDirectory, {
           ignore: config.ignore,
-          alsoIgnore: config.alsoIgnore,
           committer: config.committer,
           author,
         });
         await config.onStart?.();
       }),
-    keepOutside: () => act(keepOutsideChanges),
+    keepOutside: () => act(keep),
     putBack: (input: unknown) =>
       act(async (contentDirectory, author) => {
         const parsed = PutBackInput.safeParse(input);
@@ -134,7 +137,7 @@ export function createHistoryActions(config: HistoryActionsConfig) {
       ),
     backUp: () =>
       act(async (contentDirectory, author) => {
-        await keepOutsideChanges(contentDirectory, author);
+        await keep(contentDirectory, author);
         await backUp(contentDirectory);
       }),
     stopBackup: () => act(stopBackup),

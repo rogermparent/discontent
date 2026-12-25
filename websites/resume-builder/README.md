@@ -32,9 +32,9 @@ Each resume stores the following fields:
 | `phone`      | Phone number                           |
 | `email`      | Email address                          |
 | `address`    | Mailing address                        |
-| `github`     | GitHub profile URL                     |
-| `linkedin`   | LinkedIn profile URL                   |
-| `website`    | Personal website URL                   |
+| `github`     | GitHub name or profile address         |
+| `linkedin`   | LinkedIn name or profile address       |
+| `website`    | Website, with or without `https://`    |
 | `skills`     | Array of skill strings                 |
 | `education`  | Array of education entries             |
 | `experience` | Array of work experience entries       |
@@ -55,6 +55,10 @@ included. The same page sends a private copy to a place you name: a folder on
 another disk or an empty private repository. Resumes hold your phone and
 address, so an address that anyone can read is refused. See
 [the engine's notes](../../packages/cms/docs/site-history.md).
+
+## Saving a PDF
+
+A resume's page says how many Letter pages it prints on and what the file will be called (your name and the job, never the company), and names any address that can't be a link. **Save as PDF** opens the browser's print window. A job, a project or a school is kept on one page. The page size and margins are in `src/app/globals.css`, and the count in `src/components/Resume/Checks/countPages.ts` uses the same numbers.
 
 ## Test Suite
 

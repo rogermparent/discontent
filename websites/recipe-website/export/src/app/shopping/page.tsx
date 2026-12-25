@@ -18,7 +18,7 @@ export const metadata = {
 
 export default function ShoppingPage() {
   return (
-    <PageMain>
+    <PageMain className="print-paper">
       <PageSection maxWidth="4xl" grow>
         <PageHeading>Shopping list</PageHeading>
         <div className="mx-2 mb-6">

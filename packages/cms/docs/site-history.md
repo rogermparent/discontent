@@ -35,7 +35,8 @@ no row. It reads the newest 2,000 saves and shows 30 rows until asked for more.
 ## Putting back
 
 - It is a new save through the site's own writes, never a git restore. The
-  version you had stays in the list.
+  version you had stays in the list. If its file was edited by hand and never
+  saved, that edit is saved first, as "Changes made outside the editor".
 - Each part that differs has a tick. A thing that is gone comes back whole.
 - The write carries the version the page compared with. If anything saved it
   since, nothing is written and the page offers to compare again.
@@ -51,9 +52,16 @@ no row. It reads the newest 2,000 saves and shows 30 rows until asked for more.
 - **The portfolio's site details** live in the settings folder. Each save
   leaves a copy at `site/details.json` in the content. Only the history page
   reads it; putting it back writes the settings. Anything secret must stay out
-  of those settings, or out of the copy.
-- **`users/`** (who may sign in) is ignored, so neither the history nor the
-  backup has a password hash.
+  of those settings, or out of the copy. Code that writes the settings without
+  `writeSettings` calls `copySettings` after it; until then its change enters
+  the history with the next save from the form.
+- **`users/`** (who may sign in, password hashes and all) never goes in, for
+  every site and whatever the folder's `.gitignore` says. Everything this code
+  commits as a whole leaves it out by name, and the ignore lines are written
+  again each time, since a folder that was a repository already never had them.
+  Nothing is sent while any save holds it, one that has since deleted it
+  included: a copy takes every save. It then has to be taken out of the
+  history first (`git filter-repo --invert-paths --path users`).
 
 ## Files changed by hand
 
@@ -64,16 +72,21 @@ be in the middle of them.
 
 ## The backup
 
-A second repository, the remote `backup`, that is only ever sent to.
+A second repository, the remote `discontent-backup`, that is only ever sent to.
 
 - **The owner names the place**: a folder on another disk, or the address of an
   empty private repository. Nothing is set or sent until then. The form says
   that new saves follow every ten minutes while the editor runs
   (`startBackupWatch`, from each app's `instrumentation.ts`).
-- **Private only.** Before every send it asks for the address as a stranger
-  would, with none of this computer's keys. If that works, nothing is sent.
-  This covers `https://` addresses and `git@host:` ones; for any other ssh
-  address it can't tell.
+- **Private only, and proven.** Before every send it asks for the address as a
+  stranger would, with none of this computer's keys. It sends only when the
+  host answers "who are you?" (401). If a stranger may read it, or there is no
+  way to tell (no answer, not found, 403, a proxy in the way), nothing is sent
+  and the page says which.
+- **The address that counts is where git really sends**: after its `insteadOf`
+  rewriting, and for ssh the host that `ssh -G` names, since `git@github-me:`
+  can be this computer's own name for github.com. A server reached only by ssh,
+  with no web address to ask, is refused; use its disk as a folder instead.
 - **Never with force.** A place that holds other saves refuses, and the page
   says so.
 - **A folder's parent must exist**, so a disk that isn't connected is never
@@ -87,7 +100,6 @@ that file in the settings folder as `settings.json`.
 
 ## Not done
 
-- A record type that has changed shape (`ContentTypeConfig.schema`, if it
-  lands): a deleted record comes back through the engine and is upgraded, but
+- A record type that has changed shape (`ContentTypeConfig.schema`): a deleted record comes back through the engine and is upgraded, but
   parts put back into a living record are taken as they were stored.
 - Groups and plans of recipes have no such page.

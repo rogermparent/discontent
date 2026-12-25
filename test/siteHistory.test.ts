@@ -168,6 +168,30 @@ describe("keeping history", () => {
     expect(await pathExists(file(".git"))).toBe(false);
   });
 
+  it("never adds the sign-in files, in a folder with a history of its own", async () => {
+    await createPage(null, form({ name: "About", content: "Old words" }));
+    await outputFile(file("users", ME), "a hash");
+    await git().init();
+    await git().addConfig("user.name", "Me");
+    await git().addConfig("user.email", ME);
+    expect(await buttons.setBackup(join(root, "copy"))).toMatchObject({
+      error: expect.any(String),
+    });
+    expect(await buttons.keepOutsideChanges()).toEqual({ ok: true });
+    expect(await buttons.setBackup(join(root, "copy"))).toEqual({ ok: true });
+    expect(await buttons.backUpNow()).toEqual({ ok: true });
+    const copied = await simpleGit({ baseDir: join(root, "copy") }).raw([
+      "ls-tree",
+      "-r",
+      "--name-only",
+      "HEAD",
+    ]);
+    expect(copied.trim().split("\n")).toEqual([
+      ".gitignore",
+      "pages/data/about/page.json",
+    ]);
+  });
+
   it("asks for a sign-in on every button", async () => {
     auth.mockResolvedValue(null);
     for (const press of Object.values(buttons)) {
@@ -277,6 +301,50 @@ describe("the portfolio's saves", () => {
       error: expect.stringContaining("deleted"),
     });
     expect(await pathExists(file("pages/data/about"))).toBe(false);
+  });
+
+  it("keeps an edit made by hand before it puts older words back", async () => {
+    await savePage({ content: "New words" });
+    const stored = await page("about");
+    await outputJson(file("pages/data/about/page.json"), {
+      ...stored,
+      content: "HAND WRITTEN",
+    });
+    await outputFile(file("elsewhere.txt"), "not this page's");
+    expect(await putBack(await row("About"))).toEqual({ ok: true });
+    expect(await page("about")).toMatchObject({ content: "Old words" });
+    expect((await messages()).slice(0, 2)).toEqual([
+      expect.stringMatching(/^Put back page: about/),
+      "Changes made outside the editor",
+    ]);
+    expect(await git().raw(["ls-files"])).not.toContain("elsewhere");
+    expect((await row("About")).changes).toMatchObject([
+      { before: ["HAND WRITTEN"], after: ["Old words"] },
+    ]);
+    expect(await putBack(await row("About"))).toEqual({ ok: true });
+    expect(await page("about")).toMatchObject({ content: "HAND WRITTEN" });
+  });
+
+  it("keeps site details changed outside the form the same way", async () => {
+    await updateSettings(null, form({ title: "First" }));
+    await updateSettings(null, form({ title: "Second" }));
+    await outputJson(join(root, "settings", "settings.json"), {
+      title: "HAND WRITTEN",
+    });
+    expect(await putBack(await row("Site details"))).toEqual({ ok: true });
+    expect(await readSettingsFresh()).toMatchObject({ title: "First" });
+    expect((await row("Site details")).changes).toMatchObject([
+      { before: ["HAND WRITTEN"], after: ["First"] },
+    ]);
+
+    /* A plain save over such a change keeps it too. */
+    await outputJson(join(root, "settings", "settings.json"), {
+      title: "By a tool",
+    });
+    await updateSettings(null, form({ title: "Last" }));
+    expect((await row("Site details")).changes).toMatchObject([
+      { before: ["By a tool"], after: ["Last"] },
+    ]);
   });
 
   it("brings a deleted page back, and refuses when one is there by now", async () => {

@@ -5,16 +5,17 @@
 // only; nothing leaves this computer.
 
 import { execFileSync } from "node:child_process";
-import { createReadStream } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createReadStream, readFileSync } from "node:fs";
+import { createServer, type RequestListener, type Server } from "node:http";
+import { createServer as createSecureServer } from "node:https";
+import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtemp, outputFile, pathExists, readdir, remove, rm } from "fs-extra";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  anyoneCanRead,
+  askAsStranger,
   backUp,
   backUpWaiting,
   keepOutsideChanges,
@@ -28,7 +29,7 @@ import {
 
 let root: string;
 let content: string;
-let server: Server | undefined;
+const servers: Server[] = [];
 
 const place = (...parts: string[]) => join(root, ...parts);
 const git = (cwd: string, ...args: string[]) =>
@@ -37,7 +38,7 @@ const state = async () => (await readHistoryState(content)).backup;
 
 async function save(words: string) {
   await outputFile(join(content, "page.json"), words);
-  await keepOutsideChanges(content);
+  await keepOutsideChanges(content, { ignore: "/index\n" });
 }
 
 beforeEach(async () => {
@@ -50,8 +51,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  server?.close();
-  server = undefined;
+  for (const server of servers.splice(0)) server.close();
   vi.unstubAllEnvs();
   await rm(root, { recursive: true, force: true });
 });
@@ -66,7 +66,7 @@ describe("where a backup may go", () => {
       {
         type: "host",
         address: "git@github.com:me/copy.git",
-        web: "https://github.com/me/copy.git",
+        ssh: { user: "git", host: "github.com", repo: "me/copy.git" },
       },
     ],
     [
@@ -74,12 +74,16 @@ describe("where a backup may go", () => {
       {
         type: "host",
         address: "ssh://git@host.test:2222/me/copy",
-        web: "https://host.test/me/copy",
+        ssh: { user: "git", host: "host.test", port: "2222", repo: "me/copy" },
       },
     ],
     [
       "me@box:copies/site.git",
-      { type: "host", address: "me@box:copies/site.git" },
+      {
+        type: "host",
+        address: "me@box:copies/site.git",
+        ssh: { user: "me", host: "box", repo: "copies/site.git" },
+      },
     ],
     [
       "https://host.test/me/copy.git",
@@ -199,32 +203,242 @@ describe("the copy", () => {
   });
 });
 
-describe("an address anyone can read", () => {
+describe("the sign-in files", () => {
+  const HASH = "$2b$10$notarealhash";
+  const everything = (repository: string) =>
+    git(repository, "log", "--all", "-p", "--format=");
+
+  it("stay out of a folder that was a repository already", async () => {
+    const old = place("old");
+    await outputFile(join(old, "page.json"), "one");
+    git(old, "init", "-q", "-b", "main");
+    git(old, "config", "user.name", "Me");
+    git(old, "config", "user.email", "me@test.local");
+    git(old, "add", ".");
+    git(old, "commit", "-qm", "By hand");
+    await outputFile(join(old, "users", "me@test.local"), HASH);
+    await outputFile(join(old, "index", "data.mdb"), "derived");
+    await outputFile(join(old, "page.json"), "two");
+    /* Even where the folder's own rules would let them in. */
+    await outputFile(join(old, ".gitignore"), "/users\n!/users\n");
+
+    await keepOutsideChanges(old, { ignore: "/index\n" });
+    await setBackup(old, place("copy"));
+    expect(git(place("copy"), "ls-tree", "-r", "--name-only", "main")).toBe(
+      ".gitignore\npage.json",
+    );
+    expect(git(place("copy"), "show", "main:page.json")).toBe("two");
+    expect(everything(old)).not.toContain(HASH);
+    /* Nothing left to add, and still not them. */
+    await keepOutsideChanges(old, { ignore: "/index\n" });
+    expect(await readHistoryState(old)).toMatchObject({ outside: 0 });
+    expect(everything(old)).not.toContain(HASH);
+  });
+
+  it("stop every copy while any save holds them", async () => {
+    await setBackup(content, place("copy"));
+    await outputFile(join(content, "users", "me@test.local"), HASH);
+    git(content, "config", "user.name", "Me");
+    git(content, "config", "user.email", "me@test.local");
+    git(content, "add", "-f", "users");
+    git(content, "commit", "-qm", "By hand");
+    await expect(backUpWaiting(content)).rejects.toThrow("sign-in files");
+    expect(everything(place("copy"))).not.toContain(HASH);
+
+    /* Deleted since, they are still in the save that had them. */
+    git(content, "rm", "-q", "-r", "users");
+    git(content, "commit", "-qm", "Taken out");
+    await expect(backUp(content)).rejects.toThrow("sign-in files");
+    await expect(setBackup(content, place("other"))).rejects.toThrow(
+      "sign-in files",
+    );
+    expect(everything(place("copy"))).not.toContain(HASH);
+    expect(await state()).toMatchObject({ address: place("copy") });
+  });
+});
+
+it("leaves a remote the owner already named backup alone", async () => {
+  git(content, "remote", "add", "backup", place("theirs"));
+  await save("two");
+  expect(await state()).toBeUndefined();
+  expect(await backUpWaiting(content)).toBe(false);
+  await setBackup(content, place("copy"));
+  await stopBackup(content);
+  expect(git(content, "remote", "get-url", "backup")).toBe(place("theirs"));
+});
+
+const listen = async (server: Server) => {
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return (server.address() as AddressInfo).port;
+};
+
+describe("what a stranger is told", () => {
   /** A repository served as plain files, as a public host would. */
-  async function serve(open: boolean): Promise<string> {
+  const files: RequestListener = (request, response) => {
+    const { pathname } = new URL(request.url ?? "/", "http://x");
+    createReadStream(join(root, pathname))
+      .on("error", () => response.writeHead(404).end())
+      .pipe(response);
+  };
+  const says =
+    (status: number, headers = {}): RequestListener =>
+    (_request, response) =>
+      void response.writeHead(status, headers).end();
+  const ask = async (listener: RequestListener) =>
+    askAsStranger(
+      content,
+      `http://127.0.0.1:${await listen(createServer(listener))}/public.git`,
+    );
+
+  it("is only a refusal when the host asks who they are", async () => {
     git(root, "clone", "-q", "--bare", content, place("public.git"));
     git(place("public.git"), "update-server-info");
-    server = createServer((request, response) => {
-      const target = join(
-        root,
-        new URL(request.url ?? "/", "http://x").pathname,
-      );
-      if (!open) return void response.writeHead(401).end();
-      createReadStream(target)
+    expect(await ask(files)).toBe("open");
+    const basic = { "WWW-Authenticate": 'Basic realm="x"' };
+    expect(await ask(says(401, basic))).toBe("refused");
+    for (const status of [403, 404, 429, 500, 503]) {
+      expect(await ask(says(status))).toBe("unknown");
+    }
+    expect(await askAsStranger(content, "http://127.0.0.1:1/x.git")).toBe(
+      "unknown",
+    );
+    /* A proxy that wants a name says nothing about the repository. */
+    const port = await listen(
+      createServer(says(407, { "Proxy-Authenticate": 'Basic realm="x"' })),
+    );
+    vi.stubEnv("no_proxy", "");
+    vi.stubEnv("NO_PROXY", "");
+    git(content, "config", "http.proxy", `http://127.0.0.1:${port}`);
+    expect(await askAsStranger(content, "http://host.test/x.git")).toBe(
+      "unknown",
+    );
+  });
+});
+
+describe("a host reached by ssh", () => {
+  const typed = "git@github-me:me/copy.git";
+  let asked: string[];
+
+  /**
+   * An ssh where "github-me" is this computer's own name for `real`, and any
+   * send lands in the folder `there`. No key, no network.
+   */
+  async function standIn(real: string) {
+    git(root, "init", "-q", "--bare", "-b", "main", "there");
+    await outputFile(
+      place("ssh.sh"),
+      `for last; do :; done
+case " $* " in
+  *" -G "*) echo "user git"; echo "hostname ${real}" ;;
+  *) exec git-receive-pack '${place("there")}' ;;
+esac
+`,
+    );
+    vi.stubEnv("GIT_SSH_COMMAND", `sh '${place("ssh.sh")}'`);
+    vi.stubEnv("GIT_SSH_VARIANT", "ssh");
+  }
+
+  /** The internet, as a proxy: every https host is `listener`. */
+  async function internet(listener: RequestListener) {
+    execFileSync(
+      "openssl",
+      [
+        ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
+        ...["-subj", "/CN=github.com"],
+        ...["-addext", "subjectAltName=DNS:github.com"],
+        ...["-keyout", place("key.pem"), "-out", place("cert.pem")],
+      ],
+      { stdio: "ignore" },
+    );
+    const web = await listen(
+      createSecureServer(
+        {
+          key: readFileSync(place("key.pem")),
+          cert: readFileSync(place("cert.pem")),
+        },
+        listener,
+      ),
+    );
+    const proxy = createServer();
+    proxy.on("connect", (request, socket) => {
+      asked.push(request.url ?? "");
+      const through = connect(web, "127.0.0.1", () => {
+        socket.write("HTTP/1.1 200 OK\r\n\r\n");
+        through.pipe(socket).pipe(through);
+      });
+      through.on("error", () => socket.destroy());
+      socket.on("error", () => through.destroy());
+    });
+    vi.stubEnv("no_proxy", "");
+    vi.stubEnv("NO_PROXY", "");
+    git(
+      content,
+      "config",
+      "http.proxy",
+      `http://127.0.0.1:${await listen(proxy)}`,
+    );
+    vi.stubEnv("GIT_SSL_CAINFO", undefined);
+    git(content, "config", "http.sslCAInfo", place("cert.pem"));
+  }
+  const arrived = () => git(place("there"), "for-each-ref").length > 0;
+
+  beforeEach(() => {
+    asked = [];
+  });
+
+  it("is asked for at its real name, and sent to once it says no", async () => {
+    await standIn("ssh.github.com");
+    await internet((_request, response) => {
+      response.writeHead(401, { "WWW-Authenticate": 'Basic realm="x"' }).end();
+    });
+    await setBackup(content, typed);
+    expect(asked[0]).toBe("github.com:443");
+    expect(git(place("there"), "show", "main:page.json")).toBe("one");
+    expect(await state()).toMatchObject({ address: typed, waiting: 0 });
+  });
+
+  it("gets nothing when a stranger can read it, now or later", async () => {
+    let open = true;
+    await standIn("github.com");
+    git(root, "clone", "-q", "--bare", content, place("public.git"));
+    git(place("public.git"), "update-server-info");
+    await internet((request, response) => {
+      if (!open) {
+        response
+          .writeHead(401, { "WWW-Authenticate": 'Basic realm="x"' })
+          .end();
+        return;
+      }
+      const { pathname } = new URL(request.url ?? "/", "http://x");
+      createReadStream(place(pathname.replace("/me/copy.git", "public.git")))
         .on("error", () => response.writeHead(404).end())
         .pipe(response);
     });
-    await new Promise<void>((resolve) =>
-      server!.listen(0, "127.0.0.1", resolve),
-    );
-    const { port } = server.address() as AddressInfo;
-    return `http://127.0.0.1:${port}/public.git`;
-  }
+    await expect(setBackup(content, typed)).rejects.toThrow("Anyone can read");
+    expect(arrived()).toBe(false);
+    expect(await state()).toBeUndefined();
 
-  it("is told from one that asks who you are", async () => {
-    expect(await anyoneCanRead(content, await serve(true))).toBe(true);
-    server?.close();
-    await remove(place("public.git"));
-    expect(await anyoneCanRead(content, await serve(false))).toBe(false);
+    open = false;
+    await setBackup(content, typed);
+    open = true;
+    await save("private words");
+    await expect(backUpWaiting(content)).rejects.toThrow("Anyone can read");
+    expect(git(place("there"), "show", "main:page.json")).toBe("one");
+  });
+
+  it("gets nothing when there is no way to ask", async () => {
+    await standIn("nowhere.invalid");
+    await expect(setBackup(content, typed)).rejects.toThrow(
+      "no way to make sure",
+    );
+    expect(arrived()).toBe(false);
+    expect(await state()).toBeUndefined();
+    /* Nor when git's own settings send the copy somewhere else. */
+    git(content, "config", `url.${typed}.insteadOf`, "https://safe.test/x");
+    await expect(setBackup(content, "https://safe.test/x")).rejects.toThrow(
+      "no way to make sure",
+    );
+    expect(arrived()).toBe(false);
   });
 });

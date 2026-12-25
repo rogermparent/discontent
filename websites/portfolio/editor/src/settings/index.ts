@@ -6,6 +6,7 @@ import {
   commitContentChanges,
   directoryIsGitRepo,
 } from "@discontent/cms/git/commit";
+import { OUTSIDE_CHANGES } from "@discontent/cms/git/keepHistory";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import {
   getSettingsDirectory,
@@ -91,11 +92,18 @@ export async function writeSettings(
   settings: Settings,
   copy: SettingsCopyOptions = {},
 ): Promise<void> {
+  /* A copy that isn't made is no failed save. */
+  const kept = (error: unknown) =>
+    console.error("[history] site details weren't copied:", error);
+  /* What this save replaces may never have been copied: the file edited by
+   * hand, or by something that writes the settings without this function. */
+  await readSettingsFresh()
+    .then((before) =>
+      copySettings(before, { ...copy, commitMessage: OUTSIDE_CHANGES }),
+    )
+    .catch(kept);
   await writeSettingsGeneric(settings);
-  /* The settings are saved by now: a copy that isn't is no failed save. */
-  await copySettings(settings, copy).catch((error: unknown) =>
-    console.error("[history] site details weren't copied:", error),
-  );
+  await copySettings(settings, copy).catch(kept);
 }
 
 /** Where the content keeps its copy of the site details. */
@@ -107,19 +115,25 @@ export const SETTINGS_COPY = {
 interface SettingsCopyOptions {
   author?: { name: string; email: string };
   commitMessage?: string;
+  /** Another content folder than the app's own. */
+  contentDirectory?: string;
 }
 
 /**
  * The settings live beside the content, not in it, so its history and its
  * backup would miss them. When there is a history, each save leaves a copy
- * there. Nothing reads it but the history page.
+ * there. Nothing reads it but the history page. Whatever else writes the
+ * settings calls this after it.
  */
 export async function copySettings(
   settings: Settings,
-  { author, commitMessage = "Update site details" }: SettingsCopyOptions = {},
+  {
+    author,
+    commitMessage = "Update site details",
+    contentDirectory = getContentDirectory(),
+  }: SettingsCopyOptions = {},
 ): Promise<void> {
   if (Object.keys(settings).length === 0) return;
-  const contentDirectory = getContentDirectory();
   if (!(await directoryIsGitRepo(contentDirectory))) return;
   const file = `${SETTINGS_COPY.directory}/${SETTINGS_COPY.filename}`;
   await withWriteLock(contentDirectory, "copy site details", async () => {

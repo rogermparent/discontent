@@ -93,6 +93,9 @@ export const portfolioHistoryKinds: readonly HistoryKind[] = [
       { key: "presets", label: "Saved themes" },
     ],
     read: async () => ({ ...(await readSettingsFresh()) }),
+    /* The settings file itself may have been edited, not its copy. */
+    keepNow: async (contentDirectory, commit) =>
+      copySettings(await readSettingsFresh(), { ...commit, contentDirectory }),
     write: ({ record, author, message }) =>
       writeSettings(record as Settings, { author, commitMessage: message }),
   },
@@ -109,8 +112,6 @@ export const portfolioHistory = createHistoryActions({
     revalidatePath("/", "layout");
   },
   ignore: derivedContentPaths(portfolioContentTypes),
-  /* Who may sign in, password hashes and all: never in a history or a copy. */
-  alsoIgnore: ["/users"],
   committer: "Portfolio editor",
   onStart: async () => copySettings(await readSettingsFresh()),
 });

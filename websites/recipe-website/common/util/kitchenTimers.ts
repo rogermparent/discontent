@@ -34,7 +34,15 @@ export interface KitchenTimer {
   recipe?: string;
   /** …and that recipe's page. */
   page?: string;
+  /**
+   * Whether an alert comes outside the app: "set", the editor has it;
+   * "lost", it couldn't be told, so only this page rings. Absent: this device
+   * gets none, or the editor hasn't answered yet.
+   */
+  alert?: TimerAlert;
 }
+
+export type TimerAlert = "set" | "lost";
 
 export interface KitchenTimerStart {
   id: string;
@@ -272,6 +280,8 @@ export function heardTimers(
             ...timer,
             status: "running",
             endsAt: Number(next),
+            /* The editor moved it first. */
+            alert: "set",
             remainingMs: undefined,
             since: undefined,
             ringing: undefined,
@@ -290,6 +300,30 @@ export function heardTimers(
           ringing: undefined,
         }
       : timer,
+  );
+}
+
+/**
+ * What came of telling the editor about one run of a timer. The same list
+ * when that run is over, or it says so already.
+ */
+export function alertTimer(
+  timers: readonly KitchenTimer[],
+  id: string,
+  run: string,
+  alert: TimerAlert | undefined,
+): readonly KitchenTimer[] {
+  const told = (timer: KitchenTimer) =>
+    timer.id === id && timerRun(timer) === run && timer.alert !== alert;
+  return timers.some(told)
+    ? timers.map((timer) => (told(timer) ? { ...timer, alert } : timer))
+    : timers;
+}
+
+/** The timers counting that only the open app will ring. */
+export function lostTimers(timers: readonly KitchenTimer[]): KitchenTimer[] {
+  return timers.filter(
+    ({ status, alert }) => status === "running" && alert === "lost",
   );
 }
 

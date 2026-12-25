@@ -1,11 +1,5 @@
-import type { Metadata } from "next";
 import "@/app/globals.css";
 import Link from "next/link";
-
-export const metadata: Metadata = {
-  title: "Resume Builder",
-  description: "A resume builder powered by LMDB and the filesystem.",
-};
 
 export default async function Layout({
   children,

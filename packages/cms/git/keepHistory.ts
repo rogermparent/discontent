@@ -4,9 +4,10 @@
  * A site saves to git only when its content folder is a repository, so
  * "Keep history" makes it one. The copy is a second repository in a place
  * the owner names: a folder on another disk, or an empty private repository
- * at a host. It is the remote `backup`, sent to and never read from, never
- * with force, and refused at an address anyone can read.
+ * at a host. It is a remote of its own, sent to and never read from, never
+ * with force, and only once the host has turned a stranger away.
  */
+import { execFile } from "node:child_process";
 import {
   appendFile,
   mkdir,
@@ -18,6 +19,7 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { writeJsonAtomic } from "../fs/atomicWrite";
 import { commitChanges } from "./commit";
 import { hasCommits } from "./objects";
@@ -27,6 +29,9 @@ import {
   gitDirectory,
   runGit,
 } from "./run";
+import { withWriteLock } from "./writeLock";
+
+const runFile = promisify(execFile);
 
 interface Author {
   name: string;
@@ -43,11 +48,18 @@ export class HistoryRefusal extends Error {
 
 /* --- keeping it ----------------------------------------------------------- */
 
+/**
+ * Who may sign in, password hashes and all (`<content>/users/<email>`): never
+ * in a history made here, and never in a copy, whatever the folder's own
+ * `.gitignore` says.
+ */
+const SIGN_INS = "users";
+const isSignIn = (file: string) =>
+  file.split("/")[0].toLowerCase() === SIGN_INS;
+
 export interface StartHistoryOptions {
   /** The engine's derived paths (`derivedContentPaths`). */
   ignore: string;
-  /** More that must stay out: who may sign in. */
-  alsoIgnore?: readonly string[];
   author?: Author;
   /** Whose name a save carries on a computer where git has none. */
   committer: string;
@@ -56,7 +68,7 @@ export interface StartHistoryOptions {
 /** Make the content folder a repository and save all it holds. */
 export async function startHistory(
   contentDirectory: string,
-  { ignore, alsoIgnore = [], author, committer }: StartHistoryOptions,
+  { ignore, author, committer }: StartHistoryOptions,
 ): Promise<void> {
   if (await directoryIsGitRepo(contentDirectory)) return;
   await mkdir(contentDirectory, { recursive: true });
@@ -71,12 +83,8 @@ export async function startHistory(
   }
   await runGit(contentDirectory, ["init", "-q", "-b", "main"]);
   try {
-    await ignorePaths(contentDirectory, [
-      ...ignore.split("\n").filter(Boolean),
-      ...alsoIgnore,
-    ]);
     await ensureCommitter(contentDirectory, committer);
-    await commitChanges(contentDirectory, "Start keeping history", author);
+    await commitAll(contentDirectory, "Start keeping history", ignore, author);
   } catch (error) {
     /* Only what `init` made just now; nothing was saved in it. */
     if (!(await hasCommits(contentDirectory))) {
@@ -91,8 +99,9 @@ export async function startHistory(
 
 async function ignorePaths(
   contentDirectory: string,
-  lines: readonly string[],
+  ignore: string,
 ): Promise<void> {
+  const lines = [...ignore.split("\n").filter(Boolean), `/${SIGN_INS}`];
   const file = path.join(contentDirectory, ".gitignore");
   const stored = await readFile(file, "utf8").catch(() => undefined);
   if (stored === undefined) {
@@ -125,36 +134,67 @@ async function ensureCommitter(
   }
 }
 
-/** Files changed by hand, not through the site, and so in no save yet. */
-export async function countOutsideChanges(
+/** What differs from the last save, the sign-in files left out. */
+async function changedFiles(
   contentDirectory: string,
-): Promise<number> {
+  untracked: "all" | "normal",
+): Promise<string[]> {
   const out = await runGit(contentDirectory, [
     "--no-optional-locks",
     "status",
     "--porcelain",
     "-z",
-    "--untracked-files=all",
+    `--untracked-files=${untracked}`,
     "--no-renames",
   ]);
-  return out.split("\0").filter(Boolean).length;
+  return out
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => line.slice(3))
+    .filter((file) => !isSignIn(file));
 }
+
+/**
+ * Save everything but the sign-in files. The ignored paths are made sure of
+ * each time: a folder that was a repository already never had them written.
+ */
+async function commitAll(
+  contentDirectory: string,
+  message: string,
+  ignore: string,
+  author?: Author,
+): Promise<void> {
+  await withWriteLock(contentDirectory, "keep outside changes", async () => {
+    await ignorePaths(contentDirectory, ignore);
+    /* Named one by one: no names at all would mean every file there is. */
+    const files = await changedFiles(contentDirectory, "normal");
+    if (files.length === 0) return;
+    await commitChanges(contentDirectory, message, author, files);
+  });
+}
+
+/** Files changed by hand, not through the site, and so in no save yet. */
+export async function countOutsideChanges(
+  contentDirectory: string,
+): Promise<number> {
+  return (await changedFiles(contentDirectory, "all")).length;
+}
+
+/** The save of what someone changed without the editor. */
+export const OUTSIDE_CHANGES = "Changes made outside the editor";
 
 /** Save what was changed by hand. */
 export async function keepOutsideChanges(
   contentDirectory: string,
-  author?: Author,
+  { ignore, author }: Pick<StartHistoryOptions, "ignore" | "author">,
 ): Promise<void> {
-  await commitChanges(
-    contentDirectory,
-    "Changes made outside the editor",
-    author,
-  );
+  await commitAll(contentDirectory, OUTSIDE_CHANGES, ignore, author);
 }
 
 /* --- the backup's address -------------------------------------------------- */
 
-const REMOTE = "backup";
+/** Not plain "backup", which the owner may have pointed somewhere already. */
+const REMOTE = "discontent-backup";
 const STATUS = "discontent-backup.json";
 /** A host is asked this long; a first copy with its pictures, longer. */
 const ASK_MS = 20_000;
@@ -162,12 +202,18 @@ const SEND_MS = 10 * 60_000;
 
 export type BackupPlace =
   | { type: "folder"; address: string }
-  | { type: "host"; address: string; web?: string };
+  | {
+      type: "host";
+      address: string;
+      /** Its address in a browser; for ssh, once the host's name is known. */
+      web?: string;
+      ssh?: { user?: string; host: string; port?: string; repo: string };
+    };
 
 /** `git@github.com:me/copy.git`, or `ssh://git@github.com/me/copy.git`. */
 const SCP = /^([A-Za-z0-9_][\w.-]*)@([A-Za-z0-9][\w.-]*):([^\s:-][^\s:]*)$/;
 const SSH =
-  /^ssh:\/\/(?:([A-Za-z0-9_][\w.-]*)@)?([A-Za-z0-9][\w.-]*)(?::\d+)?\/([^\s?#-][^\s?#]*)$/;
+  /^ssh:\/\/(?:([A-Za-z0-9_][\w.-]*)@)?([A-Za-z0-9][\w.-]*)(?::(\d+))?\/([^\s?#-][^\s?#]*)$/;
 
 const WHERE =
   "Give a folder on another disk, like /mnt/backup/site, or the address of an empty private repository, like git@github.com:me/site-backup.git.";
@@ -193,14 +239,15 @@ export function parseBackupPlace(
     }
     return { type: "folder", address };
   }
-  const [, user, host, repo] = SCP.exec(text) ?? SSH.exec(text) ?? [];
-  if (host) {
-    return {
-      type: "host",
-      address: text,
-      /* The hosts people keep repositories at show a public one here. */
-      ...(user === "git" ? { web: `https://${host}/${repo}` } : {}),
-    };
+  const scp = SCP.exec(text);
+  if (scp) {
+    const [, user, host, repo] = scp;
+    return { type: "host", address: text, ssh: { user, host, repo } };
+  }
+  const ssh = SSH.exec(text);
+  if (ssh) {
+    const [, user, host, port, repo] = ssh;
+    return { type: "host", address: text, ssh: { user, host, port, repo } };
   }
   if (/^https:\/\//i.test(text) && URL.canParse(text)) {
     const url = new URL(text);
@@ -221,43 +268,173 @@ export function parseBackupPlace(
   throw new HistoryRefusal(WHERE);
 }
 
-/** Whether a stranger, with none of this computer's keys, can read it. */
-export async function anyoneCanRead(
+/**
+ * What a stranger, with none of this computer's keys, is told there: they may
+ * read it, they must sign in first, or nothing that settles it.
+ */
+export type StrangerAnswer = "open" | "refused" | "unknown";
+
+/** What it takes to reach a host from here; nothing that says who is asking. */
+const WAY_OUT = ["http.proxy", "http.sslCAInfo", "http.sslCAPath"];
+
+/** Ask for the repository at `web` as a stranger would. */
+export async function askAsStranger(
   contentDirectory: string,
   web: string,
-): Promise<boolean> {
+): Promise<StrangerAnswer> {
+  const way: [string, string][] = [["credential.helper", ""]];
+  for (const key of WAY_OUT) {
+    const value = await runGit(contentDirectory, [
+      "config",
+      "--get-urlmatch",
+      key,
+      web,
+    ]).catch(() => "");
+    if (value.trim()) way.push([key, value.trim()]);
+  }
   try {
-    await runGit(
-      contentDirectory,
-      ["-c", "credential.helper=", "ls-remote", "--", web],
-      {
-        timeoutMs: ASK_MS,
-        env: {
-          ...QUIET,
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-          HOME: path.join(await gitDirectory(contentDirectory), "nobody"),
-        },
+    /* From the top folder, so the site's own git settings don't count. */
+    await runGit(path.parse(contentDirectory).root, ["ls-remote", "--", web], {
+      timeoutMs: ASK_MS,
+      env: {
+        ...QUIET,
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_PARAMETERS: "",
+        GIT_CONFIG_COUNT: String(way.length),
+        ...Object.fromEntries(
+          way.flatMap(([key, value], index) => [
+            [`GIT_CONFIG_KEY_${index}`, key],
+            [`GIT_CONFIG_VALUE_${index}`, value],
+          ]),
+        ),
+        HOME: path.join(await gitDirectory(contentDirectory), "nobody"),
       },
+    });
+    return "open";
+  } catch (error) {
+    /*
+     * Only a host that asks who is there (401) has turned a stranger away.
+     * "Not found" may be the wrong address for a public one, and 403 a filter
+     * on the way. The host is named, since a proxy can ask for a name too.
+     */
+    return error instanceof GitCommandError &&
+      error.stderr.includes(
+        `could not read Username for '${new URL(web).origin}'`,
+      )
+      ? "refused"
+      : "unknown";
+  }
+}
+
+/** Hosts that take ssh under another name than their web address. */
+const SSH_DOORS: Partial<Record<string, string>> = {
+  "ssh.github.com": "github.com",
+  "altssh.gitlab.com": "gitlab.com",
+  "altssh.bitbucket.org": "bitbucket.org",
+};
+
+/**
+ * The host an ssh address really goes to: "github-me" can be this computer's
+ * own name for github.com. Asked of the same ssh that git will use.
+ */
+async function sshHost(
+  contentDirectory: string,
+  { user, host, port }: { user?: string; host: string; port?: string },
+): Promise<string | undefined> {
+  const command = (await ownSshCommand(contentDirectory)) || "ssh";
+  const { stdout } = await runFile(
+    "sh",
+    [
+      "-c",
+      `${command} -G "$@"`,
+      "ssh",
+      ...(port ? ["-p", port] : []),
+      user ? `${user}@${host}` : host,
+    ],
+    { timeout: ASK_MS },
+  ).catch(() => ({ stdout: "" }));
+  const name = /^hostname ([A-Za-z0-9][\w.-]*)$/m.exec(stdout)?.[1];
+  return name && (SSH_DOORS[name.toLowerCase()] ?? name);
+}
+
+/** Refuse a host unless it turns a stranger away, asked before every send. */
+async function requirePrivate(contentDirectory: string): Promise<void> {
+  /* Where git will really send, after any rewriting its settings ask for. */
+  const goes = (
+    await runGit(contentDirectory, [
+      "remote",
+      "get-url",
+      "--push",
+      "--all",
+      REMOTE,
+    ])
+  ).trim();
+  const place = parseBackupPlace(goes, contentDirectory);
+  if (place.type === "folder") return;
+  let { web } = place;
+  if (place.ssh) {
+    const host = await sshHost(contentDirectory, place.ssh);
+    web = host && `https://${host}/${place.ssh.repo.replace(/^\/+/, "")}`;
+  }
+  const answer = web ? await askAsStranger(contentDirectory, web) : "unknown";
+  if (answer === "open") {
+    throw new HistoryRefusal(
+      "Anyone can read that address, so nothing was sent. Make the repository private, then try again.",
     );
-    return true;
-  } catch {
-    return false;
+  }
+  if (answer === "unknown") {
+    throw new HistoryRefusal(
+      "There was no way to make sure that address is private, so nothing was sent. If it's online and private, try again; otherwise use a folder on another disk.",
+    );
+  }
+}
+
+/** Refuse while any save holds the sign-in files: a copy takes every save. */
+async function requireNoSignIns(contentDirectory: string): Promise<void> {
+  const holds = await runGit(contentDirectory, [
+    "rev-list",
+    "-1",
+    "--full-history",
+    "HEAD",
+    "--",
+    `:(icase)${SIGN_INS}`,
+  ]);
+  if (holds.trim() !== "") {
+    throw new HistoryRefusal(
+      "This folder's history holds the sign-in files (users), so nothing was sent. They have to be taken out of its history first.",
+    );
   }
 }
 
 /** Nobody is there to answer a prompt. */
-const QUIET = { GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" };
+const QUIET = {
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_ASKPASS: "",
+  SSH_ASKPASS: "",
+  /* Its answers are read here, so in one language. */
+  LC_ALL: "C",
+};
+
+/** The ssh the owner set up for git, as a shell would run it. */
+async function ownSshCommand(
+  contentDirectory: string,
+): Promise<string | undefined> {
+  if (process.env.GIT_SSH_COMMAND) return process.env.GIT_SSH_COMMAND;
+  const set = await runGit(contentDirectory, [
+    "config",
+    "core.sshCommand",
+  ]).catch(() => "");
+  if (set.trim()) return set.trim();
+  return (
+    process.env.GIT_SSH && `'${process.env.GIT_SSH.replaceAll("'", "'\\''")}'`
+  );
+}
 
 async function sendEnv(
   contentDirectory: string,
 ): Promise<Record<string, string>> {
-  const own =
-    process.env.GIT_SSH_COMMAND ||
-    process.env.GIT_SSH ||
-    (await runGit(contentDirectory, ["config", "core.sshCommand"]).catch(
-      () => "",
-    ));
+  const own = await ownSshCommand(contentDirectory);
   return {
     ...QUIET,
     ...(own
@@ -430,7 +607,7 @@ function sendProblem(error: unknown): string {
 }
 
 /** Ready a folder to send to: an empty or a new one becomes a repository. */
-async function prepareFolder(address: string): Promise<void> {
+async function prepareFolder(address: string, branch: string): Promise<void> {
   const inside = await readdir(address).catch((error: unknown) => {
     const { code } = error as NodeJS.ErrnoException;
     if (code === "ENOENT") return undefined;
@@ -456,7 +633,7 @@ async function prepareFolder(address: string): Promise<void> {
       "That folder has other things in it. Pick an empty one, or a new name.",
     );
   }
-  await runGit(address, ["init", "-q", "--bare", "-b", "main", "."]);
+  await runGit(address, ["init", "-q", "--bare", "-b", branch, "."]);
 }
 
 /** `address` itself, not a repository some folder above it is in. */
@@ -480,15 +657,8 @@ async function send(contentDirectory: string): Promise<void> {
       "The backup's folder isn't there. Is the disk connected?",
     );
   }
-  if (
-    place.type === "host" &&
-    place.web &&
-    (await anyoneCanRead(contentDirectory, place.web))
-  ) {
-    throw new HistoryRefusal(
-      "Anyone can read that address, so nothing was sent. Make the repository private, then try again.",
-    );
-  }
+  await requireNoSignIns(contentDirectory);
+  await requirePrivate(contentDirectory);
   const branch = await currentBranch(contentDirectory);
   await runGit(
     contentDirectory,
@@ -540,7 +710,9 @@ export async function setBackup(
     throw new HistoryRefusal("Keep history first; the backup is a copy of it.");
   }
   const place = parseBackupPlace(typed, contentDirectory);
-  if (place.type === "folder") await prepareFolder(place.address);
+  if (place.type === "folder") {
+    await prepareFolder(place.address, await currentBranch(contentDirectory));
+  }
   const before = await backupAddress(contentDirectory);
   const status = await readStatus(contentDirectory);
   if (before !== place.address) {
