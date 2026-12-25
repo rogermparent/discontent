@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "../support/test";
 import { expectHydrated } from "../support/hydration";
-import { fillSignInForm } from "../support/helpers";
+import { fillSignInForm, palette } from "../support/helpers";
 import { expectPageFits } from "../support/pageWidth";
 
 /*
@@ -213,7 +213,9 @@ test("on a desktop with a scrollbar, an open dialog moves nothing", async ({
     .getByRole("button", { name: /^Search/ });
   await expectHydrated(trigger);
   await trigger.click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  /* By name: the first time, "Opening search" is there a moment before it,
+   * and locks nothing. */
+  await expect(palette(page)).toBeVisible();
   const body = await page.evaluate(() => {
     const box = document.body.getBoundingClientRect();
     return document.documentElement.clientWidth - box.right;

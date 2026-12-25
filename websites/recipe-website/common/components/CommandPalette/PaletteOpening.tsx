@@ -12,6 +12,8 @@ import { submitSearch } from "../SearchForm/searchSession";
  * its own field has the focus.
  *
  * Unseen for its first moment, so a quick load goes straight to the dialog.
+ * Where the dialog will be: centred by `50vw`, which counts the scrollbar the
+ * dialog takes away as it opens.
  * Enter searches on `/search`, Escape or a press outside closes. If the
  * dialog can't be fetched (no connection, or the site was updated behind an
  * open page) it says so and links the search page, by a full load.
@@ -48,7 +50,7 @@ export function PaletteOpening({
         aria-modal="true"
         aria-label="Opening search"
         data-testid="palette-opening"
-        className="fixed top-[15%] left-[50%] w-full max-w-xl translate-x-[-50%] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg sm:max-w-2xl"
+        className="fixed top-[15%] left-[50vw] w-full max-w-xl translate-x-[-50%] overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg sm:max-w-2xl"
       >
         {/* `search`: half-typed words here are no unsaved work (`shell/work.ts`). */}
         <div
