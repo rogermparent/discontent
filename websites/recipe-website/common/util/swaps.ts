@@ -116,21 +116,22 @@ const DIET_RES: readonly RegExp[] = [
     `\\b${AVOIDED}${DASH}(?:free(?!${DASH}rang)|safe|friendly|less)\\b`,
     "i",
   ),
-  new RegExp(`\\bfree (?:of|from) (?:\\w+ ){0,3}?${AVOIDED}\\b`, "i"),
+  new RegExp(`\\bfree (?:of|from) (?:[\\w'’]+ ){0,3}?${AVOIDED}\\b`, "i"),
   new RegExp(
-    `\\b(?:non${DASH}|(?:no|not|without|sans|zero|minus|avoid(?:s|ing)?)${DASH}(?:\\w+ ){0,2}?)${AVOIDED}\\b`,
+    `\\b(?:non${DASH}|(?:no|not|without|sans|zero|minus|avoid(?:s|ing)?)${DASH}(?:[\\w'’]+ ){0,2}?)${AVOIDED}\\b`,
     "i",
   ),
   /\b(?:vegan\w*|veget?arian|veggie|plant|pareve|parve|co?eliac|allerg\w*|intoleran\w*|sensitiv\w*)\b/i,
   /\b(?:gf|df|ef|nf)\b|\b[gde]\.\s?f\b|\((?:v|vg|ve)\)/i,
   /* Someone's own stand-in, or the reader's to choose. */
-  /\b(?:substitut\w*|replace(?:r|ment)s?|alternatives?|imitation|mock|faux|of (?:your )?choice|any (?:kind|type|sort|variety))\b/i,
-  /\b(?:earth balance|miyoko\w*|violife|daiya|kite hill|tofutti|just egg|ve[ge]e?naise|tamari|aminos)\b/i,
+  /\b(?:substitut\w*|replace(?:r|ment)s?|alternatives?|imitation|mock|faux|of (?:your )?choice|any (?:kind|type|sort|variety|milk|butter|flour)|preferred|favou?rite|or not|margarine)\b|\(any\)|,\s*any$/im,
+  /* Brands known for it, and foods that are. */
+  /\b(?:earth balance|miyoko\w*|violife|daiya|kite hill|tofutti|just egg|ve[ge]e?naise|oatly|silk|lactaid|san-?j|sch[aä]r|measure for measure|(?:1|one)[- ]to[- ](?:1|one)|tamari|aminos)\b/i,
 ];
 
 /** Milk, butter and eggs made of a plant: "milk (oat or soy)", "a flax egg". */
 const PLANT_RE =
-  /\b(?:almond|oat|soya?|cashew|hemp|flax(?:seed)?|chia|rice|coconut|macadamia|hazelnut|pea|tofu|aquafaba)s?\b(?![\s-]*siz)/i;
+  /\b(?:almond|oat|soya?|cashew|hemp|flax(?:seed)?|chia|rice|coconut|macadamia|hazelnut|pea|nut|tofu|aquafaba)s?(?:milk)?\b(?![\s-]*siz)/i;
 /** Flour and crumbs without wheat. */
 const NO_WHEAT_RE =
   /\b(?:almond|oat|rice|corn|cornmeal|coconut|cassava|tapioca|buckwheat|sorghum|millet|chickpea|pork)s?\b/i;
@@ -140,7 +141,7 @@ const saysDiet = (text: string) => DIET_RES.some((each) => each.test(text));
 /** Whether a line is for a diet, or for a kind of the food that is. */
 function isForDiet(line: string, food: SwapFood): boolean {
   /* The line as stored too: a link's address may be all that says it. */
-  const text = `${readableLine(line)} | ${line}`;
+  const text = `${readableLine(line).replace(/[*_]+/g, " ")}\n${line}`;
   if (saysDiet(text)) return true;
   const has = new Set(food.has ?? []);
   return (

@@ -274,6 +274,17 @@ describe("a line's swaps", () => {
       "1 egg (flax egg)",
       "1 cup butter (Earth Balance)",
       "1 cup panko (rice)",
+      "1 cup milk (I used oatmilk)",
+      "1 cup milk (we use Oatly)",
+      "1 cup milk (no cow's milk)",
+      "1 cup milk (any milk works)",
+      "1 cup milk (any)",
+      "1 cup milk, your preferred kind",
+      "1 cup milk, dairy or not",
+      "1 cup butter, margarine",
+      "1 cup bread flour (King Arthur Measure for Measure)",
+      "2 tbsp soy sauce, San-J",
+      "2 tbsp soy sauce, gluten*free*",
       "2 tbsp soy sauce (tamari)",
     ]) {
       expect([line, uses(line)]).toEqual([line, undefined]);
