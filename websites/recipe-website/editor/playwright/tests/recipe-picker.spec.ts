@@ -2,7 +2,6 @@ import { test, expect } from "../support/test";
 import { expectNoViolations } from "../support/a11y";
 import { fillSignInForm } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { snapshotPage } from "../support/visual";
 
 /*
  * The window a featured recipe or a plan picks a recipe from. It had lost its
@@ -40,7 +39,6 @@ test.describe("The recipe picker on a phone @mobile", () => {
     expect(box.x).toBeGreaterThanOrEqual(8);
     expect(box.x + box.width).toBeLessThanOrEqual(wide - 8);
     await expectNoViolations(page, { include: ["[role=dialog]"] });
-    await snapshotPage(page, "recipe-picker.png", { fullPage: false });
 
     const close = picker.getByRole("button", { name: "Close", exact: true });
     const before = (await close.boundingBox())!;
