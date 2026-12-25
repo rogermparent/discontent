@@ -204,7 +204,9 @@ export function RecipeViewBody({
   const isDrink = isDrinkRecipe(recipe);
   /* "Out of it?": what each line can be swapped for. Not on a drink, whose
      lines the table wasn't written for. */
-  const swaps = isDrink ? [] : swapsForLines(ingredients);
+  const swaps = isDrink
+    ? []
+    : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
 
   return (

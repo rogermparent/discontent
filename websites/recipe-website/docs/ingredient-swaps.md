@@ -16,6 +16,10 @@ then run `pnpm exec vitest run test/swaps.test.ts -u`.
 - A drink has no swaps: the table wasn't written for one.
 - A line that offers its own choice (butter or oil) has none either, nor do
   four eggs or more, or boiled ones: those are the dish.
+- A line for a diet or an allergy has none ("soy sauce, gluten free", "milk
+  (oat or soy)"): these swaps are for the ordinary food. In a recipe whose
+  name, tags or headings say it is vegan or free of something, a swap that
+  has it says so.
 
 ## Milk, butter, cheese and eggs
 

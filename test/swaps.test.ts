@@ -162,8 +162,43 @@ describe("a line's swaps", () => {
     expect(uses("Parmesan, for serving")![0]).toBe(
       "The same amount of Pecorino Romano",
     );
-    expect(swapsForLine("juice of 1 lemon")!.what).toBe("lemon juice");
-    expect(swapsForLine("1/0 cup butter")!.what).toBe("butter");
+    expect(swapsForLine("juice of 1 lemon")!.what).toBe("juice of 1 lemon");
+    expect(swapsForLine("1/0 cup butter")!.what).toBe("1/0 cup butter");
+  });
+
+  it("keeps the whole line where its amount is only in its words", () => {
+    for (const line of [
+      "1 (14.5 oz) can chicken broth",
+      "2 (8 ounce) cans tomato sauce",
+      "1 (6 oz) can tomato paste",
+      "1 head garlic",
+      "1 tbsp minced garlic",
+      "4 sprigs thyme",
+      "1 bottle red wine",
+      "1 packet active dry yeast",
+      "1 cup butter, plus 2 tbsp for the pan",
+      "1 cup butter, softened, divided",
+      '<Multiplyable baseNumber="2" /> (8 oz) cans tomato sauce',
+    ]) {
+      expect(swapsForLine(line)).toMatchObject({ what: line, whole: true });
+    }
+    expect(swapsForLine("Buttermilk, for brushing")!.what).toBe(
+      "buttermilk, for brushing",
+    );
+    expect(swapsForLine("Parmesan, for serving")!.what).toBe(
+      "Parmesan, for serving",
+    );
+    expect(swapsForLine("1 cup cold butter, cubed")).toMatchObject({
+      what: '<Multiplyable baseNumber="1" /> cup butter',
+    });
+    expect(swapsForLine("1 cup cold butter, cubed")!.whole).toBeUndefined();
+  });
+
+  it("doesn't round a pinch up, which the scale would multiply", () => {
+    expect(uses("1/4 tsp baking powder")).toEqual([
+      "1/16 tsp baking soda with 1/8 tsp cream of tartar",
+    ]);
+    expect(uses("1 tbsp unsalted butter")![0]).toContain("leave 1/32 tsp of");
   });
 
   it("tells fresh from dried", () => {
@@ -196,6 +231,92 @@ describe("a line's swaps", () => {
     ).toEqual([false, true]);
   });
 
+  it("offers nothing on a line for a diet or an allergy, wherever it says so", () => {
+    const said = [
+      ..."gluten-free|gluten free|Gluten‑Free|glutenfree|GF|g.f.|wheat-free|certified gluten free|free of gluten|free from any wheat|made without gluten|no gluten|not containing gluten|coeliac-safe|celiac friendly|dairy-free if needed|dairy free|DF|non-dairy|nondairy|no dairy|lactose-free|milk-free|casein free|pareve|vegan|vegan, such as Miyoko's|plant-based|plant based|vegetarian|egg-free|eggless|no eggs|soy-free|nut-free|tree nut free|peanut-free|sesame free|fish-free|allergy-friendly|allergen-free|for allergies|if you're lactose intolerant|v|vg|or a substitute|your favorite alternative|use a replacer".split(
+        "|",
+      ),
+    ];
+    const lines = [
+      "2 tbsp soy sauce",
+      "1 cup breadcrumbs",
+      "1 cup bread flour",
+      "1 cup sour cream",
+      "1 cup milk",
+      "1 cup butter",
+      "1 cup mayonnaise",
+      "1 cup vegetable broth",
+      "1 egg",
+    ];
+    for (const line of lines) {
+      expect([line, !!uses(line)]).toEqual([line, true]);
+      for (const words of said) {
+        const each = [`${line} (${words})`];
+        if (words.length > 2) {
+          each.push(`${line}, ${words}`, `${words} ${line}`);
+        }
+        for (const text of each) {
+          expect([text, uses(text)]).toEqual([text, undefined]);
+        }
+      }
+    }
+    expect(uses("[breadcrumbs](/recipe/gluten-free-breadcrumbs)")).toBe(
+      undefined,
+    );
+  });
+
+  it("offers nothing for milk, eggs or crumbs made of something else", () => {
+    for (const line of [
+      "1 cup milk (oat, soy or almond)",
+      "1 cup milk, almond",
+      "1 cup buttermilk (soy milk with vinegar)",
+      "1 cup heavy cream, coconut",
+      "1 egg (flax egg)",
+      "1 cup butter (Earth Balance)",
+      "1 cup panko (rice)",
+      "2 tbsp soy sauce (tamari)",
+    ]) {
+      expect([line, uses(line)]).toEqual([line, undefined]);
+    }
+  });
+
+  it("isn't put off by words that only look like a diet", () => {
+    for (const line of [
+      "2 eggs, free-range",
+      "1 cup milk, nonfat",
+      "1/2 cup cold butter, cut into pea-sized pieces",
+      "1/2 cup butter, cut into almond-size bits",
+      "1 cup fat-free sour cream",
+    ]) {
+      expect([line, !!uses(line)]).toEqual([line, true]);
+    }
+  });
+
+  it("says every allergen the recipe itself goes without", () => {
+    const warned = (line: string, about: string[]) =>
+      swapsForLines([{ ingredient: line }], about)[0]!.swaps.map(
+        ({ brings, mayBring }) => [...brings, ...mayBring],
+      );
+    expect(warned("1 cup milk", ["Pancakes"])).toEqual([[]]);
+    expect(warned("1 cup milk", ["Vegan Pancakes"])).toEqual([["milk"]]);
+    expect(warned("1 cup milk", ["Pancakes", "dairy-free"])).toEqual([
+      ["milk"],
+    ]);
+    expect(warned("2 tbsp soy sauce", ["Ramen", "gluten-free"])).toEqual([
+      ["wheat"],
+      [],
+    ]);
+    expect(warned("1 cup bread flour", ["Loaf (GF)"])).toEqual([["wheat"]]);
+    /* Only of what it goes without: this one has milk. */
+    expect(warned("1 cup milk", ["Gluten-Free Milk Bread"])).toEqual([[]]);
+    expect(
+      swapsForLines([
+        { ingredient: "For the dairy-free frosting", type: "heading" },
+        { ingredient: "1 cup sour cream" },
+      ])[1]!.swaps[0].brings,
+    ).toEqual(["milk"]);
+  });
+
   it("warns only of what the food didn't have", () => {
     const brought = (line: string) =>
       swapsForLine(line)!.swaps.map(({ brings }) => brings);
@@ -225,7 +346,8 @@ describe("measures", () => {
     expect(said(4)).toBe("1 Tbsp + 1 tsp");
     expect(said(4.5)).toBe("1 1/2 Tbsp");
     expect(said(4 / 3)).toBe("1 1/3 tsp");
-    expect(said(0.01)).toBe("1/8 tsp");
+    expect(said(1 / 16)).toBe("1/16 tsp");
+    expect(said(0.01)).toBe("1/32 tsp");
   });
   it("stay within a tenth of the amount", () => {
     const tsp = { cup: 48, cups: 48, Tbsp: 3, tsp: 1 } as Record<
@@ -296,6 +418,10 @@ function markdown(): string {
     "- A drink has no swaps: the table wasn't written for one.",
     "- A line that offers its own choice (butter or oil) has none either, nor do",
     "  four eggs or more, or boiled ones: those are the dish.",
+    '- A line for a diet or an allergy has none ("soy sauce, gluten free", "milk',
+    '  (oat or soy)"): these swaps are for the ordinary food. In a recipe whose',
+    "  name, tags or headings say it is vegan or free of something, a swap that",
+    "  has it says so.",
   ];
   for (const { title, foods: group } of SWAP_TABLE) {
     lines.push("", `## ${title}`);

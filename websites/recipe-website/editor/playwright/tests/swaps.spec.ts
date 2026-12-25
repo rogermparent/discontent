@@ -134,6 +134,33 @@ test("Use this today stands in for the line everywhere, until put back", async (
   await expect(page.getByTestId("swap-used")).toHaveCount(0);
 });
 
+test("a can keeps its size, and a line for a diet offers nothing", async ({
+  page,
+  createApiToken,
+}) => {
+  await writeRecipe(page.request, await createApiToken(), {
+    name: "Swap Soup",
+    slug: "swap-soup",
+    ingredients: [
+      "1 (14.5 oz) can chicken broth",
+      "2 tbsp soy sauce, gluten free",
+      "1 cup sour cream (vegan)",
+    ],
+    instructions: [{ text: "Warm the chicken broth." }],
+  });
+  await page.goto("/recipe/swap-soup");
+  await expectHydrated(button(page, "broth"));
+  await expect(page.getByTestId("swap-button")).toHaveCount(1);
+  await button(page, "broth").click();
+  await page.getByRole("button", { name: "Use this today" }).click();
+  await expect(page.getByTestId("swap-used")).toContainText(
+    "Instead of 1 (14.5 oz) can chicken broth",
+  );
+  await expect(page.getByTestId("step-uses-line")).toContainText(
+    "(instead of 1 (14.5 oz) can chicken broth)",
+  );
+});
+
 test("a gathered line asks nothing", async ({ page }) => {
   await open(page);
   await page.getByRole("checkbox", { name: "1 cup buttermilk" }).click();

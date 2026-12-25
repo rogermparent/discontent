@@ -27,6 +27,7 @@ import { gramsPerCupTable, gramsTableOf } from "./gramsBank";
 import {
   SWAP_SOURCES,
   SWAP_TABLE,
+  ALLERGENS,
   type Allergen,
   type BakingEffect,
   type SwapFood,
@@ -60,6 +61,12 @@ export interface LineSwaps {
   name: string;
   /** "1 cup buttermilk", with a `<Multiplyable>` amount where it has one. */
   what: string;
+  /**
+   * `what` is the recipe's whole line, because some of its amount is only in
+   * its words: "1 (14.5 oz) can chicken broth", "1 cup butter, plus 2 tbsp for
+   * the pan". Whatever stands in for the line has to say it too.
+   */
+  whole?: true;
   everyday: boolean;
   swaps: Swap[];
 }
@@ -91,9 +98,92 @@ function formOf(text: string): "fresh" | "dried" {
   return FRESH_RE.test(text) ? "fresh" : "dried";
 }
 
+// --- a line for a diet or an allergy ----------------------------------------
+
+const AVOIDED =
+  "(?:gluten|wheat|dairy|milk|lactose|casein|whey|eggs?|soya?|(?:pea|tree[ -]?)?nuts?|sesame|fish|shellfish|allergens?|grain|animal(?: products?)?|meat)";
+/** Any dash a page may write, or none: "gluten-free", "gluten free". */
+const DASH = "[\\s\\-\\u2010-\\u2015]*";
+
+/**
+ * Words that say a line is for a diet or an allergy, wherever they stand in
+ * it: "soy sauce, gluten free", "sour cream (vegan)", "milk (dairy-free if
+ * needed)". Broad on purpose: a line taken for one by mistake loses a button,
+ * and one missed is offered what the cook is avoiding, with no warning.
+ */
+const DIET_RES: readonly RegExp[] = [
+  new RegExp(
+    `\\b${AVOIDED}${DASH}(?:free(?!${DASH}rang)|safe|friendly|less)\\b`,
+    "i",
+  ),
+  new RegExp(`\\bfree (?:of|from) (?:\\w+ ){0,3}?${AVOIDED}\\b`, "i"),
+  new RegExp(
+    `\\b(?:non${DASH}|(?:no|not|without|sans|zero|minus|avoid(?:s|ing)?)${DASH}(?:\\w+ ){0,2}?)${AVOIDED}\\b`,
+    "i",
+  ),
+  /\b(?:vegan\w*|veget?arian|veggie|plant|pareve|parve|co?eliac|allerg\w*|intoleran\w*|sensitiv\w*)\b/i,
+  /\b(?:gf|df|ef|nf)\b|\b[gde]\.\s?f\b|\((?:v|vg|ve)\)/i,
+  /* Someone's own stand-in, or the reader's to choose. */
+  /\b(?:substitut\w*|replace(?:r|ment)s?|alternatives?|imitation|mock|faux|of (?:your )?choice|any (?:kind|type|sort|variety))\b/i,
+  /\b(?:earth balance|miyoko\w*|violife|daiya|kite hill|tofutti|just egg|ve[ge]e?naise|tamari|aminos)\b/i,
+];
+
+/** Milk, butter and eggs made of a plant: "milk (oat or soy)", "a flax egg". */
+const PLANT_RE =
+  /\b(?:almond|oat|soya?|cashew|hemp|flax(?:seed)?|chia|rice|coconut|macadamia|hazelnut|pea|tofu|aquafaba)s?\b(?![\s-]*siz)/i;
+/** Flour and crumbs without wheat. */
+const NO_WHEAT_RE =
+  /\b(?:almond|oat|rice|corn|cornmeal|coconut|cassava|tapioca|buckwheat|sorghum|millet|chickpea|pork)s?\b/i;
+
+const saysDiet = (text: string) => DIET_RES.some((each) => each.test(text));
+
+/** Whether a line is for a diet, or for a kind of the food that is. */
+function isForDiet(line: string, food: SwapFood): boolean {
+  /* The line as stored too: a link's address may be all that says it. */
+  const text = `${readableLine(line)} | ${line}`;
+  if (saysDiet(text)) return true;
+  const has = new Set(food.has ?? []);
+  return (
+    ((has.has("milk") || has.has("egg")) && PLANT_RE.test(text)) ||
+    (has.has("wheat") && !has.has("soy") && NO_WHEAT_RE.test(text))
+  );
+}
+
+/** What each diet a recipe is for goes without. */
+const DIETS: readonly [RegExp, readonly Allergen[]][] = [
+  [/\bvegan|\bplant\b/i, ["milk", "egg", "fish", "shellfish"]],
+  [/gluten|wheat|grain|celiac|coeliac|\bg\.?\s?f\b/i, ["wheat"]],
+  [/dairy|milk|lactose|casein|whey|pareve|parve|\bd\.?\s?f\b/i, ["milk"]],
+  [/egg|\be\.?\s?f\b/i, ["egg"]],
+  [/soy/i, ["soy"]],
+  [/nut|\bnf\b/i, ["peanuts", "tree nuts"]],
+  [/sesame/i, ["sesame"]],
+  [/fish/i, ["fish", "shellfish"]],
+  [/allerg/i, ALLERGENS],
+];
+
+/**
+ * The allergens a recipe goes without by its name, tags or a heading: "Vegan
+ * Pancakes", `gluten-free`. Its "1 cup milk" isn't a cow's, so a swap that is
+ * says so.
+ */
+function goesWithout(about: readonly string[]): ReadonlySet<Allergen> {
+  const said = about
+    .map(readableLine)
+    .flatMap((text) =>
+      DIET_RES.flatMap((each) => text.match(new RegExp(each, "gi")) ?? []),
+    );
+  return new Set(
+    DIETS.flatMap(([says, without]) =>
+      said.some((words) => says.test(words)) ? without : [],
+    ),
+  );
+}
+
 /**
  * The table's row for a line, or none. A line that offers a choice of its own
- * ("butter or oil") already says what else to use.
+ * ("butter or oil") already says what else to use, and one for a diet or an
+ * allergy gets nothing: the table's food isn't the one it means.
  */
 export function swapFoodOf(line: string): SwapFood | undefined {
   const read = parseIngredientLine(line);
@@ -106,7 +196,9 @@ export function swapFoodOf(line: string): SwapFood | undefined {
   const form = formOf(readableLine(line));
   return foods?.find(
     (food) =>
-      (!food.form || food.form === form) && !food.not?.test(readableLine(line)),
+      (!food.form || food.form === form) &&
+      !food.not?.test(readableLine(line)) &&
+      !isForDiet(line, food),
   );
 }
 
@@ -218,7 +310,11 @@ function spoons(tsp: number): Measure[] {
     number: fractionText(value),
     unit,
   });
-  if (tsp < 2.95) return [spoon(Math.max(1 / 8, tsp), "tsp")];
+  /* Under an eighth, a sixteenth or a thirty-second: rounded up here, it would
+     be multiplied up too. */
+  if (tsp < 3 / 32)
+    return [{ number: tsp < 3 / 64 ? "1/32" : "1/16", unit: "tsp" }];
+  if (tsp < 2.95) return [spoon(tsp, "tsp")];
   if (near(tsp / 3, 1 / 2))
     return [spoon(Math.round((tsp / 3) * 2) / 2, "Tbsp")];
   /* The odd teaspoon as a whole one, unless that is far off. */
@@ -303,6 +399,7 @@ function swapOf(
   food: SwapFood,
   row: SwapRow,
   part: AmountPart | undefined,
+  without: ReadonlySet<Allergen>,
 ): Swap {
   const times = part && timesOf(part, food);
   const metric = !!part?.family.startsWith("metric");
@@ -328,7 +425,7 @@ function swapOf(
         ),
   );
   if (forEach) use = plain(use);
-  const has = new Set(food.has ?? []);
+  const has = new Set(food.has?.filter((each) => !without.has(each)));
   const { name, url } = SWAP_SOURCES[row.from[0]];
   return {
     id: `${food.name}/${row.id}`,
@@ -343,8 +440,28 @@ function swapOf(
   };
 }
 
+/** A second amount in a line's words, or one that is shared out. */
+const MORE_RE = /\b(?:divided|plus|separated)\b/i;
+const NUMBER_RE = /\d+(?:\s+\d+\/\d+|\/\d+|\.\d+)?|[½¼¾⅓⅔⅛]/g;
+
+function hasMore(line: string): boolean {
+  const text = readableLine(line);
+  return MORE_RE.test(text) || (text.match(NUMBER_RE) ?? []).length > 1;
+}
+
+/** A line inside a sentence: "Instead of buttermilk, for brushing". */
+function wholeLine(line: string, food: SwapFood): string {
+  const text = line.trim();
+  return /^[A-Z][a-z]/.test(text) && /^[a-z]/.test(food.name)
+    ? text.charAt(0).toLowerCase() + text.slice(1)
+    : text;
+}
+
 /** What to use instead of one line's food, or nothing. */
-export function swapsForLine(line: string): LineSwaps | undefined {
+export function swapsForLine(
+  line: string,
+  without: ReadonlySet<Allergen> = new Set(),
+): LineSwaps | undefined {
   if (detectHeading(readableLine(line))) return undefined;
   const food = swapFoodOf(line);
   if (!food) return undefined;
@@ -356,19 +473,34 @@ export function swapsForLine(line: string): LineSwaps | undefined {
     part?.family === "count" && part.qty > 1 && food.plural
       ? food.plural
       : food.name;
+  const swaps = food.swaps.map((row) => swapOf(food, row, part, without));
+  const whole = !known || hasMore(line) || swaps.some(({ forEach }) => forEach);
   return {
     name: food.name,
-    what: known ? `${scaled([ownMeasure(part)])} ${name}` : food.name,
+    ...(whole
+      ? { what: wholeLine(line, food), whole }
+      : { what: `${scaled([ownMeasure(part)])} ${name}` }),
     everyday: !!food.everyday,
-    swaps: food.swaps.map((row) => swapOf(food, row, part)),
+    swaps,
   };
 }
 
-/** Every line's, by its place; null where there is nothing to say. */
+/**
+ * Every line's, by its place; null where there is nothing to say. `about` is
+ * the recipe's name and tags, which may say it is for a diet; so may its
+ * headings.
+ */
 export function swapsForLines(
   lines: readonly Pick<Ingredient, "ingredient" | "type">[] = [],
+  about: readonly string[] = [],
 ): (LineSwaps | null)[] {
-  return lines.map(({ ingredient, type }) =>
-    type === "heading" ? null : (swapsForLine(ingredient) ?? null),
+  const isHeading = ({ ingredient, type }: (typeof lines)[number]) =>
+    type === "heading" || detectHeading(readableLine(ingredient));
+  const without = goesWithout([
+    ...about,
+    ...lines.filter(isHeading).map(({ ingredient }) => ingredient),
+  ]);
+  return lines.map((line) =>
+    isHeading(line) ? null : (swapsForLine(line.ingredient, without) ?? null),
   );
 }

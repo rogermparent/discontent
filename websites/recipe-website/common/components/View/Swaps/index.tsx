@@ -116,10 +116,10 @@ export function useSwapLines(): (lines: Ingredient[]) => Ingredient[] {
         ? lines.map((line, i) => {
             const swap = context.chosen[i];
             if (!swap) return line;
-            const { name } = context.swaps[i]!;
+            const { name, what, whole } = context.swaps[i]!;
             return {
               ...line,
-              ingredient: `${lineText(swap, name)} (instead of the ${name})`,
+              ingredient: `${lineText(swap, name)} (instead of ${whole ? what : `the ${name}`})`,
             };
           })
         : lines,
