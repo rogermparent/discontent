@@ -95,6 +95,48 @@ photos.
 - An editor from before this reads an entry with a photo but drops the photo
   if it rewrites that entry: update both machines together.
 
+## The note becomes an edit
+
+"Next time: Less salt" has **Change the recipe** under it: each line the note is
+about, as it is now and as it would say, with a tick, two or three amounts to
+pick from, and the words to type over. Nothing changes until Save.
+
+- **Read in code, no model** (`common/util/noteChanges.ts`), when the page is
+  drawn. A note is cut into wishes, and each is one of: less, more, half or
+  double of a food, "too salty", an amount ("1/2 tsp salt is plenty"), minutes
+  more or less, and the oven's heat. "Less" is a quarter less, "way less" half,
+  "more" a quarter more, each to an amount a kitchen measures.
+- **Only the line it surely means is ticked.** "Less sugar" ticks the
+  granulated and shows the brown sugar unticked. A step that gives an amount of
+  the same food is named, and stays.
+- **What it can't place** ("use the big pan") is said, with a link to the edit
+  page, where "Edit with AI" opens with the note in it (`?note=<entry>`).
+- **One commit** has the recipe's lines and the note's mark (`applied`, a day,
+  on the entry). Each line is named by its stored text (`changeLine.ts`), so if
+  one changed since the page was opened, none is saved. **Undo** is in the same
+  place until the page is left; after that it is the recipe's earlier versions.
+- **A note marked so is no longer for next time**, on the recipe or a plan. It
+  stays in the log. The tick "Stop showing this note" is on by itself once every
+  wish is in the recipe; it can be the only thing saved ("Perfect!"). New words
+  in the note bring it back.
+- The recipe's own times aren't moved with a step's minutes.
+
+## How long it took
+
+- **"How long it took"** is in the form, in hours and minutes, on a new entry or
+  an old one: `"minutes": 80` in the file.
+- **The ticks offer it.** From the cook view's opening, or the first tick, to
+  the last one (`View/Ticks/cookClock.ts`, `cook-clock` in the app's stored
+  state), it says "Your ticks say about 1 hr 20 min; the recipe says 45 min",
+  with a button that fills it in. It never fills itself in.
+- **Left out:** any stretch of over 90 minutes with no tick, or over the
+  recipe's own time if that is longer. Nothing is offered under five minutes, or
+  with fewer than half of the steps ticked.
+- **On the recipe:** "Took you 1 hr 20 min; the recipe says 45 min." From two
+  times on it is the middle of the last five. The log and the diary show each
+  entry's own.
+- The planner doesn't read it: a plan still goes by the recipe's times.
+
 ## The planner (72a)
 
 A dish cooked in the three weeks before a plan, or on a saved meal plan in
@@ -150,6 +192,8 @@ keeps bringing the same dishes back. No plan came back short.
 - `editor/controller/curation/cookedPhoto.ts` makes a photo's files;
   `editor/src/cooked/KitchenDiary.tsx` is the diary, `CookedForm.tsx` the form
   every page shares.
+- `editor/controller/curation/cookedNote.ts` saves a note's changes,
+  `editor/src/cooked/NextTime.tsx` shows them.
 - `usePlanTicks` (`GroupDetailPage/planState.ts`): the plan page's ticks. The
   plan page is the export's too, so it knows only the shapes in
   `common/util/planCooked.ts`, and the export hands it none.
@@ -175,3 +219,6 @@ keeps bringing the same dishes back. No plan came back short.
 - m10 the diary shows one month at a time.
 - m11 a dish with no photo of yours shows the recipe's picture in the list, and
   only yours are in the squares on top.
+- m12 "less" starts at a quarter less, "way less" at half.
+- m13 a note whose wishes are all in the recipe stops showing.
+- m14 the time is start to finish, the oven's and the waiting's too.

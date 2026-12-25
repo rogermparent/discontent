@@ -46,7 +46,11 @@ import {
 import { readCooked } from "recipe-editor/controller/curation/cooked";
 import { newestNoted } from "recipe-website-common/util/cookedEntry";
 import { stepNumbers } from "recipe-website-common/util/stepNumbers";
-import { readNoteChanges } from "recipe-website-common/util/noteChanges";
+import {
+  readNoteChanges,
+  type NoteWish,
+} from "recipe-website-common/util/noteChanges";
+import type { Recipe } from "recipe-website-common/controller/types";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 
 export const dynamic = "force-dynamic";
@@ -70,6 +74,16 @@ export async function generateMetadata({
      * compare a kept copy with the library's (`sw-away.js`). */
     other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
   };
+}
+
+/** A note that can't be read must not take the recipe's page with it. */
+function wishesOf(note: string, recipe: Recipe): NoteWish[] {
+  try {
+    return readNoteChanges(note, recipe);
+  } catch (error) {
+    console.warn("A Made it note could not be read", error);
+    return [];
+  }
 }
 
 export default async function RecipePage({
@@ -117,8 +131,7 @@ export default async function RecipePage({
     : undefined;
   /* What the note up for next time asks of the recipe, line by line. */
   const noted = cooked && newestNoted(cooked);
-  const wishes =
-    noted && !noted.applied ? readNoteChanges(noted.note, recipe) : undefined;
+  const wishes = noted && !noted.applied ? wishesOf(noted.note, recipe) : [];
 
   /* How long it says it takes, for the cook's own time beside it. */
   const says =

@@ -806,7 +806,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`cooked/plans/<plan>.json`; the notes go in the log, never on the plan,
   which is public). Since 72c `/made` is the kitchen diary, the log by month
   with the cook's photos (`cooked/photos/`): signed in only, never through the
-  site's image transforms, never on the public site.
+  site's image transforms, never on the public site. A note for next time is
+  read in code into a before and after of the recipe's lines, saved with the
+  note's mark in one commit; an entry can keep how long it took, which the
+  cook view's ticks offer.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

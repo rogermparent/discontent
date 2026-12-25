@@ -68,6 +68,7 @@ describe("amounts", () => {
     ["too salty", "3/4 tsp kosher salt"],
     ["not salty enough", "1 1/4 tsp kosher salt"],
     ["It needs a bit more garlic", "4 cloves garlic, minced"],
+    ["go easy on the salt", "3/4 tsp kosher salt"],
     ["double the garlic", "6 cloves garlic, minced"],
     ["cut the flour by half", "1 cup (120 g) flour"],
     ["more egg", "2 eggs"],

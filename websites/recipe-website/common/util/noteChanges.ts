@@ -247,7 +247,7 @@ const LOT = /\b(?:lot|way|much|far)\b/i;
 function bare(clause: string): string {
   let text = clause.trim().replace(/[.!\s]+$/, "");
   const lead =
-    /^(?:(?:for\s+)?next\s+time|and|but|then|also|maybe|perhaps|probably|definitely|please|try|use|add|do|go|with|i(?:['’]d|\s+would)|it(?:['’]s)?|this|was|were|is|came\s+out|tasted|(?:it\s+)?(?:could\s+|would\s+|really\s+)?(?:needs?|needed|use[ds]?|wants?|wanted)|should\s+(?:have|be)|just|only)\b[\s,:]*/i;
+    /^(?:(?:for\s+)?next\s+time|and|but|then|also|maybe|perhaps|probably|definitely|please|try|use|add|do|with|i(?:['’]d|\s+would)|it(?:['’]s)?|this|was|were|is|came\s+out|tasted|(?:it\s+)?(?:could\s+|would\s+|really\s+)?(?:needs?|needed|use[ds]?|wants?|wanted)|should\s+(?:have|be)|just|only)\b[\s,:]*/i;
   while (lead.test(text)) text = text.replace(lead, "");
   return text
     .replace(/[\s,]*\b(?:the\s+)?next\s+time$/i, "")
