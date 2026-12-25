@@ -366,7 +366,6 @@ export function PartyPlanner({
               add={add}
               {...(lists ? { lists } : {})}
               {...(createList ? { createList } : {})}
-              touch
             />
             {party.make.length > 0 && (
               <div>

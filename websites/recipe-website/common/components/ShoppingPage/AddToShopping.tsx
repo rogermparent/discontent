@@ -352,13 +352,40 @@ export function AddRecipeToShopping({
   );
 }
 
-/** What every add button takes, whatever it adds. */
-interface AddButtonProps {
+/**
+ * One recipe onto a shopping list — 50d's picker with more than one list —
+ * at the scale given: the recipe page's button above, and 51d's curator
+ * cards ("Add to shopping list", outside any `MultiplierProvider`).
+ */
+export function AddRecipeToList({
+  recipe,
+  name,
+  add,
+  lists,
+  createList,
+  scale,
+  picks,
+  fills,
+  invalid = false,
+  label,
+  listsLive = false,
+  touch = false,
+}: {
+  recipe: string;
+  /** The recipe's name: the button's accessible name says it, in a list of them. */
+  name?: string;
   add: AddToList;
   lists?: ShoppingListSummary[];
   createList?: CreateList;
+  scale?: string;
+  /** 45e: the reader's picks among the recipe's alternatives. */
+  picks?: unknown;
+  /** 65k2: the page's fill-ins, from a plan's link. */
+  fills?: Record<string, string>;
   /** A scale the reader typed that adds nothing (zero or below). */
   invalid?: boolean;
+  /** The button's words ("Add to list", or "Add ×2 to list", by default). */
+  label?: string;
   /**
    * 66d2: `lists` follows a store of its own (the export's browser lists),
    * so a list made here shows without asking the server again.
@@ -369,84 +396,6 @@ interface AddButtonProps {
    * editor's stay as they were.
    */
   touch?: boolean;
-}
-
-/**
- * One recipe onto a shopping list — 50d's picker with more than one list —
- * at the scale given: the recipe page's button above, and 51d's curator
- * cards ("Add to shopping list", outside any `MultiplierProvider`).
- */
-export function AddRecipeToList({
-  recipe,
-  name,
-  scale,
-  picks,
-  fills,
-  label,
-  ...rest
-}: AddButtonProps & {
-  recipe: string;
-  /** The recipe's name: the button's accessible name says it, in a list of them. */
-  name?: string;
-  scale?: string;
-  /** 45e: the reader's picks among the recipe's alternatives. */
-  picks?: unknown;
-  /** 65k2: the page's fill-ins, from a plan's link. */
-  fills?: Record<string, string>;
-  /** The button's words ("Add to list", or "Add ×2 to list", by default). */
-  label?: string;
-}) {
-  return (
-    <AddButton
-      {...rest}
-      input={{
-        recipe,
-        ...(scale ? { scale } : {}),
-        ...(picks ? { picks } : {}),
-        ...(fills ? { fills } : {}),
-      }}
-      words={
-        label ??
-        (scale && scale !== "1" ? `Add ×${scale} to list` : "Add to list")
-      }
-      name={name}
-    />
-  );
-}
-
-/** Lines worked out on a page ("3 bottles gin") onto a shopping list. */
-export function AddLinesToList({
-  items,
-  label,
-  ...rest
-}: Omit<AddButtonProps, "invalid"> & { items: string[]; label: string }) {
-  return (
-    <AddButton
-      {...rest}
-      input={{ items }}
-      words={label}
-      disabled={items.length === 0}
-    />
-  );
-}
-
-function AddButton({
-  input,
-  words,
-  name,
-  disabled = false,
-  add,
-  lists,
-  createList,
-  invalid = false,
-  listsLive = false,
-  touch = false,
-}: AddButtonProps & {
-  /** What the add sends (`addToShoppingList`). */
-  input: Record<string, unknown>;
-  words: string;
-  name?: string;
-  disabled?: boolean;
 }) {
   const router = useRouter();
   const [said, setSaid] = useState<{ message: string; list: string }>();
@@ -454,6 +403,8 @@ function AddButton({
   const [newName, setNewName] = useState("");
   const { chosen, setPicked, ordered } = useListChoice(lists);
   const target = targetOf(chosen, newName, lists, createList);
+  const words =
+    label ?? (scale && scale !== "1" ? `Add ×${scale} to list` : "Add to list");
   return (
     <div className="flex flex-col gap-1 print:hidden">
       <div className="flex flex-wrap items-center gap-2">
@@ -462,13 +413,22 @@ function AddButton({
           size="sm"
           variant="secondary"
           className={cn("self-start", touch && "min-h-11")}
-          disabled={busy || disabled || invalid || !target}
+          disabled={busy || invalid || !target}
           {...(name ? { "aria-label": `${words}: ${name}` } : {})}
           onClick={async () => {
             if (!target) return;
             setBusy(true);
             try {
-              const answer = await addAndSay(add, input, target);
+              const answer = await addAndSay(
+                add,
+                {
+                  recipe,
+                  ...(scale ? { scale } : {}),
+                  ...(picks ? { picks } : {}),
+                  ...(fills ? { fills } : {}),
+                },
+                target,
+              );
               setSaid(answer);
               if (answer.ok) {
                 setPicked(undefined);
@@ -500,6 +460,76 @@ function AddButton({
           Set a scale above 0 to add this recipe.
         </p>
       )}
+      <AddResult
+        message={said?.message}
+        list={said?.list ?? MAIN_SHOPPING_LIST}
+      />
+    </div>
+  );
+}
+
+/**
+ * Lines worked out on a page ("3 bottles gin") onto a shopping list: the
+ * party page's button. An add of its own, so the recipe's keeps its scale.
+ */
+export function AddLinesToList({
+  items,
+  label,
+  add,
+  lists,
+  createList,
+}: {
+  items: string[];
+  label: string;
+  add: AddToList;
+  lists?: ShoppingListSummary[];
+  createList?: CreateList;
+}) {
+  const router = useRouter();
+  const [said, setSaid] = useState<{ message: string; list: string }>();
+  const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState("");
+  const { chosen, setPicked, ordered } = useListChoice(lists);
+  const target = targetOf(chosen, newName, lists, createList);
+  const send = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const answer = await addAndSay(add, { items }, target);
+      setSaid(answer);
+      if (answer.ok) {
+        setPicked(undefined);
+        setNewName("");
+      }
+      if (answer.created) router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          className="min-h-11"
+          disabled={busy || !target || items.length === 0}
+          onClick={send}
+        >
+          <ShoppingCart aria-hidden className="size-4" />
+          {label}
+        </Button>
+        {lists && lists.length > 1 && (
+          <ListPicker
+            ordered={ordered}
+            chosen={chosen}
+            pick={setPicked}
+            newName={newName}
+            setNewName={setNewName}
+            canCreate={Boolean(createList)}
+            touch
+          />
+        )}
+      </div>
       <AddResult
         message={said?.message}
         list={said?.list ?? MAIN_SHOPPING_LIST}
