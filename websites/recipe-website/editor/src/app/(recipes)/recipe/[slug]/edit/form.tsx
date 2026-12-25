@@ -274,6 +274,7 @@ export default function EditRecipeForm({
   llmModel,
   usesModel,
   initialFillJob,
+  initialRequest,
   choicesModel,
   choicesUnavailable,
   editModels,
@@ -298,6 +299,8 @@ export default function EditRecipeForm({
   usesModel?: string;
   /** `?fill=<job>`: a fill to follow, or to apply again (45b). */
   initialFillJob?: string;
+  /** What "Edit with AI" opens with: a Made it note. */
+  initialRequest?: string;
   /** Who "Look for alternatives with the model" asks (46f). */
   choicesModel?: string;
   /** Why it is off, when no model is set up (46f). */
@@ -849,6 +852,7 @@ export default function EditRecipeForm({
             onUses={onUses}
             onAccept={onAcceptEdit}
             onUndo={onUndoEdit}
+            initialRequest={initialRequest}
             fill={
               fillSource
                 ? (active) => (

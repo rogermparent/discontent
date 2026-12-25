@@ -52,6 +52,7 @@ import {
   groupUrl,
   type CurationContext,
 } from "./context";
+import { releaseDeletedPlan } from "./cooked";
 import {
   GroupCycleError,
   NotFoundError,
@@ -60,6 +61,7 @@ import {
   UnknownRecipeError,
   ValidationError,
 } from "./errors";
+import { followPlanRename, forgetLookBack } from "./lookBack";
 import { unfeatureTarget } from "./featured";
 import { withoutDanglingFrom } from "recipe-website-common/util/planDayItems";
 import {
@@ -825,6 +827,7 @@ async function updateGroupLocked(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Update group: ${slug}`,
+    onRename: followPlanRename,
     ...(seat.alongside ? { alongside: seat.alongside } : {}),
     ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),
@@ -1173,5 +1176,8 @@ export async function deleteGroup(
     slug,
   });
   const unfeatured = await unfeatureTarget(ctx, { group: slug });
+  const plans = [slug, ...(current.formerSlugs ?? [])];
+  await releaseDeletedPlan(ctx, plans);
+  await forgetLookBack(ctx, plans);
   return { slug, deleted: true, unfeatured };
 }

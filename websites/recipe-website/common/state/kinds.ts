@@ -4,6 +4,7 @@
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
 import type { PartyPlan } from "../util/partyAmounts";
+import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -77,6 +78,32 @@ export const cookProgress = defineState<CookProgress>({
   },
 });
 
+/** When a recipe was being cooked, by recipe and path
+ * (`View/Ticks/cookClock.ts`), in milliseconds. */
+export interface CookClock {
+  /** The cook view opened with nothing ticked yet. */
+  opened?: number;
+  /** Each tick, the first one first. */
+  ticks: number[];
+}
+
+/** As long as the ticks it is read from. */
+export const cookClock = defineState<CookClock>({
+  name: "cook-clock",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { opened, ticks } = value as Partial<CookClock>;
+    return {
+      ...(typeof opened === "number" ? { opened } : {}),
+      ticks: Array.isArray(ticks)
+        ? ticks.filter((each) => typeof each === "number")
+        : [],
+    };
+  },
+});
+
 /** "Show grams" on every recipe (51f): this device's. */
 export const showGrams = defineState<boolean>({
   name: "show-grams",
@@ -106,6 +133,32 @@ export const planStarted = defineState<string[]>({
     Array.isArray(value) && value.every((key) => typeof key === "string")
       ? value
       : undefined,
+});
+
+/** "How did it go?" on a finished plan (`planLookBack.ts`), not saved yet. */
+export interface LookBackDraft {
+  /** "Not now": this device stops asking about it. */
+  later?: true;
+  /** By row (`tickKeys`). */
+  answers?: Record<string, DishAnswer>;
+  /** And what each was before it was touched: another device may save since. */
+  was?: Record<string, DishAnswer>;
+}
+
+/** By plan slug, for as long as a plan's page asks. */
+export const lookBackDraft = defineState<LookBackDraft>({
+  name: "look-back",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { later, answers, was } = value as Partial<LookBackDraft>;
+    return {
+      ...(later === true ? { later } : {}),
+      ...(typeof answers === "object" && answers !== null ? { answers } : {}),
+      ...(typeof was === "object" && was !== null ? { was } : {}),
+    };
+  },
 });
 
 /** A meal on the clock ("Eat at", `dinnerClock.ts`). */

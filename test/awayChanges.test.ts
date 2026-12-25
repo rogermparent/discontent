@@ -25,6 +25,7 @@ import {
   readCookedLog,
   addCooked,
   removeCooked,
+  tickCooked,
 } from "../websites/recipe-website/editor/controller/curation/cooked";
 import {
   createGroup,
@@ -92,6 +93,7 @@ const madePie: AwayChange = {
   name: "Pie",
   date: "2026-12-24",
   note: "Less sugar",
+  minutes: 80,
 };
 
 beforeEach(async () => {
@@ -184,11 +186,29 @@ describe("each change is made once, however often it is sent", () => {
         name: "Pie",
         date: "2026-12-24",
         note: "Less sugar",
+        minutes: 80,
       },
     ]);
     await removeCooked(ctx, change.id);
     expect((await send(change))[0].state).toBe("done");
     expect(await readCookedLog(ctx)).toEqual([]);
+  });
+
+  it("a dish made that went onto its plan's tick, with only its time", async () => {
+    const ticked = await tickCooked(ctx, {
+      recipe: "pie",
+      plan: "week",
+      row: "a",
+      date: "2026-12-24",
+    });
+    const { note: _note, ...timed } = madePie;
+    void _note;
+    const change = { id: id(), change: timed };
+    await send(change);
+    expect((await send(change))[0].state).toBe("done");
+    expect(await readCookedLog(ctx)).toEqual([
+      expect.objectContaining({ id: ticked.id, plan: "week", minutes: 80 }),
+    ]);
   });
 
   it("a dish made whose note is on that day's entry already", async () => {

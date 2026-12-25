@@ -44,6 +44,13 @@ import {
   recipeVersion,
 } from "recipe-website-common/library/library";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
+import { newestNoted } from "recipe-website-common/util/cookedEntry";
+import { stepNumbers } from "recipe-website-common/util/stepNumbers";
+import {
+  readNoteChanges,
+  type NoteWish,
+} from "recipe-website-common/util/noteChanges";
+import type { Recipe } from "recipe-website-common/controller/types";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +74,16 @@ export async function generateMetadata({
      * compare a kept copy with the library's (`sw-away.js`). */
     other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
   };
+}
+
+/** A note that can't be read must not take the recipe's page with it. */
+function wishesOf(note: string, recipe: Recipe): NoteWish[] {
+  try {
+    return readNoteChanges(note, recipe);
+  } catch (error) {
+    console.warn("A Made it note could not be read", error);
+    return [];
+  }
 }
 
 export default async function RecipePage({
@@ -112,6 +129,17 @@ export default async function RecipePage({
         recipe.formerSlugs,
       ).catch(() => undefined)
     : undefined;
+  /* What the note up for next time asks of the recipe, line by line. */
+  const noted = cooked && newestNoted(cooked);
+  const wishes = noted && !noted.applied ? wishesOf(noted.note, recipe) : [];
+
+  /* How long it says it takes, for the cook's own time beside it. */
+  const says =
+    recipe.totalTime || (recipe.prepTime ?? 0) + (recipe.cookTime ?? 0);
+  const pace = {
+    steps: stepNumbers(recipe.instructions).flat().length,
+    ...(says ? { says } : {}),
+  };
 
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
@@ -163,10 +191,16 @@ export default async function RecipePage({
                     recipe={slug}
                     name={recipe.name}
                     entries={cooked}
+                    wishes={wishes}
+                    pace={pace}
                   />
                 ),
                 afterCooking: (
-                  <MadeItAfterCooking recipe={slug} name={recipe.name} />
+                  <MadeItAfterCooking
+                    recipe={slug}
+                    name={recipe.name}
+                    pace={pace}
+                  />
                 ),
               }
             : {})}

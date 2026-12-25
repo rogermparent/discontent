@@ -1,176 +1,48 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import { useRef, useState } from "react";
+import Link from "next/link";
 import { CookingPot } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Input } from "@discontent/component-library/components/ui/input";
-import { Label } from "@discontent/component-library/components/ui/label";
-import { Textarea } from "@discontent/component-library/components/ui/textarea";
-import { useCloseOnBack } from "@discontent/component-library/lib/useCloseOnBack";
 import {
   changeCooked,
   forgetCooked,
   logCooked,
   type CookedFields,
-  type CookedResult,
 } from "recipe-editor/controller/actions/cooked";
 import { logCookedOnce } from "recipe-editor/controller/actions/cookedOnce";
 import {
-  COOKED_NOTE_MAX,
   cookedDayText,
+  cookedMinutes,
   cookedSummary,
   localDay,
+  newestNoted,
   type CookedEntry,
 } from "recipe-website-common/util/cookedEntry";
 import {
   isKept,
   useAwayAdds,
 } from "recipe-website-common/context/AwayAddsContext";
+import { formatDurationLong } from "recipe-website-common/util/formatDuration";
+import type { NoteWish } from "recipe-website-common/util/noteChanges";
+import { useCookAbout } from "recipe-website-common/components/View/Ticks";
+import { clockMinutes } from "recipe-website-common/components/View/Ticks/cookClock";
+import { appState } from "recipe-website-common/state/appState";
+import { cookClock, cookProgress } from "recipe-website-common/state/kinds";
 import { useOffline } from "@/pwa/offlineState";
+import { CookedForm, useFocusBack, type TickedTime } from "./CookedForm";
+import { CookedPhoto } from "./CookedPhoto";
+import { NextTime } from "./NextTime";
 
-const UNREACHABLE =
-  "Couldn't reach the editor. Check the connection and try again.";
-
-/**
- * The control a form stands in for, focused again once the form closes: a
- * keyboard reader is not dropped at the top of the page (or, in the cook
- * view, out of it).
- */
-function useFocusBack(open: boolean) {
-  const control = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (wasOpen.current && !open) control.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return control;
+/** What the recipe says of its own cooking, to read the ticks against. */
+export interface RecipePace {
+  steps: number;
+  /** Its time in minutes, when it gives one. */
+  says?: number;
 }
 
-/**
- * The day and the note, for a new entry or one being changed. A save that
- * fails leaves both as typed and says why. Escape, or Back on a phone, closes
- * this form alone, not the cook view it may stand in.
- */
-function CookedForm({
-  start,
-  save,
-  remove,
-  onClose,
-}: {
-  start: CookedFields;
-  save: (fields: CookedFields) => Promise<CookedResult>;
-  /** Offered on an entry that exists. */
-  remove?: () => Promise<CookedResult>;
-  /** `said`: what was done, or nothing when it was left. */
-  onClose: (said?: string) => void;
-}) {
-  const id = useId();
-  const [date, setDate] = useState(start.date);
-  const [note, setNote] = useState(start.note);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  /* The form takes the focus its button had; not a field, which would open a
-     phone's keyboard before the reader asked for it. */
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => form.current?.focus(), []);
-  const leave = () => {
-    if (!busy) onClose();
-  };
-  useCloseOnBack(true, leave);
-
-  const run = async (write: () => Promise<CookedResult>, said: string) => {
-    if (busy) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      const answer = await write();
-      if ("ok" in answer) {
-        onClose(said);
-        return;
-      }
-      setError(answer.error);
-    } catch {
-      setError(UNREACHABLE);
-    }
-    setBusy(false);
-  };
-
-  return (
-    <form
-      ref={form}
-      tabIndex={-1}
-      aria-label="Made it"
-      className="flex max-w-md flex-col gap-3 rounded-md border border-border bg-card p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      data-testid="made-it-form"
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        void run(() => save({ date, note }), "Saved");
-      }}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== "Escape") return;
-        /* The cook view listens on the document, where React does too. */
-        event.nativeEvent.stopImmediatePropagation();
-        /* And the browser would make it a Back. */
-        event.preventDefault();
-        leave();
-      }}
-    >
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-date`}>Day you made it</Label>
-        <Input
-          id={`${id}-date`}
-          type="date"
-          required
-          max={localDay()}
-          value={date}
-          className="w-44"
-          onChange={(event) => setDate(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-note`}>Note for next time (optional)</Label>
-        <Textarea
-          id={`${id}-note`}
-          value={note}
-          maxLength={COOKED_NOTE_MAX}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-row flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => onClose()}
-        >
-          Cancel
-        </Button>
-        {remove && (
-          <Button
-            type="button"
-            size="sm"
-            variant="destructive"
-            className="ml-auto"
-            disabled={busy}
-            onClick={() => void run(remove, "Removed")}
-          >
-            Remove
-          </Button>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
+const PHOTO_WAITS =
+  "Couldn't reach the editor, and a photo can't wait on this device. Take it off to keep the rest, and add it later.";
 
 /**
  * The button, its form, and the word it leaves. With the editor out of reach
@@ -179,14 +51,19 @@ function CookedForm({
 function MadeItButton({
   recipe,
   name,
+  pace,
   size = "sm",
 }: {
   recipe: string;
   name: string;
+  pace?: RecipePace;
   size?: "sm" | "default";
 }) {
-  /* The day is read when the form opens: the reader's own calendar. */
+  /* The day is read when the form opens: the reader's own calendar. So is the
+     time the ticks say, which goes on until the last one. */
   const [form, setForm] = useState<CookedFields>();
+  const [ticked, setTicked] = useState<TickedTime>();
+  const about = useCookAbout(recipe);
   const [said, setSaid] = useState<string>();
   const button = useFocusBack(form !== undefined);
   const adds = useAwayAdds();
@@ -195,11 +72,25 @@ function MadeItButton({
     return (
       <CookedForm
         start={form}
-        save={async (fields) => {
+        ticked={ticked}
+        save={async (fields, photo) => {
           kept.current = undefined;
-          if (!adds) return logCooked(recipe, fields);
+          if (!adds) return logCooked(recipe, fields, photo);
+          /* A device keeps the words, not the picture. */
+          if (photo) {
+            return logCooked(recipe, fields, photo).catch(() => ({
+              error: PHOTO_WAITS,
+            }));
+          }
           const answer = await adds.through(
-            { kind: "made", recipe, name, ...fields },
+            {
+              kind: "made",
+              recipe,
+              name,
+              date: fields.date,
+              note: fields.note,
+              ...(fields.minutes ? { minutes: fields.minutes } : {}),
+            },
             (id) => logCookedOnce(recipe, fields, id),
           );
           if (!isKept(answer)) return answer;
@@ -224,6 +115,18 @@ function MadeItButton({
         onClick={() => {
           setSaid(undefined);
           setForm({ date: localDay(), note: "" });
+          const minutes =
+            pace &&
+            clockMinutes(
+              appState().get(cookClock, about),
+              appState().get(cookProgress, about)?.done.length ?? 0,
+              pace,
+            );
+          setTicked(
+            minutes
+              ? { minutes, ...(pace.says ? { says: pace.says } : {}) }
+              : undefined,
+          );
         }}
       >
         <CookingPot aria-hidden="true" />
@@ -246,18 +149,46 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
     <li className="py-2" data-testid="cooked-entry">
       {editing ? (
         <CookedForm
-          start={{ date: entry.date, note: entry.note ?? "" }}
-          save={(fields) => changeCooked(recipe, entry.id, fields)}
+          start={{
+            date: entry.date,
+            note: entry.note ?? "",
+            photo: entry.photo,
+            minutes: entry.minutes,
+          }}
+          save={(fields, photo) =>
+            changeCooked(recipe, entry.id, fields, photo)
+          }
           remove={() => forgetCooked(recipe, entry.id)}
           onClose={() => setEditing(false)}
         />
       ) : (
         <div className="flex flex-row items-start gap-3">
+          {entry.photo && (
+            <CookedPhoto
+              photo={entry.photo}
+              title={entry.name}
+              day={day}
+              className="size-14"
+            />
+          )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">{day}</p>
+            <p className="text-sm font-medium">
+              {day}
+              {entry.minutes && (
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  · {formatDurationLong(entry.minutes)}
+                </span>
+              )}
+            </p>
             {entry.note && (
               <p className="whitespace-pre-line break-words text-sm text-muted-foreground">
                 {entry.note}
+              </p>
+            )}
+            {entry.applied && (
+              <p className="text-sm text-muted-foreground">
+                Done with on {cookedDayText(entry.applied)}
               </p>
             )}
           </div>
@@ -289,13 +220,19 @@ export function CookedLog({
   recipe,
   name,
   entries,
+  wishes,
+  pace,
 }: {
   recipe: string;
   name: string;
   entries: CookedEntry[];
+  /** What the newest note asks of the recipe (`noteChanges.ts`). */
+  wishes?: NoteWish[];
+  pace?: RecipePace;
 }) {
   const summary = cookedSummary(entries);
-  const noted = entries.find((entry) => entry.note);
+  const noted = newestNoted(entries);
+  const took = cookedMinutes(entries);
   return (
     <section
       aria-label="Made it"
@@ -303,15 +240,24 @@ export function CookedLog({
       className="my-4 flex flex-col gap-2 print:hidden"
     >
       {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
-      {noted && (
-        <p
-          className="whitespace-pre-line break-words border-l-2 border-primary pl-3"
-          data-testid="next-time"
-        >
-          <b className="font-semibold">Next time:</b> {noted.note}
+      {took && (
+        <p className="text-sm" data-testid="took-you">
+          {took.times === 1 ? "Took you " : "Takes you about "}
+          <b className="font-semibold">{formatDurationLong(took.minutes)}</b>
+          {pace?.says
+            ? `; the recipe says ${formatDurationLong(pace.says)}.`
+            : "."}
         </p>
       )}
-      <MadeItButton recipe={recipe} name={name} />
+      {noted && (
+        <NextTime
+          key={noted.id}
+          recipe={recipe}
+          entry={noted}
+          wishes={wishes ?? []}
+        />
+      )}
+      <MadeItButton recipe={recipe} name={name} pace={pace} />
       {entries.length > 0 && (
         <details>
           <summary className="min-h-6 cursor-pointer text-sm font-medium">
@@ -324,6 +270,12 @@ export function CookedLog({
               <CookedRow key={entry.id} recipe={recipe} entry={entry} />
             ))}
           </ul>
+          <Link
+            href="/made"
+            className="inline-flex min-h-6 items-center text-sm text-primary underline-offset-4 hover:underline"
+          >
+            Everything you&rsquo;ve made
+          </Link>
         </details>
       )}
     </section>
@@ -334,9 +286,11 @@ export function CookedLog({
 export function MadeItAfterCooking({
   recipe,
   name,
+  pace,
 }: {
   recipe: string;
   name: string;
+  pace?: RecipePace;
 }) {
   return (
     <section
@@ -344,7 +298,7 @@ export function MadeItAfterCooking({
       data-testid="made-it-after"
       className="border-t border-border pt-4"
     >
-      <MadeItButton recipe={recipe} name={name} size="default" />
+      <MadeItButton recipe={recipe} name={name} pace={pace} size="default" />
     </section>
   );
 }

@@ -127,6 +127,7 @@ export default function EditWithAi({
   onAccept,
   onUndo,
   fill,
+  initialRequest = "",
 }: {
   slug: string;
   models: EditModelsShown;
@@ -141,11 +142,16 @@ export default function EditWithAi({
   onUndo(fields: readonly EditField[]): EditUndone;
   /** The fill strip, when the recipe has a source (45b). */
   fill?: (slot: FillSlot) => ReactNode;
+  /** The words it opens with: a Made it note, brought from the recipe. */
+  initialRequest?: string;
 }) {
   const titleId = useId();
   const requestId = useId();
   const requestField = useRef<HTMLTextAreaElement>(null);
-  const [request, setRequest] = useState("");
+  const [request, setRequest] = useState(initialRequest);
+  useEffect(() => {
+    if (initialRequest) requestField.current?.focus();
+  }, [initialRequest]);
   /* 61b: "Ask with" — Auto, Local or Claude, from Settings' default. */
   const [choice, setChoice] = useState<ModelChoice>(() =>
     models.registry

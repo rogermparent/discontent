@@ -795,6 +795,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
+- `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
+  changed on its own (`saveLine`): when it is refused, what goes with the line,
+  Undo, and what the recipe page still needs.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
@@ -826,8 +829,17 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
-  `<content>/cooked/`, never indexed and never on the export; the planner does
-  not read it yet.
+  `<content>/cooked/`, never indexed and never on the export. Since 72a a
+  signed-in tick on a meal plan is an entry too, and the planner leaves out
+  what was cooked or planned in the last three weeks. Since 72b a finished
+  plan asks "How did it go?" and the next one starts from the answers
+  (`cooked/plans/<plan>.json`; the notes go in the log, never on the plan,
+  which is public). Since 72c `/made` is the kitchen diary, the log by month
+  with the cook's photos (`cooked/photos/`): signed in only, never through the
+  site's image transforms, never on the public site. A note for next time is
+  read in code into a before and after of the recipe's lines, saved with the
+  note's mark in one commit; an entry can keep how long it took, which the
+  cook view's ticks offer.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 

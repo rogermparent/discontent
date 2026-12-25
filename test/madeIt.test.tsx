@@ -49,6 +49,7 @@ beforeEach(() => {
     action.mockReset().mockResolvedValue({ ok: true });
   }
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -83,10 +84,11 @@ describe("the recipe page", () => {
     fireEvent.change(note(), { target: { value: "Longer rest" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved")).toBeVisible();
-    expect(actions.logCooked).toHaveBeenCalledExactlyOnceWith("pie", {
-      date: localDay(),
-      note: "Longer rest",
-    });
+    expect(actions.logCooked).toHaveBeenCalledExactlyOnceWith(
+      "pie",
+      { date: localDay(), note: "Longer rest" },
+      undefined,
+    );
     /* The focus moves back in an effect, a moment after the word is shown. */
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Made it" })).toHaveFocus(),
@@ -117,15 +119,71 @@ describe("the recipe page", () => {
     fireEvent.change(note(), { target: { value: "No salt" } });
     fireEvent.click(within(row).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(actions.changeCooked).toHaveBeenCalledWith("pie", "a", {
-        date: "2026-11-01",
-        note: "No salt",
-      }),
+      expect(actions.changeCooked).toHaveBeenCalledWith(
+        "pie",
+        "a",
+        { date: "2026-11-01", note: "No salt" },
+        undefined,
+      ),
     );
     fireEvent.click(await within(row).findByText("Edit"));
     fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
     await waitFor(() =>
       expect(actions.forgetCooked).toHaveBeenCalledWith("pie", "a"),
+    );
+  });
+
+  it("keeps how long it took, as typed", async () => {
+    render(<CookedLog recipe="pie" name="Pie" entries={[]} />);
+    open();
+    fireEvent.change(screen.getByLabelText("Hours"), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText("Minutes"), {
+      target: { value: "20 min" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(actions.logCooked).toHaveBeenCalledExactlyOnceWith(
+        "pie",
+        { date: localDay(), note: "", minutes: 80 },
+        undefined,
+      ),
+    );
+  });
+
+  it("shows the cook's own time beside the recipe's, and changes it", async () => {
+    const timed = [{ ...ENTRIES[0], minutes: 80 }];
+    const { container } = render(
+      <CookedLog
+        recipe="pie"
+        name="Pie"
+        entries={timed}
+        pace={{ steps: 2, says: 45 }}
+      />,
+    );
+    expect(screen.getByTestId("took-you")).toHaveTextContent(
+      "Took you 1 hr 20 min; the recipe says 45 min.",
+    );
+    container.querySelector("details")!.open = true;
+    const row = screen.getByTestId("cooked-entry");
+    expect(row).toHaveTextContent("Dec 12, 2026 · 1 hr 20 min");
+    fireEvent.click(within(row).getByText("Edit"));
+    expect(screen.getByLabelText("Hours")).toHaveValue("1");
+    fireEvent.change(screen.getByLabelText("Hours"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByLabelText("Minutes"), {
+      target: { value: "" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(actions.changeCooked).toHaveBeenCalledWith(
+        "pie",
+        "b",
+        { date: "2026-12-12", note: "", minutes: null },
+        undefined,
+      ),
     );
   });
 
@@ -169,6 +227,42 @@ describe("the cook view", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "All steps" }));
     expect(screen.getByTestId("made-it-after")).toBeVisible();
+  });
+
+  it("offers the time by the ticks, and keeps it only when asked", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 25, 17), toFake: ["Date"] });
+    try {
+      view(
+        <MadeItAfterCooking
+          recipe="pie"
+          name="Pie"
+          pace={{ steps: 2, says: 45 }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Cook view" }));
+      vi.setSystemTime(Date.UTC(2026, 11, 25, 17, 30));
+      fireEvent.click(screen.getByTestId("cook-done"));
+      vi.setSystemTime(Date.UTC(2026, 11, 25, 18, 21));
+      fireEvent.click(screen.getByTestId("cook-done"));
+      open();
+      expect(
+        screen.getByText(
+          "Your ticks say about 1 hr 20 min; the recipe says 45 min.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByLabelText("Hours")).toHaveValue("");
+      fireEvent.click(screen.getByRole("button", { name: "Use 1 hr 20 min" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(actions.logCooked).toHaveBeenCalledWith(
+          "pie",
+          expect.objectContaining({ minutes: 80 }),
+          undefined,
+        ),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("has nothing to add where the page passes nothing", () => {

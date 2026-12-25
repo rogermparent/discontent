@@ -71,6 +71,7 @@ const ChangeSchema = z.object({
       recipe: Slug,
       date: z.string(),
       note: z.string().optional(),
+      minutes: z.number().optional(),
     }),
   ]),
 });
@@ -188,6 +189,7 @@ async function logMade(
     recipe: recipe.slug,
     date: change.date,
     ...(change.note ? { note: change.note } : {}),
+    ...(change.minutes ? { minutes: change.minutes } : {}),
   });
   return {
     said: `${recipe.name} is logged for ${cookedDayText(change.date)}.`,

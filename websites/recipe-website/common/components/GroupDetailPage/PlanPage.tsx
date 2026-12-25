@@ -41,6 +41,7 @@ export function PlanPage({
   data,
   description,
   media,
+  lookBack,
   appearsIn,
   images,
   editor,
@@ -82,6 +83,7 @@ export function PlanPage({
       />
       {takeAway}
       <StartToday tasks={prep.due} className="max-w-xl" />
+      {lookBack}
       {mode === "plan" ? (
         <div className="flex flex-wrap items-start gap-8">
           {/* 58e1: a plan by day leads with its days, a whole line. */}
