@@ -18,7 +18,7 @@ export async function ownerRefusal(
       error: {
         code: "owner",
         message:
-          "These shopping-list changes were made on this device by another account. Nothing was changed.",
+          "These changes were made on this device by another account. Nothing was changed.",
       },
     },
     { status: 409 },

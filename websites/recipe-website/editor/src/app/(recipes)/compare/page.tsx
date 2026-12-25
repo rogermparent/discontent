@@ -1,0 +1,28 @@
+import { ComparePage } from "recipe-website-common/components/ComparePage";
+import {
+  PageMain,
+  PageSection,
+} from "recipe-website-common/components/PageLayout";
+import { readCompareSides } from "recipe-website-common/controller/data/readCompareSides";
+import {
+  COMPARE_PARAM,
+  compareSlugs,
+} from "recipe-website-common/util/compareRecipes";
+
+export const metadata = { title: "Compare recipes" };
+
+/** Two to four recipes side by side, as public as the recipes are. */
+export default async function Compare({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { [COMPARE_PARAM]: asked } = await searchParams;
+  return (
+    <PageMain>
+      <PageSection maxWidth="none" grow className="mx-auto max-w-6xl pb-12">
+        <ComparePage read={await readCompareSides(compareSlugs(asked))} />
+      </PageSection>
+    </PageMain>
+  );
+}

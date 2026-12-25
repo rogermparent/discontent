@@ -103,9 +103,12 @@ function shoppingSentence(summary: NonNullable<PlanEditor["shopping"]>) {
  */
 export function ShoppingPanel({
   slug,
+  name,
   editor,
 }: {
   slug: string;
+  /** The plan's name, for an add kept until the editor is back. */
+  name?: string;
   editor: PlanEditor;
 }) {
   const router = useRouter();
@@ -222,8 +225,9 @@ export function ShoppingPanel({
           </p>
           <AddGroupToShopping
             group={slug}
-            add={async (list, input) => {
-              const result = await editor.addToShopping(list, input);
+            {...(name ? { name } : {})}
+            add={async (list, input, change) => {
+              const result = await editor.addToShopping(list, input, change);
               if (!isActionError(result)) setAdded(true);
               return result;
             }}

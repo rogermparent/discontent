@@ -32,7 +32,7 @@ export function HomeSearch({ recipeCount }: { recipeCount: number }) {
         autoComplete="off"
         enterKeyHint="search"
         placeholder={`Search ${count}recipes — a name, an ingredient, a tag`}
-        className="peer h-13 w-full min-w-0 rounded-xl border border-input bg-card pr-4 pl-12 text-base text-card-foreground shadow-xs transition-colors outline-none placeholder:text-transparent hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-15 sm:pr-16 sm:text-[1.0625rem] sm:placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+        className="peer h-13 w-full min-w-0 rounded-xl border border-input bg-card pr-4 pl-12 text-base text-card-foreground shadow-xs transition-colors outline-none placeholder:text-transparent hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring sm:h-15 sm:pr-16 sm:text-[1.0625rem] sm:placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
       />
       {/*
        * 47h: on a phone the whole hint was cut off at "a name, an": the
