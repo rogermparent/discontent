@@ -26,15 +26,15 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
  * Top-level directories whose files no index reads. 51f: `conversions`,
  * the gram bank — the recipe pages read it per request (the editor) or at
  * build time (the export), never through an index. 71f: `cooked`, the
- * "Made it" log, which the signed-in recipe page reads per request; and
- * `books`, the paper cookbooks' indexes, which only `/books` reads.
+ * "Made it" log, which the signed-in recipe page reads per request.
  */
 export const UNINDEXED_DIRECTORIES = [
+  /* The paper cookbooks' own indexes, which only `/books` reads. */
+  "books",
   "shopping",
   "inventory",
   "conversions",
   "cooked",
-  "books",
 ] as const;
 
 function isUnindexed(path: string): boolean {

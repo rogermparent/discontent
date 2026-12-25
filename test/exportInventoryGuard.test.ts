@@ -115,6 +115,16 @@ describe("the export never carries the saved inventory (U6)", () => {
     );
   });
 
+  /* A paper cookbook's index is for the person who owns the book. */
+  it("reaches nothing that reads the cookbook shelf", () => {
+    const readers = files.filter((file) =>
+      /readBookShelf|BOOKS_DIRECTORY|util\/book(?:Index|Search|Reading)|books\/store/.test(
+        code(file),
+      ),
+    );
+    expect(readers.map(rel)).toEqual([]);
+  });
+
   it("reaches nothing that reads the inventory file", () => {
     const readers = files.filter((file) =>
       /on-hand\.json|INVENTORY_FILE|readInventory\b|["'`]inventory\/|join\([^)]*["']inventory["']/.test(
@@ -136,16 +146,6 @@ describe("the export never carries the saved inventory (U6)", () => {
     const page = "export/src/app/(recipes)/recipe/[slug]/page.tsx";
     expect(files.map(rel)).toContain(page);
     expect(code(join(site, page))).not.toMatch(/cookedLog|afterCooking/);
-  });
-
-  /* A paper cookbook's index is for the person who owns the book. */
-  it("reaches nothing that reads the cookbook shelf", () => {
-    const readers = files.filter((file) =>
-      /readBookShelf|BOOKS_DIRECTORY|util\/book(?:Index|Search|Reading)|books\/store/.test(
-        code(file),
-      ),
-    );
-    expect(readers.map(rel)).toEqual([]);
   });
 
   it("does not depend on the editor package", () => {

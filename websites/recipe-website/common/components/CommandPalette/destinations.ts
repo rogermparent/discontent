@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  BookOpen,
   Home,
   Search,
   Bookmark,
@@ -23,7 +24,6 @@ import {
   Bot,
   Sparkles,
   History,
-  BookOpen,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
