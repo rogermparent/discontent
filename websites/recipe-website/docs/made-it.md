@@ -47,7 +47,8 @@ photos.
 - **The notes go in this log**, as the dish's "Next time: …", so the recipe's
   page and the next plan show them. A dish to make again or to change was
   made: a row not ticked off is logged by the save, on the day it was eaten,
-  and the form says how many.
+  and the form says how many. A ticked dish answered so is your own entry
+  from then on: unticking it later keeps it in the log.
 - **The answers** are `<content>/cooked/plans/<plan>.json`:
   `{ "at": "YYYY-MM-DD", "dishes": [{ "row", "recipe", "answer", "amount"? }] }`,
   one file a plan and one commit a save, notes included. A recipe's rename
