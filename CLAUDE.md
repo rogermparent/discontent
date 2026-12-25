@@ -744,6 +744,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   and Done shopping asks whether what was bought goes on the shelf (what's on
   hand): what is offered, both lists it goes on, and how it waits offline in the
   shopping outbox.
+- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
+  produce with the recipes for it: whose charts the months come from, which
+  recipes count, and the region setting.
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -762,9 +765,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
   see) and `/drinks/round`, several drinks made at once.
-- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
-  produce with the recipes for it: whose charts the months come from, which
-  recipes count, and the region setting.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
