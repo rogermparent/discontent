@@ -1,5 +1,5 @@
 import { hash, genSalt } from "bcrypt";
-import { mkdir, writeFile } from "fs-extra";
+import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "path";
 import { read } from "read";
 import process from "node:process";

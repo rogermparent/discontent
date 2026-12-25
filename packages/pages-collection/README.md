@@ -1,56 +1,29 @@
 # @discontent/pages-collection
 
-A content module for managing generic CMS pages. Provides a `ContentTypeConfig`-driven controller with CRUD server actions, form data parsing, and React components for creating, editing, and viewing pages.
+Ready-made plain pages for a Discontent site, such as an About page: the content type, its form and its page. The recipe website and the portfolio both use it. It isn't on npm.
 
-## Types
+## A page
 
-```ts
-interface Page {
-  name: string;
-  date: number; // Unix timestamp
-  content: string; // Markdown body
-}
-```
+| Field     | What it is                                                                |
+| --------- | ------------------------------------------------------------------------- |
+| `name`    | The page's name                                                           |
+| `date`    | When it was made, as a number of milliseconds. Lists run newest to oldest |
+| `content` | The page itself, in Markdown                                              |
 
-## Controller (`controller/`)
+A list of pages carries only the name, date and slug, so it never loads the pages themselves.
 
-### Filesystem utilities
+## What's in it
 
-| Export                          | Description                                 |
-| ------------------------------- | ------------------------------------------- |
-| `pagesBaseDirectory`            | Absolute path to the pages data directory   |
-| `getPageDirectory(slug)`        | Path to a specific page's directory         |
-| `getPageFilePath(slug)`         | Path to a specific page's JSON data file    |
-| `getPageUploadsDirectory(slug)` | Path to a specific page's uploads directory |
+| Module                                                  | What it holds                                                              |
+| ------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `controller/pageContentConfig`                          | The `ContentTypeConfig` to hand to `@discontent/cms`                       |
+| `controller/types`                                      | `Page`, and the shape of a list entry                                      |
+| `controller/data/read`                                  | `getPageBySlug(slug)`                                                      |
+| `controller/data/readIndex`                             | The list of pages, newest first, whole or a page at a time                 |
+| `controller/parseFormData`, `/formState`, `/createSlug` | Checking a submitted form, what it answers, and the first guess at a slug  |
+| `components/Form/Create`, `/Update`                     | The fields for a new or an existing page. They go inside your own `<form>` |
+| `components/View`                                       | A page's name and its content                                              |
 
-### Data
-
-| Export                | Description                                          |
-| --------------------- | ---------------------------------------------------- |
-| `getPageBySlug(slug)` | Reads and returns the `Page` data for the given slug |
-
-### Server actions
-
-| Export                 | Description                                                    |
-| ---------------------- | -------------------------------------------------------------- |
-| `updatePage(formData)` | Persists changes to an existing page and triggers revalidation |
-| `deletePage(slug)`     | Deletes a page's directory and index entry                     |
-
-### Utilities
-
-| Export                    | Description                                 |
-| ------------------------- | ------------------------------------------- |
-| `createSlug(data)`        | Derives a default slug from the page name   |
-| `parseFormData(formData)` | Parses and validates a page form submission |
-
-## Components (`components/`)
-
-| Component        | Description                                                       |
-| ---------------- | ----------------------------------------------------------------- |
-| `PageForm`       | Base form wrapper for page data                                   |
-| `PageFields`     | Field inputs for name, date, and markdown content                 |
-| `CreatePageForm` | Standalone form for creating a new page                           |
-| `UpdatePageForm` | Standalone form for editing an existing page                      |
-| `PageView`       | Display component that renders the page name and markdown content |
+There are no server actions here. Each site writes its own, so that it can check who is signed in before anything is saved. The portfolio's are in [`actions/pages.ts`](../../websites/portfolio/editor/controller/actions/pages.ts).
 
 ## Part of [Discontent](https://github.com/rogermparent/discontent)

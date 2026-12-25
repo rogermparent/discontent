@@ -1,7 +1,7 @@
 {
   "name": "@discontent/component-library",
   "version": "1.0.0",
-  "description": "",
+  "description": "React parts for editors and sites: form fields, a Markdown editor, dialogs, video and themes.",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"

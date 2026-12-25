@@ -53,6 +53,6 @@ For cases where transformation is skipped (e.g. during development or for alread
 
 ## Dependencies
 
-Requires `sharp` as a peer dependency. `sharp` is listed as a direct dependency in packages that use this utility.
+`sharp` comes with this package. `next` is a peer dependency, so the site brings its own.
 
 ## Part of [Discontent](https://github.com/rogermparent/discontent)

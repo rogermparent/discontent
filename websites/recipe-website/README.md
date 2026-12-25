@@ -28,11 +28,11 @@ Create a first user with the `create-user` script:
 pnpm run create-user
 ```
 
-Generate a secret for signing session cookies, and put it in `editor/.env.local`
-as `AUTH_SECRET=…` (both editors read `AUTH_SECRET`, or `BETTER_AUTH_SECRET`):
+Still in `editor`, generate a secret for signing session cookies, and put it in
+`.env.local` as `AUTH_SECRET=…` (both editors read `AUTH_SECRET`, or `BETTER_AUTH_SECRET`):
 
 ```bash
-echo "AUTH_SECRET=$(openssl rand -base64 32)" >> editor/.env.local
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local
 ```
 
 Sign-in is the editor's `/login` page. It works on whatever host and port you
@@ -235,20 +235,11 @@ the e2e suite needs are under "Verification" and "Worktrees" in
 
 ## Docker
 
-The root of the monorepo includes a basic Dockerfile for running the editor.
+[`deploy/editor.Dockerfile`](../../deploy/editor.Dockerfile) builds an image that
+runs the editor. It reads its content from `/content` and its settings from
+`/settings`, and has no account of its own, so mount a content folder with a user
+in it. [docs/deploy-pi.md](docs/deploy-pi.md) is how it is built and run on a
+Raspberry Pi.
 
-Build the image:
-
-```bash
-docker build -t discontent-recipe-website .
-```
-
-Run the image:
-
-```bash
-docker run --name recipe-editor -p 3000:3000 discontent-recipe-website:latest
-```
-
-The editor will be available at `localhost:3000` with the baked-in account `admin@example.com` / `password`.
-
-This is a basic container setup and is not recommended for production deployment.
+The `Dockerfile` at the root only installs the packages and copies the code. It
+doesn't start an editor.

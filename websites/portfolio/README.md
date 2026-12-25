@@ -82,7 +82,7 @@ pnpm install
 
 ```bash
 pnpm run create-user      # create the first user
-npx auth secret           # generate AUTH_SECRET into .env.local
+echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local   # signs the sign-in cookies
 pnpm run seed             # starter content (see below) — optional
 pnpm run dev              # development server
 ```

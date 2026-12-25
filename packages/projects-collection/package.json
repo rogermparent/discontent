@@ -1,7 +1,7 @@
 {
   "name": "@discontent/projects-collection",
   "version": "1.0.0",
-  "description": "",
+  "description": "Ready-made portfolio projects for a Discontent site: the content type, its form, its page and its tags.",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
