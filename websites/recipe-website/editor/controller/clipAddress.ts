@@ -5,16 +5,26 @@
  * address bar can hold what is theirs — a gift or sign-in token, their
  * email — and a recipe's source is shown on the public site. The page's own
  * canonical address wins when it is on the same site; either way the
- * fragment, any user name and password, and the query's private and
- * tracking parts go.
+ * fragment, any user name and password, and every part of the query that
+ * doesn't name the page go.
  */
+import { registrableDomain } from "recipe-website-common/util/roundupPage";
 
-/** Query names that hold a secret, a person or a campaign, never a page. */
-const PRIVATE_QUERY =
-  /^(utm_.*|mc_.*|_hs.*|fbclid|gclid|dclid|msclkid|igshid|ref|referrer|source|r|s)$|token|secret|session|passw|passcode|signature|\bsig\b|auth|email|e-mail|user|member|account|gift|unlocked|jwt|nonce|\bkey\b|api_?key|access|code$|^sid$|^uid$|^hash$/i;
+/**
+ * The query names that say which page it is; every other one goes. A list of
+ * what to drop can't be complete: each newsletter has its own name for its
+ * reader.
+ */
+const PAGE_QUERY =
+  /^(p|v|id|page_?id|post|post_?id|article|article_?id|recipe|recipe_?id|slug)$/i;
 
-function siteOf(url: URL): string {
-  return url.hostname.toLowerCase().replace(/^www\./, "");
+/** The same site: `m.food.test` and `www.food.test`, never another blog. */
+function sameSite(one: URL, other: URL): boolean {
+  const site = registrableDomain(one.hostname);
+  return (
+    one.host === other.host ||
+    (!!site && site === registrableDomain(other.hostname))
+  );
 }
 
 function webUrl(raw: string | undefined): URL | undefined {
@@ -40,7 +50,7 @@ export function clipAddress(
   /* A canonical that is the site's front page is a site's mistake. */
   const named =
     own &&
-    siteOf(own) === siteOf(page) &&
+    sameSite(own, page) &&
     (own.pathname !== "/" || own.search !== "" || page.pathname === "/")
       ? own
       : page;
@@ -48,7 +58,7 @@ export function clipAddress(
   named.username = "";
   named.password = "";
   for (const name of [...named.searchParams.keys()]) {
-    if (PRIVATE_QUERY.test(name)) named.searchParams.delete(name);
+    if (!PAGE_QUERY.test(name)) named.searchParams.delete(name);
   }
   return named.href;
 }

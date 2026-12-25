@@ -225,6 +225,21 @@ describe("clipAddress", () => {
       undefined,
       "https://food.test/tart",
     ],
+    [
+      "https://food.test/tart?mkt_tok=a&ck_subscriber_id=b&pwd=c&id=7",
+      undefined,
+      "https://food.test/tart?id=7",
+    ],
+    [
+      "https://m.food.com/tart?x=1",
+      "https://www.food.com/pear-tart",
+      "https://www.food.com/pear-tart",
+    ],
+    [
+      "https://one.blogspot.com/tart",
+      "https://two.blogspot.com/tart",
+      "https://one.blogspot.com/tart",
+    ],
     ["https://me:pw@food.test/tart", undefined, "https://food.test/tart"],
     [
       "https://www.food.test/tart?token=abc",

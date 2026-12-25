@@ -42,9 +42,13 @@ content is whatever its site put there.
 - **Nothing is fetched.** The picture is downloaded when the recipe is saved,
   through the same guarded fetch as any import's (`importerFetch`).
 - **No model without a press**, since a read can cost money.
-- **The source's address** is shown on the public site, so gift links, tokens,
-  emails and tracking come off it, and the page's own canonical address wins
-  (`clipAddress`).
+- **The source's address** is shown on the public site, so it keeps only the
+  query names that say which page it is, and the page's own canonical address
+  on the same site wins (`clipAddress`). Gift links, tokens and reader ids go.
+- **What another site can do without the bookmark.** One that knows or guesses
+  the editor's address can open the receiving page, learn that this browser is
+  signed in to an editor there, and leave its own recipe in an unsaved form.
+  It reads nothing back, and starts no fetch, no model and no save.
 
 It signs in nowhere and passes no paywall: it has the page as the person sees
 it, and a recipe the site hasn't shown isn't on it.
