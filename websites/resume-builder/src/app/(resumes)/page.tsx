@@ -1,8 +1,14 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import ResumeList from "@/components/Resume/List";
 import getResumes from "@/controller/data/readIndex";
 
 export default async function Home() {
+  /*
+   * Read on each visit. Made at build time, this page went on saying what the
+   * list held then ("There are no resumes yet") until something was saved.
+   */
+  await connection();
   const { resumes, more } = await getResumes({ limit: 3 });
   return (
     <main className="flex flex-col items-center h-full w-full p-2 max-w-xl mx-auto grow bg-slate-950">

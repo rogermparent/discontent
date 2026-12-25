@@ -78,3 +78,38 @@ export class ContentGoneError extends Error {
     this.name = "ContentGoneError";
   }
 }
+
+/**
+ * The stored record is of a shape this code does not know: a newer version of
+ * the site wrote it (`schema.ts`), on another machine or before a rollback.
+ * Saving over it would lose what is new in it, so nothing was written; nor
+ * is it deleted here.
+ */
+export class NewerRecordError extends Error {
+  constructor(
+    public readonly contentType: string,
+    public readonly slug: string,
+  ) {
+    super(
+      `"${slug}" was last saved by a newer version of this site, so it can't be changed here yet. Update this one first.`,
+    );
+    this.name = "NewerRecordError";
+  }
+}
+
+/** A stored record could not be brought to the shape this code reads. */
+export class RecordUpgradeError extends Error {
+  constructor(
+    public readonly contentType: string,
+    public readonly slug: string,
+    public readonly version: number,
+    reason: string,
+    options?: { cause?: unknown },
+  ) {
+    super(
+      `${contentType}/${slug} could not be upgraded to version ${version}: ${reason}`,
+      options,
+    );
+    this.name = "RecordUpgradeError";
+  }
+}

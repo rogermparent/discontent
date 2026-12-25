@@ -17,6 +17,7 @@ import {
   CalendarDays,
   Bell,
   PanelBottom,
+  Smartphone,
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { EditorRole } from "recipe-website-common/config/role";
@@ -95,6 +96,12 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         href: "/settings/bottom-bar",
         icon: PanelBottom,
       },
+      /* What the app keeps here for when the editor is out of reach. */
+      {
+        name: "On this device",
+        href: "/settings/this-device",
+        icon: Smartphone,
+      },
       /* 69n: push notifications on this device. */
       {
         name: "Notifications",
@@ -169,7 +176,14 @@ export function SettingsNav({
         className="-mt-3 mb-4 px-3 font-mono text-xs text-muted-foreground"
         data-testid="build-stamp"
       >
-        Build {BUILD_STAMP}
+        Build {BUILD_STAMP}{" "}
+        <Link
+          href="/settings/whats-new"
+          aria-current={pathname === "/settings/whats-new" ? "page" : undefined}
+          className="inline-block py-1 font-sans font-medium text-sidebar-foreground underline underline-offset-2"
+        >
+          What’s new
+        </Link>
       </p>
       <nav className="flex-1 space-y-6 px-2">
         {groups.map((group) => (

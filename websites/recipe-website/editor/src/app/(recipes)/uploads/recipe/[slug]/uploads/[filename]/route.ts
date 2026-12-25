@@ -1,9 +1,8 @@
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import { keptFileResponse } from "@discontent/cms/fs/keptFileResponse";
 import { resolveWithin } from "@discontent/cms/fs/resolveWithin";
-import { ReadStream } from "fs";
-import { open } from "fs/promises";
 import { notFound } from "next/navigation";
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { resolve } from "path";
 import { uploadHeaders } from "recipe-editor/controller/uploadContentType";
 
@@ -19,9 +18,11 @@ import { uploadHeaders } from "recipe-editor/controller/uploadContentType";
  * uploads route already had: a guard on the filename alone still lets the slug
  * walk out. A refusal is a 404, not a 500, so the guard firing can't be told
  * apart from a missing file.
+ *
+ * A video player gets the part it asks for, so a video can be skipped through.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ slug: string; filename: string }> },
 ) {
   const { slug, filename } = await params;
@@ -39,11 +40,11 @@ export async function GET(
   }
 
   try {
-    const handle = await open(uploadFilePath);
-    const stream = ReadStream.toWeb(
-      handle.createReadStream(),
-    ) as ReadableStream;
-    return new NextResponse(stream, { headers: uploadHeaders(filename) });
+    return await keptFileResponse(
+      request,
+      uploadFilePath,
+      uploadHeaders(filename),
+    );
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

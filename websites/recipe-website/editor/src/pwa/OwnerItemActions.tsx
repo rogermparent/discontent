@@ -25,6 +25,10 @@ import {
 } from "recipe-website-common/components/AppShell/itemActions";
 import { GroupChoiceList } from "recipe-website-common/components/GroupPicker";
 import type { GroupChoice } from "recipe-website-common/util/groupChoices";
+import {
+  isKept,
+  useAwayAdds,
+} from "recipe-website-common/context/AwayAddsContext";
 import { appState } from "recipe-website-common/state/appState";
 import { openingScale, recipeScale } from "recipe-website-common/state/kinds";
 import { formatScale, parseScale } from "recipe-website-common/util/scale";
@@ -33,12 +37,24 @@ import { addAndSay } from "recipe-website-common/util/shoppingAddAndSay";
 import {
   listSummaryText,
   MAIN_SHOPPING_LIST,
+  MAIN_SHOPPING_LIST_NAME,
   readCurrentShoppingList,
   shoppingListHref,
   type ShoppingListSummary,
 } from "recipe-website-common/util/shoppingLists";
+import { groupChoicesFrom } from "../away/groupChoices";
+import { readKeptLibrary } from "../away/library";
 import { useOffline } from "./offlineState";
 import { appShell } from "./shellInstance";
+
+/** The list there always is. */
+const MAIN: ShoppingListSummary = {
+  id: MAIN_SHOPPING_LIST,
+  name: MAIN_SHOPPING_LIST_NAME,
+  main: true,
+  items: 0,
+  left: 0,
+};
 
 const UNREACHED =
   "Couldn't reach the editor. Check the connection and try again.";
@@ -86,9 +102,25 @@ function Panel({
   );
 }
 
+/** The plans and groups there are, by the editor or by this device's copy. */
+async function choicesFor(
+  recipe: string,
+  offline: boolean,
+): Promise<{ groups: readonly GroupChoice[] } | { error: string }> {
+  if (!offline) {
+    const answer = await groupChoicesFor(recipe).catch(() => undefined);
+    if (answer) return answer;
+  }
+  const kept = await readKeptLibrary();
+  return kept
+    ? { groups: groupChoicesFrom(kept.library, recipe) }
+    : { error: UNREACHED };
+}
+
 /** The recipe page's Group picker, for a recipe that isn't open. */
 function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
   const offline = useOffline();
+  const adds = useAwayAdds();
   const [groups, setGroups] = useState<readonly GroupChoice[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -98,15 +130,12 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
 
   useEffect(() => box.current?.focus(), []);
   useEffect(() => {
-    if (offline) return;
     let gone = false;
-    groupChoicesFor(slug)
-      .catch(() => ({ error: UNREACHED }))
-      .then((answer) => {
-        if (gone) return;
-        if ("error" in answer) setError(answer.error);
-        else setGroups(answer.groups);
-      });
+    void choicesFor(slug, offline).then((answer) => {
+      if (gone) return;
+      if ("error" in answer) setError(answer.error);
+      else setGroups(answer.groups);
+    });
     return () => {
       gone = true;
     };
@@ -118,42 +147,48 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
   const pick = async (group: GroupChoice) => {
     setBusy(true);
     setError("");
-    const answer = await addRecipeToGroup(group.slug, slug).catch(() => ({
-      error: UNREACHED,
-    }));
+    const add = () => addRecipeToGroup(group.slug, slug);
+    const change = {
+      kind: "plan" as const,
+      group: group.slug,
+      groupName: group.name,
+      recipe: slug,
+      name: item.name,
+    };
+    const answer = await (adds ? adds.through(change, add) : add()).catch(
+      () => ({ error: UNREACHED }),
+    );
     setBusy(false);
     if ("error" in answer) {
       setError(answer.error);
       return;
     }
     done();
-    appShell()?.say(`Added to ${answer.name}`, {
-      url: `/group/${answer.slug}`,
-      label: "Open",
-    });
+    const [said, at] = isKept(answer)
+      ? [answer.kept, group.slug]
+      : [`Added to ${answer.name}`, answer.slug];
+    appShell()?.say(said, { url: `/group/${at}`, label: "Open" });
   };
 
   return (
     <Panel
       ref={box}
       onLink={done}
-      waiting={
-        offline
-          ? "Offline: adding to a plan or group needs the editor."
-          : groups || error
-            ? undefined
-            : "Loading your plans and groups…"
-      }
-      error={offline ? undefined : error}
+      waiting={groups || error ? undefined : "Loading your plans and groups…"}
+      error={error}
     >
-      {groups && !offline ? (
+      {groups ? (
         <GroupChoiceList
           ref={list}
           groups={groups}
           pick={pick}
           already={(group) => group.hasRecipe}
           busy={busy}
-          newHref={`/group/new?recipe=${encodeURIComponent(slug)}`}
+          newHref={
+            offline
+              ? undefined
+              : `/group/new?recipe=${encodeURIComponent(slug)}`
+          }
           heading="Add to a plan or group"
           testId="link-menu-group"
         />
@@ -175,6 +210,7 @@ function scaleOf({ slug, url }: MenuItem) {
  */
 function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
   const offline = useOffline();
+  const adds = useAwayAdds();
   const [lists, setLists] = useState<readonly ShoppingListSummary[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -194,6 +230,7 @@ function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
           ...(scale ? { scale: scale.toFraction() } : {}),
         },
         { list: id, name },
+        { adds, name: item.name },
       );
       setBusy(false);
       if (!answer.ok) {
@@ -208,32 +245,33 @@ function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
         label: "Open",
       });
     },
-    [item, done],
+    [item, done, adds],
   );
 
   useEffect(() => box.current?.focus(), []);
   useEffect(() => {
-    if (offline) return;
     let gone = false;
-    loadShoppingLists()
-      .catch(() => ({ error: UNREACHED, code: "unreached" }))
-      .then((answer) => {
-        if (gone) return;
-        if (isActionError(answer)) {
-          setError(answer.error);
-          return;
-        }
-        const last = readCurrentShoppingList();
-        const known = [
-          ...answer.lists.filter((one) => one.id === last),
-          ...answer.lists.filter((one) => one.id !== last),
-        ];
-        setLists(known);
-        if (known.length === 1 && !added.current) {
-          added.current = true;
-          void add(known[0]);
-        }
-      });
+    /* This device knows no list but the main one. */
+    (offline
+      ? Promise.resolve({ lists: [MAIN] })
+      : loadShoppingLists().catch(() => ({ lists: [MAIN] }))
+    ).then((answer) => {
+      if (gone) return;
+      if (isActionError(answer)) {
+        setError(answer.error);
+        return;
+      }
+      const last = readCurrentShoppingList();
+      const known = [
+        ...answer.lists.filter((one) => one.id === last),
+        ...answer.lists.filter((one) => one.id !== last),
+      ];
+      setLists(known);
+      if (known.length === 1 && !added.current) {
+        added.current = true;
+        void add(known[0]);
+      }
+    });
     return () => {
       gone = true;
     };
@@ -244,15 +282,11 @@ function AddToShopping({ item, done }: { item: MenuItem; done: () => void }) {
     <Panel
       ref={box}
       waiting={
-        offline
-          ? "Offline: adding to the shopping list needs the editor."
-          : error || (several && !busy)
-            ? undefined
-            : "Adding to the shopping list…"
+        error || (several && !busy) ? undefined : "Adding to the shopping list…"
       }
-      error={offline ? undefined : error}
+      error={error}
     >
-      {several && !offline ? (
+      {several ? (
         <>
           <p className="px-2 pt-1 text-xs font-medium text-muted-foreground">
             Add to which list?

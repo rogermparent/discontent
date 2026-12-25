@@ -21,7 +21,8 @@ const NAMED: [RegExp, string][] = [
   [/^\/jobs\/[^/]+$/, "Job"],
 ];
 
-const words = (slug: string): string => {
+/** A slug as words: `onion-soup` is "onion soup". */
+export const words = (slug: string): string => {
   try {
     return decodeURIComponent(slug).replaceAll("-", " ");
   } catch {

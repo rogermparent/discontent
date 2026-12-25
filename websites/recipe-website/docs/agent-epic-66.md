@@ -238,6 +238,7 @@ One dinner is "Plan 1 day of dinners for P"; each must its own clause; kinds tha
 - The build's `common/` guards forbid certain words in comments (`curation/shopping`, `on-hand`); two comments had to be reworded.
 - 66d1's saved-photo offline test went offline before the photos were kept; it waits for the `/__saved__/` record now.
 - Not done: no sync with the editor's list (the item shape is shared, so a later "send to the editor" could post to #42's endpoints); no stores, on-hand fold, layers, tidy or walkthrough.
+- Printing came later: Print, beside Download, and the browser's own Print both give the list's name, how many to buy and the lines by aisle with empty boxes. A page that should print dark on white whatever the theme takes `print-paper` (`export/src/app/globals.css`).
 
 ## 66e — The builder in `/curator`'s Ask step
 

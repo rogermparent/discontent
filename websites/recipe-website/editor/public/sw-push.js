@@ -21,13 +21,37 @@
  * the editor pushes again every 30 seconds, which also wakes a locked phone.
  * Its Stop button, a tap or a swipe ends it: the editor is told, open
  * windows are told ("timer-heard"), and it is kept, for a push already on its
- * way and for an app opened later. What Android leaves to the person: the
+ * way and for an app opened later.
+ *
+ * Its "+5 min" button asks the editor first: the timer goes on there as a new
+ * run ending five minutes later (from now, once it is done), once however
+ * often it is asked. Then the
+ * windows are told and it is kept, both with that run (`next`), so the page
+ * counts to the same end, and its counting note says when it rings.
+ * When the editor can't be reached nothing moves anywhere: the alert comes
+ * back saying so, and says so for as long as it rings. An iPhone shows no
+ * buttons: a tap opens the app, whose own row has them.
+ *
+ * A timer still counting has a note too, once the app is left
+ * ("timer-counting" from `TimerPush`): silent, the time it rings (a page can't
+ * draw a countdown there), with the same two buttons. The alert takes its
+ * place when it rings. A tap opens the app and leaves the note; a swipe takes
+ * the note away and nothing else. A timer the editor doesn't have says it
+ * rings only with the app open, and the page has the alert shown itself
+ * ("timer-done") if it is still awake then.
+ *
+ * What Android leaves to the person: the
  * sound, its volume and whether it pops up are the app's notification
  * settings there (`vibrate` and `requireInteraction` do nothing on Android).
  *
  * A tap opens `url`: a timer's recipe page already open is brought forward
  * as it is (its own timers say "Done"); otherwise an open editor window
  * goes there, else a new one opens. Only paths on this editor are opened.
+ *
+ * An import or curator alert opened or swiped away here is told to the
+ * editor, so the account's other devices close theirs: at their next alert
+ * (`seen` in it) or when the app is opened there (`src/pwa/seenAlerts.ts`).
+ * A browser lets no push only close one.
  */
 (function (scope) {
   /** The timers' buzz, as the page's own alarm vibrates (42c2). */
@@ -41,6 +65,17 @@
   /** The timers answered on their notification (`src/pwa/timerNotifications.ts` reads it). */
   var HEARD_CACHE = "timer-heard-v1";
   var HEARD_FOR_MS = 24 * 60 * 60 * 1000;
+  /** "+5 min", and how long the editor has to answer it. */
+  var MORE_MS = 5 * 60 * 1000;
+  var MORE_WAIT_MS = 8000;
+  /** The runs before it a timer names (`WAS_MAX` in `controller/push/timers.ts`). */
+  var WAS_MAX = 20;
+  /** The longest a timer runs (`TIMER_LONGEST_MS` in `kitchenTimers.ts`). */
+  var LONGEST_MS = 24 * 60 * 60 * 1000;
+  /** A name longer than this would push the time off a lock screen. */
+  var NAME_MAX = 24;
+  /** How long a picture has to load before its alert goes without it. */
+  var IMAGE_WAIT_MS = 3000;
 
   /** A path on this editor, or "/" for anything else. */
   function safePath(url) {
@@ -52,6 +87,18 @@
     } catch {
       return "/";
     }
+  }
+
+  function text(value) {
+    return typeof value === "string" ? value : undefined;
+  }
+
+  function strings(value) {
+    return Array.isArray(value)
+      ? value.filter(function (one) {
+          return typeof one === "string";
+        })
+      : [];
   }
 
   /** The push's message, or a plain one when it can't be read. */
@@ -68,12 +115,18 @@
     return {
       kind: typeof message.kind === "string" ? message.kind : "unknown",
       title: message.title,
-      body: typeof message.body === "string" ? message.body : undefined,
+      body: text(message.body),
       url: safePath(message.url),
-      tag: typeof message.tag === "string" ? message.tag : undefined,
-      timer: typeof message.timer === "string" ? message.timer : undefined,
-      run: typeof message.run === "string" ? message.run : undefined,
+      tag: text(message.tag),
+      timer: text(message.timer),
+      run: text(message.run),
+      was: strings(message.was),
+      label: text(message.label),
+      recipe: text(message.recipe),
       keepRinging: message.keepRinging === true,
+      image: text(message.image) && safePath(message.image),
+      at: typeof message.at === "number" ? message.at : undefined,
+      seen: Array.isArray(message.seen) ? message.seen : [],
     };
   }
 
@@ -87,6 +140,7 @@
     if (message.tag) {
       options.tag = message.tag;
       options.renotify = true;
+      if (message.at !== undefined) options.data.at = message.at;
     }
     if (message.kind === "timers") {
       options.vibrate = TIMER_VIBRATE;
@@ -94,12 +148,127 @@
       if (message.timer && message.run) {
         options.data.timer = message.timer;
         options.data.run = message.run;
+        options.data.message = message;
       }
-      if (message.keepRinging) {
-        options.actions = [{ action: "stop", title: "Stop" }];
+      /* Two at most: Android shows no more. */
+      var actions = [];
+      if (message.keepRinging) actions.push({ action: "stop", title: "Stop" });
+      if (message.timer && message.run && message.label) {
+        actions.push({ action: "more", title: "+5 min" });
       }
+      if (actions.length > 0) options.actions = actions;
     }
     return options;
+  }
+
+  /** `options`, saying why "+5 min" did nothing when it did nothing. */
+  function withTrouble(options, trouble) {
+    if (!trouble) return options;
+    return Object.assign({}, options, {
+      body: trouble,
+      data: Object.assign({}, options.data, { trouble: trouble }),
+    });
+  }
+
+  /** When a timer ends: a run is named by it. */
+  function endOf(run) {
+    var end = Number(run);
+    return Number.isFinite(end) ? end : 0;
+  }
+
+  /** "6:42 PM", and the day when it isn't today. */
+  function clockTime(at) {
+    var date = new Date(at);
+    var time = date.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return date.toDateString() === new Date().toDateString()
+      ? time
+      : time + " on " + date.toLocaleDateString([], { weekday: "long" });
+  }
+
+  /** A page's timer, as the push for it would say it; null when it isn't one. */
+  function timerOfPage(value) {
+    if (
+      !value ||
+      !text(value.timer) ||
+      !text(value.label) ||
+      !endOf(value.run)
+    ) {
+      return null;
+    }
+    var url = safePath(value.url);
+    return {
+      kind: "timers",
+      title: "Timer done: " + value.label,
+      body: text(value.recipe),
+      url: url,
+      /* `timerMessage`'s, so that each takes the other's place. */
+      tag: "timer:" + pathOf(url) + ":" + value.timer,
+      timer: value.timer,
+      run: String(value.run),
+      was: [],
+      label: value.label,
+      recipe: text(value.recipe),
+      keepRinging: value.keepRinging === true,
+      lost: value.lost === true,
+    };
+  }
+
+  /** The note of a timer still counting. */
+  function showCounting(message, trouble) {
+    var name = message.recipe || message.label;
+    var long = name.length > NAME_MAX;
+    var lines = [
+      [message.recipe && message.label, long && name]
+        .filter(Boolean)
+        .join(" · "),
+      trouble || (message.lost && "Rings only while the app is open."),
+    ].filter(Boolean);
+    return scope.registration.showNotification(
+      (long ? name.slice(0, NAME_MAX - 1).trimEnd() + "…" : name) +
+        " rings at " +
+        clockTime(endOf(message.run)),
+      {
+        body: lines.join("\n"),
+        icon: ICON,
+        tag: message.tag,
+        silent: true,
+        actions: [
+          { action: "stop", title: "Stop" },
+          { action: "more", title: "+5 min" },
+        ],
+        data: {
+          url: message.url,
+          kind: "timers",
+          timer: message.timer,
+          run: message.run,
+          message: message,
+          counting: true,
+        },
+      },
+    );
+  }
+
+  /** The app was left with these counting. */
+  async function onCounting(timers) {
+    for (var i = 0; i < timers.length; i++) {
+      var message = timerOfPage(timers[i]);
+      if (!message || (await wasHeard(message))) continue;
+      /* Its alert is there already, or due now. */
+      if (endOf(message.run) <= Date.now()) continue;
+      if ((await shownRun(message)).length > 0) continue;
+      await showCounting(message);
+    }
+  }
+
+  async function closeCounting(tag) {
+    if (!tag) return;
+    var shown = await scope.registration.getNotifications({ tag: tag });
+    shown.forEach(function (notification) {
+      if (notification.data && notification.data.counting) notification.close();
+    });
   }
 
   function pathOf(url) {
@@ -176,13 +345,23 @@
     );
   }
 
-  /** Whether this run of the timer was answered on this device. */
+  /**
+   * Whether this run of the timer was answered on this device: it, or a later
+   * one it went on as; or it goes on from one that was stopped here, the
+   * editor's answer to "+5 min" having been lost.
+   */
   async function wasHeard(timer) {
     if (!timer.timer || !timer.run) return false;
     try {
       var cache = await scope.caches.open(HEARD_CACHE);
       var kept = await cache.match(heardKey(timer));
-      return !!kept && (await kept.json()).run === timer.run;
+      if (!kept) return false;
+      var heard = await kept.json();
+      return (
+        heard.run === timer.run ||
+        strings(heard.was).includes(timer.run) ||
+        (!heard.next && strings(timer.was).includes(heard.run))
+      );
     } catch {
       return false;
     }
@@ -232,18 +411,224 @@
    */
   async function answered(data, gone) {
     if (!data || !data.timer || !data.run) return;
-    var heard = {
-      timer: data.timer,
-      url: safePath(data.url),
-      run: data.run,
-      gone: gone,
-    };
+    var heard = heardOf(data, { gone: gone });
+    await spread(heard);
+    await stopPushes(heard);
+  }
+
+  function heardOf(data, answer) {
+    var was = strings(data.message && data.message.was);
+    return Object.assign(
+      { timer: data.timer, url: safePath(data.url), run: data.run },
+      was.length > 0 ? { was: was } : {},
+      answer,
+    );
+  }
+
+  /** Keep an answer, and tell the open windows. Answers them. */
+  async function spread(heard) {
     await keepHeard(heard);
     var windows = await editorWindows();
     windows.forEach(function (client) {
       client.postMessage(Object.assign({ type: "timer-heard" }, heard));
     });
-    await stopPushes(heard);
+    return windows;
+  }
+
+  /** A request to the editor, given up after `ms`. */
+  async function send(path, body, ms) {
+    var giveUp = new AbortController();
+    var timer = setTimeout(function () {
+      giveUp.abort();
+    }, ms);
+    try {
+      var response = await scope.fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(body),
+        signal: giveUp.signal,
+      });
+      return {
+        status: response.status,
+        ok: response.ok,
+        body: await response.json().catch(function () {
+          return null;
+        }),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Ask the editor for five more minutes. Answers the run that waits now
+   * (`next`), `{}` when the timer has gone on some other way since, or in
+   * words what stopped it (`trouble`).
+   */
+  async function askForMore(data) {
+    var message = data.message;
+    var failed = "Couldn't add 5 minutes";
+    var answer;
+    try {
+      var subscription = await scope.registration.pushManager.getSubscription();
+      if (!subscription) {
+        return { trouble: failed + ". Open the app to add them there." };
+      }
+      /* The page names a run by its end, on this device's clock. */
+      var now = Date.now();
+      var endsAt = Math.min(
+        Math.max(now, endOf(message.run)) + MORE_MS,
+        now + LONGEST_MS,
+      );
+      answer = await send(
+        "/api/push/timer",
+        {
+          endpoint: subscription.endpoint,
+          timer: message.timer,
+          url: message.url,
+          label: message.label,
+          recipe: message.recipe,
+          keepRinging: message.keepRinging,
+          run: String(endsAt),
+          from: message.run,
+          was: message.was,
+          remainingMs: endsAt - now,
+        },
+        MORE_WAIT_MS,
+      );
+    } catch {
+      return { trouble: failed + ": the editor can't be reached." };
+    }
+    var body = answer.body || {};
+    if (answer.ok && body.scheduled && /^\d{1,16}$/.test(body.run)) {
+      return { next: body.run };
+    }
+    if (answer.ok && body.reason === "moved") return {};
+    return {
+      trouble:
+        answer.status === 401
+          ? failed + ": sign in to the editor first."
+          : failed + ". Open the app to add them there.",
+    };
+  }
+
+  /** The timers being given more time now, by page, timer and run. */
+  var adding = new Map();
+
+  function runKey(timer) {
+    return heardKey(timer) + "&run=" + encodeURIComponent(timer.run);
+  }
+
+  /** "+5 min": once for each run, however often it is tapped. */
+  function addTime(data) {
+    if (!data || !data.message) return Promise.resolve();
+    var key = runKey(data);
+    var now = adding.get(key);
+    if (!now) {
+      now = giveMore(data).finally(function () {
+        adding.delete(key);
+      });
+      adding.set(key, now);
+    }
+    return now;
+  }
+
+  async function giveMore(data) {
+    if (await wasHeard(data.message)) return;
+    var message = data.message;
+    var answer = await askForMore(data);
+    if (answer.trouble) {
+      if (data.counting && endOf(message.run) > Date.now()) {
+        return showCounting(message, answer.trouble);
+      }
+      await scope.registration.showNotification(
+        message.title,
+        withTrouble(notificationOptions(message), answer.trouble),
+      );
+      return;
+    }
+    if (!answer.next) return;
+    var windows = await spread(
+      heardOf(data, { gone: false, next: answer.next }),
+    );
+    /* A window in front shows it counting. */
+    if (inFront(windows).length > 0) return;
+    /* The alert that rings then takes its place. */
+    await showCounting(
+      Object.assign({}, message, {
+        run: answer.next,
+        was: strings(message.was).concat(message.run).slice(-WAS_MAX),
+        lost: false,
+      }),
+    );
+  }
+
+  /** This run's alerts on the phone now (its tag is every run's), not its note. */
+  async function shownRun(message) {
+    var shown = await scope.registration.getNotifications({ tag: message.tag });
+    return shown.filter(function (notification) {
+      var data = notification.data;
+      return data && data.run === message.run && !data.counting;
+    });
+  }
+
+  function troubleOf(shown) {
+    return shown.length > 0 ? shown[0].data.trouble : undefined;
+  }
+
+  /**
+   * Close the alerts seen on another device: `seen` is `[{tag, at}]`, each
+   * for one sent at `at` or before.
+   */
+  async function closeSeen(seen) {
+    if (!Array.isArray(seen) || seen.length === 0) return;
+    var shown = await scope.registration.getNotifications();
+    shown.forEach(function (notification) {
+      var at = notification.data && notification.data.at;
+      var gone = seen.some(function (one) {
+        return one && one.tag === notification.tag && at <= one.at;
+      });
+      if (gone) notification.close();
+    });
+  }
+
+  /** An import or curator alert opened or swiped away: say so. */
+  async function sawAlert(notification) {
+    var data = notification.data;
+    if (!data || typeof data.at !== "number" || !notification.tag) return;
+    try {
+      var answer = await send(
+        "/api/push/seen",
+        { seen: [{ tag: notification.tag, at: data.at }] },
+        MORE_WAIT_MS,
+      );
+      await closeSeen(answer.body && answer.body.seen);
+    } catch {
+      /* Out of reach: the other devices keep theirs. */
+    }
+  }
+
+  /** The picture's address, or undefined when it doesn't load in time. */
+  async function loadedImage(path) {
+    if (!path || !path.startsWith("/image/")) return undefined;
+    var giveUp = new AbortController();
+    var timer = setTimeout(function () {
+      giveUp.abort();
+    }, IMAGE_WAIT_MS);
+    try {
+      var response = await scope.fetch(path, {
+        credentials: "same-origin",
+        signal: giveUp.signal,
+      });
+      /* All of it, so that the browser has it when it draws the alert. */
+      await response.arrayBuffer();
+      return response.ok ? path : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function wait(ms) {
@@ -253,18 +638,24 @@
   }
 
   async function onTimer(message) {
+    /* "+5 min" was tapped and the editor hasn't answered yet. */
+    if (message.run) await adding.get(runKey(message));
     if (await wasHeard(message)) return stopPushes(message);
     /* Chrome lets a push show nothing only while a window is in focus. */
-    if (await ringsInFront(await editorWindows(), message)) return;
+    if (await ringsInFront(await editorWindows(), message)) {
+      return closeCounting(message.tag);
+    }
     var options = notificationOptions(message);
-    await scope.registration.showNotification(message.title, options);
+    var trouble = message.tag && troubleOf(await shownRun(message));
+    await scope.registration.showNotification(
+      message.title,
+      withTrouble(options, trouble),
+    );
     if (!message.keepRinging || !message.tag) return;
     for (var round = 1; round < RING_ROUNDS; round++) {
       await wait(RING_GAP_MS);
       /* Stopped, swiped away, or closed by the page that rings it now. */
-      var shown = await scope.registration.getNotifications({
-        tag: message.tag,
-      });
+      var shown = await shownRun(message);
       if (await wasHeard(message)) {
         /* Stopped just as a round was shown. */
         shown.forEach(function (notification) {
@@ -273,17 +664,21 @@
         return;
       }
       if (shown.length === 0) return;
-      await scope.registration.showNotification(message.title, options);
+      await scope.registration.showNotification(
+        message.title,
+        withTrouble(options, troubleOf(shown)),
+      );
     }
   }
 
   async function onPush(event) {
     var message = readMessage(event.data);
     if (message.kind === "timers") return onTimer(message);
-    await scope.registration.showNotification(
-      message.title,
-      notificationOptions(message),
-    );
+    var options = notificationOptions(message);
+    var image = await loadedImage(message.image);
+    if (image) options.image = image;
+    await scope.registration.showNotification(message.title, options);
+    await closeSeen(message.seen);
   }
 
   /**
@@ -315,19 +710,51 @@
     event.waitUntil(onPush(event));
   });
 
+  scope.addEventListener("message", function (event) {
+    var data = event.data;
+    if (!data) return;
+    if (data.type === "timer-counting" && Array.isArray(data.timers)) {
+      event.waitUntil(onCounting(data.timers));
+    } else if (data.type === "timer-done") {
+      var message = timerOfPage(data.timer);
+      if (message) event.waitUntil(onTimer(message));
+    }
+  });
+
   scope.addEventListener("notificationclick", function (event) {
     var data = event.notification.data;
+    /* Still counting: the note stays for the next look. */
+    if (data && data.counting && !event.action) {
+      event.waitUntil(openFor(data));
+      return;
+    }
     event.notification.close();
     if (event.action === "stop") {
       event.waitUntil(answered(data, true));
       return;
     }
-    event.waitUntil(Promise.all([openFor(data), answered(data, false)]));
+    if (event.action === "more") {
+      event.waitUntil(addTime(data));
+      return;
+    }
+    event.waitUntil(
+      Promise.all([
+        openFor(data),
+        answered(data, false),
+        sawAlert(event.notification),
+      ]),
+    );
   });
 
   /* Swiped away: only the person does that, never `close()` or a newer one. */
   scope.addEventListener("notificationclose", function (event) {
-    event.waitUntil(answered(event.notification.data, false));
+    if (event.notification.data && event.notification.data.counting) return;
+    event.waitUntil(
+      Promise.all([
+        answered(event.notification.data, false),
+        sawAlert(event.notification),
+      ]),
+    );
   });
 
   scope.swPush = {

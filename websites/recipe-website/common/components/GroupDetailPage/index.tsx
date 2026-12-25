@@ -55,6 +55,8 @@ export interface GroupDetailPageProps {
   serverDay?: string;
   /** 66d2: the export's Shopping list panel (`PlanSlots.shoppingPanel`). */
   shoppingPanel?: ReactNode;
+  /** The editor's "Take it with me" (`PlanSlots.takeAway`). */
+  takeAway?: ReactNode;
 }
 
 /**
@@ -77,6 +79,7 @@ export default async function GroupDetailPage({
   mode,
   serverDay,
   shoppingPanel,
+  takeAway,
 }: GroupDetailPageProps) {
   const data = await readPlanPage(group, slug, items);
   const images: Record<string, ReactNode> = {};
@@ -118,6 +121,7 @@ export default async function GroupDetailPage({
           editor={editor}
           second={second}
           shoppingPanel={shoppingPanel}
+          takeAway={takeAway}
           serverDay={serverDay}
           serverMode={
             mode === "cook" || mode === "plan" || mode === "sheet"

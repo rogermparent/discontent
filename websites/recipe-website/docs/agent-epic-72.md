@@ -100,7 +100,7 @@ the editor is off, as on any kept copy (64c). Drafts stay on the device (70d).
 - `/library` can't be a file and a folder in an export, hence `/library/all`.
 - A purge forgets the site's address with everything else, so the page says it
   again on every `WORKER_SESSION_EVENT`.
-- `isAwayPage` (`sw-routes.js`) and `awayPageOf` (`src/away/pages.ts`) must
+- `isAwayPage` (`sw-routes.js`) and `awayPageOf` (`common/components/LibraryPages/pages.ts`) must
   agree; a test holds them to each other.
 
 ### Going live, in this order
@@ -132,8 +132,8 @@ working.
 
 ### Not done
 
-- Adding to the shopping list, a plan or Saved groups from a recipe opened
-  away.
+- Adding to the shopping list or a plan from a recipe opened away: built since,
+  in [away-changes.md](away-changes.md).
 - `/make` and ⌘K's Ask while away.
 - Every photo kept on the device: they come from the public site, or show the
   placeholder with no network at all.

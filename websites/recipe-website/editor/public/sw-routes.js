@@ -53,6 +53,10 @@
     return url.pathname === "/search" ? "" : url.search;
   }
 
+  /** What waits to be sent, and where a share to the app lands. */
+  const OUTBOX_PATH = "/outbox";
+  const SHARE_PATH = "/share";
+
   /** The pages kept for offline use (64b; `/search` 71a). */
   function isKeptPage(pathname) {
     return (
@@ -66,18 +70,23 @@
 
   /**
    * 72a: the pages `/away` can draw from the library with the editor out of
-   * reach (`src/away/pages.ts`, which the unit test holds this to): the home
-   * page, a recipe, a plan, a tag, a holiday, a feature, and their lists.
+   * reach (`LibraryPages/pages.ts`, which the unit test holds this to): the
+   * home page, a recipe, a plan, a tag, a holiday, a feature, and their lists;
+   * and the changes waiting to be sent, which it draws with no library.
    */
   function isAwayPage(pathname) {
     return (
       pathname === "/" ||
       /^\/(?:recipes|groups|featured-recipes)(?:\/\d+)?\/?$/.test(pathname) ||
-      /^\/(?:tags|holidays|drinks)\/?$/.test(pathname) ||
+      /^\/(?:tags|holidays|drinks|outbox)\/?$/.test(pathname) ||
       /^\/(?:recipe|group|tags|holidays|featured-recipe)\/(?!new\/?$)[^/]+\/?$/.test(
         pathname,
       )
     );
+  }
+
+  function needsLibrary(pathname) {
+    return !/^\/outbox\/?$/.test(pathname);
   }
 
   /** The recipe a page is of, or "". */
@@ -260,6 +269,9 @@
     route,
     isKeptPage,
     isAwayPage,
+    needsLibrary,
+    SHARE_PATH,
+    OUTBOX_PATH,
     recipeSlug,
     isNetworkOnly,
     keptSearch,

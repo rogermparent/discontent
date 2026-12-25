@@ -4,12 +4,13 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { getImageProps } from "next/image";
 import { pureLoader } from "@discontent/next-static-image/src/Pure";
-import { RECIPE_PHOTO } from "recipe-website-common/components/View/Body";
+import { RECIPE_PHOTO } from "../View/Body";
 
 /*
  * 72a: a photo by its address alone. On the server a photo's sizes are made as
- * it is drawn; here they are only asked for, and the worker answers with the
- * saved copy or the public site's nearest size (`sw-away.js`).
+ * it is drawn; here they are only asked for, and the worker answers with a
+ * copy it kept or, for the editor, the public site's nearest size
+ * (`sw-away.js`).
  */
 
 const UPLOADS = {

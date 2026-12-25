@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
+import { errorProps } from "..";
 import { Badge } from "@discontent/component-library/components/ui/badge";
 import { Input } from "@discontent/component-library/components/ui/input";
 
@@ -39,6 +40,7 @@ export function ChipsInput({
   suggestions = [],
   normalize = (raw: string) => raw.trim(),
   placeholder,
+  errors,
 }: {
   field: ChipsArrayField;
   /** FormData key. Chips submit as `name[0]`, `name[1]`, … */
@@ -50,6 +52,8 @@ export function ChipsInput({
   suggestions?: string[];
   normalize?: (raw: string) => string;
   placeholder?: string;
+  /** What the caller's `<Errors id={id}>` shows: marks the box wrong. */
+  errors?: string[];
 }) {
   const [draft, setDraft] = useState("");
   const items = field.state.value ?? [];
@@ -87,7 +91,7 @@ export function ChipsInput({
               type="button"
               onClick={() => field.removeValue(index)}
               aria-label={`Remove ${itemLabel} ${value}`}
-              className="ml-0.5 rounded-full outline-none focus-visible:ring-ring/50 focus-visible:ring-2 hover:text-destructive"
+              className="ml-0.5 rounded-full outline-none focus-visible:ring-ring focus-visible:ring-2 hover:text-destructive"
             >
               ×
             </button>
@@ -101,6 +105,7 @@ export function ChipsInput({
           placeholder={placeholder ?? `Add a ${itemLabel}…`}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
+          {...errorProps({ id, errors })}
           onBlur={() => draft && commit(draft)}
         />
       </div>
@@ -115,7 +120,7 @@ export function ChipsInput({
               type="button"
               onClick={() => commit(value)}
               aria-label={`Add ${itemLabel} ${value}`}
-              className="rounded-md focus-visible:outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+              className="rounded-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
             >
               <Badge
                 variant="outline"
