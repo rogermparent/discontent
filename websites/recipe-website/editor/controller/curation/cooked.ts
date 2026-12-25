@@ -288,7 +288,10 @@ export async function cookedRecipe(
 }
 
 /** The entry once the cook has a hand in it: no longer the tick's alone. */
-function byHand({ ticked: _ticked, ...entry }: CookedEntry): CookedEntry {
+export function byHand({
+  ticked: _ticked,
+  ...entry
+}: CookedEntry): CookedEntry {
   void _ticked;
   return entry;
 }
