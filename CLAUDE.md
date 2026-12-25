@@ -764,6 +764,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
+- `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
+  (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
+  and putting a version or a part of it back as a new save, never over a newer
+  change.
 - `websites/recipe-website/docs/app-state.md` — the app's stored state
   (`common/state/`): what a person has set or half done, by what it is about
   (a recipe's scale, the cook view's ticks, a form's unsaved draft), how long

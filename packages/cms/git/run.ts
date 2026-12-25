@@ -45,11 +45,17 @@ function baseEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
   return { ...env, ...extra };
 }
 
-export function runGit(
+interface RunOptions {
+  env?: Record<string, string>;
+  input?: string;
+}
+
+/** `runGit`'s output as it came: a stored file's bytes. */
+export function runGitBytes(
   cwd: string,
   args: string[],
-  { env, input }: { env?: Record<string, string>; input?: string } = {},
-): Promise<string> {
+  { env, input }: RunOptions = {},
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", args, {
       cwd,
@@ -62,7 +68,7 @@ export function runGit(
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(out).toString("utf8"));
+      if (code === 0) resolve(Buffer.concat(out));
       else
         reject(
           new GitCommandError(args, code, Buffer.concat(err).toString("utf8")),
@@ -73,6 +79,14 @@ export function runGit(
     });
     child.stdin.end(input ?? "");
   });
+}
+
+export async function runGit(
+  cwd: string,
+  args: string[],
+  options: RunOptions = {},
+): Promise<string> {
+  return (await runGitBytes(cwd, args, options)).toString("utf8");
 }
 
 /** Whether `contentDirectory` itself is a repository's top (has a `.git`). */
