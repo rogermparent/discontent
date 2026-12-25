@@ -1188,7 +1188,7 @@ test.describe("Groups", () => {
       await signIn(page);
 
       await openPlanMenu(page);
-      await deleteWithConfirm(page, "group");
+      await deleteWithConfirm(page, "plan");
 
       await expect(page).toHaveURL(baseURL + "/groups");
       await expect(page.getByText("Week of May 4")).toHaveCount(0);

@@ -1154,7 +1154,7 @@ test.describe("Featured groups", () => {
     // the slug rode along in the query string.
     await expect(
       page.getByTestId("featured-target").locator('[data-state="on"]'),
-    ).toHaveText("Group");
+    ).toHaveText("Plan");
     await expect(page.getByLabel("Plan", { exact: true })).toHaveValue(
       "week-of-may-4",
     );
@@ -1233,7 +1233,7 @@ test.describe("Featured groups", () => {
 
     await expect(
       page.getByTestId("featured-target").locator('[data-state="on"]'),
-    ).toHaveText("Group");
+    ).toHaveText("Plan");
     await expect(page.getByLabel("Plan", { exact: true })).toHaveValue(
       "weeknight-favourites",
     );
@@ -1282,7 +1282,7 @@ test.describe("Featured groups", () => {
     await page.goto("/group/weeknight-favourites");
     await signIn(page);
     await openPlanMenu(page);
-    await deleteWithConfirm(page, "group");
+    await deleteWithConfirm(page, "plan");
     await expect(page).toHaveURL(/\/groups$/);
 
     /*
