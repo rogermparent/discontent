@@ -122,6 +122,11 @@ The same operations exist as a CLI fallback, `pnpm --silent recipes <command>
 `pnpm --silent recipes --help` lists every command, global and environment
 variable.
 
+`pnpm --silent recipes health` answers "is anything broken?": missing photos,
+plan rows and homepage picks that point at nothing, dead links between
+recipes, tags with no record. It reads the data files, changes nothing and has
+no MCP tool (`controller/curation/health.ts`).
+
 ## Slugs
 
 **Slugs are stored identities; the generator only proposes** (dependency
