@@ -47,6 +47,15 @@ Resumes are indexed by `[date, slug]` in LMDB for fast listing.
 
 The copy function duplicates an existing resume as a starting point for a new variation. This is the intended workflow for quickly tailoring a resume to a specific job without starting from scratch.
 
+## History and a backup
+
+**History → Keep history** makes the content folder a git repository. Every
+save is then listed with what it changed, and can be put back, a deleted resume
+included. The same page sends a private copy to a place you name: a folder on
+another disk or an empty private repository. Resumes hold your phone and
+address, so an address that anyone can read is refused. See
+[the engine's notes](../../packages/cms/docs/site-history.md).
+
 ## Test Suite
 
 Playwright e2e tests (`playwright/tests`, port 3010) run against the dev server (`e2e-dev`) or a production build (`e2e-start`, which runs `next build` and then `next start` itself). `:headed` variants open the Playwright UI. CI runs the production mode in the `Resume builder` job of `.github/workflows/playwright.yml`, whenever this site, `packages/**` or the lockfile change.

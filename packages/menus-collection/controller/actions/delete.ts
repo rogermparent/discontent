@@ -1,7 +1,6 @@
-import { rm } from "fs-extra";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getMenuDirectory } from "../filesystemDirectories";
+import { removeMenu } from "../write";
 
 /**
  * Delete a menu.
@@ -20,8 +19,7 @@ export default async function deleteMenu(
     throw new Error("Authentication required");
   }
 
-  const menuDirectory = getMenuDirectory(slug);
-  await rm(menuDirectory, { recursive: true, force: true });
+  await removeMenu(slug, { author: { name: email, email } });
   revalidatePath("/", "layout");
   revalidatePath("/menus");
   redirect("/menus");

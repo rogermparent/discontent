@@ -1,4 +1,6 @@
 import getMenuBySlug from "@discontent/menus-collection/controller/data/read";
+import { EarlierVersions } from "@discontent/component-library/components/History/EarlierVersions";
+import { portfolioHistoryKinds } from "../../../../../../../controller/history";
 import EditForm from "./form";
 import { deleteMenu } from "../../../../../../../controller/actions/menus";
 import { auth, redirectToLogin } from "@/auth";
@@ -33,6 +35,10 @@ export default async function Menu({
   return (
     <main className="flex flex-col items-center px-2 grow max-w-xl w-full h-full">
       <h1 className="text-2xl font-bold my-2">Editing Menu: {slug}</h1>
+      <EarlierVersions
+        kinds={portfolioHistoryKinds}
+        item={{ kind: "menu", slug }}
+      />
       <EditForm menu={menu} slug={slug} />
       <form id="delete-menu-form" action={deleteThisMenu} />
       <ConfirmDeleteButton

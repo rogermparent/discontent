@@ -115,6 +115,15 @@ does not:
    store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT` and the
    `NEXT_PUBLIC_SITE_*` vars at build time.
 
+## History and a backup
+
+**Settings → History → Keep history** makes the content folder a git
+repository. Every save of a project, page, menu or the site details is then
+listed with what it changed, and can be put back, a deleted one included. The
+same page sends a private copy to a place you name: a folder on another disk or
+an empty private repository. See
+[the engine's notes](../../packages/cms/docs/site-history.md).
+
 ## Theming
 
 Portfolio rides the shared theming engine, where a theme is four knobs

@@ -793,6 +793,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
+- `packages/cms/docs/site-history.md` — `/history` in the portfolio editor and
+  the resume builder: what a row's "Put back" means, menus and site details in
+  the history, and the private backup (a place the owner names, never one the
+  public can read, never with force).
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
