@@ -25,11 +25,9 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
-import { portfolioTarget } from "../websites/portfolio/editor/controller/curation/portfolio";
-import {
-  createPortfolioServer,
-  TOOL_NAMES,
-} from "../websites/portfolio/editor/mcp/registry";
+import { portfolioTarget } from "../websites/portfolio/editor/cli/target";
+import { createPortfolioServer } from "../websites/portfolio/editor/mcp/local";
+import { TOOL_NAMES } from "../websites/portfolio/editor/mcp/registry";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TIMEOUT = 60_000;
