@@ -11,8 +11,8 @@ the editor, signed in only; ⌘K finds it as "Leftovers", "freezer" or "eat by".
   comes once the dish has been marked Made it (or has some put away).
 - **The list:** the fridge, then the freezer, each with the soonest last day
   on top. A row says the day, who gives it, how much is left and when it was
-  made. The last day is bold from the day before, and red once it is over in
-  the fridge.
+  made. The last day is bold from the day before, and carries a red mark once it
+  is over in the fridge.
 - **A tap:** "Ate one", "Ate it all", "Freeze it", "Thaw it". Each has Undo,
   which puts the entry back as it was.
 - **On a recipe's page:** "3 portions in the fridge. Eat by Thu, Dec 24."
