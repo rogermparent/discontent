@@ -397,6 +397,18 @@ describe("the page", () => {
     expect(list()).toHaveTextContent("strawberries");
   });
 
+  it.each(["plan", "shop"])(
+    "isn't empty between the trips, while something waits (%s)",
+    async (mode) => {
+      open([item("1 lb salmon fillets", { buyOn: inDays(4) })], mode);
+      expect(await screen.findByTestId("shopping-later")).toHaveTextContent(
+        /day · waits for the second trip1/,
+      );
+      expect(list()).toHaveTextContent("Nothing left to buy.");
+      expect(list()).not.toHaveTextContent("empty");
+    },
+  );
+
   it("a row's menu moves it either way", async () => {
     const items = dinners().map((each, i) =>
       i === 1 ? { ...each, buyOn: inDays(4) } : each,

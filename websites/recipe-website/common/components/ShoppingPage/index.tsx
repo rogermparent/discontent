@@ -28,6 +28,7 @@ import {
   buildShoppingView,
   subRecipeGroups,
   viewForStore,
+  type ShoppingView,
 } from "../../util/shoppingView";
 import { PlanView } from "./PlanView";
 import { ShopView } from "./ShopView";
@@ -299,10 +300,15 @@ export function ShoppingPage({
   const storesOn = list.settings.features.stores;
   const known = fullView.stores.some((each) => each.store?.id === store);
   const chosen = storesOn && known ? store : "all";
-  const view = useMemo(
-    () => (chosen !== "all" ? viewForStore(fullView, chosen) : fullView),
-    [fullView, chosen],
-  );
+  const view = useMemo(() => {
+    const inStore = (all: ShoppingView) =>
+      chosen !== "all" ? viewForStore(all, chosen) : all;
+    const now = inStore(fullView);
+    if (!later) return now;
+    /* Between the trips the list isn't empty: what waits is on it too. */
+    const items = now.counts.items + inStore(later.view).counts.items;
+    return { ...now, counts: { ...now.counts, items } };
+  }, [fullView, later, chosen]);
   /* Rows with a tick not yet saved (38d: the "Done shopping" count). */
   const held = useMemo(
     () => rowsHolding(fullView, list.pending),
