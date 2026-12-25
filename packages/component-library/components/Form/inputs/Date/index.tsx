@@ -1,5 +1,5 @@
 import { ChangeEventHandler } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Input } from "@discontent/component-library/components/ui/input";
 
 export function DateInput({
@@ -21,7 +21,7 @@ export function DateInput({
 }) {
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <Input
         type="date"
         name={name}
@@ -29,6 +29,7 @@ export function DateInput({
         defaultValue={defaultValue}
         onChange={onChange}
         placeholder={placeholder}
+        {...errorProps({ id, errors })}
       />
     </FieldWrapper>
   );

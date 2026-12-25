@@ -161,7 +161,7 @@ function AskableField({ input }: { input: ReactNode }) {
               <div
                 className={cn(
                   "flex flex-row items-center gap-3 rounded-xl border border-input bg-card px-4 shadow-xs",
-                  "transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+                  "transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring focus-within:ring-[3px]",
                 )}
               >
                 <Sparkles
@@ -193,7 +193,7 @@ function AskableField({ input }: { input: ReactNode }) {
                   type="submit"
                   aria-label="Ask"
                   disabled={!question.trim() || state.phase !== "idle"}
-                  className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-primary hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+                  className="-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-md text-primary hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50"
                 >
                   <ArrowRight aria-hidden className="size-5" />
                 </button>

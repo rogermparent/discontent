@@ -21,9 +21,9 @@ const GLASSES = ["coupe", "martini", "rocks", "highball", "wine", "mug"];
 const ICE = ["up", "cubes", "crushed", "large cube"];
 
 const SEGMENT =
-  "inline-flex min-h-8 items-center justify-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-10";
+  "inline-flex min-h-8 items-center justify-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring max-sm:min-h-10";
 const CHIP =
-  "inline-flex min-h-7 items-center rounded-md border px-2.5 text-[0.8125rem] font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-9 max-sm:px-3 max-sm:text-sm";
+  "inline-flex min-h-7 items-center rounded-md border px-2.5 text-[0.8125rem] font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring max-sm:min-h-9 max-sm:px-3 max-sm:text-sm";
 
 function Cell({
   label,

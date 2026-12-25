@@ -452,7 +452,7 @@ export function MakeChoicePanel({
       tabIndex={-1}
       data-focus="panel"
       data-testid="make-choice-panel"
-      className="my-2 flex flex-col gap-2.5 rounded-lg border-2 border-dashed border-border p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="my-2 flex flex-col gap-2.5 rounded-lg border-2 border-dashed border-border p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       <p className="text-sm" id={textId}>
         Tick two or more groups that sit next to each other: a reader will pick
