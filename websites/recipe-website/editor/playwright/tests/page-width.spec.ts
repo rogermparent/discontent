@@ -43,6 +43,7 @@ const PAGES = {
     "/recipe/onion-soup/copy",
     "/new-recipe",
     "/import/batch",
+    "/books",
     "/group/new",
     "/group/week-of-oct-19/edit",
     "/featured-recipe/new",

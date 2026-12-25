@@ -22,6 +22,7 @@ import {
   Bot,
   Sparkles,
   History,
+  BookOpen,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
@@ -144,6 +145,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Content",
     ownerOnly: true,
     keywords: ["create", "add"],
+  },
+  {
+    name: "Your cookbooks",
+    href: "/books",
+    icon: BookOpen,
+    group: "Content",
+    ownerOnly: true,
+    typedOnly: true,
+    keywords: ["books", "paper", "shelf"],
   },
   {
     name: "Site details",
