@@ -1,0 +1,2 @@
+Pick the four pages in the phone's bottom bar.
+/settings/bottom-bar
