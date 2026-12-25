@@ -15,7 +15,11 @@ A pnpm workspace: a reusable CMS engine plus the sites built on it.
     actions, the JSON API, and the `pnpm recipes` CLI in `editor/cli/`.
   - `export/` (`recipe-website`) — the read-only static site built from the
     same content.
-- `websites/portfolio`, `websites/resume-builder` — smaller consumers.
+- `websites/portfolio`, `websites/resume-builder` — smaller consumers. Each
+  has a CLI (`pnpm --silent portfolio`, `pnpm --silent resumes`) and an MCP
+  server in `.mcp.json`, built on `packages/content-tools`; the READMEs say
+  what they leave out. Never run one on Roger's own content for a test: name
+  a folder with `--content-dir`.
 
 **Content lives in a separate repo.** `websites/recipe-website/editor/content`
 is a symlink to it (and is gitignored here). Never commit anything under
@@ -766,6 +770,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
   workstation/mirror roles.
+- `websites/recipe-website/docs/shopping-trips.md` — a dated plan as two trips on
+  one list: which lines won't keep, the two fields on an item (`day`, `buyOn`),
+  and how what waits comes back by itself.
 - `websites/recipe-website/docs/deploy-export.md` — the public site
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
@@ -822,7 +829,14 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/ready-by.md` — "Ready by" on a recipe: its steps
+  counted back from a time, overnight waits included, and what it offers when that
+  means a start at night (never a shorter wait).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
+  recipe page: what to use instead of an ingredient, how much, and what it does
+  to a bake or brings in. Written from `common/util/swapTable.ts` by
+  `test/swaps.test.ts` (`-u`): change the table, never the page.
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.

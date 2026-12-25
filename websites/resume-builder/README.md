@@ -60,3 +60,23 @@ pnpm e2e-dev            # against next dev
 pnpm e2e-start          # build, then against next start
 pnpm e2e-start:headed   # the same, in the Playwright UI
 ```
+
+## From the Command Line, and From Claude
+
+`pnpm --silent resumes <command>`, from anywhere in this repo, works on the same files as the app: `list`, `show`, `create`, `copy`, `update`, `reindex` and `schema` (`--help` says how). Answers are JSON, and `create`, `copy` and `update` read JSON from a file or from `-`.
+
+```bash
+pnpm --silent resumes list
+echo '{"company": "Globex", "job": "Welder"}' | pnpm --silent resumes copy acme-engineer -
+```
+
+The same six are MCP tools (`resume_list`, `resume_get`, …), served over standard input and output by `pnpm --silent --filter resume-builder mcp`; no port is opened. `.mcp.json` registers them as `resumes`. Claude Code asks before it starts that server and before it uses each tool, because `.claude/settings.json` turns neither on for you. What a tool returns goes to the model that asked.
+
+- **Which folder:** `--content-dir` or `RESUME_CONTENT_DIRECTORY`, else the `CONTENT_DIRECTORY` in this app's own `.env.local` or `.env`, else `content/` here. `CONTENT_DIRECTORY` in the shell is not read, since the recipe site's tools use it.
+- **Phone, email and address are never shown.** `show` names the ones that are filled in, a copy carries them over, and they can be set. The rest of the resume is shown as it is, so a number typed into a description is too.
+- **There is no delete.** That is done in the app.
+- **A change you made meanwhile is safe:** an update with the `version` that `show` gave is refused when the resume has changed since.
+- **Undoing one takes git.** Each change is its own commit when the folder is a git repository. When it isn't, the old text is gone, so make a copy instead of an update.
+- **While the app is open:** it reads the same files, so a new resume shows under All Resumes at once. The home page's short list may need **Settings › Reload Database**.
+
+The fields are written down once, in `src/controller/curation/schema.ts`. A field added to `Resume` needs a line there, and is left out of what the tools show until it has one. Their tests are `test/resumeTools.test.ts` and `test/resumeCli.test.ts` at the repo root.

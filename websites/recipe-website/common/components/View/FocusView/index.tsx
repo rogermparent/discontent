@@ -42,6 +42,7 @@ import { DishSwitch, useTimersOnChips } from "../../CookingNow";
 import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
+import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
 import {
   cookPicks,
@@ -408,9 +409,11 @@ function FocusOverlay({
   });
   const fillStep = useFillStep();
   /* 65k: a picked side of an "X or Y" line reads alone here too. */
+  /* And what is used instead today ("Out of it?" on the page). */
+  const swapLines = useSwapLines();
   const pathLines = useMemo(
-    () => pathIngredients(ingredients, path),
-    [ingredients, path],
+    () => swapLines(pathIngredients(ingredients, path)),
+    [swapLines, ingredients, path],
   );
   const lineTicks = useMemo(() => ingredientTicks(ingredients), [ingredients]);
 
