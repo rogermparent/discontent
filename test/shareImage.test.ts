@@ -119,5 +119,11 @@ describe("a shared link's picture", () => {
       const name = inImages.replace("-share1.jpg", other);
       expect(isWanted(name, { widths, hasUpload: () => true })).toBe(false);
     }
+    /* A copy the editor was still making. */
+    const copy = inImages.replace("-share1.jpg", "-w640q75.webp");
+    expect(isWanted(copy, { widths, hasUpload: () => true })).toBe(true);
+    expect(
+      isWanted(`${copy}.1234-ab.partial`, { widths, hasUpload: () => true }),
+    ).toBe(false);
   });
 });
