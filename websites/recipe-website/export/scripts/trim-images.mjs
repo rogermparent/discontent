@@ -28,6 +28,8 @@ const SHARE_VERSION = 1;
  * `out/uploads`.
  */
 export function isWanted(path, { widths, hasUpload }) {
+  /* A copy the editor was making as it was copied, or was stopped at. */
+  if (path.endsWith(".partial")) return false;
   const shared = SHARED.exec(path);
   if (shared) {
     const [, version, partial] = shared;

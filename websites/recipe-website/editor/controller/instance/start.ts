@@ -9,6 +9,8 @@
  *   editor's own commits advance the index stamp, so they never trigger it
  *   (the stamp is re-read after a short settle, since it lands just after
  *   HEAD moves);
+ * - **has the copies made of each photo a commit brought** (`photos.ts`),
+ *   its own commits' too, so pages find them ready;
  * - **refreshes its caches after another process's engine write**
  *   (`refreshAfterForeignWrites`), which leaves the indexes in step and so
  *   asks for no reindex;
@@ -64,6 +66,7 @@ import { gitSync, type SyncResult } from "../curation/sync";
 import { LockBusyError, withRepoLock } from "./lock";
 import { mirrorTargets } from "./mirrors";
 import { noteAttention, REMINDER_CHECK_MS } from "./attention";
+import { queueChangedPhotos } from "./photos";
 import { pingWorkstation, workstationConfig, type PingState } from "./pinger";
 import { refreshEditor } from "./refresh";
 import { pushSiteSettings } from "./siteSettings";
@@ -596,6 +599,7 @@ async function start(): Promise<Instance | undefined> {
       /* Annexed content that arrived with a push (28e) becomes real files
        * before the reindex reads them. */
       await updateAnnexedWorktree(contentDirectory);
+      await queueChangedPhotos(contentDirectory, previous, head);
       /* This move asks by itself: a pending retry would only repeat it. */
       rebuildRetry.headMoved();
       await reindexIfForeign();
