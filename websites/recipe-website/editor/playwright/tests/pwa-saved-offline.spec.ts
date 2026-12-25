@@ -119,7 +119,7 @@ test.describe("Saved recipes offline (64c)", () => {
       );
       const reason = page
         .getByTestId("offline-disabled")
-        .filter({ hasText: "Delete, Edit, Copy, Feature and Group" });
+        .filter({ hasText: "Delete, Edit, Copy and Feature" });
       await expect(reason).toBeVisible();
       await expect(
         reason.getByRole("button", { name: "Reload" }),
@@ -157,11 +157,12 @@ test.describe("Saved recipes offline (64c)", () => {
       /* The write controls wait for the editor, and say why. */
       const reasons = page.getByTestId("offline-disabled");
       await expect(
-        reasons.filter({ hasText: "Delete, Edit, Copy, Feature and Group" }),
+        reasons.filter({ hasText: "Delete, Edit, Copy and Feature" }),
       ).toBeVisible();
+      /* Adding to the list doesn't: it is kept here until then. */
       await expect(
-        reasons.filter({ hasText: "adding to the shopping list" }),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Add to list", exact: true }),
+      ).toBeEnabled();
       /* Edit is inside the inert actions: it can't take focus (Playwright's
        * role queries don't count `inert` as hidden, so the page judges). */
       const edit = page.locator('a[href="/recipe/salt-brine/edit"]');

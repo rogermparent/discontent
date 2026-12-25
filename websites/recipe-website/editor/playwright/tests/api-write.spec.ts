@@ -1522,4 +1522,28 @@ test.describe("JSON write API", () => {
       expect((await malformed.json()).error.code).toBe("validation");
     });
   });
+
+  test("answers what is broken to a token, and to nobody else", async ({
+    request,
+    resetData,
+    createApiToken,
+  }) => {
+    await resetData("three-recipes-groups");
+    const token = await createApiToken();
+    expect((await request.get("/api/content-health")).status()).toBe(401);
+
+    const answered = await request.get("/api/content-health", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answered.status()).toBe(200);
+    const { scanned, problems } = await answered.json();
+    expect(scanned.recipes).toBe(3);
+    expect(problems).toContainEqual(
+      expect.objectContaining({
+        kind: "plan-row",
+        slug: "week-of-may-4",
+        fix: "/group/week-of-may-4/edit",
+      }),
+    );
+  });
 });

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readNews } from "../common/whatsNew/readNews.mjs";
 import { deviceSizes, imageSizes } from "./imageSizes.mjs";
 
 /*
@@ -30,6 +31,9 @@ function buildStamp() {
 }
 
 process.env.RECIPE_BUILD_STAMP ??= buildStamp();
+/* What changed lately, for readers of the public site: only the lines marked
+ * for them (`docs/whats-new.md`). */
+process.env.RECIPE_WHATS_NEW ??= JSON.stringify(readNews({ everyone: true }));
 /* 72a: when this build began, for the library's `asOf`: one time for every
  * worker of the build, as the stamp is. */
 process.env.RECIPE_BUILD_AT ??= String(Date.now());
@@ -52,6 +56,7 @@ const nextConfig = {
     : {}),
   env: {
     NEXT_PUBLIC_BUILD_STAMP: process.env.RECIPE_BUILD_STAMP,
+    NEXT_PUBLIC_WHATS_NEW: process.env.RECIPE_WHATS_NEW,
   },
   // Fewer sizes a photo than Next's defaults: see `imageSizes.mjs`.
   images: { deviceSizes, imageSizes },

@@ -1,5 +1,5 @@
 import { ChangeEventHandler } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import {
   InputGroup,
   InputGroupAddon,
@@ -17,8 +17,7 @@ function DurationNumberInput({
   value,
   onChange,
   placeholder,
-  describedBy,
-  invalid,
+  problem,
 }: {
   parentName: string;
   parentLabel?: string;
@@ -31,8 +30,8 @@ function DurationNumberInput({
   value?: string;
   onChange?: ChangeEventHandler<HTMLInputElement>;
   placeholder?: string;
-  describedBy?: string;
-  invalid?: boolean;
+  /** The field's `errorProps`, the same on both inputs. */
+  problem: ReturnType<typeof errorProps>;
 }) {
   const fullName = `${parentName}.${childName}`;
   // Avoid passing both value and defaultValue (React would warn / ignore one).
@@ -52,8 +51,7 @@ function DurationNumberInput({
           {...valueProps}
           onChange={onChange}
           placeholder={placeholder}
-          aria-describedby={describedBy}
-          aria-invalid={invalid || undefined}
+          {...problem}
         />
         <InputGroupAddon align="inline-end">
           <InputGroupText>{unit}</InputGroupText>
@@ -124,9 +122,11 @@ export function DurationInput({
     onValueChange?.(Math.floor((valueMinutes || 0) / 60) * 60 + minutes);
   };
 
+  const problem = errorProps({ id, errors, describedBy, invalid });
+
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <div className="flex flex-row flex-nowrap gap-2 w-full">
         <DurationNumberInput
           parentName={name}
@@ -138,8 +138,7 @@ export function DurationInput({
           value={hoursValue}
           placeholder={placeholderHours}
           onChange={controlled ? handleHours : onHoursChange}
-          describedBy={describedBy}
-          invalid={invalid}
+          problem={problem}
         />
         <DurationNumberInput
           parentName={name}
@@ -151,8 +150,7 @@ export function DurationInput({
           value={minutesValue}
           placeholder={placeholderMinutes}
           onChange={controlled ? handleMinutes : onMinutesChange}
-          describedBy={describedBy}
-          invalid={invalid}
+          problem={problem}
         />
       </div>
     </FieldWrapper>

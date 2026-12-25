@@ -258,7 +258,7 @@ function TagFinder({ data }: { data: TagBoardData }) {
     <div className="relative">
       <label
         htmlFor={id}
-        className="flex h-12 items-center gap-2.5 rounded-md border border-input bg-card px-3 text-muted-foreground shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
+        className="flex h-12 items-center gap-2.5 rounded-md border border-input bg-card px-3 text-muted-foreground shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring"
       >
         <Search aria-hidden className="size-5 shrink-0" />
         <span className="sr-only">Find a tag</span>

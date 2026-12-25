@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FONT_PAIRING,
@@ -204,6 +206,43 @@ describe("accent contrast", () => {
       expect(failing((t) => [t["--ring"], t["--background"]], mode, 3)).toEqual(
         [],
       );
+    });
+  }
+
+  /*
+   * Red words (idea R4): `--destructive-text` is a static token in
+   * styles/theme.css, laid over whichever neutral family the theme picked.
+   * The red fills stay as they were: white on `--destructive` is AA.
+   */
+  const css = readFileSync(
+    resolve("packages/component-library/styles/theme.css"),
+    "utf8",
+  );
+  const stated = (token: string) => {
+    const [light, dark] = [
+      ...css.matchAll(new RegExp(`^ +${token}: (oklch\\([^)]*\\));`, "gm")),
+    ].map((match) => match[1]);
+    return { light, dark };
+  };
+  for (const mode of ["light", "dark"] as const) {
+    it(`keeps red words at AA on every surface in ${mode} mode`, () => {
+      const red = stated("--destructive-text")[mode];
+      for (const surface of [
+        "--background",
+        "--card",
+        "--popover",
+        "--muted",
+        "--secondary",
+      ]) {
+        expect(failing((t) => [red, t[surface]], mode, 4.5)).toEqual([]);
+      }
+    });
+
+    it(`keeps the red of buttons under white words in ${mode} mode`, () => {
+      const fill = stated("--destructive")[mode];
+      expect(contrastRatio("oklch(1 0 0)", fill)).toBeGreaterThanOrEqual(4.5);
+      /* An invalid field's edge and ring. */
+      expect(failing((t) => [fill, t["--background"]], mode, 3)).toEqual([]);
     });
   }
 

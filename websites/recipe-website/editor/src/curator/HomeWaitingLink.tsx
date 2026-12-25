@@ -23,7 +23,7 @@ export function HomeWaitingLink() {
       href="/curator?show=waiting"
       prefetch={false}
       data-testid="home-waiting"
-      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
     >
       <BotIcon aria-hidden className="size-4" />
       <span>
