@@ -67,11 +67,11 @@ function renderApp(api: "anthropic" | "local", newerWebTools = true) {
 
 async function ask(text: string) {
   fireEvent.change(
-    screen.getByLabelText("What should the curator do?", { exact: true }),
+    screen.getByLabelText("What are you after?", { exact: true }),
     { target: { value: text } },
   );
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
   });
 }
 
@@ -85,10 +85,14 @@ function sentBody(fetchMock: ReturnType<typeof stubStart>, index = 0) {
   return JSON.parse(String(init?.body));
 }
 
+/** Who answers, and the toggle beside it, are behind one line. */
+const openWho = () => fireEvent.click(screen.getByTestId("curator-who"));
+
 describe("the newer web tools toggle (46d)", () => {
   it("is offered for Claude, off by default, and sent only when ticked", async () => {
     const fetchMock = stubStart();
     renderApp("anthropic");
+    openWho();
     const box = screen.getByRole("checkbox", { name: "Use newer web tools" });
     expect(box.getAttribute("aria-checked")).toBe("false");
 
@@ -111,9 +115,9 @@ describe("the newer web tools toggle (46d)", () => {
         .getByRole("checkbox", { name: "Use newer web tools" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    await ask("find two more");
+    await ask("find two new ones online");
     expect(sentBody(fetchMock, 1)).toEqual({
-      prompt: "find two more",
+      prompt: "find two new ones online",
       newerWebTools: true,
       /* 51d (Dd3): no pick, so the guess: `auto`. */
       intent: "auto",
@@ -124,12 +128,13 @@ describe("the newer web tools toggle (46d)", () => {
   it("is not offered for a Claude model without them (a Haiku)", async () => {
     const fetchMock = stubStart();
     renderApp("anthropic", false);
+    openWho();
     expect(
       screen.queryByRole("checkbox", { name: "Use newer web tools" }),
     ).toBeNull();
-    await ask("find a braise");
+    await ask("find a new braise online");
     expect(sentBody(fetchMock)).toEqual({
-      prompt: "find a braise",
+      prompt: "find a new braise online",
       /* 51d (Dd3): no pick, so the guess: `auto`. */
       intent: "auto",
       hold: true,
@@ -139,12 +144,13 @@ describe("the newer web tools toggle (46d)", () => {
   it("is not offered for a local model, which never sends it", async () => {
     const fetchMock = stubStart();
     renderApp("local");
+    openWho();
     expect(
       screen.queryByRole("checkbox", { name: "Use newer web tools" }),
     ).toBeNull();
-    await ask("find a braise");
+    await ask("find a new braise online");
     expect(sentBody(fetchMock)).toEqual({
-      prompt: "find a braise",
+      prompt: "find a new braise online",
       /* 51d (Dd3): no pick, so the guess: `auto`. */
       intent: "auto",
       hold: true,

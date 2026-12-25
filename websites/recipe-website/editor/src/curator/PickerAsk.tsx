@@ -11,8 +11,8 @@ import {
 import { BuildPanel } from "./BuildPanel";
 
 /**
- * The Ask step with no model set up (68s, Roger's f02): the Build it
- * panel's A week of dinners is the whole ask, and "Pick dinners" runs the
+ * The Ask step with no model set up (68s, Roger's f02): the
+ * choices of a week of dinners are the whole ask, and "Pick dinners" runs the
  * no-AI picker over your recipes' tags, times and ingredients — 67b's
  * Suggestions, on the server (`pickerRun.ts`). Its plan comes back as a
  * run, held on the same plan card a model's plan is: nothing saves until
@@ -21,14 +21,12 @@ import { BuildPanel } from "./BuildPanel";
 export function PickerAsk({
   choices,
   onChange,
-  meals,
   start,
   starting,
   startError,
 }: {
   choices: BuildChoices;
   onChange: (next: BuildChoices) => void;
-  meals: readonly string[];
   start: () => void;
   starting: boolean;
   startError?: string;
@@ -50,17 +48,7 @@ export function PickerAsk({
       >
         {PICKER_LEAD}
       </p>
-      <BuildPanel
-        choices={choices}
-        onChange={onChange}
-        meals={meals}
-        paused={false}
-        setAside={false}
-        onResume={() => {}}
-        onBackToText={() => {}}
-        onClose={() => {}}
-        picker
-      />
+      <BuildPanel choices={choices} onChange={onChange} />
       <p
         className="font-mono text-xs break-words text-muted-foreground"
         data-testid="curator-picker-ask"

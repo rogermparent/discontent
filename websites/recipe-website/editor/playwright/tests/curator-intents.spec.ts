@@ -96,9 +96,30 @@ async function signInAndOpen(page: Page, path = "/curator") {
 }
 
 const askBox = (page: Page) =>
-  page.getByLabel("What should the curator do?", { exact: true });
-const intents = (page: Page) => page.getByTestId("curator-intents");
+  page.getByLabel("What are you after?", { exact: true });
 const runIntents = (page: Page) => page.getByTestId("curator-run-intents");
+/** "How I read it": the run's kind and wishes as parts to tap. */
+const reading = (page: Page) => page.getByTestId("curator-reading");
+const wishParts = (page: Page) => reading(page).getByTestId("curator-wish");
+const partPanel = (page: Page) => page.getByTestId("curator-tile-panel");
+/** Open a part's panel by what the part says. */
+async function openPart(page: Page, words: string | RegExp) {
+  const part = reading(page)
+    .getByTestId("curator-tiles")
+    .getByRole("button", { name: words });
+  await expectHydrated(part);
+  await part.click();
+  await expect(part).toHaveAttribute("aria-expanded", "true");
+}
+/** The kind's part, opened: the row of kinds and what the run took. */
+async function openKind(page: Page) {
+  const part = page.getByTestId("curator-tile-kind").getByRole("button");
+  await expectHydrated(part);
+  await part.click();
+  await expect(runIntents(page)).toBeVisible();
+}
+const askAgain = (page: Page) =>
+  reading(page).getByRole("button", { name: "Ask again with these changes" });
 const intentButton = (scope: ReturnType<Page["getByTestId"]>, name: string) =>
   scope.getByRole("button", { name, exact: true });
 const status = (page: Page) => page.getByTestId("curator-status");
@@ -1240,12 +1261,17 @@ test.describe("Curator by intent", () => {
     await useModel(request);
   });
 
-  test("guesses the intent as you type, takes a pick, and asks again with another as a new run", async ({
+  test("asks one question back, then again as another kind as a new run", async ({
     page,
   }) => {
     await signInAndOpen(page);
-    /* Who answers: the curator's own model first, the import model, then
+    /* "Just ask": one empty box, no kind to pick. Who answers is one line;
+     * opened, the curator's own model first, the import model, then
      * Claude shown but not offered (no key). */
+    await expect(page.getByTestId("curator-intents")).toHaveCount(0);
+    const who = page.getByTestId("curator-who");
+    await expectHydrated(who);
+    await who.click();
     const models = page.getByTestId("curator-models");
     const radios = models.getByRole("radio");
     await expect(radios).toHaveCount(3);
@@ -1261,80 +1287,35 @@ test.describe("Curator by intent", () => {
     await expect(
       models.getByRole("radio", { name: /Claude Sonnet 5 through the API/ }),
     ).toBeDisabled();
-
-    /* Nothing typed: nothing pressed, and the plan preview is the loop's. */
-    const row = intents(page);
-    await expect(
-      row.getByRole("group", { name: "What kind of ask" }),
-    ).toBeVisible();
-    await expect(row.getByRole("button", { pressed: true })).toHaveCount(0);
-    await expect(page.getByTestId("curator-intents-why")).toHaveText(
-      "Pick what kind of ask it is, or just ask: it guesses from your words.",
-    );
-
-    /* The guess follows the words (`guess.ts`, the server's own rules). */
-    await expectHydrated(askBox(page));
-    await askBox(page).fill("3 pulled pork recipes I don't already have");
-    await expect(intentButton(row, "Find new recipes online")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(page.getByTestId("curator-intents-why")).toHaveText(
-      "Looks like Find new recipes online, guessed from your words: you asked for recipes you don't have. Pick another to change it.",
-    );
-    const preview = page.getByTestId("curator-plan");
-    await expect(preview.getByRole("heading", { level: 2 })).toHaveText(
-      "What it will do",
-    );
-    await expect(preview.getByTestId("curator-plan-step")).toHaveCount(7);
-    await expect(preview).toContainText("Search the web");
-    await askBox(page).fill("Plan Christmas dinner from its menu");
-    await expect(intentButton(row, "Plan meals")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(preview).toContainText("Hold the plan for your OK");
-
-    /* A pick wins over the guess, and the guess is a click away. */
-    await intentButton(row, "Search my recipes").click();
-    await expect(intentButton(row, "Search my recipes")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await expect(intentButton(row, "Plan meals")).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    await expect(page.getByTestId("curator-intents-why")).toContainText(
-      "You picked Search my recipes. The guess was Plan meals: it sounds like a plan.",
-    );
-    /* Use the guess is beside the line, not read as the group's description. */
-    await expect(
-      row.getByRole("group", { name: "What kind of ask" }),
-    ).toHaveAccessibleDescription(
-      "You picked Search my recipes. The guess was Plan meals: it sounds like a plan.",
-    );
-    await axeClean(page);
-    await row
-      .getByRole("button", { name: "Use the guess", exact: true })
-      .click();
-    await expect(intentButton(row, "Plan meals")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-
-    /* Ask with "Anything" on the import model: the request says both. */
-    await askBox(page).fill("Say hello");
-    await intentButton(row, "Anything").click();
     await models
       .getByRole("radio", { name: /qwen3:8b on this machine/ })
       .check();
+
+    /* Words that don't say which kind: one question back, nothing sent. */
+    await askBox(page).fill("Say hello");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const which = page.getByTestId("curator-which");
+    await expect(
+      which.getByRole("heading", {
+        name: "From your own recipes, or new ones online?",
+      }),
+    ).toBeFocused();
+    await expect(which).toContainText("You asked: Say hello");
+    expect(asked).toEqual([]);
+    await axeClean(page);
+    /* Back to the words, as they were. */
+    await which.getByRole("button", { name: "Change the words" }).click();
+    await expect(askBox(page)).toBeFocused();
+    await expect(askBox(page)).toHaveValue("Say hello");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+
+    /* "Something else" is the open loop's: the request says both. */
     const sent = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
         new URL(request.url()).pathname === "/api/agent",
     );
-    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await which.getByRole("button", { name: "Something else" }).click();
     expect((await sent).postDataJSON()).toMatchObject({
       prompt: "Say hello",
       intent: "any",
@@ -1348,18 +1329,17 @@ test.describe("Curator by intent", () => {
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
     expect(asked).toEqual(["qwen3:8b: Say hello"]);
 
-    /* The run says what it took, pressed in the same row. */
+    /* The run says what it took, as a part to tap; the kinds are its panel. */
+    await expect(page.getByTestId("curator-tile-kind")).toHaveText("Anything");
+    await openKind(page);
     const ran = runIntents(page);
-    /* Its own name: two intent groups on one page don't share one. */
-    await expect(
-      ran.getByRole("group", { name: "This run's kind of ask" }),
-    ).toBeVisible();
+    await expect(ran.getByRole("group", { name: "Ask it as" })).toBeVisible();
     await expect(intentButton(ran, "Anything")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     await expect(page.getByTestId("curator-run-intents-why")).toContainText(
-      "You picked Anything. Pick another to ask again with it: a new run, not a follow-up.",
+      "You picked Anything. Pick another to ask again as that.",
     );
     /* The open loop has no plan of steps: today's run view. */
     await expect(page.getByTestId("curator-plan")).toHaveCount(0);
@@ -1387,10 +1367,49 @@ test.describe("Curator by intent", () => {
       })
       .not.toBe(first);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
-    await expect(
-      intentButton(runIntents(page), "Organize and tag"),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("curator-tile-kind")).toHaveText(
+      "Tags and groups",
+    );
     await expect(page.getByTestId("curator-ask")).toHaveCount(1);
+  });
+
+  test("how many is a part: changed with + and asked again, in the ask's own words", async ({
+    page,
+  }) => {
+    await stubRun(page, ONLINE);
+    const started: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route: Route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        started.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: "job_live", message: "Stub: not started." } },
+        });
+      },
+    );
+    await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    await openPart(page, "3 recipes");
+    await partPanel(page).getByRole("button", { name: "More recipes" }).click();
+    await expect(page.getByTestId("curator-tile-count")).toHaveText(
+      "4 recipes",
+    );
+    await axeClean(page);
+    await askAgain(page).click();
+    await expect(reading(page).getByRole("alert")).toHaveText(
+      "Stub: not started.",
+    );
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({
+      prompt: "4 pulled pork recipes I don't already have",
+      intent: "online",
+      hold: true,
+    });
   });
 
   test("online: the held imports as cards, Import and Skip through the review", async ({
@@ -1400,10 +1419,18 @@ test.describe("Curator by intent", () => {
     await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
 
-    /* The intent, as the rules guessed it. */
+    /* The intent, as the rules guessed it: a part, and its panel says why. */
+    await expect(page.getByTestId("curator-tile-kind")).toHaveText(
+      "New ones online",
+    );
+    await openKind(page);
     await expect(page.getByTestId("curator-run-intents-why")).toContainText(
       "Find new recipes online, guessed from your words: you asked for recipes you don't have.",
     );
+    await axeClean(page);
+    /* Escape closes it, focus back on the part. */
+    await page.keyboard.press("Escape");
+    await expect(partPanel(page)).toHaveCount(0);
     /* The plan's steps, every one accounted for. */
     const steps = page.getByTestId("curator-plan-step");
     await expect(steps).toHaveCount(7);
@@ -1755,13 +1782,13 @@ test.describe("Curator by intent", () => {
     ]);
   });
 
-  test("58d: the wishes as chips — a follow-up's proposals marked, edit, keep, add, and Run again sends them", async ({
+  test("58d: the wishes as parts — a follow-up's proposals marked, edit, keep, add, and Ask again sends them", async ({
     page,
   }) => {
     await stubRun(page, WISHED, {
       decided: { call_plan_6: { state: "applied" } },
     });
-    /* Run again's POST: kept, and refused, so the page stays on this run. */
+    /* Ask again's POST: kept, and refused, so the page stays on this run. */
     const started: Record<string, unknown>[] = [];
     await page.route(
       (url) => url.pathname === "/api/agent",
@@ -1780,23 +1807,22 @@ test.describe("Curator by intent", () => {
     await signInAndOpen(page, `/curator?run=${WISHED.id}`);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
 
-    const wishes = page.getByTestId("curator-wishes");
-    await expect(wishes.getByRole("heading", { name: "Wishes" })).toBeVisible();
-    const chips = wishes.getByTestId("curator-wish");
+    await expect(reading(page)).toContainText(
+      "How I read it. Tap a part to change it. Your follow-up changed the marked ones.",
+    );
+    const chips = wishParts(page);
     await expect(chips).toHaveCount(2);
     /* The follow-up's own wish: added, must, the run used it. */
     await expect(chips.nth(0)).toHaveAttribute("data-state", "proposed-add");
     await expect(chips.nth(0)).toContainText("added by your follow-up");
-    await expect(
-      wishes.getByRole("button", { name: "Must: made in the oven" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(chips.nth(0).getByTestId("curator-wish-must")).toHaveText(
+      "must",
+    );
     /* The first ask's, dropped: struck through, one click from coming back. */
     await expect(chips.nth(1)).toHaveAttribute("data-state", "proposed-drop");
     await expect(chips.nth(1).locator("del")).toHaveText("no dairy");
-    const run = wishes.getByRole("button", {
-      name: "Run again with these wishes",
-    });
-    await expect(run).toBeDisabled();
+    /* Nothing changed yet: nothing to ask again with. */
+    await expect(askAgain(page)).toHaveCount(0);
     /* Each card still says what it meets. */
     await expect(
       page
@@ -1806,41 +1832,41 @@ test.describe("Curator by intent", () => {
     ).toContainText("made in the oven");
     await axeClean(page);
 
-    /* Edit in place: the field takes focus, Enter keeps it, focus returns. */
-    const edit = wishes.getByRole("button", {
-      name: "Edit “made in the oven”",
+    /* A part's words: Enter keeps them, focus back on the part. */
+    await openPart(page, /made in the oven/);
+    const field = partPanel(page).getByRole("textbox", {
+      name: "In your words",
     });
-    await expectHydrated(edit);
-    await edit.click();
-    const field = wishes.getByRole("textbox", { name: "Wish", exact: true });
-    await expect(field).toBeFocused();
     await field.fill("made in a dutch oven");
+    await axeClean(page);
     await field.press("Enter");
     await expect(
-      wishes.getByRole("button", { name: "Edit “made in a dutch oven”" }),
+      reading(page).getByRole("button", { name: /^made in a dutch oven/ }),
     ).toBeFocused();
     /* Keep the dropped one; add a nice-to-have. */
-    await wishes.getByRole("button", { name: "Keep it: “no dairy”" }).click();
-    await wishes.getByRole("button", { name: "Add a wish" }).click();
-    const added = wishes.getByRole("textbox", { name: "New wish" });
+    await openPart(page, /no dairy/);
+    await partPanel(page)
+      .getByRole("button", { name: "Keep it: “no dairy”" })
+      .click();
+    await openPart(page, "Add");
+    const added = partPanel(page).getByRole("textbox", { name: "What else?" });
     await expect(added).toBeFocused();
     await added.fill("under 30 minutes");
-    await wishes
+    await page
       .getByTestId("curator-wish-add")
       .getByRole("button", { name: "Must", exact: true })
       .click();
     await added.press("Enter");
     await expect(chips).toHaveCount(3);
-    await expect(
-      wishes.getByRole("button", { name: "Must: under 30 minutes" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    await expect(chips.nth(2)).toHaveAttribute("data-kind", "nice");
     await axeClean(page);
 
-    /* Run again: the follow-up's ask after the run it followed, an online
+    /* Ask again: the follow-up's ask after the run it followed, an online
      * search with these wishes as written. */
-    await expect(run).toBeEnabled();
-    await run.click();
-    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    await askAgain(page).click();
+    await expect(reading(page).getByRole("alert")).toHaveText(
+      "Stub: not started.",
+    );
     expect(started).toEqual([
       {
         prompt: FOLLOW.prompt,
@@ -1856,7 +1882,7 @@ test.describe("Curator by intent", () => {
     ]);
   });
 
-  test("58e2: a whole-day plan as a day grid — headers, cells, totals marked, chips from My days, and Run again plans again", async ({
+  test("58e2: a whole-day plan as a day grid — headers, cells, totals marked, parts from My days, and Ask again plans again", async ({
     page,
   }) => {
     await stubRun(page, DAYS);
@@ -1923,45 +1949,46 @@ test.describe("Curator by intent", () => {
     await expect(page.getByLabel("Heads up")).toHaveCount(0);
     await axeClean(page);
 
-    /* The chips: 59c (Dc7) — a target has its Must toggle; the meals and
-     * the days shape the plan and have none, said; My days' target says
-     * so. */
-    const wishes = page.getByTestId("curator-wishes");
-    await expect(wishes.getByTestId("curator-wish")).toHaveCount(4);
-    await expect(wishes.getByRole("button", { name: /^Must:/ })).toHaveCount(2);
-    const protein120 = wishes
-      .getByTestId("curator-wish")
-      .filter({ hasText: "at least 120 g protein" });
-    await expect(protein120).toContainText("from My days");
-    for (const words of ["I skip breakfast", "2 days"]) {
-      const chip = wishes
-        .getByTestId("curator-wish")
-        .filter({ hasText: words });
-      await expect(chip.getByTestId("curator-wish-shapes")).toHaveText(
-        "shapes the plan",
-      );
-      await expect(chip.getByRole("button", { name: /^Must:/ })).toHaveCount(0);
-    }
+    /* The parts: 59c (Dc7) — a target has its Must toggle; the meals and
+     * the days shape the plan and have none; My days' target says so. */
+    await expect(wishParts(page)).toHaveCount(4);
+    await expect(
+      wishParts(page).filter({ hasText: "at least 120 g protein" }),
+    ).toContainText("from My days");
+    await openPart(page, /^I skip breakfast/);
+    await expect(partPanel(page).getByTestId("curator-wish-shapes")).toHaveText(
+      "This shapes the plan itself.",
+    );
+    await expect(
+      partPanel(page).getByRole("button", { name: /^Must/ }),
+    ).toHaveCount(0);
+    /* The days are a number: − and +, and back again. */
+    await openPart(page, /^2 days/);
+    await expect(partPanel(page).getByRole("textbox")).toHaveCount(0);
+    await partPanel(page).getByRole("button", { name: "More days" }).click();
+    await expect(wishParts(page).filter({ hasText: "3 days" })).toHaveCount(1);
+    await axeClean(page);
+    await reading(page).getByRole("button", { name: "Put it back" }).click();
+    await expect(wishParts(page).filter({ hasText: "2 days" })).toHaveCount(1);
     /* The protein floor made nice to have: weighed, not held. */
-    const mustProtein = wishes.getByRole("button", {
+    await openPart(page, /at least 120 g protein/);
+    const mustProtein = partPanel(page).getByRole("button", {
       name: "Must: at least 120 g protein",
     });
-    await expectHydrated(mustProtein);
     await expect(mustProtein).toHaveAttribute("aria-pressed", "true");
     await mustProtein.click();
     await expect(mustProtein).toHaveAttribute("aria-pressed", "false");
     await axeClean(page);
-    /* A chip edit, then Run again: the same ask, planned again. */
-    const add = wishes.getByRole("button", { name: "Add a wish" });
-    await add.click();
-    const field = wishes.getByRole("textbox", { name: "New wish" });
+    /* One added, then Ask again: the same ask, planned again. */
+    await openPart(page, "Add");
+    const field = partPanel(page).getByRole("textbox", { name: "What else?" });
     await expect(field).toBeFocused();
     await field.fill("no fish");
     await field.press("Enter");
-    await wishes
-      .getByRole("button", { name: "Run again with these wishes" })
-      .click();
-    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    await askAgain(page).click();
+    await expect(reading(page).getByRole("alert")).toHaveText(
+      "Stub: not started.",
+    );
     expect(started).toEqual([
       {
         prompt: DAYS.prompt,
@@ -1981,7 +2008,7 @@ test.describe("Curator by intent", () => {
     ]);
   });
 
-  test("60a: a dinners-only plan's share is a default chip with Must, its miss said; the meals a cook feeds shape the plan; Run again sends both", async ({
+  test("60a: a dinners-only plan's share is a default part with Must, its miss said; the meals a cook feeds shape the plan; Ask again sends both", async ({
     page,
   }) => {
     await stubRun(page, DAYS_SHARE);
@@ -2018,33 +2045,34 @@ test.describe("Curator by intent", () => {
       "I aimed each dinner at 600–800 kcal a person",
     );
 
-    const wishes = page.getByTestId("curator-wishes");
-    const chip = (words: string) =>
-      wishes.getByTestId("curator-wish").filter({ hasText: words });
     /* The share: a target, so Must (off: nice), and marked default. */
     await expect(
-      chip("dinners with 600–800 calories").getByTestId("curator-wish-default"),
+      wishParts(page)
+        .filter({ hasText: "dinners with 600–800 calories" })
+        .getByTestId("curator-wish-default"),
     ).toHaveText("default");
-    const mustShare = wishes.getByRole("button", {
-      name: "Must: dinners with 600–800 calories",
-    });
-    await expectHydrated(mustShare);
-    await expect(mustShare).toHaveAttribute("aria-pressed", "false");
     /* The meals a cook feeds shape the plan: no Must, said. */
-    const cap = chip("each cook should last 2 meals");
-    await expect(cap.getByTestId("curator-wish-shapes")).toHaveText(
-      "shapes the plan",
+    await openPart(page, /^each cook should last 2 meals/);
+    await expect(partPanel(page).getByTestId("curator-wish-shapes")).toHaveText(
+      "This shapes the plan itself.",
     );
-    await expect(cap.getByRole("button", { name: /^Must:/ })).toHaveCount(0);
+    await expect(
+      partPanel(page).getByRole("button", { name: /^Must/ }),
+    ).toHaveCount(0);
     await axeClean(page);
 
-    /* The share made a must, then Run again. */
+    /* The share made a must, then Ask again. */
+    await openPart(page, /^dinners with 600–800 calories/);
+    const mustShare = partPanel(page).getByRole("button", {
+      name: "Must: dinners with 600–800 calories",
+    });
+    await expect(mustShare).toHaveAttribute("aria-pressed", "false");
     await mustShare.click();
     await expect(mustShare).toHaveAttribute("aria-pressed", "true");
-    await wishes
-      .getByRole("button", { name: "Run again with these wishes" })
-      .click();
-    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    await askAgain(page).click();
+    await expect(reading(page).getByRole("alert")).toHaveText(
+      "Stub: not started.",
+    );
     expect(started).toEqual([
       {
         prompt: DAYS_SHARE.prompt,
@@ -2071,7 +2099,7 @@ test.describe("Curator by intent", () => {
     await axeClean(page);
   });
 
-  test("58e2: a follow-up planned again says what changed, and its Run again follows the plan before", async ({
+  test("58e2: a follow-up planned again says what changed, and its Ask again follows the plan before", async ({
     page,
   }) => {
     await stubRun(page, DAYS_FOLLOW);
@@ -2105,14 +2133,14 @@ test.describe("Curator by intent", () => {
       ),
     ).toContainText("Lentil Curry");
     await axeClean(page);
-    const wishes = page.getByTestId("curator-wishes");
-    const remove = wishes.getByRole("button", { name: "Remove “2 days”" });
-    await expectHydrated(remove);
-    await remove.click();
-    await wishes
-      .getByRole("button", { name: "Run again with these wishes" })
+    await openPart(page, /^2 days/);
+    await partPanel(page)
+      .getByRole("button", { name: "Remove “2 days”" })
       .click();
-    await expect(wishes.getByRole("alert")).toHaveText("Stub: not started.");
+    await askAgain(page).click();
+    await expect(reading(page).getByRole("alert")).toHaveText(
+      "Stub: not started.",
+    );
     expect(started).toEqual([
       {
         prompt: DAYS_FOLLOW.prompt,
@@ -2183,7 +2211,8 @@ test.describe("Curator by intent", () => {
       "Approved both imports.\nThe oven one is the better pick.",
     );
     /* 66c: below the result cards and the work log (the folded
-     * transcript is the log's now), above what next. */
+     * transcript is the log's now); the box to change it comes right
+     * under the results ("Just ask"). */
     const order = await page.evaluate(() => {
       const position = (id: string) =>
         document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect()
@@ -2195,9 +2224,9 @@ test.describe("Curator by intent", () => {
         next: position("curator-next"),
       };
     });
-    expect(order.log).toBeGreaterThan(order.results);
+    expect(order.next).toBeGreaterThan(order.results);
+    expect(order.log).toBeGreaterThan(order.next);
     expect(order.notes).toBeGreaterThan(order.log);
-    expect(order.next).toBeGreaterThan(order.notes);
     await axeClean(page);
   });
 
@@ -3041,7 +3070,7 @@ test.describe("Curator by intent", () => {
     await expect(card.getByRole("button")).toHaveCount(0);
   });
 
-  test("54c: the pantry's changes as cards, Save and Skip through the review, the guess on the row", async ({
+  test("54c: the pantry's changes as cards, Save and Skip through the review", async ({
     page,
   }) => {
     const tick = {
@@ -3151,23 +3180,6 @@ test.describe("Curator by intent", () => {
       { decisions: [{ call: "call_plan_4", apply: false }] },
     ]);
     await expect(cards.getByRole("button")).toHaveCount(0);
-
-    /* A new ask: the row guesses the three new intents from their words. */
-    await page.goto("/curator");
-    const box = askBox(page);
-    await expectHydrated(box);
-    const row = intents(page);
-    for (const [ask, intent] of [
-      ["put the pernil on the homepage", "Feature on the homepage"],
-      ["put this week's plan on the shopping list", "Shopping list"],
-      ["I'm out of eggs", "What's on hand"],
-    ] as const) {
-      await box.fill(ask);
-      await expect(intentButton(row, intent)).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-    }
   });
 
   /* 56a (Roger's 55 c04): several dishes off a plan hold one removal each,
@@ -3544,7 +3556,7 @@ test.describe("Curator by intent", () => {
   /* 57a (Roger's 56 b01): one ask per line. The box says so beside
    * Ctrl+Enter; the row counts the lines as asks (the server's own line
    * rule, `lines.ts`), and the run shows one part card per line. */
-  test("57a: one ask per line — the hint, “3 asks” on the row, and a part card per line", async ({
+  test("57a: one ask per line — the hint, “3 asks” on the run, and a part card per line", async ({
     page,
   }) => {
     const remove = {
@@ -3716,24 +3728,8 @@ test.describe("Curator by intent", () => {
       /\+Enter sends\. One ask per line to do several at once\./,
     );
 
-    /* Three lines: three asks on the row, no one intent pressed. */
-    await box.fill(`1. ${lines[0]}\n\n2. ${lines[1]}\n3. ${lines[2]}`);
-    const row = intents(page);
-    await expect(page.getByTestId("curator-intents-why")).toHaveText(
-      "Looks like 3 asks, one per line: each runs on its own, read by its own words.",
-    );
-    await expect(row.getByRole("button", { pressed: true })).toHaveCount(0);
-    /* One line again: the guess as before. */
-    await box.fill(lines[1]);
-    await expect(intentButton(row, "Shopping list")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
     await box.fill(lines.join("\n"));
-    await expect(page.getByTestId("curator-intents-why")).toContainText(
-      "3 asks",
-    );
-    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/curator\\?run=${run.id}$`), {
       timeout: FIRST_VISIT,
     });
@@ -3747,6 +3743,8 @@ test.describe("Curator by intent", () => {
 
     /* The run: three asks, no one intent pressed, and no one plan's steps
      * (Da13). */
+    await expect(page.getByTestId("curator-tile-kind")).toHaveText("3 asks");
+    await openKind(page);
     await expect(page.getByTestId("curator-run-intents-why")).toContainText(
       "3 asks, one per line, each read by its own words.",
     );
@@ -3826,6 +3824,7 @@ test.describe("Curator by intent", () => {
     await stubRun(page, run);
     await signInAndOpen(page, `/curator?run=${run.id}`);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    await openKind(page);
     await expect(page.getByTestId("curator-run-intents-why")).toContainText(
       "2 asks, one per line, each read by its own words.",
     );
@@ -3896,16 +3895,12 @@ async function snapshotMain(page: Page, name: string) {
     document.documentElement.dataset.stickyChrome = "off";
   });
   /* 54d: the run line's time is the server's when the test ran; its mask
-   * keeps one width whatever the date (the stage strip's is time only). */
-  await fixWidth(
-    page,
-    "[data-testid='curator-time']:not([data-testid='curator-stages'] *)",
-  );
+   * keeps one width whatever the date. */
+  await fixWidth(page, "[data-testid='curator-time']");
   await snapshotLocator(page.getByTestId("curator-main"), name, {
     mask: [
       page.getByTestId("curator-numbers"),
       page.getByTestId("curator-time"),
-      page.getByTestId("curator-stages"),
     ],
   });
   await page.evaluate(() => {
