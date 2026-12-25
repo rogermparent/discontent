@@ -20,12 +20,20 @@ jobs:
     name: Changes
     runs-on: ubuntu-latest
     outputs:
-      code: ${{ steps.filter.outputs.code }}
-      typecheck: ${{ steps.sites.outputs.typecheck }}
+      code: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.code == 'true' }}
+      typecheck: ${{ steps.tested.outputs.done == 'true' && '[]' || steps.sites.outputs.typecheck }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Main moves to the commit its ship group was tested on; the units and
+      # the typecheck are not run on it twice (playwright.yml says more).
+      - name: Was this commit tested in the ship queue?
+        id: tested
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-tested-in-queue.sh
       - uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
@@ -43,7 +51,7 @@ jobs:
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
-              - '.github/workflows/**'
+              - '.github/workflows/lint.yml'
               - '!**/docs/**'
               - '!**/README.md'
             recipe:
