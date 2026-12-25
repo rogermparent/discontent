@@ -15,7 +15,10 @@ A pnpm workspace: a reusable CMS engine plus the sites built on it.
     actions, the JSON API, and the `pnpm recipes` CLI in `editor/cli/`.
   - `export/` (`recipe-website`) — the read-only static site built from the
     same content.
-- `websites/portfolio`, `websites/resume-builder` — smaller consumers.
+- `websites/portfolio`, `websites/resume-builder` — smaller consumers. The
+  resume builder has its own CLI (`pnpm --silent resumes`) and MCP server
+  (`resumes` in `.mcp.json`); its README says what they leave out. Never run
+  either on Roger's resumes for a test: name a folder with `--content-dir`.
 
 **Content lives in a separate repo.** `websites/recipe-website/editor/content`
 is a symlink to it (and is gitignored here). Never commit anything under
