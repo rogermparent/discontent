@@ -104,6 +104,7 @@ export default async function ShoppingListPage({
   }
   const listId = scope.id;
   const ctx = { ...base, shoppingList: listId };
+  const usuals = await readShoppingUsuals(ctx).catch(() => NO_USUALS);
   const [{ items, settings, merges, layers, rules, list }, inventory, grams] =
     await Promise.all([
       readShopping(ctx),
@@ -111,15 +112,13 @@ export default async function ShoppingListPage({
       /* 51f: the totals' densities; a failed read is the built-in seed, logged. */
       readGramsBank(ctx).catch(gramsBankOrSeed),
     ]);
-  const [plans, tidyModels, tidyRuns, lists, groups, usuals] =
-    await Promise.all([
-      readShoppingPlanNames(ctx, items),
-      readTidyModels(),
-      readTidyRuns(ctx),
-      readShoppingLists(ctx),
-      listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
-      readShoppingUsuals(ctx).catch(() => NO_USUALS),
-    ]);
+  const [plans, tidyModels, tidyRuns, lists, groups] = await Promise.all([
+    readShoppingPlanNames(ctx, items),
+    readTidyModels(),
+    readTidyRuns(ctx),
+    readShoppingLists(ctx),
+    listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
+  ]);
   const models = editModels();
   /* 61b: Tidy's model on the shared registry — Auto / Local / Claude — its
    * Local being Tidy's own default local model (`RECIPE_LLM_TIDY_MODEL`). */

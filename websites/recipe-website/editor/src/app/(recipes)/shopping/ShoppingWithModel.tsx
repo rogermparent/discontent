@@ -189,6 +189,7 @@ export default function ShoppingWithModel({
   initial,
   actions,
   owner,
+  usuals,
   models,
   tidyModels,
   tidyChoice,
@@ -198,12 +199,13 @@ export default function ShoppingWithModel({
   lists,
   mealPlans,
   listActions,
-  usuals,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
   /** 64d: whose offline changes these are (a hash of the user's id). */
   owner: string;
+  /** What is bought most weeks, and its actions. */
+  usuals: ShoppingUsualsSurface;
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
@@ -225,8 +227,6 @@ export default function ShoppingWithModel({
   mealPlans: { slug: string; name: string }[];
   /** 50d: the list actions (`createSavedShoppingList`, `editSavedShoppingList`). */
   listActions: Pick<ShoppingListsSurface, "create" | "edit">;
-  /** What is bought most weeks, and its actions. */
-  usuals: ShoppingUsualsSurface;
 }) {
   const model = models.local ?? models.claude;
   const ask = useMemo<ShoppingAskSurface | undefined>(
@@ -285,10 +285,10 @@ export default function ShoppingWithModel({
       initial={initial}
       actions={actions}
       owner={owner}
+      usuals={usuals}
       reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}
-      usuals={usuals}
       {...(ask ? { ask } : {})}
       {...(tidy ? { tidy } : {})}
     />

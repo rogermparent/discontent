@@ -120,12 +120,12 @@ export function ShoppingPage({
   initial,
   actions,
   owner,
+  usuals: usualsSurface,
   reachable,
   ask,
   tidy,
   lists,
   listNamed = true,
-  usuals: usualsSurface,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -134,6 +134,8 @@ export function ShoppingPage({
    * signed-in user's id); another account's are dropped, never sent.
    */
   owner?: string;
+  /** What is bought most weeks, added with one tap (Plan). */
+  usuals?: ShoppingUsualsSurface;
   /** Is the editor there? The editor's shared probe (69c); else a GET. */
   reachable?: () => Promise<boolean>;
   /**
@@ -150,8 +152,6 @@ export function ShoppingPage({
    * the list this browser used last (Dd5), when that is another one.
    */
   listNamed?: boolean;
-  /** What is bought most weeks, added with one tap (Plan). */
-  usuals?: ShoppingUsualsSurface;
 }) {
   const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
