@@ -200,7 +200,7 @@ async function world() {
     importScripts: (url: string) => {
       const name = url.slice(1).split("?")[0];
       /* The outbox and push scripts listen for events of their own. */
-      if (name === "sw-routes.js" || name === "sw-away.js") {
+      if (["sw-routes.js", "sw-away.js", "sw-taken.js"].includes(name)) {
         vm.runInContext(read(name), context);
       }
     },

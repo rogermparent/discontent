@@ -42,6 +42,8 @@ const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
 const AWAY_JS = readFileSync(path.join(PUBLIC, "sw-away.js"), "utf8");
 /* What is done away from home (`awayOutbox.test.ts`). */
 const OUTBOX_JS = readFileSync(path.join(PUBLIC, "sw-outbox.js"), "utf8");
+/* Plans taken along (`takenPlans.test.ts`). */
+const TAKEN_JS = readFileSync(path.join(PUBLIC, "sw-taken.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -330,6 +332,10 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       }
       if (url === "/sw-outbox.js?build=b1") {
         vm.runInContext(OUTBOX_JS, context);
+        return;
+      }
+      if (url === "/sw-taken.js?build=b1") {
+        vm.runInContext(TAKEN_JS, context);
         return;
       }
       if (url === "/sw-away.js?build=b1") {
@@ -1015,6 +1021,7 @@ describe("the registrar's rules", () => {
       "pages-v2",
       "saved-v1",
       "search-v1",
+      "taken-v1",
     ]) {
       expect(OWN_CACHE.test(name), name).toBe(true);
     }
@@ -1044,7 +1051,7 @@ describe("the registrar's rules", () => {
   });
 
   it("sw.js's own list of its caches is the registrar's", () => {
-    const own = /const OWN = (\/.+\/);/.exec(SW_JS)?.[1];
+    const own = /const OWN =\s+(\/.+\/);/.exec(SW_JS)?.[1];
     expect(own).toBe(String(OWN_CACHE));
   });
 });

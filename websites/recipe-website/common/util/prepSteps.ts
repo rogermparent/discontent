@@ -320,7 +320,7 @@ function stepTexts(instructions: readonly InstructionEntry[] = []): StepText[] {
 // --- thawing -------------------------------------------------------------------
 
 /** Lines that name a meat and aren't a piece of raw one. */
-const NOT_RAW_RE =
+export const NOT_RAW_RE =
   /\b(?:broth|stock|bouillon|boull?ion|base|sauce|seasoning|powder|gravy|drippings|fat|lard|tallow|skins?|bones?|cooked|cooled|leftovers?|rotisserie|smoked|cured|corned|canned|cans?|tins?|jars?|dried|salt|salted|deli|ham|bacon|jerky|roasted|shredded|flakes?|flavou?r\w*|vegan|vegetarian|plant[- ]based|meatless|mushrooms?|tomato(?:es)?|crumbs|dogs?|sausages?|liver|roe|paste|noodles?|mix|cleaning|serving)\b/i;
 const MEAT_NAME_RE = new RegExp(
   String.raw`\b(?:(?:ground|minced|whole|stewing|stew)\s+)?(?:${MEAT})(?:\s+(?:breasts?|thighs?|wings?|drumsticks?|legs?|shanks?|shoulder|butt|belly|loin|tenderloins?|chops?|cutlets?|fillets?|filets?|steaks?|roast|chuck|short\s+ribs?|ribs?|brisket|mince|tenders?))*`,

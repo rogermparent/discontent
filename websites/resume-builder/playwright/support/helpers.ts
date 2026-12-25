@@ -10,3 +10,9 @@ export async function checkResumesInOrder(
     await expect(items.nth(i).getByText(names[i])).toBeVisible();
   }
 }
+
+/** Delete asks first; this answers yes. */
+export async function deleteOpenResume(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete resume" }).click();
+}
