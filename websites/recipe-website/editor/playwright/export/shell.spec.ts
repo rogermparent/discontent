@@ -81,6 +81,8 @@ test.describe("The installed app's shell on the export (70f)", () => {
     await expect(linkMenu(page).getByRole("button")).toHaveText([
       "Open in new tab",
       "Open in new window",
+      "Start cooking",
+      "Save",
       "Copy link",
     ]);
     await expectNoViolations(page);

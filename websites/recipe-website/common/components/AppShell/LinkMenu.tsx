@@ -137,7 +137,11 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
   const body = Panel ? (
     <Panel item={item} done={done} />
   ) : (
-    <ul className="flex flex-col" onKeyDown={walk}>
+    /* A recipe has ten rows: they scroll on a screen that is short. */
+    <ul
+      className="flex min-h-0 flex-col overflow-y-auto overscroll-contain"
+      onKeyDown={walk}
+    >
       {actions.map((action) => (
         <li key={action.id}>
           <button
@@ -157,7 +161,9 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
               aria-hidden="true"
               className="size-4 shrink-0 text-muted-foreground"
             />
-            {action.label}
+            {typeof action.label === "string"
+              ? action.label
+              : action.label(item)}
           </button>
         </li>
       ))}
@@ -192,7 +198,7 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
           align="start"
           sideOffset={0}
           aria-label={item.name || address}
-          className="flex max-h-[min(24rem,70vh)] w-72 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
+          className="flex max-h-[min(34rem,80vh)] w-72 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
         >
           <p
             aria-hidden="true"
