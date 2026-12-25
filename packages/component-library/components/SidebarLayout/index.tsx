@@ -74,7 +74,7 @@ export function SidebarLayout({
             </SheetTrigger>
             <SheetContent
               side="left"
-              className="w-64 bg-sidebar p-0 text-sidebar-foreground"
+              panelClassName="w-64 bg-sidebar text-sidebar-foreground"
             >
               <SheetTitle className="sr-only">{label} navigation</SheetTitle>
               {sidebar}

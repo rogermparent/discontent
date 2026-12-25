@@ -376,8 +376,9 @@ export function SearchResultsPage({
             <SheetContent
               side="bottom"
               /* `pt-12`: the column's head ("Clear tags") clears the
-                 sheet's 16 px close button by its 24 px spacing (2.5.8). */
-              className="max-h-[85vh] overflow-y-auto rounded-t-xl p-4 pt-12"
+                 sheet's close button. */
+              panelClassName="rounded-t-xl"
+              className="p-4 pt-12"
             >
               <SheetTitle className="sr-only">Narrow these results</SheetTitle>
               {narrow}

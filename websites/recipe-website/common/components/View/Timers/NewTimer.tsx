@@ -63,7 +63,8 @@ export function NewTimer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        className="mx-auto max-w-md gap-3 rounded-t-2xl px-4 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:border-x"
+        panelClassName="mx-auto max-w-md rounded-t-2xl sm:border-x"
+        className="gap-3 px-4 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
         onOpenAutoFocus={(event) => {
           from.current = document.activeElement;
           /* A finger gets the minutes first, not a keyboard over them. */
