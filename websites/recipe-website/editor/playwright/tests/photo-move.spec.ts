@@ -148,6 +148,7 @@ test("in the installed app, its scroll comes back with it", async ({
   await follow(page);
   await expect(page).toHaveURL(new RegExp(`${PHOTO}$`));
   await expect.poll(async () => (await moves(page)).length).toBe(1);
+  await expect(layer(page)).toHaveCount(0);
   await page
     .getByTestId("tab-strip")
     .getByRole("button", { name: /^Back to / })
@@ -193,6 +194,33 @@ test("a photo that is slow to load holds nothing up", async ({ page }) => {
   await expect
     .poll(() => photo(page).evaluate((img: HTMLImageElement) => img.complete))
     .toBe(true);
+});
+
+test("Back before the photo has loaded takes the card's picture back", async ({
+  page,
+}) => {
+  await openList(page);
+  const from = await cardBox(page);
+  const shown = await card(page)
+    .locator("img")
+    .evaluate((img: HTMLImageElement) => img.currentSrc);
+  let send = () => {};
+  const held = new Promise<void>((resolve) => (send = resolve));
+  await page.route("**/image/uploads/recipe/recipe-6/**", async (route) => {
+    if (route.request().url() !== shown) await held;
+    await route.continue().catch(() => undefined);
+  });
+  await follow(page);
+  await expect(page).toHaveURL(new RegExp(`${PHOTO}$`));
+  await expect.poll(async () => (await moves(page)).length).toBe(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/recipes$/);
+  await expect.poll(async () => (await moves(page)).length).toBe(2);
+  const closing = (await moves(page))[1];
+  expect(closing).toMatchObject({ into: "card", y: 60 });
+  expectSameBox(closing.to, from);
+  await expect(layer(page)).toHaveCount(0);
+  send();
 });
 
 test("nothing moves for someone who asks for less motion", async ({ page }) => {

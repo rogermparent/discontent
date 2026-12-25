@@ -107,11 +107,15 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
   let path = win.location.pathname;
   let look = 0;
   let land: (() => void) | null = null;
+  /** On its way, or standing in for the page's own photo. */
+  let standIn: HTMLImageElement | null = null;
 
   /** What shows of a picture: its frame's, where that crops it. */
   const frameOf = (img: HTMLImageElement): HTMLElement => {
     const parent = img.parentElement;
-    return parent && win.getComputedStyle(parent).overflowX !== "visible"
+    return parent &&
+      img !== standIn &&
+      win.getComputedStyle(parent).overflowX !== "visible"
       ? parent
       : img;
   };
@@ -228,7 +232,8 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
     const to = recipeOf(win.location.pathname);
     const card = to && nearest(cardsOf(to), null);
     if (card) leave(card.img, "page");
-    else leave(pagePhoto(), "card");
+    /* Back before its photo is there: the copy goes back from where it is. */
+    else leave(standIn ?? pagePhoto(), "card");
   };
 
   /* The page may be scrolled while the next one is fetched. */
@@ -252,6 +257,7 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
       zIndex: String(LAYER),
     });
     const { copy } = from;
+    if (from.into === "page") standIn = copy;
     Object.assign(copy.style, {
       position: "absolute",
       maxWidth: "none",
@@ -286,6 +292,7 @@ export function watchPhotoMoves(win: Window & typeof globalThis): PhotoMoves {
       flight.cancel();
       hidden.cancel();
       layer.remove();
+      if (standIn === copy) standIn = null;
       if (land === done) land = null;
     };
     const fade = () => {

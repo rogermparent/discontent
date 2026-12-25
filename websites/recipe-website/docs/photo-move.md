@@ -33,7 +33,8 @@ A copy of the picture lies over the page that is already drawn and moves for
   copy takes no taps;
 - it scrolls with the page, and passes under the masthead and the bottom bar;
 - a photo still loading (or being prepared) at the end has the card's picture
-  standing in for it until it is there, two seconds at most.
+  standing in for it until it is there, two seconds at most. Back before then
+  takes that picture back from where it is.
 
 Where it goes is looked up in the first frame after the page is drawn: the shell
 (or the browser) has put the scroll back by then and nothing has been painted. A
