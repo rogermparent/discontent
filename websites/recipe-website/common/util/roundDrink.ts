@@ -47,7 +47,7 @@ function juiceOf(text: string, name: string): RoundLine["juice"] {
 }
 
 /** Drinks a recipe makes: `drinkYieldBase`, brackets aside or in them. */
-function makesOf(recipeYield: string | undefined): number | null {
+export function makesOf(recipeYield: string | undefined): number | null {
   const text = stepPlainText(recipeYield);
   const inBrackets = /\((?:about |makes )?(\d+) drinks?\)/i.exec(text);
   return (

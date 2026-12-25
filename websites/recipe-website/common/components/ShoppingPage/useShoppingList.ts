@@ -35,6 +35,7 @@ import type {
   RefreshUpdate,
 } from "../../util/shoppingRefresh";
 import { MAIN_SHOPPING_LIST, listStorageKey } from "../../util/shoppingLists";
+import { ShoppingLive, type LiveRead } from "../../util/shoppingLive";
 
 export type { SyncStatus };
 
@@ -69,6 +70,11 @@ export interface ShoppingListState {
    * offline use is older than what this device heard since.
    */
   at?: number;
+  /**
+   * What the editor's change stream calls the list as read here
+   * (`docs/shopping-live.md`): hearing any other is a reason to read again.
+   */
+  version?: string;
   /**
    * 51f: the person's gram bank entries (`conversions/grams.json`), which
    * the totals' densities come from over the built-in seed. Read once with
@@ -250,6 +256,13 @@ function typedLines(input: unknown): string[] | undefined {
   return items as string[];
 }
 
+/** Where the editor says that a list has changed. */
+function shoppingEventsUrl(list: string): string {
+  return list === MAIN_SHOPPING_LIST
+    ? "/api/shopping/events"
+    : `/api/shopping/events?list=${encodeURIComponent(list)}`;
+}
+
 const NONE: string[] = [];
 
 /** The expired changes' ids of one kind (a stable empty list when none). */
@@ -325,6 +338,11 @@ export const ACTION_FAILED =
  * answered it, stamped with the server's time: a page that is an older
  * kept copy (served offline by the worker, 64b) shows the device's newer
  * state instead.
+ *
+ * While the page is in view it also listens for changes made on other
+ * devices (`ShoppingLive`, `docs/shopping-live.md`) and reads the list when
+ * one is heard, so two people can shop from one list. Reading when the page
+ * is shown again, or back online, stays for when nothing can be heard.
  */
 export function useShoppingList({
   initial,
@@ -372,6 +390,10 @@ export function useShoppingList({
    * function at render (eslint-plugin-react-hooks 7, seen in 42g).
    */
   const [writes] = useState(() => new WriteCounter());
+  /* What other devices change, heard while the page is in view. */
+  const [elsewhere] = useState(
+    () => new ShoppingLive({ url: shoppingEventsUrl(listId) }),
+  );
   /* 64d: the server's clock, from its last answer: when the kept list is from. */
   const [clock] = useState(() => new ServerClock());
   /*
@@ -420,13 +442,18 @@ export function useShoppingList({
                 : {}),
             };
           });
+          elsewhere.answered();
         },
         onShelf: (inventory, before) => {
           writes.bump();
           for (const item of before) had.add(inventoryKey(item));
           setState((current) => ({ ...current, inventory }));
+          elsewhere.answered();
         },
-        onChange: setSync,
+        onChange: (snapshot) => {
+          setSync(snapshot);
+          elsewhere.setSending(snapshot.status === "saving");
+        },
         backgroundSync: () => void requestShoppingSync(),
         announce: announceShoppingChange,
         /* 69x: each change in `localStorage` before IndexedDB has it. */
@@ -446,23 +473,34 @@ export function useShoppingList({
   useEffect(() => {
     outbox.setHold(hold);
   }, [outbox, hold]);
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<LiveRead> => {
     const started = writes.value;
     try {
       const result = await actions.load();
-      if (isActionError(result) || writes.value !== started) return;
+      if (isActionError(result)) return "failed";
+      if (writes.value !== started) return "dropped";
       if (result.at !== undefined) clock.anchor(result.at);
       setState(result);
+      elsewhere.holds(result.version);
+      return "applied";
     } catch {
       /* Offline, or an error answer: keep showing what we have; the probe
        * says which. */
       void outbox.probe();
+      return "failed";
     }
-  }, [actions, writes, clock, outbox]);
+  }, [actions, writes, clock, outbox, elsewhere]);
   const reloadRef = useRef(reload);
   useEffect(() => {
     reloadRef.current = reload;
-  }, [reload]);
+    elsewhere.bind({
+      read: reload,
+      /* The line opened: the editor is back before the next look for it. */
+      onOpen: () => {
+        if (!outbox.snapshot().reachable) void outbox.probe();
+      },
+    });
+  }, [reload, elsewhere, outbox]);
 
   /*
    * 64d (D6): the main list as the server last answered it, kept on this
@@ -487,6 +525,7 @@ export function useShoppingList({
    */
   useEffect(() => {
     let live = true;
+    elsewhere.holds(initial.version);
     void (async () => {
       /* Another account's outbox goes; this one's is kept (and sent). */
       if (owner) await bindShoppingSession(store, owner);
@@ -521,6 +560,7 @@ export function useShoppingList({
           if (kept && kept.at > initial.at) {
             /* This page is an older copy: the device heard more since. */
             setState({ ...kept.state, list: initial.list ?? kept.state.list });
+            elsewhere.holds(kept.state.version);
           } else {
             clock.anchor(initial.at);
             await store.writeSnapshot({
@@ -535,14 +575,20 @@ export function useShoppingList({
       }
       if (!live) return;
       await outbox.attach();
+      /* With this device's changes over the list, and the kept one settled:
+       * now what others do. The editor's page alone has them. */
+      if (live && owner && document.visibilityState !== "hidden") {
+        elsewhere.open();
+      }
       await outbox.probe();
     })();
     return () => {
       live = false;
+      elsewhere.close();
     };
     /* Once per mounted list: `initial` and `owner` are the page's first. */
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outbox, store, listId, clock, label]);
+  }, [outbox, store, listId, clock, label, elsewhere]);
 
   /*
    * 52d (Dd6): once mounted, a dry run of Refresh — one read of each recipe
@@ -569,6 +615,7 @@ export function useShoppingList({
    * Hidden (phone locked, tab switched): send what waits now. Visible
    * again: read the list fresh, and send what waits. Online again: the
    * same. Another tab or the worker changed the outbox: read it again.
+   * Only in view and online does the page listen for other devices.
    * Unmounted (a client-side navigation away): send what waits now.
    */
   useEffect(() => {
@@ -585,20 +632,31 @@ export function useShoppingList({
       /* Sent for good: the trip is over here too (42-Dg2). */
       cleared?.();
     };
+    const listen = () => {
+      if (owner && document.visibilityState !== "hidden") elsewhere.open();
+    };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
+        elsewhere.close();
         sendClearNow();
         outbox.flushNow();
       } else {
+        listen();
         void reloadRef.current();
         void outbox.refresh().then(() => outbox.probe());
       }
     };
     const onPageHide = () => {
+      elsewhere.close();
       sendClearNow();
       outbox.flushNow();
     };
+    /* Back from the browser's own page cache, where nothing is mounted anew. */
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) listen();
+    };
     const onOnline = () => {
+      listen();
       void outbox.probe().then((up) => {
         if (up) {
           void outbox.flush();
@@ -606,33 +664,42 @@ export function useShoppingList({
         }
       });
     };
-    const onOffline = () => outbox.markUnreachable();
+    const onOffline = () => {
+      elsewhere.close();
+      outbox.markUnreachable();
+    };
     let channel: BroadcastChannel | undefined;
     try {
       channel = new BroadcastChannel(SHOPPING_CHANNEL);
-      /* Another tab or the worker sent changes: the outbox and the list. */
+      /*
+       * Another tab or the worker sent changes: the list, and only then the
+       * outbox. The other way round a tick the worker had just sent for this
+       * page left the outbox before the list came back with it, and showed
+       * undone in between.
+       */
       channel.onmessage = (event) => {
         if (!fromElsewhere(event.data)) return;
-        void outbox.refresh();
-        void reloadRef.current();
+        void reloadRef.current().then(() => outbox.refresh());
       };
     } catch {
       /* No BroadcastChannel: read again when shown. */
     }
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       channel?.close();
       sendClearNow();
       outbox.detach();
     };
-  }, [outbox, label]);
+  }, [outbox, label, elsewhere, owner]);
 
   /** Run a server action that answers with the list's items or settings. */
   const run = useCallback(
@@ -654,6 +721,7 @@ export function useShoppingList({
         setActionError(undefined);
         writes.bump();
         apply(result);
+        elsewhere.answered();
         return result;
       } catch {
         /*
@@ -667,7 +735,7 @@ export function useShoppingList({
         setWorking(false);
       }
     },
-    [writes, outbox],
+    [writes, outbox, elsewhere],
   );
 
   const items = useMemo(() => {

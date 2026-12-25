@@ -134,7 +134,7 @@ export function Pill({
       aria-describedby={describedBy}
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+        "inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none",
         pressed && !off
           ? "border-primary bg-primary text-primary-foreground"
           : "bg-background hover:bg-accent hover:text-accent-foreground",

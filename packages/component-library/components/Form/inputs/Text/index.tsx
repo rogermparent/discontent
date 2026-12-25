@@ -1,5 +1,5 @@
 import { ChangeEventHandler, FocusEventHandler } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Input } from "@discontent/component-library/components/ui/input";
 
 export function TextInput({
@@ -35,7 +35,7 @@ export function TextInput({
 }) {
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <Input
         type="text"
         name={name}
@@ -47,8 +47,7 @@ export function TextInput({
         list={list}
         value={value}
         disabled={disabled}
-        aria-describedby={describedBy || undefined}
-        aria-invalid={invalid || undefined}
+        {...errorProps({ id, errors, describedBy, invalid })}
       />
     </FieldWrapper>
   );

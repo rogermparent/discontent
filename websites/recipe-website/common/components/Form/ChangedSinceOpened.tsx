@@ -14,7 +14,13 @@ import {
 } from "../../util/threeWayMerge";
 
 /** Before → after, line by line, long runs of unchanged lines left out. */
-function Changes({ before, after }: { before: string[]; after: string[] }) {
+export function Changes({
+  before,
+  after,
+}: {
+  before: string[];
+  after: string[];
+}) {
   const rows = lineDiff(before, after);
   const shown = rows.filter((row) => row.kind !== "same");
   const same = rows.length - shown.length;

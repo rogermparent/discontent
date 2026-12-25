@@ -1,10 +1,9 @@
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import { keptFileResponse } from "@discontent/cms/fs/keptFileResponse";
 import { resolveWithin } from "@discontent/cms/fs/resolveWithin";
 import { uploadHeaders } from "@discontent/cms/fs/uploadHeaders";
-import { ReadStream } from "fs";
-import { open } from "fs/promises";
 import { notFound } from "next/navigation";
-import { NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { resolve } from "path";
 
 /**
@@ -22,9 +21,11 @@ import { resolve } from "path";
  * The uploads directory is derived here rather than imported from
  * `homepage-controller/paths`, which computed it at import time — that module is
  * gone now, along with the rest of the retired homepage blob.
+ *
+ * A video player gets the part it asks for, so a video can be skipped through.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   {
     params,
   }: {
@@ -42,11 +43,11 @@ export async function GET(
   }
 
   try {
-    const handle = await open(uploadFilePath);
-    const stream = ReadStream.toWeb(
-      handle.createReadStream(),
-    ) as ReadableStream;
-    return new NextResponse(stream, { headers: uploadHeaders(filename) });
+    return await keptFileResponse(
+      request,
+      uploadFilePath,
+      uploadHeaders(filename),
+    );
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

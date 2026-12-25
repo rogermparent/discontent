@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import {
   canRegister,
@@ -39,6 +40,8 @@ const SHOPPING_JS = readFileSync(path.join(PUBLIC, "sw-shopping.js"), "utf8");
 const PUSH_JS = readFileSync(path.join(PUBLIC, "sw-push.js"), "utf8");
 /* 72a: the editor out of reach (`editorServiceWorkerAway.test.ts`). */
 const AWAY_JS = readFileSync(path.join(PUBLIC, "sw-away.js"), "utf8");
+/* What is done away from home (`awayOutbox.test.ts`). */
+const OUTBOX_JS = readFileSync(path.join(PUBLIC, "sw-outbox.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -291,6 +294,8 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       listeners.set(type, fn),
     clients: { claim: async () => undefined, matchAll: async () => [] },
     skipWaiting: async () => undefined,
+    indexedDB: new IDBFactory(),
+    crypto,
   };
   /** The worker's clock, moved on by `advance`. */
   const clock = { offset: 0 };
@@ -321,6 +326,10 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       /* 69n: the push handlers load too (`editorPushWorker.test.ts`). */
       if (url === "/sw-push.js?build=b1") {
         vm.runInContext(PUSH_JS, context);
+        return;
+      }
+      if (url === "/sw-outbox.js?build=b1") {
+        vm.runInContext(OUTBOX_JS, context);
         return;
       }
       if (url === "/sw-away.js?build=b1") {
@@ -427,6 +436,18 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       });
       return waited;
     },
+    /** What the device keeps to send. */
+    waiting: () =>
+      new Promise<Record<string, unknown>[]>((resolve, reject) => {
+        const opened = (self.indexedDB as IDBFactory).open("recipe-outbox");
+        opened.onerror = () => reject(opened.error);
+        opened.onsuccess = () => {
+          const db = opened.result;
+          if (!db.objectStoreNames.contains("waiting")) return resolve([]);
+          const all = db.transaction("waiting").objectStore("waiting").getAll();
+          all.onsuccess = () => resolve(all.result);
+        };
+      }),
     hasSync: () => listeners.has("sync"),
     listens: (type: string) => listeners.has(type),
   };
@@ -457,6 +478,61 @@ function serve(
     return basic(html(page));
   });
 }
+
+describe("a link shared into the app (docs/away-changes.md)", () => {
+  const SHARE = "/share?text=Look!+https%3A%2F%2Fcook.example%2Fpie";
+  const HOME = { "/offline": "offline page", "/away": "drawn here" };
+
+  it("is the editor's to take while it is there", async () => {
+    const worker = loadWorker();
+    serve(worker, { ...HOME, "/share": "the import" });
+    await worker.install();
+    expect(await (await worker.request(SHARE))!.text()).toContain("the import");
+  });
+
+  it("is kept when the editor can't, once, and what waits is shown", async () => {
+    const worker = loadWorker();
+    serve(worker, HOME);
+    await worker.install({ session: null });
+    serve(worker, { offline: null });
+    for (let i = 0; i < 2; i++) {
+      const answer = await worker.request(SHARE);
+      expect(answer!.status).toBe(303);
+      expect(answer!.headers.get("location")).toBe(`${ORIGIN}/outbox`);
+    }
+    /* Drawn with no library kept, and nobody signed in. */
+    expect(await (await worker.request("/outbox"))!.text()).toContain(
+      "drawn here",
+    );
+    const waiting = await worker.waiting();
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({
+      id: expect.stringMatching(/^[0-9a-hjkmnp-tv-z]{26}$/),
+      change: { kind: "share", text: "Look! https://cook.example/pie" },
+    });
+  });
+
+  it("is kept when a proxy answers for an editor that is down", async () => {
+    const worker = loadWorker();
+    serve(worker, HOME);
+    await worker.install();
+    worker.fetchStub.mockImplementation(async () =>
+      basic(new Response("Bad gateway", { status: 502 })),
+    );
+    expect((await worker.request(SHARE))!.status).toBe(303);
+  });
+
+  it("with nothing in it is the offline page", async () => {
+    const worker = loadWorker();
+    serve(worker, HOME);
+    await worker.install();
+    serve(worker, { offline: null });
+    expect(await (await worker.request("/share"))!.text()).toContain(
+      "offline page",
+    );
+    expect(await worker.waiting()).toEqual([]);
+  });
+});
 
 describe("sw.js", () => {
   it("loads the shopping outbox's Background Sync (64d), and answers only its tag", () => {

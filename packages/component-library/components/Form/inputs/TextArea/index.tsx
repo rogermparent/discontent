@@ -1,5 +1,5 @@
 import { ChangeEventHandler } from "react";
-import { Errors, FieldWrapper } from "../..";
+import { errorProps, Errors, FieldWrapper } from "../..";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 
 export function TextAreaInput({
@@ -24,13 +24,14 @@ export function TextAreaInput({
   const valueProps = value !== undefined ? { value } : { defaultValue };
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <Textarea
         name={name}
         id={id}
         className="h-40 grow"
         {...valueProps}
         onChange={onChange}
+        {...errorProps({ id, errors })}
       />
     </FieldWrapper>
   );

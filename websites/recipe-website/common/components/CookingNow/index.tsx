@@ -26,8 +26,7 @@ export function useCookingDishes(): readonly CookingDish[] {
   return useAppState(cookingNow)[0] ?? NONE;
 }
 
-const FOCUS =
-  "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const FOCUS = "outline-none focus-visible:ring-[3px] focus-visible:ring-ring";
 
 /** The next dish's page is on its way. */
 function Opening({ children }: { children: string }) {
