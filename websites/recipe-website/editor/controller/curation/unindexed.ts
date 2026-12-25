@@ -27,15 +27,14 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
  * the gram bank — the recipe pages read it per request (the editor) or at
  * build time (the export), never through an index. 71f: `cooked`, the
  * "Made it" log, which the signed-in recipe page reads per request.
- * `two-recipes`: the pairs a person said are not one recipe
- * (`recipeTwins.ts`).
  */
 export const UNINDEXED_DIRECTORIES = [
+  /* The pairs a person said are not one recipe (`recipeTwins.ts`). */
+  "two-recipes",
   "shopping",
   "inventory",
   "conversions",
   "cooked",
-  "two-recipes",
 ] as const;
 
 function isUnindexed(path: string): boolean {

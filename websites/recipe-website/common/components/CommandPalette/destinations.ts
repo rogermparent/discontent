@@ -10,6 +10,7 @@ import {
   CalendarHeart,
   Store,
   Palette,
+  CopyMinus,
   ListTree,
   FileText,
   RefreshCw,
@@ -23,7 +24,6 @@ import {
   Bot,
   Sparkles,
   History,
-  CopyMinus,
 } from "lucide-react";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
