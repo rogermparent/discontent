@@ -81,7 +81,7 @@ function FormField({
         <Textarea
           {...shared}
           onChange={(event) => onChange(event.target.value)}
-          className="min-h-20"
+          className="min-h-32"
         />
       ) : (
         <Input {...shared} onChange={(event) => onChange(event.target.value)} />
@@ -150,7 +150,7 @@ export function TryIt({
       <div className="border-b border-border bg-secondary text-secondary-foreground">
         <div
           ref={top}
-          className="mx-auto w-full max-w-6xl scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] px-4 py-10 sm:px-6 sm:py-14"
+          className="mx-auto w-full max-w-5xl scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] px-4 py-10 sm:px-6 sm:py-14"
         >
           <div className="grid gap-4 md:grid-cols-[3fr_2fr] md:items-end md:gap-10">
             <h1 className="text-balance font-display text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl">
@@ -290,7 +290,7 @@ export function TryIt({
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
         <section
           id="touched"
           aria-labelledby="touched-title"

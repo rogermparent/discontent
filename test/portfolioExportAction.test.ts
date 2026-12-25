@@ -10,10 +10,17 @@ import { auth, redirectToLogin } from "./stub_auth.js";
 const mocks = vi.hoisted(() => ({
   rebuildIndex: vi.fn(async () => {}),
   ensureSymlink: vi.fn(async () => {}),
+  remove: vi.fn(async (_path: string) => {}),
   runCommand: vi.fn(async () => "started"),
 }));
 
-vi.mock("fs-extra", () => ({ ensureSymlink: mocks.ensureSymlink }));
+vi.mock("fs-extra", () => ({
+  ensureSymlink: mocks.ensureSymlink,
+  remove: mocks.remove,
+}));
+vi.mock("../websites/portfolio/editor/src/settings", () => ({
+  readSettings: async () => ({}),
+}));
 vi.mock("@discontent/cms/content/rebuildIndex", () => ({
   rebuildIndex: mocks.rebuildIndex,
 }));
@@ -52,6 +59,19 @@ describe("the portfolio's buildExport", () => {
     expect(redirectToLogin).toHaveBeenCalledWith("/export");
     expect(mocks.ensureSymlink).not.toHaveBeenCalled();
     expect(mocks.rebuildIndex).not.toHaveBeenCalled();
+    expect(mocks.remove).not.toHaveBeenCalled();
     expect(mocks.runCommand).not.toHaveBeenCalled();
+  });
+
+  it("drops the export's cached reads before it builds", async () => {
+    auth.mockResolvedValue({ user: {} });
+    expect(await buildExport()).toBe("started");
+    expect(mocks.remove).toHaveBeenCalledTimes(1);
+    expect(mocks.remove.mock.calls[0][0]).toMatch(
+      /export\/\.next\/cache\/fetch-cache$/,
+    );
+    expect(mocks.remove.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.runCommand.mock.invocationCallOrder[0],
+    );
   });
 });

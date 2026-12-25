@@ -31,7 +31,7 @@ export function TryPosture({
       <section
         id="work"
         aria-labelledby="work-title"
-        className="mx-auto w-full max-w-6xl scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] px-4 pt-14 pb-4 sm:px-6"
+        className="mx-auto w-full max-w-5xl scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] px-4 pt-14 pb-4 sm:px-6"
       >
         <h2
           id="work-title"
