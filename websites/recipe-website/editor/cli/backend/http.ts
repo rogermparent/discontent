@@ -37,7 +37,8 @@ import {
   withJob,
   withWarnings,
 } from "../../controller/curation/errors";
-import { absoluteLink } from "./link";
+import type { HealthResult } from "../../controller/curation/health";
+import { absoluteLink, withFixLinks } from "./link";
 import type {
   AgentRunView,
   AgentStartResult,
@@ -1087,6 +1088,13 @@ export function createHttpBackend({
     async migrateSlugs() {
       throw new UsageError(
         "migrate-slugs runs on a content directory, not over HTTP: unset RECIPE_API_URL and point CONTENT_DIRECTORY (or --content-dir) at the repo.",
+      );
+    },
+
+    async health() {
+      return withFixLinks(
+        await call<HealthResult>("GET", "/api/content-health"),
+        root,
       );
     },
 

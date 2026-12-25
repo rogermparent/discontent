@@ -433,7 +433,7 @@ function IngredientRow({
             );
           }}
           aria-label={`Ingredient ${number} actions`}
-          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11"
+          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring max-sm:size-11"
         >
           <MoreHorizontal className="size-4" aria-hidden />
         </button>
@@ -561,7 +561,7 @@ function IngredientRow({
             /* Named with its number and the line as read: the columns'
              * text runs together in an accessible name otherwise. */
             aria-label={`Ingredient ${number}: ${readable || "empty"}`}
-            className="col-span-1 grid cursor-text grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-2.5 rounded-sm py-2 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:col-span-2 sm:grid-cols-[9.375rem_minmax(0,1fr)]"
+            className="col-span-1 grid cursor-text grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-2.5 rounded-sm py-2 text-left outline-none hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring sm:col-span-2 sm:grid-cols-[9.375rem_minmax(0,1fr)]"
           >
             <span className="font-mono text-[0.8125rem] leading-5 font-medium tabular-nums max-sm:text-[0.9375rem] max-sm:font-semibold max-sm:text-primary">
               {/* The trailing space keeps the visible text "2 oz white
@@ -791,7 +791,7 @@ function ModeSwitch({
           aria-pressed={mode === value}
           onClick={() => onMode(value)}
           className={cn(
-            "inline-flex min-h-7 items-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-9",
+            "inline-flex min-h-7 items-center rounded-md px-3 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring max-sm:min-h-9",
             mode === value && "bg-background text-foreground shadow-sm",
           )}
         >

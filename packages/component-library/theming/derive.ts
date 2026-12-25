@@ -11,7 +11,7 @@
  * what tells you, alongside the accessibility suite.
  *
  * derive() returns a *partial* token map per mode: only the tokens a knob owns.
- * Un-owned tokens (destructive, chart-*) fall through to styles/theme.css.
+ * Un-owned tokens (destructive, destructive-text, chart-*) fall through to styles/theme.css.
  */
 
 import { fontPairingVars } from "./fonts";

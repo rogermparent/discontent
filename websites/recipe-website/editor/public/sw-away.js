@@ -383,18 +383,36 @@
       return true;
     }
 
-    /** At home: the editor's library, when the content moved since. */
-    async function keepEditorLibrary() {
+    /** When the library kept here was read; 0 for none. */
+    async function keptAsOf() {
+      const about = await libraryAbout();
+      return (about && about.asOf) || 0;
+    }
+
+    /** How many recipes the library kept here holds. */
+    async function keptCount() {
+      const about = await libraryAbout();
+      return about ? Object.keys(about.versions).length : 0;
+    }
+
+    /**
+     * At home: the editor's library, when the content moved since; with `now`,
+     * whatever is here, and failing when it didn't come.
+     */
+    async function keepEditorLibrary({ now = false } = {}) {
       const gen = currentGeneration();
       const until = await sessionUntil();
-      if (typeof until !== "number" || until <= Date.now()) return;
+      if (typeof until !== "number" || until <= Date.now()) {
+        if (now) throw new Error("Nobody is signed in");
+        return;
+      }
       const had = await libraryAbout();
-      if (had && had.source === "editor") {
+      if (!now && had && had.source === "editor") {
         const age = Date.now() - had.asOf;
         let moved = age >= LIBRARY_FRESH_MS || had.until !== until;
         for (const [type, path] of Object.entries(STAMPS)) {
-          const now = stampOf(await keptDocument(path), type);
-          if (now && !had.version.split(",").includes(now)) moved = true;
+          const stamp = stampOf(await keptDocument(path), type);
+          if (stamp && !had.version.split(",").includes(stamp)) moved = true;
         }
         if (!moved || age < LIBRARY_EVERY_MS) return;
       }
@@ -405,12 +423,14 @@
         (answer) => (answer.status === 200 ? answer.text() : null),
         SITE_LIBRARY_TIMEOUT_MS,
       );
-      if (!body) return;
-      await keepLibrary(
-        body,
-        { source: "editor", version: response.headers.get(VERSION_HEADER) },
-        gen,
-      );
+      const kept =
+        body &&
+        (await keepLibrary(
+          body,
+          { source: "editor", version: response.headers.get(VERSION_HEADER) },
+          gen,
+        ));
+      if (now && !kept) throw new Error("The library did not come");
     }
 
     let askedAt = 0;
@@ -579,6 +599,8 @@
       library,
       keepEditorLibrary,
       canDraw,
+      keptAsOf,
+      keptCount,
       has,
       isOutdated,
       newerThanLibrary,

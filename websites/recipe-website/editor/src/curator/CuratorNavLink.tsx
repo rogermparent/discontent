@@ -33,7 +33,7 @@ export function CuratorNavLink() {
       aria-current={here ? "page" : undefined}
       data-testid="masthead-curator"
       className={cn(
-        "inline-flex size-11 shrink-0 items-center md:size-9 justify-center rounded-md transition-colors hover:bg-accent hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "inline-flex size-11 shrink-0 items-center md:size-9 justify-center rounded-md transition-colors hover:bg-accent hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
         "aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground",
       )}
     >

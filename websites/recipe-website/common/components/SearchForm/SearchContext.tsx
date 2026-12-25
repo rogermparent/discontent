@@ -10,11 +10,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import {
-  keepPreviousData,
-  queryOptions,
-  useQuery,
-} from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { MassagedRecipeEntry } from "../../controller/data/read";
 import type { GroupSearchEntry } from "../../controller/data/readGroupSearchCorpus";
 import type { SearchTerm } from "../../controller/data/readTermPage";
@@ -24,13 +20,10 @@ import {
   filterTerms,
   filterUsesField,
   fold,
-  insertTagTerm,
   matchesFilter,
   parseQuery,
-  toggleTagTerm as toggleTagTermIn,
   type ParsedQuery,
 } from "./queryLanguage";
-import { tagWordMatch } from "./tagMatch";
 import {
   buildSearchIndex,
   deleteLegacySearchIndex,
@@ -39,43 +32,30 @@ import {
 } from "./searchIndex";
 import { bookWords } from "../../util/closeWord";
 import { correctQuery, type SearchCorrection } from "./correction";
-import { fetchContentDocument } from "../../context/contentFreshness";
+import { getQueryClient } from "../../context/QueryClientContext";
+import {
+  groupsCorpusQuery,
+  ingredientsCorpusQuery,
+  recipesCorpusQuery,
+  termsCorpusQuery,
+  withGroups,
+} from "./searchCorpus";
+import {
+  setSearchInput,
+  submitSearch,
+  useSearchInputValue,
+  useSearchQuery,
+} from "./searchSession";
+import { toggleSearchTag } from "./toggleTag";
 
-// --- sessionStorage-backed state via useSyncExternalStore ---
-
-const SESSION_EVENT = "recipe-search-storage";
-const QUERY_KEY = "search-query";
-const INPUT_KEY = "search-inputValue";
-
-/**
- * Debounce before a keystroke drives the shared FlexSearch query. Lives here —
- * beside the query state it feeds — so the two live surfaces (`SearchInput` and
- * the ⌘K palette) can't drift apart; they carried private copies of the same
- * number until PR 20.
+/*
+ * The search itself: the engine, the query language and what they answer.
+ * Heavy, so it is on no page until one searches: a surface that
+ * searches wraps itself in `SearchProvider`, and the root layout has none.
+ * A page that only needs the recipes, the terms or this tab's words reads
+ * `searchCorpus.ts` and `searchSession.ts`, which bring none of this along
+ * (`test/lightFirstVisit.test.ts` holds that).
  */
-export const SEARCH_DEBOUNCE_MS = 180;
-
-function subscribeSession(callback: () => void) {
-  window.addEventListener(SESSION_EVENT, callback);
-  return () => window.removeEventListener(SESSION_EVENT, callback);
-}
-
-function readSession(key: string) {
-  return sessionStorage.getItem(key) ?? "";
-}
-
-function writeSession(key: string, value: string) {
-  if (value) {
-    sessionStorage.setItem(key, value);
-  } else {
-    sessionStorage.removeItem(key);
-  }
-  window.dispatchEvent(new Event(SESSION_EVENT));
-}
-
-const getQuerySnapshot = () => readSession(QUERY_KEY);
-const getInputSnapshot = () => readSession(INPUT_KEY);
-const getServerSnapshot = () => "";
 
 // --- localStorage-backed recent searches ---
 //
@@ -135,60 +115,6 @@ function writeRecentSearches(list: string[]) {
     localStorage.removeItem(RECENT_SEARCHES_KEY);
   }
   window.dispatchEvent(new Event(LOCAL_EVENT));
-}
-
-// --- data fetchers ---
-
-/**
- * The display half of the corpus — every field the client renders from this
- * array. `ingredients` is **not** here; see `fetchIngredients` below.
- */
-function fetchAllRecipes(): Promise<MassagedRecipeEntry[]> {
-  return fetchContentDocument("recipes", "/search/all");
-}
-
-/**
- * The display corpus's query, shared: `SearchProvider` holds it for the
- * whole tab, and Saved reads the same cache entry (68b) to follow renames
- * and mark deleted recipes, never a second copy of the document.
- */
-export const recipesCorpusQuery = queryOptions({
-  queryKey: ["recipes"],
-  queryFn: fetchAllRecipes,
-  staleTime: Infinity,
-});
-
-/**
- * The heavy half, `Record<slug, string[]>`, fetched only on demand (F4a).
- *
- * It was ~80% of the corpus document — 199 of 247 KiB across the 436-recipe
- * corpus — and nothing renders from it: the free-text index is built from it,
- * and `ingredient:` filters read it. Both are conditions, so this is a
- * conditional fetch (42s: the first free text, the palette opening, or a
- * filter that reads ingredients), and a page load that searches nothing never
- * makes it.
- */
-export function fetchIngredients(): Promise<Record<string, string[]>> {
-  return fetchContentDocument("recipe-ingredients", "/search/ingredients");
-}
-
-/**
- * Every group, small enough to fetch unconditionally beside the display corpus
- * (22f). Two things need it before any query is typed — the idle browse rail
- * and the group strip — so there is no condition to gate it on that would ever
- * be false on `/search`.
- */
-function fetchGroups(): Promise<GroupSearchEntry[]> {
-  return fetchContentDocument("groups", "/search/groups");
-}
-
-/**
- * Every term, with its parent and count (31b): the one "all terms" list, and
- * the tree `tag:` expands through. Fetched unconditionally beside the groups,
- * for the same reason — the rail renders from it before anything is typed.
- */
-function fetchTerms(): Promise<SearchTerm[]> {
-  return fetchContentDocument("terms", "/search/terms");
 }
 
 // --- context ---
@@ -289,11 +215,42 @@ function groupsMatching(
 
 const SearchContext = createContext<SearchContextValue | undefined>(undefined);
 
+/** The key every built index is cached under, before what it was built from. */
+const INDEX_KEY = "search-index-build";
+
+/*
+ * "Search as typed after all", shared by every provider in the tab: said on
+ * `/search`, it holds in ⌘K too.
+ */
+const AS_TYPED_EVENT = "recipe-search-as-typed";
+let asTypedText = "";
+const getAsTyped = () => asTypedText;
+const getServerAsTyped = () => "";
+function subscribeAsTyped(callback: () => void) {
+  window.addEventListener(AS_TYPED_EVENT, callback);
+  return () => window.removeEventListener(AS_TYPED_EVENT, callback);
+}
+function setAsTyped(text: string) {
+  asTypedText = text;
+  window.dispatchEvent(new Event(AS_TYPED_EVENT));
+}
+
 export interface SearchProviderProps {
   children: ReactNode;
 }
 
+/**
+ * The search for what is inside it. Several can be mounted at once or one
+ * after another: the words are the tab's (`searchSession.ts`), and the
+ * documents and the built index are the QueryClient's, so each picks up
+ * where the last left off. Inside another it adds nothing.
+ */
 export function SearchProvider({ children }: SearchProviderProps) {
+  const outer = useContext(SearchContext);
+  return outer ? children : <SearchEngine>{children}</SearchEngine>;
+}
+
+function SearchEngine({ children }: SearchProviderProps) {
   // Free the old persisted index (pre-42s) once per browser. Best effort, off
   // the critical path, and it sets no state.
   useEffect(() => {
@@ -303,17 +260,8 @@ export function SearchProvider({ children }: SearchProviderProps) {
   // sessionStorage-backed query / inputValue. Read up here, ahead of the
   // fetches, because the parsed filter is one of the two things that decides
   // whether the ingredients document is needed at all.
-  const query = useSyncExternalStore(
-    subscribeSession,
-    getQuerySnapshot,
-    getServerSnapshot,
-  );
-  const rawInput = useSyncExternalStore(
-    subscribeSession,
-    getInputSnapshot,
-    getServerSnapshot,
-  );
-  const inputValue = rawInput || undefined;
+  const query = useSearchQuery();
+  const inputValue = useSearchInputValue();
 
   // The query *is* the filter state. Parsed once here into the free text the
   // engine runs and the filter AST applied to its results — so the two can't
@@ -333,11 +281,7 @@ export function SearchProvider({ children }: SearchProviderProps) {
   // the same reason — the idle rail and the group strip both render from it
   // before anything is typed — but a separate document, because a group write
   // moves this and moves nothing on `/search/all` (22f).
-  const groupsQuery = useQuery({
-    queryKey: ["groups"],
-    queryFn: fetchGroups,
-    staleTime: Infinity,
-  });
+  const groupsQuery = useQuery(groupsCorpusQuery);
   const allGroups = useMemo(() => groupsQuery.data ?? [], [groupsQuery.data]);
   // Settled, not successful, for the ingredients' reason: a failed fetch must
   // let the pipeline move rather than leaving `group:` pending forever.
@@ -346,54 +290,19 @@ export function SearchProvider({ children }: SearchProviderProps) {
   // Step 1b: fetch the terms (31b). The same unconditional fetch, and the same
   // settled-not-successful gate: a failed fetch lets `tag:` fall back to its
   // plain prefix match rather than pending forever.
-  const termsQuery = useQuery({
-    queryKey: ["terms"],
-    queryFn: fetchTerms,
-    staleTime: Infinity,
-  });
+  const termsQuery = useQuery(termsCorpusQuery);
   const allTerms = useMemo(() => termsQuery.data ?? [], [termsQuery.data]);
   const termsSettled = termsQuery.isSuccess || termsQuery.isError;
   // `tag:dessert` also reaches everything under `dessert` in the tree.
   const tagResolver = useMemo(() => buildTagExpansion(allTerms), [allTerms]);
-
-  /**
-   * Recipe slug → the group strings a `group:` term may match: each membership
-   * contributes both the group's slug and its name, so
-   * `group:weeknight-favourites` and `group:weeknight` both find it.
-   */
-  const groupsByRecipe = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const group of allGroups) {
-      for (const slug of group.recipes) {
-        const existing = map.get(slug);
-        if (existing) {
-          existing.push(group.slug, group.name);
-        } else {
-          map.set(slug, [group.slug, group.name]);
-        }
-      }
-    }
-    return map;
-  }, [allGroups]);
-
-  const decorateGroups = useCallback(
-    (recipes: MassagedRecipeEntry[]): MassagedRecipeEntry[] => {
-      if (groupsByRecipe.size === 0) return recipes;
-      return recipes.map((recipe) => {
-        const groups = groupsByRecipe.get(recipe.slug);
-        return groups ? { ...recipe, groups } : recipe;
-      });
-    },
-    [groupsByRecipe],
-  );
 
   // Decorated *here*, ahead of `allTags`, `allRecipes` and the index build, so
   // every consumer downstream sees one corpus rather than two shapes of it.
   // `groups` is never an indexed field — engine hits are looked up in this
   // corpus by slug, and the filter reads it from there.
   const displayRecipes = useMemo(
-    () => decorateGroups(recipesQuery.data ?? []),
-    [recipesQuery.data, decorateGroups],
+    () => withGroups(recipesQuery.data ?? [], allGroups),
+    [recipesQuery.data, allGroups],
   );
 
   // Every carried term's label, sorted — the filter rail and tag suggestions.
@@ -450,10 +359,8 @@ export function SearchProvider({ children }: SearchProviderProps) {
     [filter],
   );
   const ingredientsQuery = useQuery({
-    queryKey: ["recipe-ingredients"],
-    queryFn: fetchIngredients,
+    ...ingredientsCorpusQuery,
     enabled: needsIngredients,
-    staleTime: Infinity,
   });
   // Settled, not merely successful: a failed fetch must still let the pipeline
   // move, or a network blip would leave search pending forever. A failure is
@@ -483,7 +390,7 @@ export function SearchProvider({ children }: SearchProviderProps) {
   // surfaces the error), so search is degraded rather than stuck.
   const buildQuery = useQuery({
     queryKey: [
-      "search-index-build",
+      INDEX_KEY,
       recipesQuery.dataUpdatedAt,
       ingredientsQuery.dataUpdatedAt,
     ],
@@ -498,9 +405,10 @@ export function SearchProvider({ children }: SearchProviderProps) {
       !recipesQuery.isFetching &&
       !ingredientsQuery.isFetching,
     staleTime: Infinity,
-    // An index for an older key is garbage the moment its successor lands
-    // (the observer still shows it as placeholder until then).
-    gcTime: 0,
+    // Kept for the tab, so leaving `/search` or closing ⌘K and coming back
+    // builds nothing. One for an older key goes when its successor lands,
+    // below.
+    gcTime: Infinity,
     placeholderData: keepPreviousData,
     // A FlexSearch Document is not data to diff, and building cannot fail.
     structuralSharing: false,
@@ -508,6 +416,17 @@ export function SearchProvider({ children }: SearchProviderProps) {
   });
   const searchIndex = buildQuery.data;
   const indexPopulated = !!searchIndex;
+  // An index for an older key is garbage the moment its successor lands (an
+  // observer still shows it as placeholder until then).
+  const builtAt = buildQuery.isPlaceholderData ? 0 : buildQuery.dataUpdatedAt;
+  useEffect(() => {
+    if (!builtAt) return;
+    getQueryClient().removeQueries({
+      queryKey: [INDEX_KEY],
+      predicate: (built) =>
+        built.state.dataUpdatedAt < builtAt && built.getObserversCount() === 0,
+    });
+  }, [builtAt]);
 
   // Hits come back as slugs and are looked up here, in the decorated corpus,
   // so every result carries the current `groups` — a group write moves
@@ -600,7 +519,11 @@ export function SearchProvider({ children }: SearchProviderProps) {
    * nothing found each of them is nowhere in the book. A failed document
    * could hold them, so then there is no telling.
    */
-  const [asTyped, setAsTyped] = useState("");
+  const asTyped = useSyncExternalStore(
+    subscribeAsTyped,
+    getAsTyped,
+    getServerAsTyped,
+  );
   const searchAsTyped = useCallback(() => setAsTyped(searchText), [searchText]);
   const mayBeTypo =
     !isSearching &&
@@ -640,39 +563,6 @@ export function SearchProvider({ children }: SearchProviderProps) {
     searchText,
     allGroups,
   ]);
-
-  const setInputValue = useCallback((value: string) => {
-    writeSession(INPUT_KEY, value);
-  }, []);
-
-  const submitSearch = useCallback((newQuery: string) => {
-    writeSession(QUERY_KEY, newQuery);
-    writeSession(INPUT_KEY, newQuery);
-  }, []);
-
-  // Chip surfaces (the rail, the card chips) rewrite the query rather than
-  // holding a selection of their own. Read from the store rather than closing
-  // over `query`, so the callback stays stable across keystrokes.
-  //
-  // Adding a tag replaces the word being typed when the tag is what it was
-  // heading for — `chick` and the "chicken" chip give `tag:chicken`, not
-  // `chick tag:chicken` — as the palette's facet rows do (`insertTagTerm`).
-  // A chip click takes focus off the field, so "being typed" is the last word.
-  const toggleTagTerm = useCallback(
-    (tag: string) => {
-      const next = toggleTagTermIn(getQuerySnapshot(), tag, (raw) =>
-        insertTagTerm(
-          raw,
-          raw.length,
-          tag,
-          tagWordMatch(tag, allTerms),
-        ).value.trim(),
-      );
-      writeSession(QUERY_KEY, next);
-      writeSession(INPUT_KEY, next);
-    },
-    [allTerms],
-  );
 
   // Recent searches. Recorded on *commit* (Enter, a chip click, opening a
   // result) rather than per keystroke, so live typing doesn't leave "c", "cr",
@@ -747,7 +637,7 @@ export function SearchProvider({ children }: SearchProviderProps) {
       displayedRecipes,
       correction,
       searchAsTyped,
-      toggleTagTerm,
+      toggleTagTerm: toggleSearchTag,
       indexPopulated,
       prefetchIndex,
       isSearching,
@@ -755,7 +645,7 @@ export function SearchProvider({ children }: SearchProviderProps) {
       status,
       error,
       retry,
-      setInputValue,
+      setInputValue: setSearchInput,
       submitSearch,
       recentSearches,
       recordSearch,
@@ -776,7 +666,6 @@ export function SearchProvider({ children }: SearchProviderProps) {
       displayedRecipes,
       correction,
       searchAsTyped,
-      toggleTagTerm,
       indexPopulated,
       prefetchIndex,
       isSearching,
@@ -784,8 +673,6 @@ export function SearchProvider({ children }: SearchProviderProps) {
       status,
       error,
       retry,
-      setInputValue,
-      submitSearch,
       recentSearches,
       recordSearch,
       removeRecentSearch,

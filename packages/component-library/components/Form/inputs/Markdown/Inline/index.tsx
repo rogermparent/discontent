@@ -1,7 +1,7 @@
 import { DefaultControls, FormatButton, MarkdownInputProps } from "../common";
 import clsx from "clsx";
 import { MouseEventHandler, useState } from "react";
-import { Errors, FieldWrapper } from "../../..";
+import { errorProps, Errors, FieldWrapper } from "../../..";
 import { Input } from "@discontent/component-library/components/ui/input";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 
@@ -23,7 +23,7 @@ export function InlineMarkdownInput({
 
   return (
     <FieldWrapper label={label} id={id}>
-      <Errors errors={errors} />
+      <Errors id={id} errors={errors} />
       <div className="flex flex-col border rounded-xs">
         <div>
           <div className="flex flex-wrap gap-2 border-b p-2">
@@ -46,6 +46,7 @@ export function InlineMarkdownInput({
               preview ? "hidden" : "block",
             )}
             defaultValue={defaultValue}
+            {...errorProps({ id, errors })}
           />
           {preview ? (
             <div className="py-1 px-2 markdown-body h-8">

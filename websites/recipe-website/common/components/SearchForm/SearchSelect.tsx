@@ -255,10 +255,13 @@ function MakeGroupDialog({
               required
               autoComplete="off"
               aria-invalid={nameErrors ? true : undefined}
+              aria-describedby={nameErrors ? `${nameId}-errors` : undefined}
               onChange={(event) => setName(event.target.value)}
             />
             {nameErrors && (
-              <p className="text-sm text-destructive">{nameErrors[0]}</p>
+              <p id={`${nameId}-errors`} className="text-sm text-destructive">
+                {nameErrors[0]}
+              </p>
             )}
           </div>
           <div className="flex flex-col gap-2">
