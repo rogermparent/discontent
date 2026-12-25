@@ -22,6 +22,8 @@ export interface LibraryPagesExtras {
   pageActions?: ForPage;
   /** In a plan's rail. */
   planShopping?: ForPage;
+  /** Under a plan's head: what this device keeps of it. */
+  planTakeAway?: ForPage;
   /** Where a link sent to someone opens. */
   publicSite?: PublicSite;
 }
