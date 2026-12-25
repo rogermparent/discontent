@@ -21,11 +21,14 @@ dish is safe, and no page built on it may.
 - **Found nothing:** none of the words are on the list. Not "safe", not "free
   of", not a green tick.
 
-`AVOID_CAVEAT` goes beside every answer, whole.
+`AVOID_CAVEAT` goes beside every answer, whole. `common/components/AvoidAnswer/`
+draws both, and it is the one way a page may show an answer: a test fails when a
+page or component reads `avoid.ts` without it.
 
 ## What a page must do
 
-- Show the caveat with the answers, not behind a tap.
+- Show it with `<AvoidAnswer readings={…} />`, so the caveat stands with the
+  answers, not behind a tap.
 - Give "check" the same weight as "names it". Never count dishes as fine for
   someone, and give "found nothing" no colour or tick of its own.
 - Hand it the recipe as it will be cooked (`recipeOnPath`), and the recipes its
@@ -58,6 +61,15 @@ word that no list had caught was looked through by eye.
 - A word nobody listed is still flagged when a listed one is inside it
   ("shrimpburger"), or, in an ingredient line, when it is a letter away
   ("wallnut").
+- A brand it doesn't know ("Annie's shapes", "Wonderpuff®") is one to check,
+  whatever is avoided. It knows a brand by its 's or its trade mark; one written
+  plainly ("Goya", "Takis") still goes by unseen.
+- On 25 December a review found M&M's, Nutella, Reese's, gemelli, shells, somen,
+  "pinenuts", sea bream, ahi, chashu, coppa and speck missing. They went in with
+  the rest of their kinds: candy bars, pasta shapes, noodles and dumplings, cured
+  pork, sushi fish, beers and bottles by brand.
+- No phrase under "check" may hide a word that names it: "clam chowder" would
+  keep "clam" from being named. A test looks for that.
 - "Check" is common by design: about four in ten of those recipes for peanuts or
   sesame, since bread, sauces and chocolate all have labels to read.
 

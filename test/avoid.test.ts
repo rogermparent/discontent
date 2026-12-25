@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { resolve } from "path";
+import { readdirSync, readFileSync } from "fs";
+import { join, resolve } from "path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   AVOID_CAVEAT,
@@ -13,6 +16,7 @@ import {
   PLAIN_FOODS,
   TOOLS,
 } from "recipe-website-common/util/avoidWords";
+import { AvoidAnswer } from "recipe-website-common/components/AvoidAnswer";
 import type { Recipe } from "recipe-website-common/controller/types";
 
 const KEYS = AVOID_KINDS.map(({ key }) => key);
@@ -271,6 +275,110 @@ describe("the words shown", () => {
   });
 });
 
+describe("brands, shapes and names in other languages", () => {
+  it.each<[string, readonly AvoidKey[], string]>([
+    /* What a review found missing, 25 December. */
+    ["1 cup M&M's", ["peanut", "tree-nut", "milk", "soy"], "M & M's"],
+    ["1 cup M&amp;M’s", ["peanut", "milk"], "M & M’s"],
+    ["1/2 cup mini M&Ms", ["peanut", "milk"], "M & Ms"],
+    ["1/2 cup Nutella", ["tree-nut", "milk", "soy", "peanut"], "Nutella"],
+    ["8 Reese's cups", ["peanut", "milk", "soy"], "Reese's"],
+    ["1 lb gemelli", ["gluten", "egg"], "gemelli"],
+    ["12 oz medium shells", ["gluten", "egg"], "medium shells"],
+    ["8 oz shells", ["gluten"], "shells"],
+    ["2 bundles somen", ["gluten"], "somen"],
+    ["1/4 cup pinenuts", ["tree-nut"], "pinenuts"],
+    ["2 sea bream fillets", ["fish"], "sea bream"],
+    ["8 oz ahi", ["fish"], "ahi"],
+    ["4 slices chashu", ["pork", "meat"], "chashu"],
+    ["3 oz coppa", ["pork", "meat"], "coppa"],
+    ["3 oz speck", ["pork", "meat"], "speck"],
+    /* Others of the same kinds. */
+    ["2 Kit Kat bars", ["milk", "gluten", "peanut", "tree-nut"], "Kit Kat"],
+    ["1 cup chopped Snickers", ["peanut", "milk", "soy"], "Snickers"],
+    ["6 Ferrero Rocher", ["tree-nut", "milk"], "Ferrero"],
+    ["2 Tbsp Jif", ["peanut"], "Jif"],
+    ["8 oz cavatelli", ["gluten", "egg"], "cavatelli"],
+    ["1 lb campanelle", ["gluten"], "campanelle"],
+    ["1 package potstickers", ["gluten", "pork", "shellfish"], "potstickers"],
+    ["1 tsp Marmite", ["gluten"], "Marmite"],
+    ["4 slices jamón", ["pork", "meat"], "jamón"],
+    ["2 Tbsp 'nduja", ["pork", "meat"], "nduja"],
+    ["2 yellowtail fillets", ["fish"], "yellowtail"],
+    ["2 Tbsp patis", ["fish"], "patis"],
+    ["1 lb camarones", ["shellfish"], "camarones"],
+    ["1 Tbsp bagoong", ["shellfish"], "bagoong"],
+    ["12 oz Guinness", ["alcohol", "gluten"], "Guinness"],
+    ["2 oz Jack Daniel's", ["alcohol"], "Jack Daniel's"],
+    ["1/4 cup Miracle Whip", ["egg"], "Miracle Whip"],
+    ["1 Tbsp Bragg's", ["soy"], "Bragg's"],
+  ])("%s", (text, keys, words) => {
+    for (const { key, level, findings } of readAvoid(dish([text]), keys)) {
+      expect(level, key).not.toBe(NOTHING);
+      expect(
+        findings.map((each) => each.words),
+        key,
+      ).toContain(words);
+    }
+  });
+
+  it("a brand it doesn't know is one to check, whatever is avoided", () => {
+    for (const text of ["1 box Annie's shapes", "2 cups Wonderpuff®"]) {
+      const read = readAvoid(dish([text]), KEYS);
+      expect(read.map(({ level }) => level)).toEqual(KEYS.map(() => "check"));
+      expect(read[0].findings[0].why).toContain("read its label");
+    }
+    expect(line("milk", "1 onion (see Cook's Note)")).toBe(NOTHING);
+    expect(line("milk", "1 cup confectioners' sugar")).toBe(NOTHING);
+  });
+
+  it("other things with those words in them are left alone", () => {
+    expect(line("gluten", "12 clams in the shell")).toBe(NOTHING);
+    expect(line("fish", "1 cup Goldfish crackers")).toBe(NOTHING);
+    expect(line("meat", "4 oz goat cheese")).toBe(NOTHING);
+    expect(line("meat", "1 can kidney beans")).toBe(NOTHING);
+    expect(line("alcohol", "2 slices rye bread")).toBe(NOTHING);
+    const [step] = readAvoid(
+      { instructions: [{ text: "Cut in until specks of it show." }] },
+      ["pork"],
+    );
+    expect(step.level).toBe(NOTHING);
+  });
+});
+
+describe("where an answer is shown", () => {
+  it("says it can miss things, whatever was found", () => {
+    for (const text of ["1 cup water", "1 cup milk", "1/4 cup pesto"]) {
+      const html = renderToStaticMarkup(
+        createElement(AvoidAnswer, {
+          readings: readAvoid(dish([text]), ["milk"]),
+        }),
+      );
+      expect(html).toContain("it can miss things");
+      expect(html).toContain("mean a dish is safe");
+    }
+  });
+
+  it("every page or component that reads it shows it that way", () => {
+    const root = resolve(__dirname, "../websites/recipe-website");
+    const files = ["common/components", "editor/src", "export/src"].flatMap(
+      (folder) =>
+        readdirSync(join(root, folder), { recursive: true, encoding: "utf8" })
+          .filter((file) => /\.tsx?$/.test(file))
+          .map((file) => join(root, folder, file)),
+    );
+    expect(files.length).toBeGreaterThan(100);
+    const alone = files.filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return (
+        /from\s+["'][^"']*util\/avoid["']/.test(text) &&
+        !/<AvoidAnswer\b|function AvoidAnswer\b/.test(text)
+      );
+    });
+    expect(alone).toEqual([]);
+  });
+});
+
 describe("the word list", () => {
   const words = (list: string) =>
     list.split(",").map((word) => word.replace(/\s+/g, " ").trim());
@@ -299,6 +407,43 @@ describe("the word list", () => {
         expect(
           findings.filter(({ level }) => level === "named"),
           `${key}: ${word}`,
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it("no phrase to check hides a word that names it", () => {
+    /* "clam chowder" as one to check would keep "clam" from being named. */
+    const meant = new Set([
+      "marshmallow creme",
+      "coconut milk powder",
+      "cookie butter",
+      "egg substitute",
+      "egg replacer",
+      "egg beater",
+      "rice cracker",
+      "potato pancake",
+      "spring roll",
+      "summer roll",
+      "oat flour",
+      "kola nut",
+      "imitation crab",
+      "crab boil",
+      "seafood seasoning",
+      "rum extract",
+    ]);
+    for (const { key, named, check } of AVOID_KINDS) {
+      const names = new Set(words(named));
+      for (const phrase of check.flatMap(([, list]) => words(list))) {
+        if (meant.has(phrase)) continue;
+        expect(names.has(phrase), `${key}: ${phrase} is in both`).toBe(false);
+        const parts = phrase.split(" ");
+        const inner = parts.flatMap((_, from) =>
+          parts.slice(from).map((__, n) => parts.slice(from, from + n + 1)),
+        );
+        expect(
+          inner.map((each) => each.join(" ")).filter((each) => names.has(each)),
+          `${key}: ${phrase}`,
         ).toEqual([]);
       }
     }
