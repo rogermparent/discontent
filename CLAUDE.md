@@ -781,6 +781,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/plan-changes.md` — a plan's dish moved, skipped or
+  swapped (`planMove.ts`) and cutting done once for several dishes
+  (`prepOnce.ts`): the rules, where the keeping times come from, and what their
+  pages still need.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
