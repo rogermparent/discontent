@@ -20,6 +20,8 @@ import {
   removeFilterTerms,
   removeTermAt,
   replaceSpan,
+  rewriteFreeText,
+  saysNo,
   tagSearchHref,
   termText,
   toggleTagTerm,
@@ -1501,5 +1503,97 @@ describe("tagCompletionOptions — aliases offer the canonical term (32i)", () =
     ).toEqual(["Christmas Cookies"]);
     /* Without aliases, the old behaviour. */
     expect(tagCompletionOptions("bisc", allTags)).toEqual([]);
+  });
+});
+
+describe("queryLanguage: tools", () => {
+  const cake = { name: "Layer Cake", tools: ["mixer", "oven"] };
+  const bread = { name: "Bread", tools: ["mixer?", "oven"] };
+  const chili = { name: "Chili", tools: ["slow-cooker"] };
+  const salad = { name: "Salad" };
+  const all: FilterableRecipe[] = [cake, bread, chili, salad];
+  const found = (query: string) =>
+    all
+      .filter((recipe) => matchesFilter(recipe, parseQuery(query).filter))
+      .map(({ name }) => name);
+
+  it("finds by tool, and by what can be made without it", () => {
+    expect(found("tool:mixer")).toEqual(["Layer Cake", "Bread"]);
+    expect(found("-tool:mixer")).toEqual(["Bread", "Chili", "Salad"]);
+    expect(found("NOT tool:mixer")).toEqual(["Bread", "Chili", "Salad"]);
+    expect(found("-tool:mixer tool:oven")).toEqual(["Bread"]);
+    expect(found('tool:"slow cooker"')).toEqual(["Chili"]);
+    expect(found("tool:crockpot")).toEqual(["Chili"]);
+    expect(found("NOT (tool:mixer OR tool:crockpot)")).toEqual([
+      "Bread",
+      "Salad",
+    ]);
+  });
+
+  it("reads a tool's name in plain words, and leaves the rest as text", () => {
+    expect(found("slow cooker")).toEqual(["Chili"]);
+    expect(found("no mixer")).toEqual(["Bread", "Chili", "Salad"]);
+    expect(found("No mixer, no oven.")).toEqual(["Chili", "Salad"]);
+    expect(found("no mixer or oven")).toEqual(["Chili", "Salad"]);
+    expect(found("slow cooker or blender")).toEqual(["Chili"]);
+    expect(found("-mixer")).toEqual(["Bread", "Chili", "Salad"]);
+    expect(parseQuery("chocolate cookies with no mixer").text).toBe(
+      "chocolate cookies",
+    );
+    expect(parseQuery("slow-cooker beef stew").text).toBe("beef stew");
+    expect(parseQuery("soup in the Crock-Pot").text).toBe("soup");
+    expect(parseQuery("easy slow cooker recipes").text).toBe("easy");
+  });
+
+  it("quotes, other fields and looser words stay what they were", () => {
+    expect(parseQuery('"slow cooker"')).toMatchObject({
+      text: "slow cooker",
+      filter: undefined,
+    });
+    expect(parseQuery('tag:"slow cooker"').filter).toMatchObject({
+      field: "tag",
+    });
+    expect(parseQuery("grill").text).toBe("grill");
+    expect(parseQuery("oven fries").text).toBe("oven fries");
+    expect(parseQuery("no sugar").text).toBe("no sugar");
+    expect(parseQuery("-grill").filter).toMatchObject({
+      child: { field: "any" },
+    });
+    expect(parseQuery("slow cooker", { plainTools: false })).toMatchObject({
+      text: "slow cooker",
+      filter: undefined,
+    });
+  });
+
+  it("a plain term is a chip like any other", () => {
+    const raw = "cookies no mixer tag:dessert";
+    const [term] = filterTerms(parseQuery(raw).filter);
+    expect(termText(raw, term)).toBe("no mixer");
+    expect(term.negated).toBe(true);
+    expect(saysNo(raw, term)).toBe(true);
+    expect(removeTermAt(raw, term)).toBe("cookies tag:dessert");
+    expect(cycleTermAt(raw, term)).toBe("cookies tool:mixer tag:dessert");
+
+    const not = "NOT slow cooker";
+    const [second] = filterTerms(parseQuery(not).filter);
+    expect(second.negated).toBe(true);
+    expect(saysNo(not, second)).toBe(false);
+    const both = "slow cooker or instant pot";
+    expect(cycleTermAt(both, filterTerms(parseQuery(both).filter)[0])).toBe(
+      '-tool:"slow cooker or instant pot"',
+    );
+  });
+
+  it("a typo's rewrite never touches the tool", () => {
+    expect(rewriteFreeText("chikcen no mixer", () => "chicken")).toBe(
+      "chicken no mixer",
+    );
+  });
+
+  it("never throws on anything half-typed", () => {
+    const whole = 'soup, no mixer or "in the slow cooker recipes) -blender';
+    for (let end = 0; end <= whole.length; end += 1) {
+      expect(() => parseQuery(whole.slice(0, end))).not.toThrow();
+    }
   });
 });
