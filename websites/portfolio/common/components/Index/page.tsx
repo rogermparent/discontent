@@ -21,7 +21,8 @@ import { PostureShell } from "./PostureShell";
  */
 export async function generateMetadata(): Promise<Metadata> {
   const { title, description } = getSiteConfig();
-  return { title, description };
+  // Absolute: the root layout's template would name the site twice here.
+  return { title: { absolute: title }, description };
 }
 
 /**

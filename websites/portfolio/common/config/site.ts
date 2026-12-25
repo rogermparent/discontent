@@ -45,10 +45,10 @@ export function getSiteTheme(): Theme {
   return parseTheme(raw) ?? MARGINALIA;
 }
 
-/** The three layout postures. Baked into the export via `SITE_LAYOUT`. */
-export type Posture = "index" | "studio" | "resume";
+/** The layout postures. Baked into the export via `SITE_LAYOUT`. */
+export type Posture = "index" | "studio" | "resume" | "try";
 
-const POSTURES: Posture[] = ["index", "studio", "resume"];
+const POSTURES: Posture[] = ["index", "studio", "resume", "try"];
 
 /** Labeled posture menu, so the picker and the validator cannot drift apart. */
 export const POSTURE_OPTIONS: {
@@ -70,6 +70,11 @@ export const POSTURE_OPTIONS: {
     value: "resume",
     label: "Résumé",
     hint: "Statement, roles and a compact works list. Credentials-forward.",
+  },
+  {
+    value: "try",
+    label: "Try it",
+    hint: "Opens on a small working editor that visitors can use. The work follows.",
   },
 ];
 

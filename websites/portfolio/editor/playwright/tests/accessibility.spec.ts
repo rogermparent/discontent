@@ -22,13 +22,13 @@ import {
  * *by construction* — so a failure here does not mean "adjust a colour", it means
  * someone hand-authored a token instead of deriving it.
  *
- * The posture axis is the part recipe has no equivalent for: three layouts render
+ * The posture axis is the part recipe has no equivalent for: four layouts render
  * the same corpus with different markup, and an a11y regression in one of them
  * would otherwise be invisible.
  */
 
 const MODES: Mode[] = ["light", "dark"];
-const POSTURES: Posture[] = ["index", "studio", "resume"];
+const POSTURES: Posture[] = ["index", "studio", "resume", "try"];
 
 test.describe("Accessibility (axe)", () => {
   test("the index has no WCAG2AA violations", async ({ page, resetData }) => {

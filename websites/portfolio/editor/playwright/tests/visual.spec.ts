@@ -91,7 +91,7 @@ test.describe("Visual baselines @visual", () => {
 });
 
 test.describe("Visual baselines — postures @visual", () => {
-  for (const posture of ["index", "studio", "resume"] as const) {
+  for (const posture of ["index", "studio", "resume", "try"] as const) {
     test(`the ${posture} posture`, async ({
       page,
       resetData,

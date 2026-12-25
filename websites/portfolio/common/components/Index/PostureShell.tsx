@@ -5,13 +5,15 @@ import type { Posture } from "../../config/site";
 import { useIndexSearch } from "./SearchContext";
 import { IndexPosture } from "./index";
 import { ResumePosture, StudioPosture } from "./postures";
+import { TryPosture } from "./try";
 
 /**
- * Picks a posture and owns everything the three share: the page frame, the
- * count line, and the filter field.
+ * Picks a posture and owns everything they all share: the page frame, the
+ * count line, and the filter field. Try it puts those two further down, over
+ * its list of work, because its first screen is something to use.
  *
  * The filter lives here rather than inside each posture on purpose — the search
- * surface is the same promise in all three, and duplicating the control is how
+ * surface is the same promise in all of them, and duplicating the control is how
  * two of them would quietly drift apart (recipe had exactly that happen with two
  * copies of a debounce constant).
  */
@@ -30,30 +32,42 @@ export function PostureShell({
   const span =
     years.length > 1 ? `${years[0]}–${years[years.length - 1]}` : years[0];
 
+  const controls = (
+    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-4">
+      <p
+        // The list changes under the reader as they type; announce it.
+        aria-live="polite"
+        aria-atomic="true"
+        className="order-2 font-mono text-xs uppercase tracking-widest text-muted-foreground"
+      >
+        {results.length} {results.length === 1 ? "work" : "works"}
+        {span ? ` · ${span}` : ""}
+      </p>
+      <Input
+        type="search"
+        aria-label="Filter works"
+        placeholder="Filter…"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        className="order-3 h-8 w-full max-w-56 font-mono text-xs"
+      />
+    </div>
+  );
+
+  if (posture === "try") {
+    return (
+      <main data-posture={posture} className="w-full grow">
+        <TryPosture statement={statement} controls={controls} />
+      </main>
+    );
+  }
+
   return (
     <main
       data-posture={posture}
       className="mx-auto w-full max-w-5xl grow px-4 py-12 sm:px-6 sm:py-16"
     >
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-4">
-        <p
-          // The list changes under the reader as they type; announce it.
-          aria-live="polite"
-          aria-atomic="true"
-          className="order-2 font-mono text-xs uppercase tracking-widest text-muted-foreground"
-        >
-          {results.length} {results.length === 1 ? "work" : "works"}
-          {span ? ` · ${span}` : ""}
-        </p>
-        <Input
-          type="search"
-          aria-label="Filter works"
-          placeholder="Filter…"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="order-3 h-8 w-full max-w-56 font-mono text-xs"
-        />
-      </div>
+      {controls}
 
       {posture === "studio" ? (
         <StudioPosture statement={statement} />
