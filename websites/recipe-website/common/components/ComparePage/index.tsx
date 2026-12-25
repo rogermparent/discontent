@@ -71,7 +71,7 @@ function Picked({
           type="button"
           variant="ghost"
           className="h-11 shrink-0 px-2"
-          aria-label={`Put ${name} first`}
+          aria-label={`Put first: ${name}`}
           onClick={onFirst}
         >
           Put first

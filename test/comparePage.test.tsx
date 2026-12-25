@@ -109,7 +109,7 @@ describe("/compare", () => {
   it("changes the order, and takes one out", async () => {
     show("r=pie,creamy-pie");
     await userEvent.click(
-      screen.getByRole("button", { name: "Put Creamy Pumpkin Pie first" }),
+      screen.getByRole("button", { name: "Put first: Creamy Pumpkin Pie" }),
     );
     expect(push).toHaveBeenLastCalledWith("/compare?r=creamy-pie,pie", {
       scroll: false,
