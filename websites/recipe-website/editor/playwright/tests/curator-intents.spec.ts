@@ -2961,7 +2961,11 @@ test.describe("Curator by intent", () => {
         ],
       },
     ]);
-    await expect(card.getByRole("button")).toHaveCount(0);
+    /* Decided, and what comes next: its ingredients on the list. */
+    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(
+      card.getByRole("button", { name: "Put it on my shopping list" }),
+    ).toBeVisible();
   });
 
   test("57c: Approve opens a name field pre-filled with the suggestion; Cancel and Escape give focus back; a new name is saved", async ({
@@ -3073,7 +3077,11 @@ test.describe("Curator by intent", () => {
         ],
       },
     ]);
-    await expect(card.getByRole("button")).toHaveCount(0);
+    /* Decided, and what comes next: its ingredients on the list. */
+    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(
+      card.getByRole("button", { name: "Put it on my shopping list" }),
+    ).toBeVisible();
   });
 
   test("54c: the pantry's changes as cards, Save and Skip through the review", async ({
