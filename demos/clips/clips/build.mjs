@@ -38,7 +38,8 @@ export default async function film(take, page, { editor, site }) {
   await take.hold(900);
 
   const stop = await startSite();
-  await take.look(null, 1);
+  await take.look(null, 1, 500);
+  await take.hold(550);
   await page.goto(site);
   const card = page.getByRole("link", { name: /miso noodle bowl/i }).first();
   await ready(card);

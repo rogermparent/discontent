@@ -8,6 +8,14 @@ export default async function film(take, page, { editor }) {
     apiPort: PORTS.practiceApi,
     sitePort: PORTS.practiceSite,
   });
+  try {
+    await deployAndOpen(take, page, editor, host);
+  } finally {
+    host.close();
+  }
+}
+
+async function deployAndOpen(take, page, editor, host) {
   await page.goto(`${editor}/export`);
   const deploy = page.getByRole("button", { name: "Deploy", exact: true });
   await ready(deploy);
@@ -35,7 +43,8 @@ export default async function film(take, page, { editor }) {
   take.caption("Here, a practice host on the same machine");
   await take.hold(2600);
 
-  await take.look(null, 1);
+  await take.look(null, 1, 500);
+  await take.hold(550);
   await page.goto(host.address);
   const card = page.getByRole("link", { name: /tomato soup/i }).first();
   await ready(card);
@@ -51,5 +60,4 @@ export default async function film(take, page, { editor }) {
   }, 300);
   take.poster();
   await take.hold(2300);
-  host.close();
 }

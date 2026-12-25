@@ -14,7 +14,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import { compose } from "./lib/compose.mjs";
+import { SIZE, compose } from "./lib/compose.mjs";
 import { signIn } from "./lib/page.mjs";
 import { BLOG, EDITOR, EXPORT, OUT, WORK } from "./lib/paths.mjs";
 import {
@@ -78,6 +78,24 @@ function build(cwd, env) {
   });
 }
 
+async function record(name, theme, page, work) {
+  const { default: film } = await import(`./clips/${name}.mjs`);
+  const take = await Take.start(page, join(work, "captures", name));
+  await film(take, page, places);
+  const clip = await compose(browser, take, { name, theme, out: OUT });
+  console.log(`${name} (${theme}): ${JSON.stringify(clip)}`);
+  return {
+    name,
+    theme,
+    about: CLIPS[name],
+    video: `${name}-${theme}.mp4`,
+    poster: `${name}-${theme}.jpg`,
+    ...SIZE,
+    ...clip,
+    captions: take.captions.map(({ text }) => text),
+  };
+}
+
 const needsEditor = names.some((name) => name !== "post");
 if (!flags.built) {
   if (needsEditor) build(EDITOR, { ...EDITOR_BUILD, AUTH_SECRET: "build" });
@@ -89,6 +107,7 @@ await mkdir(OUT, { recursive: true });
 const browser = await chromium.launch();
 const baking = names.includes("import") ? await serveBakingPage(80) : undefined;
 const made = [];
+let failed = false;
 try {
   for (const theme of flags.theme.split(",")) {
     const work = join(WORK, theme);
@@ -120,29 +139,16 @@ try {
     const page = await context.newPage();
     if (needsEditor) await signIn(page, places.editor, SIGN_IN);
     for (const name of names) {
-      const { default: film } = await import(`./clips/${name}.mjs`);
-      const take = await Take.start(page, join(work, "captures", name));
       try {
-        await film(take, page, places);
+        made.push(await record(name, theme, page, work));
       } catch (error) {
-        await page.screenshot({
-          path: join(OUT, `${name}-${theme}-failed.png`),
-        });
-        throw error;
+        /* The other clips still get their turn. */
+        console.error(`${name} (${theme}) failed:`, error);
+        failed = true;
+        await page
+          .screenshot({ path: join(OUT, `${name}-${theme}-failed.png`) })
+          .catch(() => undefined);
       }
-      const clip = await compose(browser, take, { name, theme, out: OUT });
-      made.push({
-        name,
-        theme,
-        about: CLIPS[name],
-        video: `${name}-${theme}.mp4`,
-        poster: `${name}-${theme}.jpg`,
-        width: 1200,
-        height: 900,
-        ...clip,
-        captions: take.captions.map(({ text }) => text),
-      });
-      console.log(`${name} (${theme}): ${JSON.stringify(clip)}`);
     }
     await context.close();
     await stopAll();
@@ -157,3 +163,4 @@ try {
   await stopAll();
   await clearExport();
 }
+if (failed) process.exitCode = 1;

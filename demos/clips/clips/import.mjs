@@ -17,10 +17,7 @@ export default async function film(take, page, { editor }) {
   await take.press(read);
   take.caption("The editor reads the page");
   await take.during(
-    () =>
-      page
-        .getByRole("button", { name: /^Ingredient 4: 1 1\/4 cups sugar/ })
-        .waitFor(),
+    () => page.getByRole("button", { name: /^Ingredient 4:/ }).waitFor(),
     1100,
   );
   await pictures(page);
