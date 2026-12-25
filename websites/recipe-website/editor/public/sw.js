@@ -42,6 +42,9 @@
  *   or list with no kept page is drawn from it by `/away`, which the shell
  *   keeps beside `/offline`. The public site's copy stands in when newer.
  *
+ * What is done meanwhile is kept outside these caches, in IndexedDB
+ * (`sw-outbox.js`, `docs/away-changes.md`): a purge leaves it for its owner.
+ *
  * "Out of reach" is `sw-away.js`'s to say: a failed fetch, or silence to the
  * smallest question too. An RSC fetch (a soft navigation) is the network's,
  * answered with an error at once while the editor is out of reach, so Next
@@ -65,6 +68,9 @@ const {
   route,
   isKeptPage,
   isAwayPage,
+  needsLibrary,
+  SHARE_PATH,
+  OUTBOX_PATH,
   recipeSlug,
   keptSearch,
   SEARCH_DOCUMENTS,
@@ -82,6 +88,8 @@ importScripts("/sw-push.js?build=" + encodeURIComponent(BUILD));
 /* 72a: the editor out of reach, the library and the public site. */
 importScripts("/sw-away.js?build=" + encodeURIComponent(BUILD));
 const { LIBRARY_CACHE, pageVersion } = self.swAway;
+/* What is done while the editor is out of reach, and its Background Sync. */
+importScripts("/sw-outbox.js?build=" + encodeURIComponent(BUILD));
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";
@@ -434,7 +442,8 @@ function isReload(request) {
 async function standIn(event, url, kind) {
   const kept = kind === "page" ? await keptPage(url).catch(() => null) : null;
   const drawn =
-    isAwayPage(url.pathname) && (await away.canDraw())
+    isAwayPage(url.pathname) &&
+    (!needsLibrary(url.pathname) || (await away.canDraw()))
       ? await (
           await caches.open(SHELL_CACHE)
         ).match(AWAY_URL, {
@@ -452,6 +461,16 @@ async function standIn(event, url, kind) {
 }
 
 /**
+ * A link shared into the app while the editor can't take it: written down, and
+ * the page that lists what waits opened in its place. Null when it held
+ * nothing, or this browser can't keep it.
+ */
+async function keepShare(url) {
+  const id = await self.swOutbox.keepShare(url.searchParams).catch(() => null);
+  return id ? Response.redirect(self.location.origin + OUTBOX_PATH, 303) : null;
+}
+
+/**
  * A navigation: the network's answer whenever there is one in time. When the
  * editor is out of reach (`away.stand`: the fetch failed, or neither it nor
  * the smallest question was answered; away from home a phone network drops
@@ -465,6 +484,10 @@ async function navigate(event, kind) {
   const url = new URL(event.request.url);
   const gen = generation;
   const answered = fetch(event.request).then((response) => {
+    /* A proxy up without the editor: a share is not left at its error page. */
+    if (url.pathname === SHARE_PATH && response.status >= 500) {
+      throw new TypeError("The editor is not there to take the share");
+    }
     if (kind === "page") {
       if (keepable(response)) {
         event.waitUntil(keepPage(url, response.clone(), gen));
@@ -494,7 +517,10 @@ async function navigate(event, kind) {
     answer = await answerWithin(answered, left(UNREACHABLE_MS));
     if (answer.response) return answer.response;
   }
-  return (await standIn(event, url, kind).catch(() => null)) || offlinePage();
+  const kept = url.pathname === SHARE_PATH ? await keepShare(url) : null;
+  return (
+    kept || (await standIn(event, url, kind).catch(() => null)) || offlinePage()
+  );
 }
 
 /**

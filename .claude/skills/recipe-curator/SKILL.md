@@ -1083,6 +1083,11 @@ wait and run the same command once more, as with the tool.
   its current name, lines and times and prints the diff (adds, and doubts);
   show Roger, then `--apply` writes the adds and `--apply --remove` also
   takes the doubts off. Never course, cuisine or another tag;
+- "is anything broken?" (no tool): `pnpm --silent recipes health --json` lists
+  missing photos, plan rows and homepage picks that point at nothing, dead
+  links between recipes, tags with no record and files that can't be read,
+  each with the page to fix it on. It only reads: show Roger the list,
+  and fix only what you are asked to;
 - `inventory_makeable {query, feature, staples: false}` →
   `pnpm --silent recipes inventory make --query "tag:drink" --feature lime [--no-staples] --json`
   (`--feature` once per ingredient).

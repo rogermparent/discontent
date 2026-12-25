@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "../support/test";
 import { openPalette, searchFor } from "../support/helpers";
+import { expectHydrated } from "../support/hydration";
 
 const SEARCH_TIMEOUT = 20_000;
 
@@ -44,7 +45,7 @@ function trackCorpusFetches(page: Page) {
 
 /*
  * F4a split the search corpus in two. `/search/all` keeps everything the client
- * *renders* and is fetched on every page load. `/search/ingredients` carries the
+ * *renders*, and a page fetches it when it draws from it. `/search/ingredients` carries the
  * rest, which nothing renders: the free-text index is built from it, and
  * `ingredient:` filters read it. Both are conditions, so it is a conditional
  * fetch — and since 42s, with the index built in memory rather than persisted,
@@ -157,7 +158,7 @@ test.describe("Search — the split corpus", () => {
     await expect(ticker(page)).toHaveText(/1 RESULT/i);
   });
 
-  test("opening the palette starts the ingredients before any word is typed", async ({
+  test("a page that searches nothing fetches neither half; opening the palette starts both before any word is typed", async ({
     page,
     resetData,
   }) => {
@@ -165,10 +166,15 @@ test.describe("Search — the split corpus", () => {
     const fetched = trackCorpusFetches(page);
 
     await page.goto("/");
-    await expect.poll(fetched.all, { timeout: SEARCH_TIMEOUT }).toBe(1);
+    await expectHydrated(
+      page.getByRole("banner").getByRole("button", { name: "Search" }),
+    );
+    await page.waitForLoadState("networkidle");
+    expect(fetched.all()).toBe(0);
     expect(fetched.ingredients()).toBe(0);
 
     await openPalette(page);
+    await expect.poll(fetched.all, { timeout: SEARCH_TIMEOUT }).toBe(1);
     await expect.poll(fetched.ingredients, { timeout: SEARCH_TIMEOUT }).toBe(1);
     await expect(page.getByTestId("palette-list")).toHaveAttribute(
       "data-index-ready",

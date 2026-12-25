@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@discontent/component-library/components/ui/dialog";
+import { SearchProvider } from "./SearchContext";
 import { SearchInput } from "./SearchInput";
 import { SearchResultsModal } from "./SearchResultsModal";
 import { useSearchURLSync } from "./useSearchURLSync";
@@ -91,7 +92,9 @@ export default function SearchFormModal({
           </DialogClose>
         </div>
         <Suspense fallback={<div>Loading...</div>}>
-          <SearchModalContent onRecipeSelect={handleSelectRecipe} />
+          <SearchProvider>
+            <SearchModalContent onRecipeSelect={handleSelectRecipe} />
+          </SearchProvider>
         </Suspense>
       </DialogContent>
     </DialogRoot>

@@ -146,32 +146,39 @@ export default async function RecipePage({
           }
           ingredientActions={
             signedIn ? (
-              /* 64c: a kept copy offline can't add to a list. */
-              <OfflineGate reason="Offline: adding to the shopping list needs the editor.">
-                <AddRecipeToShopping
-                  recipe={slug}
-                  add={addToShoppingList}
-                  createList={createSavedShoppingList}
-                  {...(lists ? { lists } : {})}
-                />
-              </OfflineGate>
+              /* With the editor out of reach it waits (`docs/away-changes.md`). */
+              <AddRecipeToShopping
+                recipe={slug}
+                recipeName={recipe.name}
+                add={addToShoppingList}
+                createList={createSavedShoppingList}
+                {...(lists ? { lists } : {})}
+              />
             ) : undefined
           }
           {...(cooked
             ? {
-                cookedLog: <CookedLog recipe={slug} entries={cooked} />,
-                afterCooking: <MadeItAfterCooking recipe={slug} />,
+                cookedLog: (
+                  <CookedLog
+                    recipe={slug}
+                    name={recipe.name}
+                    entries={cooked}
+                  />
+                ),
+                afterCooking: (
+                  <MadeItAfterCooking recipe={slug} name={recipe.name} />
+                ),
               }
             : {})}
         />
       </PageSection>
       {signedIn && (
         <PageActions>
-          {/* 64c: a kept copy offline writes nothing: the actions wait
-              for the editor, and say so. */}
+          {/* 64c: a kept copy offline changes nothing here: the actions
+              wait for the editor, and say so. Group alone can be kept. */}
           <OfflineGate
             layout="contents"
-            reason="Offline: Delete, Edit, Copy, Feature and Group need the editor."
+            reason="Offline: Delete, Edit, Copy and Feature need the editor."
           >
             <form
               id="delete-recipe-form"
@@ -192,12 +199,13 @@ export default async function RecipePage({
             <Button asChild size="sm">
               <Link href={`/featured-recipe/new?recipe=${slug}`}>Feature</Link>
             </Button>
-            <GroupPicker
-              recipe={slug}
-              groups={groupChoices ?? []}
-              add={addRecipeToGroup}
-            />
           </OfflineGate>
+          <GroupPicker
+            recipe={slug}
+            name={recipe.name}
+            groups={groupChoices ?? []}
+            add={addRecipeToGroup}
+          />
         </PageActions>
       )}
     </PageMain>
