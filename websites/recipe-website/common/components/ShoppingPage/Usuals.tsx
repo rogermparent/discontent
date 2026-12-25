@@ -24,6 +24,7 @@ import {
   type ShoppingUsuals,
   type UsualLine,
   type UsualOffer,
+  type UsualRow,
 } from "../../util/shoppingUsuals";
 import type { ShoppingRow } from "../../util/shoppingView";
 import { panelClass } from "./parts";
@@ -205,7 +206,7 @@ export function Usuals({
   const { usuals, offers, bought, at, saving, note, setNote, change } = state;
   const heading = useRef<HTMLHeadingElement>(null);
   const ids = { heading: useId(), add: useId() };
-  /* Ticks changed by hand, by key; else a row is ticked unless just bought. */
+  /* Picked by hand, by key; else a row is, unless it has been bought. */
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [text, setText] = useState("");
 
@@ -214,7 +215,9 @@ export function Usuals({
     [usuals.items, list.items, bought, at],
   );
   const open = rows.filter((row) => !row.onList);
-  const ticked = open.filter((row) => picked[row.key] ?? !row.bought);
+  const wanted = (row: UsualRow) =>
+    picked[row.key] ?? !(row.bought || row.ticked);
+  const ticked = open.filter(wanted);
   const onList = rows.filter((row) => row.onList);
 
   const addTicked = async () => {
@@ -296,7 +299,7 @@ export function Usuals({
                   <input
                     type="checkbox"
                     className="size-5 shrink-0 accent-primary"
-                    checked={picked[row.key] ?? !row.bought}
+                    checked={wanted(row)}
                     onChange={(event) =>
                       setPicked({
                         ...picked,
@@ -305,9 +308,9 @@ export function Usuals({
                     }
                   />
                   <span className="min-w-0 flex-1 break-words">{row.text}</span>
-                  {row.bought && (
+                  {(row.bought || row.ticked) && (
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      bought this week
+                      {row.bought ? "bought this week" : "ticked on the list"}
                     </span>
                   )}
                 </label>

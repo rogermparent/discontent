@@ -8,6 +8,7 @@ import { join } from "path";
 import { simpleGit, type SimpleGit } from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
+import type { ShoppingItem } from "../websites/recipe-website/common/util/shoppingTypes";
 import { patchInventory } from "../websites/recipe-website/editor/controller/curation/inventory";
 import {
   addToShopping,
@@ -80,6 +81,18 @@ describe("what one tap adds", () => {
       ["eggs", true, undefined],
       ["bread", false, NOW - 2 * DAY],
       ["coffee", false, undefined],
+    ]);
+  });
+
+  it("a line ticked and never cleared was bought: it can go on again", () => {
+    const rows = (...items: ShoppingItem[]) =>
+      usualRows(["1 gallon milk"], items, [], NOW).map(
+        ({ onList, ticked }) => ({ onList, ticked }),
+      );
+    const old = { id: "1", text: "milk", manual: true, checked: true } as const;
+    expect(rows(old)).toEqual([{ onList: false, ticked: true }]);
+    expect(rows(old, { id: "2", text: "2 cups milk" })).toEqual([
+      { onList: true, ticked: false },
     ]);
   });
 

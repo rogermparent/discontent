@@ -124,8 +124,10 @@ export function usualOffers(
 export interface UsualRow {
   text: string;
   key: string;
-  /** It is on this list already, from a recipe or typed. */
+  /** It is on this list to buy, from a recipe or typed. */
   onList: boolean;
+  /** It is on this list only as a ticked line: bought, no telling when. */
+  ticked: boolean;
   /** When it was last bought or put on the shelf, within the week. */
   bought?: number;
 }
@@ -137,7 +139,11 @@ export function usualRows(
   bought: readonly UsualLine[],
   now: number,
 ): UsualRow[] {
-  const there = new Set(items.map((item) => usualKey(item.text)));
+  const there = new Set<string>();
+  const done = new Set<string>();
+  for (const { text, checked } of items) {
+    (checked ? done : there).add(usualKey(text));
+  }
   const lately = new Map<string, number>();
   for (const { text, at } of bought) {
     if (now - at > BOUGHT_LATELY_MS) continue;
@@ -151,6 +157,7 @@ export function usualRows(
       text,
       key,
       onList: there.has(key),
+      ticked: done.has(key) && !there.has(key),
       ...(at !== undefined ? { bought: at } : {}),
     };
   });
