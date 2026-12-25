@@ -111,10 +111,9 @@ export function TakeWithMe({
       data-testid="take-with-me"
       className={cn(
         "print:hidden",
+        shown ? "flex max-w-xl flex-col gap-2" : "hidden",
         /* The installed app has a worker: its room is there from the start. */
-        shown
-          ? "flex max-w-xl flex-col gap-2"
-          : "hidden min-h-11 [[data-app-window]_&]:block",
+        !plans && "min-h-11 [[data-app-window]_&]:block",
       )}
     >
       {shown && (
