@@ -25,6 +25,7 @@ import {
   nextHolidayYear,
   nextPlanHref,
   nextPlanLine,
+  planLastDay,
   planOverDay,
 } from "recipe-website-common/util/planLookBack";
 import { readPlanHoliday } from "recipe-website-common/controller/data/readPlanPage";
@@ -203,11 +204,8 @@ async function planLookBack(
   const items = resolved.map(({ item }) => item);
   const holiday = await readPlanHoliday(group.tags);
   const rule = holiday?.rule;
-  const over = planOverDay(
-    { date: group.date, ...(rule ? { rule } : {}) },
-    items,
-    mine[0]?.date,
-  );
+  const when = { date: group.date, ...(rule ? { rule } : {}) };
+  const over = planOverDay(when, items, mine[0]?.date);
   if (over !== undefined && today < over) return undefined;
   const asked = lookBackRows(items).flatMap(({ row, recipe, index }) => {
     const found = resolved[index].recipe;
@@ -229,11 +227,12 @@ async function planLookBack(
   });
   if (asked.length === 0) return undefined;
 
-  const lookBack = lookBackOf(lookBacks, { slug, formerSlugs }, over);
-  const holidayYear = nextHolidayYear(
-    { date: group.date, ...(rule ? { rule } : {}) },
-    today,
+  const lookBack = lookBackOf(
+    lookBacks,
+    { slug, formerSlugs },
+    planLastDay(when, items),
   );
+  const holidayYear = nextHolidayYear(when, today);
   const year = holidayYear ?? Number(today.slice(0, 4));
   return {
     slug,

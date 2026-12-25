@@ -378,7 +378,8 @@ describe("a plan's ticks", () => {
     await createGroup(ctx, { ...plan, slug: "old-week" });
     await tickCooked(ctx, { ...tick, plan: "old-week" });
     await updateGroup(ctx, "old-week", { slug: "week-1" });
-    await tickCooked(ctx, { ...tick, date: "2026-12-11" });
+    /* From a page left open on its old address. */
+    await tickCooked(ctx, { ...tick, plan: "old-week", date: "2026-12-11" });
     await tickCooked(ctx, { ...tick, plan: "week-2" });
     await deleteGroup(ctx, "week-1");
     expect((await git.status()).isClean()).toBe(true);
