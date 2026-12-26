@@ -166,6 +166,22 @@ The same fourteen are MCP tools, served over standard input and output by `pnpm 
 
 The fields are written down once, in `editor/controller/curation/schema.ts`. The tests are `test/portfolioTools.test.ts` at the repo root.
 
+### From another machine
+
+`POST /api/mcp` on the running editor serves the same tools to a client that sends an API token. Until you make one, nobody gets in. Being signed in to the editor doesn't count there, so no other site your browser has open can use it.
+
+```bash
+cd editor
+pnpm token create -e you@example.com -n laptop   # --read-only for one that can't write
+pnpm token list -e you@example.com
+pnpm token revoke -e you@example.com --id 1a2b3c4d
+
+claude mcp add --transport http portfolio https://your-editor.example/api/mcp \
+  --header "Authorization: Bearer $PORTFOLIO_API_TOKEN"
+```
+
+A token acts as the user it was made for, and its changes carry their email in the git history. It is shown once; the user's file keeps only a hash. Send it over HTTPS, since plain HTTP shows it to the network. Pictures can't be set this way, because the tool takes a path on the editor's own machine. Tests: `test/portfolioMcpHttp.test.ts`.
+
 ## Theming
 
 Portfolio rides the shared theming engine, where a theme is four knobs

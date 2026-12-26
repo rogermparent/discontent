@@ -211,6 +211,8 @@ wave 2e).
   never sees `reuseFormerSlug`. An overwrite or re-import drops the
   recipe's former slugs (a create stores none). Code from before this
   drops them on save: deploy both machines and restart MCP servers first.
+- Folding one recipe into another (`/duplicates`, a person's press only) leaves
+  its slugs to the one kept: `websites/recipe-website/docs/recipes-twice.md`.
 
 ## Durable docs
 
@@ -730,6 +732,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/shopping-usuals.md` — "Your usuals" on
+  `/shopping`: `shopping/usuals.json`, and what is typed most weeks read from the
+  content repository's history rather than a tally.
 - `websites/recipe-website/docs/agent-epic-71.md` — epic 71, recipes you can
   count on: 71a, `/search` offline in the editor (a fifth kept page and
   `search-v1`, network first always) and "Also look in steps and notes"
@@ -783,6 +788,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
   Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
+- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
+  produce with the recipes for it: whose charts the months come from, which
+  recipes count, and the region setting.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.
@@ -791,8 +799,13 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   `common/components/WayBack/`), and `/test-crash` to see them.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
-  see), `/drinks/round`, several drinks made at once, and `/drinks/party`,
+  see), `/drinks/bar`, guests' orders in line at home (a small server of its
+  own, never the editor's pages), `/drinks/round`, several drinks made at once, and `/drinks/party`,
   people and hours as bottles, limes and ice on the shopping list.
+- `websites/recipe-website/docs/cookbooks.md` — `/books`, paper cookbooks
+  searched by their own indexes: photos read free unless Claude is picked (no
+  Auto there), what is kept (dishes and pages, never a page's text), and why it
+  is no content type.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
@@ -802,6 +815,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
+- `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
+  changed on its own (`saveLine`): when it is refused, what goes with the line,
+  Undo, and what the recipe page still needs.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
@@ -842,6 +858,15 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
+- `websites/recipe-website/docs/leftovers.md` — `/leftovers`, what is in the
+  fridge and the freezer and what to eat first: one committed file per dish,
+  never public; and `common/util/keepTimes.ts`, how long food keeps, where every
+  number names the page it was read on (add none from memory) and nothing is
+  ever called safe.
+- `websites/recipe-website/docs/use-first.md` — "Use first" on `/make`: the day
+  each thing went on the shared shelf (`inventory/since.json`), and
+  `common/util/freshKeeps.ts`, how long fresh food keeps, under the leftovers
+  table's rule on sources.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
@@ -861,8 +886,8 @@ on commit via lint-staged. A spec that interacts with a server-rendered
 control right after a full page load waits for it to hydrate first —
 `expectHydrated` in `playwright/support/hydration.ts` (40f) — or the click
 is lost, a controlled `<select>` resets, or a form posts natively. CI's Recipe
-suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and a PR marked to ship — the `ship` label or a `Ship: ready` body line, read when the run starts — on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
-`full-e2e` label runs all; main always does). The narrowing seams in shared
+suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, 12 PR shards at once over all PRs; a ship group on 6×2; and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
+`full-e2e` label runs all; a ship group always does, and main's own run ends at once when its commit is one a group tested). The narrowing seams in shared
 code (`ShoppingPage/`, `MakePage/`) are guarded by an import-graph unit test
 (`test/playwrightAffected.test.ts`) that fails when another page starts importing
 one of their files.

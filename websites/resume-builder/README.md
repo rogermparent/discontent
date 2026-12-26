@@ -47,6 +47,12 @@ Resumes are indexed by `[date, slug]` in LMDB for fast listing.
 
 The copy function duplicates an existing resume as a starting point for a new variation. This is the intended workflow for quickly tailoring a resume to a specific job without starting from scratch.
 
+## Matching a Job Ad
+
+**Match a job ad** on a resume's page takes a pasted ad and says which of the things it names the resume says, in which words, and which it doesn't. When another of your resumes has a line for a missing one, the line is there to copy. It only points: it never adds a skill or writes a line, and years, degrees and licenses are listed for you to judge.
+
+It matches words, by rules, in the browser (`src/components/Resume/JobMatch`): the ad and your resumes aren't sent anywhere, and no model reads them. Forms of a word count as one ("managed", "management"), as do the spellings in `knownTerms.ts` ("K8s", "Kubernetes"); add a line there when a pair is missing. Text under headings such as "Benefits" is left out, and named so you can have it read too. The ad stays in the tab (`sessionStorage`) until you clear it or close the tab.
+
 ## Saving a PDF
 
 A resume's page says how many Letter pages it prints on and what the file will be called (your name and the job, never the company), and names any address that can't be a link. **Save as PDF** opens the browser's print window. A job, a project or a school is kept on one page. The page size and margins are in `src/app/globals.css`, and the count in `src/components/Resume/Checks/countPages.ts` uses the same numbers.

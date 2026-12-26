@@ -1,7 +1,7 @@
 /** `pnpm --filter portfolio-website-editor mcp`: the tools over stdio. */
-import { serve } from "@discontent/content-tools/mcp";
-import { portfolioTarget } from "../controller/curation/portfolio";
-import { createPortfolioServer } from "./registry";
+import { serve } from "@discontent/content-tools/stdio";
+import { portfolioTarget } from "../cli/target";
+import { createPortfolioServer } from "./local";
 
 serve("portfolio", () => {
   const target = portfolioTarget();

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { expectNoViolations } from "../support/a11y";
+import { expectNoViolationsScrolled } from "../support/a11y";
 import { fillSignInForm } from "../support/helpers";
 
 /*
@@ -101,7 +101,7 @@ test.describe("Two trips", () => {
     const go = await dayOf(page, 4);
     await expect(panel(page)).toContainText("Two trips?");
     await expect(panel(page).getByRole("checkbox")).toHaveCount(2);
-    await expectNoViolations(page);
+    await expectNoViolationsScrolled(page);
     await panel(page).getByLabel("Go again on").selectOption(go.key);
     const commits = (await getContentGitLog()).length;
     await panel(page)
@@ -117,7 +117,7 @@ test.describe("Two trips", () => {
     await expect(waiting(page).getByTestId("shopping-row")).toHaveCount(2);
     await expect(waiting(page)).toContainText("salmon fillets");
     await expect(waiting(page)).not.toContainText("lemons");
-    await expectNoViolations(page);
+    await expectNoViolationsScrolled(page);
 
     /* The parsley is on sale today. */
     await waiting(page)
@@ -168,7 +168,7 @@ test.describe("Two trips", () => {
     await expect(fold).toHaveAttribute("aria-expanded", "false");
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await fold.click();
-    await expectNoViolations(page);
+    await expectNoViolationsScrolled(page);
 
     /* Good salmon today, and no signal in the shop: it joins this trip. */
     await context.setOffline(true);

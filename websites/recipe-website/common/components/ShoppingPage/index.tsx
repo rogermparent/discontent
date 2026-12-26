@@ -20,6 +20,8 @@ import {
   saveCurrentShoppingList,
   shoppingListHref,
 } from "../../util/shoppingLists";
+import type { ShoppingPlanAhead } from "../../util/shoppingPlansAhead";
+import type { EmptyListNext } from "./EmptyList";
 import { ListSwitcher, type ShoppingListsSurface } from "./ListSwitcher";
 import { findShoppingProposals } from "../../util/shoppingConsolidate";
 import { gramsPerCupTable, gramsTableOf } from "../../util/gramsBank";
@@ -45,6 +47,7 @@ import {
 } from "./useShoppingList";
 import { useShoppingAsk, type ShoppingAskSurface } from "./useShoppingAsk";
 import type { ShoppingTidySurface } from "./Tidy";
+import { useUsuals, usualHandler, type ShoppingUsualsSurface } from "./Usuals";
 
 export type { ShoppingPageActions, ShoppingListState };
 export type {
@@ -53,6 +56,7 @@ export type {
 } from "./useShoppingAsk";
 export type { ShoppingTidySurface, TidyModelControlProps } from "./Tidy";
 export type { ShoppingListsSurface, ShoppingListAnswer } from "./ListSwitcher";
+export type { ShoppingUsualsSurface } from "./Usuals";
 
 const STORE_KEY = "shopping-store";
 
@@ -123,11 +127,13 @@ export function ShoppingPage({
   initial,
   actions,
   owner,
+  usuals: usualsSurface,
   reachable,
   ask,
   tidy,
   lists,
   listNamed = true,
+  plansAhead,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -136,6 +142,8 @@ export function ShoppingPage({
    * signed-in user's id); another account's are dropped, never sent.
    */
   owner?: string;
+  /** What is bought most weeks, added with one tap (Plan). */
+  usuals?: ShoppingUsualsSurface;
   /** Is the editor there? The editor's shared probe (69c); else a GET. */
   reachable?: () => Promise<boolean>;
   /**
@@ -152,6 +160,8 @@ export function ShoppingPage({
    * the list this browser used last (Dd5), when that is another one.
    */
   listNamed?: boolean;
+  /** The dated meal plans an empty list may point at. */
+  plansAhead?: ShoppingPlanAhead[];
 }) {
   const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
@@ -189,6 +199,11 @@ export function ShoppingPage({
   /* A shared text says "Main list" to nobody else: that one is the list. */
   const exportTitle =
     current.id === MAIN_SHOPPING_LIST ? "Shopping list" : current.name;
+  const next: EmptyListNext = {
+    listId: current.id,
+    lists: knownLists,
+    ahead: plansAhead,
+  };
   const asker = useShoppingAsk(list.canMerge ? ask : undefined);
   const [store, setStore] = useStoreChoice();
   const [mode, saveMode] = useShoppingMode();
@@ -360,6 +375,7 @@ export function ShoppingPage({
     }
   }, [splitFocus]);
 
+  const usuals = useUsuals(usualsSurface, mode);
   const handlers: RowHandlers = {
     tick: list.tick,
     update: (patch) => void list.update(patch),
@@ -371,6 +387,7 @@ export function ShoppingPage({
     ...(list.canMerge && !list.offline
       ? { split: (id: string) => void split(id) }
       : {}),
+    ...(usuals && !list.offline ? { usual: usualHandler(usuals, list) } : {}),
     /* 49b: a merged row's "Ask the model about this", at home (Plan). */
     ...(asker.available && mode === "plan" && !list.offline
       ? { askAbout: (id: string) => asker.askAbout(id) }
@@ -400,6 +417,7 @@ export function ShoppingPage({
           {...(later ? { later } : {})}
           view={view}
           exportTitle={exportTitle}
+          next={next}
           held={held}
           expired={expired}
           subRecipes={subRecipes}
@@ -415,6 +433,7 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           {...(switcher ? { switcher } : {})}
+          {...(usuals ? { usuals } : {})}
         />
       ) : (
         <ShopView
@@ -432,6 +451,7 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           exportTitle={exportTitle}
+          next={next}
           {...(listName ? { listName } : {})}
         />
       )}

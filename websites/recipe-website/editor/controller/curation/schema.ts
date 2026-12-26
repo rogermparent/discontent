@@ -49,6 +49,7 @@ import {
   MERGE_LIMITS,
 } from "recipe-website-common/util/shoppingMerges";
 import { featureKey } from "recipe-website-common/components/MakePage/kinds";
+import { isCookedDay } from "recipe-website-common/util/cookedEntry";
 import { patternError } from "recipe-website-common/util/matchers";
 import {
   choiceProblems,
@@ -896,6 +897,12 @@ export const InventoryPatchSchema = z
   });
 
 export type InventoryPatch = z.infer<typeof InventoryPatchSchema>;
+
+/** The day one thing on the list is from: today when `day` is absent. */
+export const InventoryDaySchema = z.strictObject({
+  item: InventoryItemSchema,
+  day: z.string().refine(isCookedDay, "A date is YYYY-MM-DD").optional(),
+});
 
 /** `{items}` — the whole list, replaced. Held back from the agent's seats. */
 export const InventorySetSchema = z.strictObject({ items: InventoryAddItems });

@@ -66,6 +66,7 @@ const KIND_WORDS: Record<string, [string, string]> = {
   "shopping-tidy": ["shopping list tidy", "shopping list tidies"],
   "linked-scan": ["linked-recipe scan", "linked-recipe scans"],
   "nutrition-backfill": ["page-label backfill", "page-label backfills"],
+  "book-index": ["cookbook index page", "cookbook index pages"],
 };
 
 /**
