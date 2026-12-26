@@ -5,9 +5,11 @@
 #     scripts/workstation-editor.sh install   write the env file (once) and the
 #                                             unit, build, enable + start
 #     scripts/workstation-editor.sh update    git pull --ff-only, pnpm install,
-#                                             build, restart, health-check; a
-#                                             failed build goes back to the
-#                                             last good one
+#                                             build beside the running editor,
+#                                             then swap: it is away only for
+#                                             the restart. A failed build never
+#                                             touches it; one that doesn't
+#                                             answer is swapped back
 #     scripts/workstation-editor.sh restart | stop | status | logs
 #     scripts/workstation-editor.sh uninstall disable and remove the unit
 #
@@ -32,7 +34,7 @@
 # here).
 set -euo pipefail
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
 
 UNIT=recipe-workstation.service
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,7 +50,7 @@ die() { printf 'workstation-editor: %s\n' "$*" >&2; exit 1; }
 
 port() { (. "$env_file" 2>/dev/null; echo "${PORT:-3000}"); }
 
-health() {
+healthy() {
   # `/api/health` reads nothing (47e); `/api/auth/providers` was Auth.js's
   # equivalent, kept so an older checkout still checks out healthy.
   local base="http://localhost:$(port)" url="" code=""
@@ -61,7 +63,8 @@ health() {
   done
   [ "$code" = 200 ] || {
     journalctl --user -u "$UNIT" -n 30 --no-pager || true
-    die "not healthy: $url answered ${code:-nothing}"
+    note "not healthy: $url answered ${code:-nothing}"
+    return 1
   }
   note "healthy: $url"
   sleep 2
@@ -69,58 +72,77 @@ health() {
     grep -E '\[instance\]|\[sync\]' | tail -3 | sed 's/^/   /' || true
 }
 
+health() { healthy || die "the editor does not answer on :$(port)"; }
+
 # The commit a build is from (51e): `.next/BUILT_FROM` holds the sha the
 # build started at, plus " dirty" when tracked files differed from it, so
 # the curator-drive skill can tell a stale editor without guessing from
 # mtimes. Written only after a build that succeeded.
-stamp_file="$editor/.next/BUILT_FROM"
-
-# `next build` empties `.next` before it writes the new one, under the running
-# editor. So the finished build there is copied aside first, and a build that
-# fails or is stopped puts it back and starts the editor on it again. Without
-# `cache` (kept by Next, and most of the size) and `dev` (`next dev`'s own).
+#
+# `next build` empties its directory before it writes, and the running editor
+# reads `.next` as pages are asked for. So a build is made beside it, in
+# `.next-update`, and the editor keeps answering until that one is whole:
+# then it is stopped, the two directories change places and it starts again,
+# a few seconds in all. The build it ran before waits in `.next-previous`
+# until the new one has answered, and comes back if it never does.
 next_dir="$editor/.next"
+update_dir="$editor/.next-update" # next.config.mjs names it too
 previous="$editor/.next-previous"
 
-keep_previous() {
-  # No stamp: what is there is not a finished build. Keep the copy from the
-  # last one that was, if a stopped update (a kill, a power cut) left it.
-  [ -f "$stamp_file" ] || return 0
-  rm -rf "$previous.part"
-  mkdir "$previous.part"
-  find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache ! -name dev \
-    -exec cp -a --reflink=auto -t "$previous.part" {} +
-  rm -rf "$previous"
-  mv "$previous.part" "$previous"
+# Which commit the build in directory $1 is from, for a message.
+built_from() {
+  if [ -f "$1/BUILT_FROM" ]; then cut -c1-8 "$1/BUILT_FROM"; else echo "before"; fi
 }
 
-restore_previous() {
-  [ -f "$previous/BUILT_FROM" ] || return 1
-  mkdir -p "$next_dir"
-  find "$next_dir" -mindepth 1 -maxdepth 1 ! -name cache ! -name dev \
-    -exec rm -rf {} +
-  # The stamp last: it says the build under it is whole.
-  find "$previous" -mindepth 1 -maxdepth 1 ! -name BUILT_FROM \
-    -exec mv -t "$next_dir" {} +
-  mv "$previous/BUILT_FROM" "$stamp_file"
-  rmdir "$previous"
+# `next dev`'s own directory stays in `.next`, whichever build is there.
+carry_dev() {
+  if [ -d "$1/dev" ] && [ ! -e "$2/dev" ]; then mv "$1/dev" "$2/dev"; fi
+}
+
+# An update killed outright can leave `.next` missing, or half a build from
+# the days this script built in place, with the last good one set aside.
+settle() {
+  [ ! -f "$next_dir/BUILT_FROM" ] && [ -f "$previous/BUILT_FROM" ] || return 0
+  note "putting back the build from $(built_from "$previous"), which a stopped update left aside"
+  if [ -d "$next_dir" ]; then
+    carry_dev "$next_dir" "$previous"
+    rm -rf "$next_dir"
+  fi
+  mv "$previous" "$next_dir"
+  # Not one stopped on purpose (`inactive`), nor a first install's.
+  case "$(systemctl --user is-active "$UNIT" || true)" in
+    active | activating | failed) systemctl --user restart "$UNIT" ;;
+  esac
+}
+
+# The build's own cache moves over to the next build. What the running editor
+# keeps there (`fetch-cache`, `images`) stays with it.
+take_build_cache() {
+  mkdir -p "$update_dir/cache"
+  rm -f "$update_dir/BUILT_FROM"
+  # An update that failed left its cache here, and it is the newer one.
+  [ -z "$(ls -A "$update_dir/cache")" ] || return 0
+  [ -d "$next_dir/cache" ] || return 0
+  find "$next_dir/cache" -mindepth 1 -maxdepth 1 \
+    ! -name fetch-cache ! -name images \
+    -exec mv -t "$update_dir/cache" {} +
+}
+
+# The build points this (gitignored) file at its own directory.
+point_types_at_next() {
+  [ ! -f "$editor/next-env.d.ts" ] ||
+    sed -i 's#"\./\.next-update/#"./.next/#' "$editor/next-env.d.ts"
 }
 
 build_stopped() {
   local code=$?
   trap - EXIT INT TERM HUP
   [ "$code" != 0 ] || code=1
-  if restore_previous; then
-    note "the build did not finish; back on the one from $(cut -c1-8 "$stamp_file")"
-    # Not one stopped on purpose (`inactive`), nor a first install's.
-    case "$(systemctl --user is-active "$UNIT" || true)" in
-      active | activating | failed)
-        systemctl --user restart "$UNIT"
-        health
-        ;;
-    esac
+  point_types_at_next
+  if [ -d "$next_dir" ]; then
+    note "the build did not finish; the editor stays on the one from $(built_from "$next_dir")"
   else
-    note "the build did not finish, and there is no earlier one to go back to"
+    note "the build did not finish, and there is no earlier one"
   fi
   exit "$code"
 }
@@ -130,19 +152,87 @@ build() {
   local sha dirty=""
   sha=$(git -C "$repo" rev-parse HEAD)
   [ -z "$(git -C "$repo" status --porcelain --untracked-files=no)" ] || dirty=" dirty"
-  (cd "$repo" && pnpm install --frozen-lockfile)
-  keep_previous
+  settle
+  # Once a week pnpm also deletes the packages nothing in the lockfile names
+  # any more. Not now: the running editor, and going back to it, may need the
+  # ones this update replaces. `tidy_packages` does it afterwards.
+  (cd "$repo" && pnpm install --frozen-lockfile --config.modules-cache-max-age=5256000)
+  take_build_cache
   trap build_stopped EXIT
-  # Trapped, a signal waits for the build itself to end, so nothing is put
-  # back under a build that is still writing.
+  # Trapped, a signal waits for the build itself to end, so the next update
+  # never starts beside one that is still writing.
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
-  rm -f "$stamp_file"
-  (cd "$repo" && pnpm --filter recipe-editor build)
-  printf '%s%s\n' "$sha" "$dirty" > "$stamp_file"
+  (cd "$repo" && RECIPE_EDITOR_UPDATE_BUILD=1 pnpm --filter recipe-editor build)
+  # What the build read of the content is as old as the build's start, and the
+  # editor has been taking edits since.
+  rm -rf "$update_dir/cache/fetch-cache"
+  point_types_at_next
+  printf '%s%s\n' "$sha" "$dirty" > "$update_dir/BUILT_FROM"
+  trap - EXIT INT TERM HUP
+  note "built from ${sha:0:8}${dirty}"
+}
+
+# A page's stylesheet, besides `/api/health`: a build whose files the server
+# can't find still answers that one.
+styled() {
+  local base css
+  base="http://localhost:$(port)"
+  css=$(curl -s --max-time 10 "$base/login" | grep -oE '/_next/static/[^"?]+\.css' | head -1 || true)
+  [ -n "$css" ] || return 0
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$base$css" || true)" = 200 ] || {
+    note "the page's stylesheet does not load: $css"
+    return 1
+  }
+}
+
+# Put the finished build in place of the running one and start on it.
+swap() {
+  step "Swap in the new build"
+  # Seconds, and half done is a stopped editor: see it through.
+  trap '' INT TERM HUP
+  trap 'swap_failed' EXIT
+  rm -rf "$previous"
+  systemctl --user stop "$UNIT"
+  if [ -d "$next_dir" ]; then
+    carry_dev "$next_dir" "$update_dir"
+    mv "$next_dir" "$previous"
+  fi
+  mv "$update_dir" "$next_dir"
+  systemctl --user start "$UNIT"
+  healthy
+  styled
   trap - EXIT INT TERM HUP
   rm -rf "$previous"
-  note "built from ${sha:0:8}${dirty} ($stamp_file)"
+  note "running the build from $(built_from "$next_dir")"
+}
+
+swap_failed() {
+  trap - EXIT
+  if [ ! -d "$previous" ]; then
+    # Nothing was moved, or this is the first build there is.
+    [ ! -d "$next_dir" ] || systemctl --user start "$UNIT" || true
+    die "the new build did not start"
+  fi
+  note "the new build does not answer; going back to the one from $(built_from "$previous")"
+  systemctl --user stop "$UNIT" || true
+  if [ -d "$next_dir" ]; then
+    carry_dev "$next_dir" "$previous"
+    # Aside, for its build cache and for a look at what is wrong with it.
+    rm -rf "$update_dir"
+    mv "$next_dir" "$update_dir"
+    rm -f "$update_dir/BUILT_FROM"
+  fi
+  mv "$previous" "$next_dir"
+  systemctl --user start "$UNIT" || true
+  health
+  die "the update was not installed; the editor is back on the build from $(built_from "$next_dir")"
+}
+
+# The weekly clean-up `build` put off. Never a reason to fail an update.
+tidy_packages() {
+  (cd "$repo" && pnpm install --frozen-lockfile --offline > /dev/null 2>&1) ||
+    note "old packages were left in place (pnpm install --offline failed)"
 }
 
 write_env() {
@@ -215,20 +305,23 @@ case "$cmd" in
     if ! systemctl --user is-active --quiet "$UNIT" && ! port_free; then
       die ":$(port) is taken by another process — stop the editor running there first"
     fi
-    step "Enable and start"
-    systemctl --user enable --now "$UNIT"
-    health
+    systemctl --user enable "$UNIT"
+    swap
     ;;
   update)
     step "Pull ($repo)"
     [ -z "$(git -C "$repo" status --porcelain --untracked-files=no)" ] || die "$repo has uncommitted changes"
     git -C "$repo" pull --ff-only
+    # The pull may have brought a newer copy of this script: go on with that.
+    exec bash "$repo/scripts/workstation-editor.sh" pulled
+    ;;
+  pulled) # `update`, after its pull
     build
-    step "Restart"
-    systemctl --user restart "$UNIT"
-    health
+    swap
+    tidy_packages
     ;;
   restart)
+    settle
     systemctl --user restart "$UNIT"
     health
     ;;

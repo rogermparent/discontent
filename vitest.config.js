@@ -16,7 +16,13 @@ export default defineConfig({
     // be called here" under a vitest runner), and it collected every test file
     // once more per checkout in `.claude/worktrees/*`.
     include: ["test/**/*.{test,spec}.{js,jsx,ts,tsx}"],
-    exclude: [".claude/**", "**/node_modules/**", "**/dist/**", "**/.next/**"],
+    exclude: [
+      ".claude/**",
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/.next/**",
+      "**/.next-*/**",
+    ],
     alias: {
       "next/cache": resolve("test", "stub_cache.js"),
       "next/navigation": resolve("test", "stub_navigation.js"),
