@@ -20,6 +20,8 @@ import {
   saveCurrentShoppingList,
   shoppingListHref,
 } from "../../util/shoppingLists";
+import type { ShoppingPlanAhead } from "../../util/shoppingPlansAhead";
+import type { EmptyListNext } from "./EmptyList";
 import { ListSwitcher, type ShoppingListsSurface } from "./ListSwitcher";
 import { findShoppingProposals } from "../../util/shoppingConsolidate";
 import { gramsPerCupTable, gramsTableOf } from "../../util/gramsBank";
@@ -131,6 +133,7 @@ export function ShoppingPage({
   tidy,
   lists,
   listNamed = true,
+  plansAhead,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -157,6 +160,8 @@ export function ShoppingPage({
    * the list this browser used last (Dd5), when that is another one.
    */
   listNamed?: boolean;
+  /** The dated meal plans an empty list may point at. */
+  plansAhead?: ShoppingPlanAhead[];
 }) {
   const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
@@ -194,6 +199,11 @@ export function ShoppingPage({
   /* A shared text says "Main list" to nobody else: that one is the list. */
   const exportTitle =
     current.id === MAIN_SHOPPING_LIST ? "Shopping list" : current.name;
+  const next: EmptyListNext = {
+    listId: current.id,
+    lists: knownLists,
+    ahead: plansAhead,
+  };
   const asker = useShoppingAsk(list.canMerge ? ask : undefined);
   const [store, setStore] = useStoreChoice();
   const [mode, saveMode] = useShoppingMode();
@@ -407,6 +417,7 @@ export function ShoppingPage({
           {...(later ? { later } : {})}
           view={view}
           exportTitle={exportTitle}
+          next={next}
           held={held}
           expired={expired}
           subRecipes={subRecipes}
@@ -440,6 +451,7 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           exportTitle={exportTitle}
+          next={next}
           {...(listName ? { listName } : {})}
         />
       )}
