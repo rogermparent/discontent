@@ -730,6 +730,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/shopping-usuals.md` — "Your usuals" on
+  `/shopping`: `shopping/usuals.json`, and what is typed most weeks read from the
+  content repository's history rather than a tally.
 - `websites/recipe-website/docs/agent-epic-71.md` — epic 71, recipes you can
   count on: 71a, `/search` offline in the editor (a fifth kept page and
   `search-v1`, network first always) and "Also look in steps and notes"

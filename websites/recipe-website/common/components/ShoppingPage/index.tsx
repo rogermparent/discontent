@@ -45,6 +45,7 @@ import {
 } from "./useShoppingList";
 import { useShoppingAsk, type ShoppingAskSurface } from "./useShoppingAsk";
 import type { ShoppingTidySurface } from "./Tidy";
+import { useUsuals, usualHandler, type ShoppingUsualsSurface } from "./Usuals";
 
 export type { ShoppingPageActions, ShoppingListState };
 export type {
@@ -53,6 +54,7 @@ export type {
 } from "./useShoppingAsk";
 export type { ShoppingTidySurface, TidyModelControlProps } from "./Tidy";
 export type { ShoppingListsSurface, ShoppingListAnswer } from "./ListSwitcher";
+export type { ShoppingUsualsSurface } from "./Usuals";
 
 const STORE_KEY = "shopping-store";
 
@@ -123,6 +125,7 @@ export function ShoppingPage({
   initial,
   actions,
   owner,
+  usuals: usualsSurface,
   reachable,
   ask,
   tidy,
@@ -136,6 +139,8 @@ export function ShoppingPage({
    * signed-in user's id); another account's are dropped, never sent.
    */
   owner?: string;
+  /** What is bought most weeks, added with one tap (Plan). */
+  usuals?: ShoppingUsualsSurface;
   /** Is the editor there? The editor's shared probe (69c); else a GET. */
   reachable?: () => Promise<boolean>;
   /**
@@ -360,6 +365,7 @@ export function ShoppingPage({
     }
   }, [splitFocus]);
 
+  const usuals = useUsuals(usualsSurface, mode);
   const handlers: RowHandlers = {
     tick: list.tick,
     update: (patch) => void list.update(patch),
@@ -371,6 +377,7 @@ export function ShoppingPage({
     ...(list.canMerge && !list.offline
       ? { split: (id: string) => void split(id) }
       : {}),
+    ...(usuals && !list.offline ? { usual: usualHandler(usuals, list) } : {}),
     /* 49b: a merged row's "Ask the model about this", at home (Plan). */
     ...(asker.available && mode === "plan" && !list.offline
       ? { askAbout: (id: string) => asker.askAbout(id) }
@@ -415,6 +422,7 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           {...(switcher ? { switcher } : {})}
+          {...(usuals ? { usuals } : {})}
         />
       ) : (
         <ShopView

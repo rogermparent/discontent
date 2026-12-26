@@ -9,6 +9,7 @@ import {
   type ShoppingListState,
   type ShoppingPageActions,
   type ShoppingTidySurface,
+  type ShoppingUsualsSurface,
   type TidyModelControlProps,
 } from "recipe-website-common/components/ShoppingPage";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
@@ -37,6 +38,13 @@ import {
 import ImportProgress, {
   type ProgressWords,
 } from "../new-recipe/ImportProgress";
+
+/** A route, not a server action: `api/shopping/usuals/route.ts` says why. */
+const loadUsuals: ShoppingUsualsSurface["load"] = async () => {
+  const response = await fetch("/api/shopping/usuals", { cache: "no-store" });
+  if (!response.ok) throw new Error(`${response.status}`);
+  return response.json();
+};
 
 /** Who the page's asks go to, by label ("local model qwen3:8b"). */
 export interface ShoppingModelsShown {
@@ -188,6 +196,7 @@ export default function ShoppingWithModel({
   initial,
   actions,
   owner,
+  usuals,
   models,
   tidyModels,
   tidyChoice,
@@ -202,6 +211,8 @@ export default function ShoppingWithModel({
   actions: ShoppingPageActions;
   /** 64d: whose offline changes these are (a hash of the user's id). */
   owner: string;
+  /** What is bought most weeks, and its action. */
+  usuals: Omit<ShoppingUsualsSurface, "load">;
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
@@ -281,6 +292,7 @@ export default function ShoppingWithModel({
       initial={initial}
       actions={actions}
       owner={owner}
+      usuals={{ ...usuals, load: loadUsuals }}
       reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}

@@ -54,6 +54,7 @@ import type { RowHandlers } from "./ShoppingRowView";
 import type { ShoppingMode } from "./shopState";
 import type { ShoppingList } from "./useShoppingList";
 import type { ShoppingAsker } from "./useShoppingAsk";
+import { Usuals, type UsualsState } from "./Usuals";
 
 /**
  * Hidden on a phone's screen only: Plan's list is Shop's there (the canvas),
@@ -385,6 +386,7 @@ export function PlanView({
   asWritten = false,
   setAsWritten,
   switcher,
+  usuals,
 }: {
   list: ShoppingList;
   /** This trip's list; `whole` with what waits for a second one. */
@@ -416,6 +418,8 @@ export function PlanView({
   setAsWritten?(on: boolean): void;
   /** 50d: the list switcher, beside the heading. */
   switcher?: ReactNode;
+  /** What is bought most weeks (`docs/shopping-usuals.md`). */
+  usuals?: UsualsState;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -508,6 +512,7 @@ export function PlanView({
               view={whole}
             />
           )}
+          {usuals && <Usuals list={list} state={usuals} />}
           <section className={panelClass} aria-label="Add">
             <h2 className="mb-1.5 text-sm font-semibold">Add to the list</h2>
             <AddBox

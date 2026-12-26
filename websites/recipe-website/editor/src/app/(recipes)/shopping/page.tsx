@@ -23,6 +23,9 @@ import {
   updateShoppingList,
   updateShoppingListSettings,
 } from "recipe-editor/controller/actions/shopping";
+import { updateShoppingUsuals } from "recipe-editor/controller/actions/shoppingUsuals";
+import { readShoppingUsuals } from "recipe-editor/controller/curation/shoppingUsuals";
+import { NO_USUALS } from "recipe-website-common/util/shoppingUsuals";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
@@ -136,6 +139,7 @@ export default async function ShoppingListPage({
      * Walkthrough posts this value as the run's model. */
     initial: startingChoice(taskModel, tidyRegistry),
   };
+  const usuals = await readShoppingUsuals(ctx).catch(() => NO_USUALS);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="print:p-0">
@@ -153,6 +157,10 @@ export default async function ShoppingListPage({
             edit: editSavedShoppingList,
           }}
           owner={sessionKeyOf(session.user.id)}
+          usuals={{
+            usuals,
+            change: updateShoppingUsuals,
+          }}
           initial={{
             /* 64d: when this was read, against the copy the device kept. */
             at: readAt(),
