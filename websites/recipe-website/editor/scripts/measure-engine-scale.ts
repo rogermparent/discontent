@@ -100,7 +100,11 @@ import {
   getPaginationDatabase,
 } from "@discontent/cms/pagination/database";
 import { updatePaginationIndexes } from "@discontent/cms/pagination/updatePaginationIndexes";
-import { writeSortedEntryTo } from "@discontent/cms/pagination/writeSortedEntry";
+import {
+  writeSortedEntries,
+  type SortedEntryItem,
+} from "@discontent/cms/pagination/writeSortedEntry";
+import { indexesOf, paginationSpace } from "@discontent/cms/store/indexes";
 import { byTermAggregate } from "@discontent/cms/taxonomies/aggregates";
 import buildRecipeIndexValue from "recipe-website-common/controller/buildIndexValue";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
@@ -185,6 +189,17 @@ async function countingPuts<T>(
     db.put = original;
   }
 }
+
+/** Phase 1 alone, as `syncPaginationItems` runs it. */
+const writeEntries = (
+  items: SortedEntryItem<RecipeEntryValue, RecipeEntryKey>[],
+) =>
+  writeSortedEntries(
+    indexesOf(contentDirectory),
+    paginationSpace(recipeContentConfig, recipesByDate),
+    recipesByDate,
+    items,
+  );
 
 /**
  * Both O(N) passes, `RUNS` times, with nothing written in between — so every
@@ -320,9 +335,7 @@ async function performWrite(
     );
     await writeToIndex(recipeDb, key, value);
     const [, sortedWrites] = await countingPuts(paginationDb, SORTED, () =>
-      paginationDb.transaction(() => {
-        writeSortedEntryTo(paginationDb, recipesByDate, slug, { key, value });
-      }),
+      writeEntries([{ id: slug, entry: { key, value } }]),
     );
     return { slug, data, sortedWrites, keyMoved: false };
   }
@@ -354,12 +367,15 @@ async function performWrite(
     );
     await writeToIndex(recipeDb, oldKey, value);
     const [, sortedWrites] = await countingPuts(paginationDb, SORTED, () =>
-      paginationDb.transaction(() => {
-        writeSortedEntryTo(paginationDb, recipesByDate, slug, {
-          key: oldKey,
-          value,
-        });
-      }),
+      writeEntries([
+        {
+          id: slug,
+          entry: {
+            key: oldKey,
+            value,
+          },
+        },
+      ]),
     );
     return { slug, previousData, data, sortedWrites, keyMoved: false };
   }
@@ -379,12 +395,15 @@ async function performWrite(
     );
     await writeToIndex(recipeDb, oldKey, value);
     const [, sortedWrites] = await countingPuts(paginationDb, SORTED, () =>
-      paginationDb.transaction(() => {
-        writeSortedEntryTo(paginationDb, recipesByDate, slug, {
-          key: oldKey,
-          value,
-        });
-      }),
+      writeEntries([
+        {
+          id: slug,
+          entry: {
+            key: oldKey,
+            value,
+          },
+        },
+      ]),
     );
     return { slug, previousData, data, sortedWrites, keyMoved: false };
   }
@@ -408,13 +427,16 @@ async function performWrite(
   await removeFromIndex(recipeDb, oldKey);
   await writeToIndex(recipeDb, newKey, value);
   const [, sortedWrites] = await countingPuts(paginationDb, SORTED, () =>
-    paginationDb.transaction(() => {
-      writeSortedEntryTo(paginationDb, recipesByDate, slug);
-      writeSortedEntryTo(paginationDb, recipesByDate, newSlug, {
-        key: newKey,
-        value,
-      });
-    }),
+    writeEntries([
+      { id: slug },
+      {
+        id: newSlug,
+        entry: {
+          key: newKey,
+          value,
+        },
+      },
+    ]),
   );
   return {
     slug: newSlug,

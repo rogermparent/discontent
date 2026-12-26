@@ -21,6 +21,7 @@ import {
 } from "../../util/shoppingExport";
 import { viewForStore, type ShoppingView } from "../../util/shoppingView";
 import { lineCount } from "./parts";
+import type { LaterTrip } from "./Trips";
 
 const FORMATS: { id: ShoppingExportFormat; name: string; about: string }[] = [
   {
@@ -47,9 +48,12 @@ export function ExportList({
   store,
   title,
   compact = false,
+  later,
 }: {
   /** Every store's list; the dialog narrows it. */
   view: ShoppingView;
+  /** What waits for a second trip, and its day's name. */
+  later?: LaterTrip;
   /** The page's chosen store, or "all". */
   store: string;
   /** What the shared text is headed. */
@@ -85,7 +89,12 @@ export function ExportList({
         data-testid="shopping-export-dialog"
       >
         {/* Mounted while open: each opening starts at the page's store. */}
-        <ExportBody fullView={fullView} pageStore={store} title={title} />
+        <ExportBody
+          fullView={fullView}
+          pageStore={store}
+          title={title}
+          later={later}
+        />
       </DialogContent>
     </DialogRoot>
   );
@@ -95,16 +104,19 @@ function ExportBody({
   fullView,
   pageStore,
   title,
+  later,
 }: {
   fullView: ShoppingView;
   pageStore: string;
   title: string;
+  later?: LaterTrip;
 }) {
   const ids = { format: useId(), store: useId(), text: useId() };
   const textRef = useRef<HTMLDivElement>(null);
   const [format, setFormat] = useState<ShoppingExportFormat>("lines");
   const [store, setStore] = useState(pageStore);
   const [onHand, setOnHand] = useState(false);
+  const [withLater, setWithLater] = useState(false);
   const [said, setSaid] = useState("");
 
   const stores = fullView.stores.flatMap((each) =>
@@ -115,11 +127,27 @@ function ExportBody({
     () => (chosen === "all" ? fullView : viewForStore(fullView, chosen)),
     [fullView, chosen],
   );
-  const text = useMemo(
-    () => exportShoppingText(view, { format, title, onHand }),
-    [view, format, title, onHand],
+  const laterView = useMemo(
+    () =>
+      later && chosen !== "all"
+        ? viewForStore(later.view, chosen)
+        : later?.view,
+    [later, chosen],
   );
-  const count = shoppingExportCount(view, { onHand });
+  const added = withLater ? laterView : undefined;
+  const text = useMemo(
+    () =>
+      [
+        exportShoppingText(view, { format, title, onHand }),
+        added ? exportShoppingText(added, { format, title: later?.name }) : "",
+      ]
+        .filter(Boolean)
+        .join(format === "lines" ? "\n" : "\n\n"),
+    [view, added, later, format, title, onHand],
+  );
+  const count =
+    shoppingExportCount(view, { onHand }) +
+    (added ? shoppingExportCount(added) : 0);
   const canShare = typeof navigator.share === "function";
 
   /* Where the browser refuses, the text is selected to copy by hand. */
@@ -222,6 +250,21 @@ function ExportBody({
             }}
           />
           Add what is probably at home ({view.onHand.length})
+        </label>
+      )}
+
+      {later && laterView && laterView.counts.remaining > 0 && (
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="size-5 shrink-0 accent-primary"
+            checked={withLater}
+            onChange={(event) => {
+              setWithLater(event.target.checked);
+              setSaid("");
+            }}
+          />
+          Add what waits for {later.name} ({laterView.counts.remaining})
         </label>
       )}
 

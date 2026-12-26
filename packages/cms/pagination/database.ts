@@ -1,7 +1,9 @@
-import { type Key, type RootDatabase } from "lmdb";
-import { dirname, resolve } from "path";
+import type { RootDatabase } from "lmdb";
+import { resolve } from "path";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { openCachedEnvironment } from "../lmdb/environmentCache";
+import { paginationSpace } from "../store/indexes";
+import type { Key } from "../store/types";
 import type { ContentTypeConfig } from "../content/types";
 import { hashValue } from "./hash";
 import type { PaginationIndexConfig, PaginationMeta } from "./types";
@@ -35,20 +37,19 @@ export function getPaginationDirectory(
   contentDirectory?: string,
 ): string {
   const baseDir = contentDirectory || getContentDirectory();
-  return resolve(
-    baseDir,
-    dirname(config.indexDirectory),
-    "pagination",
-    paginationConfig.name,
-  );
+  return resolve(baseDir, paginationSpace(config, paginationConfig));
 }
 
+/**
+ * One paginated index as its LMDB environment, for a test or a measuring
+ * script; the engine goes through `indexesOf` (see `getContentDatabase`).
+ */
 export function getPaginationDatabase<TValue = unknown>(
   config: Pick<ContentTypeConfig, "indexDirectory">,
   paginationConfig: Pick<PaginationIndexConfig, "name">,
   contentDirectory?: string,
 ): RootDatabase<TValue, Key[]> {
-  return openCachedEnvironment<TValue>(
+  return openCachedEnvironment<TValue, Key[]>(
     getPaginationDirectory(config, paginationConfig, contentDirectory),
   );
 }
@@ -114,6 +115,7 @@ export function computeSpecHash(
   return hashValue({ name, perPage, newestFirst, version });
 }
 
+/** The meta record of an environment `getPaginationDatabase` gave. */
 export function readMeta(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   db: RootDatabase<any, Key[]>,

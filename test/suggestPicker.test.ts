@@ -637,6 +637,7 @@ describe("67b: the baked extras", () => {
 describe("67b: where Suggestions is linked", () => {
   it("the export's footer has it; the editor's has none", () => {
     expect(exportFooterItems(true)).toEqual([
+      { name: "In season", href: "/in-season" },
       { name: "Suggestions", href: "/suggest" },
     ]);
     expect(exportFooterItems(false)).toEqual([]);

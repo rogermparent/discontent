@@ -3,7 +3,7 @@
  * belongs to now. The write path asks it before a create or a rename; a
  * site's pages ask it through a cached aggregate read before answering 404.
  */
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { readAggregate } from "../aggregates/readAggregate";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { readContentIndex } from "./readContentIndex";

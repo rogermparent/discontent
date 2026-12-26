@@ -8,6 +8,7 @@ import {
   inventoryKey,
   parseInventoryText,
 } from "../../util/inventoryText";
+import type { ShelfDays } from "./UseFirst";
 
 export interface InventoryDiff {
   add: string[];
@@ -31,6 +32,8 @@ export interface SavedInventoryProps {
   save: (
     diff: InventoryDiff,
   ) => Promise<{ items: string[] } | { error: string }>;
+  /** The day each thing went on it, for "Use first". */
+  days?: ShelfDays;
 }
 
 /**

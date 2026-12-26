@@ -15,10 +15,11 @@ export type StreamActionResult = string | ReadableStream<Uint8Array>;
  * This replaces the deleted `(editor)/build` and `(editor)/deploy` route
  * handlers, which had no auth at all. Not a server action itself: a
  * `"use server"` export is a public POST, and would take the command and the
- * environment from whoever sent it. Only server code (`buildExport`) calls it.
+ * environment from whoever sent it. Only server code (`buildExport` and
+ * `deployExport`) calls it.
  */
 export async function runCommand(
-  command: string,
+  command: "build" | "deploy",
   extraEnv?: Record<string, string>,
 ): Promise<StreamActionResult> {
   unstable_noStore();
@@ -27,7 +28,11 @@ export async function runCommand(
     return redirectToLogin("/export");
   }
   if (currentStream) {
-    return "A build is already currently running!";
+    return "A build or a deploy is already running.";
+  }
+  /* A test server never publishes, whatever the machine is signed in to. */
+  if (command === "deploy" && process.env.TEST_MODE) {
+    return "Not deployed: this editor is running in test mode.";
   }
   const contentDirectory = getContentDirectory();
   const cwd = resolve("..", "export");
@@ -37,6 +42,8 @@ export async function runCommand(
     env: {
       NODE_ENV: "production",
       CONTENT_DIRECTORY: contentDirectory,
+      /* This server's own, which `next build --webpack` refuses to run beside. */
+      TURBOPACK: undefined,
       ...extraEnv,
     },
   })`pnpm run ${command}`;
@@ -45,9 +52,13 @@ export async function runCommand(
   }
   const webStream = Readable.toWeb(newBuild.all);
   currentStream = webStream as ReadableStream;
-  newBuild.finally(() => {
-    currentStream = undefined;
-  });
+  /* A refused deploy or a failed build says so in the log, not as an
+     unhandled rejection. */
+  newBuild
+    .catch(() => undefined)
+    .finally(() => {
+      currentStream = undefined;
+    });
 
   return currentStream;
 }

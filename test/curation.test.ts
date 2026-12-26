@@ -2805,6 +2805,9 @@ const ALLOWED: RegExp[] = [
   /* `client` joined at wave 2d (simple-git 4): `contentGit` and `gitWithEnv`,
    * `simple-git` with its environment allowlist and nothing else. */
   /^@discontent\/cms\/git\/client$/,
+  /* `run` joined with folding two recipes: the engine's bare `spawn("git")`,
+   * which `commit` above is made of, for the reads its Undo needs. */
+  /^@discontent\/cms\/git\/run$/,
   /* The write lock and atomic writes joined at 34d (epic 34, D6/D8): plain
    * Node — `fs`, `AsyncLocalStorage`, the engine's own `run` — and the locks
    * the batch, inventory, git and reindex seats take. */
@@ -2815,10 +2818,11 @@ const ALLOWED: RegExp[] = [
    * Node-safe) and keyed through the frozen `slugKey` — the curation layer
    * no longer imports the npm package itself. */
   /^@discontent\/cms\/util\/(proposeSlug|slugKey|slugCandidates)$/,
-  /* `environmentExists` joined at 35p: `inspect-list` asks whether the
+  /* The index check joined at 35p: `inspect-list` asks whether the
    * recipes index is built, as `readContentIndex` does (F30) — LMDB and `fs`
-   * only, the module every content read above already goes through. */
-  /^@discontent\/cms\/lmdb\/environmentCache$/,
+   * only, the module every content read above already goes through. It is
+   * `store/indexes`' `has` since the lists went behind an adapter. */
+  /^@discontent\/cms\/store\/indexes$/,
   /* `featuredRecipeContentConfig` and its default slug joined at 23a (D5): a
    * content config and a pure string builder, neither of which touches Next. */
   /* `tagTermContentConfig` joined at 24c, for the same standing the other three

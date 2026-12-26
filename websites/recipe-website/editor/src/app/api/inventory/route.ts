@@ -7,13 +7,15 @@
  * here would be the one route that published it. `PATCH` takes an
  * `{add, remove}` diff; `PUT` replaces the list with `{items}`. A device's
  * outbox, putting what was bought on the shelf, says whose it is and is
- * refused for another account, as the shopping list's is.
+ * refused for another account, as the shopping list's is. What it adds was
+ * bought, so a thing already there counts from today again.
  *
  * Thin, per T17: authenticate, parse, call `controller/curation/inventory`,
  * answer through `errorResponse`. No `onWrite` follows a write — the file is
  * no content type, and the signed-in `/make` reads it per request.
  */
 import { ownerRefusal } from "@/pwa/ownerRefusal";
+import { SHOPPING_OWNER_HEADER } from "recipe-website-common/util/shoppingOutbox";
 import { requireCurationContext } from "recipe-editor/controller/apiContext";
 import {
   errorResponse,
@@ -40,7 +42,11 @@ export async function PATCH(request: Request) {
     const refused = await ownerRefusal(request);
     if (refused) return refused;
     const body = await readJsonBody(request);
-    return Response.json(await patchInventory(ctx, body));
+    return Response.json(
+      await patchInventory(ctx, body, {
+        bought: request.headers.has(SHOPPING_OWNER_HEADER),
+      }),
+    );
   } catch (error) {
     return errorResponse(error);
   }

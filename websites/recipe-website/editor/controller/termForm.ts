@@ -19,10 +19,14 @@
 import parseFormData from "@discontent/cms/forms/parseFormData";
 import checkboxSchema from "@discontent/cms/forms/schema/checkbox";
 import { exists } from "fs-extra";
-import type {
-  TermFormErrors,
-  TermFormState,
-  TermFormValues,
+import { assertVersion } from "@discontent/cms/content/expectVersion";
+import { baseVersionOf, staleState } from "@discontent/cms/content/staleState";
+import { tagTermContentConfig } from "recipe-website-common/controller/tagTermContentConfig";
+import {
+  NO_TERM_RECORD,
+  type TermFormErrors,
+  type TermFormState,
+  type TermFormValues,
 } from "recipe-website-common/controller/termFormState";
 import { z } from "zod";
 import { termPath, type CurationContext } from "./curation/context";
@@ -251,7 +255,10 @@ export function termFormStateFromError(
  *   `createTerm` at that slug when it does not yet (a term that so far lives
  *   only on its carriers). Decided here, on the server, from the data file —
  *   not from what the page believed when it rendered — and the seat still
- *   refuses a race either way (`slug_conflict` / `not_found`).
+ *   refuses a race either way (`slug_conflict` / `not_found`). A form that
+ *   says which version it was opened on (`BASE_VERSION_FIELD`) is refused over
+ *   any other, and one opened on a record isn't made into a new one when that
+ *   record is gone.
  */
 export type TermFormTarget = { kind: "new" } | { kind: "edit"; slug: string };
 
@@ -275,11 +282,26 @@ export async function submitTermForm(
     };
   }
   const values = termFormValues(parsed.data);
-  /* Not schema input: the seat's non-JSON option (32c). */
-  const options = { imageFile: parsed.data.image };
+  const version = baseVersionOf(formData);
+  /* Not schema input: the seat's non-JSON options (32c). */
+  const options = { imageFile: parsed.data.image, expectVersion: version };
   try {
+    const stored =
+      target.kind === "edit" && (await exists(termPath(ctx, target.slug)));
+    if (
+      target.kind === "edit" &&
+      version &&
+      stored === (version === NO_TERM_RECORD)
+    ) {
+      await assertVersion(
+        tagTermContentConfig,
+        target.slug,
+        version,
+        ctx.contentDirectory,
+      );
+    }
     const result =
-      target.kind === "edit" && (await exists(termPath(ctx, target.slug)))
+      target.kind === "edit" && stored
         ? await updateTerm(
             ctx,
             target.slug,
@@ -300,6 +322,8 @@ export async function submitTermForm(
       ...(result.warnings ? { warnings: result.warnings } : {}),
     };
   } catch (error) {
+    const stale = staleState("term", error);
+    if (stale) return { ok: false, state: { ...stale, formData: values } };
     return { ok: false, state: termFormStateFromError(error, values) };
   }
 }
