@@ -34,10 +34,11 @@ import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
  *   96 px icon, "any" and "maskable" (`scripts/generate-pwa-icons.ts`). A
  *   signed-out shortcut lands on `/login`, which comes back to it.
  * - The share target (65h): sharing a link from another app (Chrome,
- *   YouTube, Instagram…) lists the editor, and opens `/share` with the
- *   share's `title`, `text` and `url` as a GET — which sends it to
- *   `/new-recipe` with the link filled in (`src/pwa/shareTarget.ts`). An
- *   installed copy picks it up when Chrome next updates its manifest.
+ *   YouTube, Instagram…) or a photo lists the editor, and posts the share to
+ *   `/share`. The service worker answers (`public/sw-share.js`): a link opens
+ *   the import with it filled in, a photo the import with the photo
+ *   (`docs/share-target.md`). An installed copy picks up a change here when
+ *   Chrome next updates its manifest, and until then opens `/share` as a GET.
  *
  * - `launch_handler` (70b, Da1): the icon, a shortcut or a shared link
  *   comes to the window that is already open (desktop Chromium), which keeps
@@ -118,8 +119,14 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     categories: ["food", "lifestyle"],
     share_target: {
       action: SHARE_TARGET_PATH,
-      method: "GET",
-      params: { title: "title", text: "text", url: "url" },
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        url: "url",
+        files: [{ name: "photos", accept: ["image/*"] }],
+      },
     },
     icons: [
       {

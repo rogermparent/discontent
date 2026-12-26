@@ -17,7 +17,9 @@
  * **A failure part-way (D3)** commits the paths written so far as
  * `<message> (partial)` and rethrows the error. The tree stays clean, so
  * `git_revert` of that commit undoes exactly what landed, and `git_status`
- * never reports a half-applied seat as uncommitted changes.
+ * never reports a half-applied seat as uncommitted changes. The write that
+ * failed is put back by the engine first, and if the commit itself fails the
+ * whole batch is (`allOrNothing`).
  *
  * **Nothing written, nothing committed.** An assign whose carriers already
  * said so writes nothing; committing then would hand `commitContentChanges` an
@@ -37,6 +39,7 @@
  * writer that waits past `DISCONTENT_WRITE_LOCK_TIMEOUT_MS` answers `busy`.
  */
 import { commitContentChanges } from "@discontent/cms/git/commit";
+import { allOrNothing } from "@discontent/cms/git/journal";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import type { CommitBatch, CurationContext } from "./context";
 
@@ -57,25 +60,26 @@ export async function withBatchCommit<T>(
   return withWriteLock(
     ctx.contentDirectory,
     `batch: ${typeof message === "string" ? message : "multi-record write"}`,
-    async () => {
-      let result: T;
-      try {
-        result = await fn(batchCtx);
-      } catch (error) {
+    () =>
+      allOrNothing(ctx.contentDirectory, async () => {
+        let result: T;
         try {
-          await commitBatch(ctx, batch, `${messageText()} (partial)`);
-        } catch {
-          /*
-           * The seat's own error is the one worth reporting — it says what
-           * went wrong with the content. A commit that also failed leaves the
-           * partial writes uncommitted, which `git_status` shows.
-           */
+          result = await fn(batchCtx);
+        } catch (error) {
+          try {
+            await commitBatch(ctx, batch, `${messageText()} (partial)`);
+          } catch {
+            /*
+             * The seat's own error is the one worth reporting — it says what
+             * went wrong with the content. With the commit failed too, the
+             * throw below puts the writes before it back.
+             */
+          }
+          throw error;
         }
-        throw error;
-      }
-      await commitBatch(ctx, batch, messageText());
-      return result;
-    },
+        await commitBatch(ctx, batch, messageText());
+        return result;
+      }),
   );
 }
 

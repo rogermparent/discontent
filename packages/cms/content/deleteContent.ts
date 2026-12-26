@@ -1,8 +1,9 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
+import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
-import { getContentDatabase, removeFromIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import { syncPaginationIndexes } from "../pagination/syncContentItem";
 import {
   assertWritable,
@@ -27,6 +28,8 @@ import type {
  * 4. Brings any declared pagination indexes back in step
  * 5. Clears the borrowed values from content that referenced this item
  * 6. Commits the changes to git (or, with `commit: false`, returns their paths)
+ *
+ * All of it or none of it, as `createContent` is.
  *
  * @example
  * ```ts
@@ -55,7 +58,9 @@ export async function deleteContent<TData, TIndexValue, TKey extends Key>(
         options.slug,
         contentDirectory,
       );
-      return deleteContentLocked({ ...options, contentDirectory });
+      return allOrNothing(contentDirectory, () =>
+        deleteContentLocked({ ...options, contentDirectory }),
+      );
     },
   );
 }
@@ -100,12 +105,10 @@ async function deleteContentLocked<TData, TIndexValue, TKey extends Key>(
   );
 
   // 2. Remove from index
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-  await removeFromIndex(db, indexKey);
-  if (stored) await removeFromIndex(db, config.buildIndexKey(slug, stored));
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    { remove: indexKey },
+    ...(stored ? [{ remove: config.buildIndexKey(slug, stored) }] : []),
+  ]);
 
   // 3. Update pagination indexes. No `entry`, which is how phase 1 says
   //    "remove this item".

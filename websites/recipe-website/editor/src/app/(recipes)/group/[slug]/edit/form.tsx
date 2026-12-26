@@ -18,6 +18,7 @@ import { useDraft, useDraftKeeper } from "recipe-website-common/state/useDraft";
 import readFormFields from "@discontent/cms/forms/readFormFields";
 import { useActionState, useRef, useState } from "react";
 import { FormerSlugConfirm } from "recipe-website-common/components/Form/Group/FormerSlugConfirm";
+import { FreeAddress } from "recipe-website-common/components/Form/Group/FreeAddress";
 import { ChangedSinceOpened } from "recipe-website-common/components/Form/ChangedSinceOpened";
 import {
   GROUP_MERGE_FIELDS,
@@ -240,11 +241,13 @@ export default function EditGroupForm({
       }
       {...draftAttributes(drafts)}
     >
-      <h2 className="mb-2 text-2xl font-bold">Editing Group: {opened.slug}</h2>
+      <h2 className="mb-2 text-2xl font-bold">
+        Editing plan: {opened.group.name}
+      </h2>
       <DraftBar
         keeper={keeper}
         view={drafts}
-        noun={opened.group.kind === "meal-plan" ? "plan" : "group"}
+        noun={opened.group.kind === "meal-plan" ? "plan" : "collection"}
       />
       <input type="hidden" name={BASE_VERSION_FIELD} value={opened.version} />
       {now && held ? (
@@ -255,7 +258,7 @@ export default function EditGroupForm({
               ? `since your unsaved changes from ${draftTime(outdated.at)}`
               : undefined
           }
-          noun={opened.group.kind === "meal-plan" ? "plan" : "group"}
+          noun={opened.group.kind === "meal-plan" ? "plan" : "collection"}
           fields={GROUP_MERGE_FIELDS}
           base={groupMergeValues(opened.group, opened.slug)}
           mine={withoutBlankRows(held.values)}
@@ -300,8 +303,9 @@ export default function EditGroupForm({
           slug={answer.slugConflict}
           owner={answer.formerSlugOf}
         />
+        <FreeAddress slug={answer.freeSlug} />
         <div className="my-1">
-          <SubmitButton>Submit</SubmitButton>
+          <SubmitButton className="max-sm:h-11">Submit</SubmitButton>
         </div>
       </div>
     </form>

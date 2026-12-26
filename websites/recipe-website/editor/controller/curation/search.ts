@@ -30,6 +30,10 @@
  * vocabulary the browser expands with — read only when the query has a `tag:`
  * term.
  *
+ * **`tool:` narrows only when typed.** `/search` also reads "slow cooker" and
+ * "no mixer" in plain words as tools; here they stay words, scored as ever,
+ * so the curator's searches answer as they did (`plainTools: false`).
+ *
  * **Deep, for the curator, since 51c (D8).** `searchRecipeText` scores the
  * same way with each recipe's steps and notes as two more fields, read from
  * the recipe files and kept per HEAD — `recipe_search`'s `deep: true` and
@@ -37,6 +41,7 @@
  * in the browser when asked (71a).
  */
 import { readHead } from "@discontent/cms/git/indexStamp";
+import { readContentIndex } from "@discontent/cms/content/readContentIndex";
 import { readTaxonomyTerms } from "@discontent/cms/taxonomies/read";
 import {
   filterTerms,
@@ -52,6 +57,10 @@ import {
 } from "recipe-website-common/controller/data/readRecipeTexts";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { recipeTagTaxonomy } from "recipe-website-common/controller/recipeTagTaxonomy";
+import type {
+  RecipeEntryKey,
+  RecipeEntryValue,
+} from "recipe-website-common/controller/types";
 import {
   freeTextWords,
   indexFieldFor,
@@ -102,7 +111,7 @@ export function scoreFreeText(row: RecipeRow, text: string): number {
 /** Whether any leaf of the filter is a `field:` term, negated or not. */
 export function hasFieldTerm(
   filter: FilterNode | undefined,
-  field: "group" | "tag",
+  field: "group" | "tag" | "tool",
 ): boolean {
   return filterTerms(filter).some(
     ({ node }) => node.type === "text" && node.field === field,
@@ -132,13 +141,35 @@ export async function readGroupsByRecipe(
   return map;
 }
 
+/**
+ * Recipe slug → the tools it uses (`util/recipeTools.ts`), for a `tool:`
+ * term. Read apart so the rows a search returns keep their shape: the ids
+ * and their `?` are the index's, not something to answer with.
+ */
+async function readToolsByRecipe(
+  ctx: CurationContext,
+): Promise<Map<string, string[] | undefined>> {
+  const { entries } = await readContentIndex<
+    RecipeEntryValue,
+    RecipeEntryKey,
+    [string, string[] | undefined]
+  >({
+    config: recipeContentConfig,
+    contentDirectory: ctx.contentDirectory,
+    map: ({ key: [, slug], value }) => [slug, value.tools],
+  });
+  return new Map(entries);
+}
+
 export async function searchRecipes(
   ctx: CurationContext,
   raw: string,
   { limit = 20, offset = 0 }: { limit?: number; offset?: number } = {},
 ): Promise<SearchResult> {
   const query = raw ?? "";
-  const { text, filter, hasAdvancedSyntax } = parseQuery(query);
+  const { text, filter, hasAdvancedSyntax } = parseQuery(query, {
+    plainTools: false,
+  });
   const scored = await rankRows(ctx, { text, filter }, (row) => ({
     row,
     score: scoreFreeText(row, text),
@@ -153,8 +184,8 @@ export async function searchRecipes(
 
 /**
  * The rows a parsed query keeps, scored and sorted: the typed terms narrow
- * exactly (`group:` and `tag:` read their corpora only when the query has
- * one); with free text, `score` decides and a row scoring 0 is not a
+ * exactly (`group:`, `tag:` and `tool:` read their corpora only when the query
+ * has one); with free text, `score` decides and a row scoring 0 is not a
  * result; without, every row the terms keep scores 0. Best first, then
  * newest — the order `readAllRecipeRows` already has. `searchRecipes` and
  * the deep search (51c) share it, so the two differ only in how they score.
@@ -173,13 +204,18 @@ async function rankRows<T extends { row: RecipeRow; score: number }>(
   const resolver = hasFieldTerm(filter, "tag")
     ? await readTagResolver(ctx)
     : undefined;
+  const toolsByRecipe = hasFieldTerm(filter, "tool")
+    ? await readToolsByRecipe(ctx)
+    : null;
 
   const scored: T[] = [];
   for (const row of rows) {
     /* Matched decorated, returned as read: the result rows keep their shape. */
-    const candidate = groupsByRecipe
-      ? { ...row, groups: groupsByRecipe.get(row.slug) }
-      : row;
+    const candidate = {
+      ...row,
+      ...(groupsByRecipe && { groups: groupsByRecipe.get(row.slug) }),
+      ...(toolsByRecipe && { tools: toolsByRecipe.get(row.slug) }),
+    };
     if (filter && !matchesFilter(candidate, filter, resolver)) continue;
     if (!hasText) {
       scored.push({ ...score(row), score: 0 });
@@ -342,7 +378,9 @@ export async function searchRecipeText(
   { limit = 20, offset = 0 }: { limit?: number; offset?: number } = {},
 ): Promise<DeepSearchResult> {
   const query = raw ?? "";
-  const { text, filter, hasAdvancedSyntax } = parseQuery(query);
+  const { text, filter, hasAdvancedSyntax } = parseQuery(query, {
+    plainTools: false,
+  });
   const words = freeTextWords(text);
   const rows = await readAllRecipeRows(ctx);
   const corpus =

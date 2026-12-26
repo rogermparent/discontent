@@ -1,7 +1,7 @@
-# Send this recipe
+# Send or print this recipe
 
 > **Durable doc**: the button beside the bookmark on a recipe page, and when a
-> link may be sent.
+> link may be sent; and printing.
 
 It opens a sheet with two choices and what will be sent, then hands it to the
 phone's own share sheet. Copy is beside Send, and is the only button where a
@@ -45,12 +45,27 @@ nothing is asked.
 A recipe changed since the last publish still has a working link, to the
 version that was published.
 
+## Print
+
+**Print** is in the same sheet, and says the size: "Print at 2×". The paper is
+the recipe page at the amounts on the screen, which the browser's own Print
+gives too.
+
+- Under the name, when it isn't one batch: "Made at 2×: the amounts are for 2×
+  the recipe. The times are the recipe's own." A drink says how many drinks.
+- Every box is empty, to tick by hand: the ticks on the screen are today's.
+- Dark on white whatever the theme (`print-paper` in the component library's
+  `theme.css`, the public shopping list's too).
+- A recipe with alternatives prints every one of them, as before.
+- The sheet closes first and prints once it has gone (`onCloseAutoFocus`).
+
 ## Code
 
 - `common/util/recipeAsText.ts`: the text. `common/util/scaledAmount.ts` is how
   one amount reads, shared with the page's own (`Multiplyable`).
 - `common/util/publicRecipe.ts`: the address on the public site.
 - `common/components/View/SendRecipe/`: the button and the sheet;
+  `PrintedSize` is the line on the paper;
   `useLinkState.ts` asks the public site, only ever from the browser.
 - `export/public/_headers`: `/recipe/*` may be read from another address, which
   the asking needs. Cloudflare Pages allows it by default.
@@ -61,4 +76,5 @@ version that was published.
   address, the editor's (`AppShell/LinkMenu.tsx`).
 - The pages drawn away from the editor (`/away`) send text only: they aren't
   told the public address.
-- Plans, tags and lists have no such button.
+- Plans and tags have no such button. A shopping list has its own link
+  (`list-link.md`).

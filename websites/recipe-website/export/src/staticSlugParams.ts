@@ -2,9 +2,8 @@ import { readdir } from "fs/promises";
 import { resolve } from "path";
 import type { ContentTypeConfig } from "@discontent/cms/content/types";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
-import { environmentExists } from "@discontent/cms/lmdb/environmentCache";
-import { getPaginationDirectory } from "@discontent/cms/pagination/database";
 import type { PaginationIndexConfig } from "@discontent/cms/pagination/types";
+import { indexesOf, paginationSpace } from "@discontent/cms/store/indexes";
 
 /**
  * `generateStaticParams` for a `[slug]` route over one content type's sorted
@@ -31,7 +30,7 @@ export async function staticSlugParams(
   const slugs = await readIds();
   if (slugs.length > 0) return slugs.map((slug) => ({ slug }));
 
-  if (!environmentExists(getPaginationDirectory(config, paginationConfig))) {
+  if (!(await indexesOf().has(paginationSpace(config, paginationConfig)))) {
     const dataDirectory = resolve(getContentDirectory(), config.dataDirectory);
     const entries = await readdir(dataDirectory, {
       withFileTypes: true,

@@ -155,7 +155,7 @@ export default function TermTools({
 
   const [to, setTo] = useState(renameState.values?.to ?? "");
   const [into, setInto] = useState(mergeState.values?.into ?? "");
-  const carriers = `${plural(recipes, "recipe")} and ${plural(groups, "group")}`;
+  const carriers = `${plural(recipes, "recipe")} and ${plural(groups, "plan")}`;
   const carried = recipes + groups > 0;
 
   return (
@@ -179,7 +179,7 @@ export default function TermTools({
         ready={Boolean(tagSlug(to)) && tagSlug(to) !== slug}
         fields={
           <TextInput
-            label="New slug or label"
+            label="New address or label"
             name="to"
             id="term-rename-to"
             value={to}

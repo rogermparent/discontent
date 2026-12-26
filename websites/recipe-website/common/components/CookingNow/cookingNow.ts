@@ -12,28 +12,20 @@
 import { appState } from "../../state/appState";
 import { cookingNow, type CookingDish } from "../../state/kinds";
 import { PICK_PARAM } from "../../util/alternatives";
-import { COOK_VIEW_PARAM } from "../../util/cookViewParam";
 import { FILL_PARAM } from "../../util/fills";
 import { remainingMs, type KitchenTimer } from "../../util/kitchenTimers";
+import { cookHref as cookHrefIn, dishHref, dishPage } from "./cookHref";
+
+export { dishHref, dishPage };
 
 /** More than anyone cooks at once; the ones left longest go first. */
 export const MOST_DISHES = 8;
 
-export const dishPage = ({ slug }: Pick<CookingDish, "slug">) =>
-  `/recipe/${slug}`;
-
-/** Its cook view, as it was opened. */
-export const dishHref = (dish: Pick<CookingDish, "slug" | "query">) =>
-  `${dishPage(dish)}?${dish.query ? `${dish.query}&` : ""}${COOK_VIEW_PARAM}=1`;
-
 /** The cook view of the recipe at `page`, as it is being cooked if it is. */
-export function cookHref(
+export const cookHref = (
   page: string,
   list: readonly CookingDish[] = dishes(),
-): string {
-  const dish = list.find((each) => dishPage(each) === page);
-  return dish ? dishHref(dish) : `${page}?${COOK_VIEW_PARAM}=1`;
-}
+): string => cookHrefIn(page, list);
 
 /** What of a recipe page's address goes back with the dish. */
 export function dishQuery(search: string): string {

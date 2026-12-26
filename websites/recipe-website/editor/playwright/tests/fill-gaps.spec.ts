@@ -308,7 +308,7 @@ test.describe("Fill gaps from the source (45b)", () => {
     await expect(form.getByTitle("Cook Time Minutes")).toHaveValue("17");
 
     /* A Save refused (the slug is taken): the form holds what was sent. */
-    await page.getByLabel("Slug").fill("other-bagels");
+    await page.getByLabel("Page address").fill("other-bagels");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText(/already exists/i)).toBeVisible();
 
@@ -318,7 +318,7 @@ test.describe("Fill gaps from the source (45b)", () => {
       .click();
     await expect(page.getByTestId("fill-undone")).toBeVisible();
     await expect(form.getByTitle("Cook Time Minutes")).toHaveValue("");
-    await expect(page.getByLabel("Slug")).toHaveValue(SLUG);
+    await expect(page.getByLabel("Page address")).toHaveValue(SLUG);
     await expect(
       form.locator('[name="ingredients[0].ingredient"]'),
     ).toHaveCount(0);

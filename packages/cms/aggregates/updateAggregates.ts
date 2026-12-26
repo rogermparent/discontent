@@ -1,18 +1,20 @@
-import type { Key, RootDatabase } from "lmdb";
-import { getContentDatabase } from "../content/database";
-import type { AnyContentTypeConfig, ContentTypeConfig } from "../content/types";
-import { getContentDirectory } from "../fs/getContentDirectory";
+import type { AnyContentTypeConfig } from "../content/types";
+import {
+  LISTED,
+  aggregateSpace,
+  contentSpace,
+  indexesOf,
+  updateSpace,
+} from "../store/indexes";
+import type { IndexOp, IndexStore, Key } from "../store/types";
 import { aggregatesOf } from "../taxonomies/aggregates";
 import { hashValue } from "../pagination/hash";
 import {
-  KEYED_ENTRY_PREFIX,
+  KEYED_ENTRIES,
   KEYED_HASHES_KEY,
   RECORD_KEY,
   computeAggregateSpecHash,
-  getAggregateDatabase,
   keyedEntryKey,
-  readAggregateRecord,
-  readKeyedHashes,
 } from "./database";
 import type {
   AggregateConfig,
@@ -92,12 +94,12 @@ export async function updateAggregates<TIndexValue, TKey extends Key>(
     ]),
   );
 
-  const contentDb = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory || getContentDirectory(),
-  );
+  const indexes = indexesOf(contentDirectory);
   let total = 0;
-  for (const { key, value } of contentDb.getRange({})) {
+  for (const { key, value } of await indexes.range<TIndexValue, TKey>(
+    contentSpace(config),
+    LISTED,
+  )) {
     /*
      * The id is the last component of a tuple key, the same default
      * `getId` applies for pagination — every content type in this repo keys
@@ -126,19 +128,25 @@ export async function updateAggregates<TIndexValue, TKey extends Key>(
       : accumulator;
     const specHash = specHashes.get(aggregateConfig.name) as string;
 
-    const db = getAggregateDatabase(config, aggregateConfig, contentDirectory);
+    const space = aggregateSpace(config, aggregateConfig);
 
     if (aggregateConfig.keyed) {
       results.push({
         name: aggregateConfig.name,
         total,
-        ...(await storeKeyed(db, aggregateConfig.name, value, specHash)),
+        ...(await storeKeyed(
+          indexes,
+          space,
+          aggregateConfig.name,
+          value,
+          specHash,
+        )),
       });
       continue;
     }
 
     const hash = hashValue(value);
-    const previous = readAggregateRecord(db);
+    const previous = await indexes.get<AggregateRecord>(space, RECORD_KEY);
 
     /* The value a reader would render moved. The only thing that fires a tag. */
     const valueMoved = !previous || previous.hash !== hash;
@@ -158,12 +166,17 @@ export async function updateAggregates<TIndexValue, TKey extends Key>(
      * forced one could do differently.
      */
     if (valueMoved || specMoved) {
-      await db.put(RECORD_KEY, {
-        value,
-        hash,
-        specHash,
-        updatedAt: Date.now(),
-      } satisfies AggregateRecord);
+      await indexes.batch(space, [
+        {
+          put: RECORD_KEY,
+          value: {
+            value,
+            hash,
+            specHash,
+            updatedAt: Date.now(),
+          } satisfies AggregateRecord,
+        },
+      ]);
     }
 
     results.push({ name: aggregateConfig.name, changed: valueMoved, total });
@@ -184,14 +197,14 @@ export async function updateAggregates<TIndexValue, TKey extends Key>(
  * keys' readers and nobody else's. Before, one moved term rewrote and fired
  * the whole value.
  *
- * One transaction, so a reader sees the old keys or the new ones and never a
+ * One batch, so a reader sees the old keys or the new ones and never a
  * header that disagrees with the entries beside it. A spec change clears the
  * environment first: it may hold a value in the old, single-record layout, or
  * keys a different fold produced.
  */
 async function storeKeyed(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  db: RootDatabase<any, Key[]>,
+  indexes: IndexStore,
+  space: string,
   name: string,
   value: unknown,
   specHash: string,
@@ -207,18 +220,15 @@ async function storeKeyed(
   const hash = hashValue(hashes);
 
   /*
-   * **Every read and the diff happen inside the transaction callback**, not
-   * before it. lmdb-js queues a `transaction` callback for a later batch, so
-   * state read before the `await` can be stale by the time the callback runs:
-   * two concurrent passes would diff against the same old hashes, and one
-   * that adds key x and one that removes it could leave `[1, x]` behind with
-   * nothing listing it. That was a permanent ghost: `readAggregateKey` stale,
-   * `readAggregate` resurrecting x, and the header hash matching so nothing
-   * ever looked again. Inside the callback, reads see the write transaction,
-   * which LMDB serialises across processes too.
+   * **Every read and the diff happen inside `updateSpace`**, which writes only
+   * if nothing else wrote since the read and starts over if something did.
+   * Two passes that diffed against the same old hashes, one adding key x and
+   * one removing it, could leave `[1, x]` behind with nothing listing it. That
+   * was a permanent ghost: `readAggregateKey` stale, `readAggregate`
+   * resurrecting x, and the header hash matching so nothing ever looked again.
    */
-  return db.transaction(() => {
-    const previous = readAggregateRecord(db);
+  return updateSpace(indexes, space, async () => {
+    const previous = await indexes.get<AggregateRecord>(space, RECORD_KEY);
     const specMoved = !previous || previous.specHash !== specHash;
     const valueMoved = !previous || previous.hash !== hash;
 
@@ -230,18 +240,16 @@ async function storeKeyed(
      * next pass, a reindex included. A key the value has but the records lack
      * is rewritten for the same reason.
      */
-    const storedKeys = new Set<string>();
-    for (const key of db.getKeys({
-      start: [KEYED_ENTRY_PREFIX],
-      end: [KEYED_ENTRY_PREFIX + 1],
-    })) {
-      storedKeys.add(String((key as Key[])[1]));
-    }
+    const storedKeys = new Set(
+      (await indexes.keys<Key[]>(space, KEYED_ENTRIES)).map((key) =>
+        String(key[1]),
+      ),
+    );
     const removed = [...storedKeys].filter((key) => !(key in hashes));
     const missing = entries.some(([key]) => !storedKeys.has(key));
 
     if (!specMoved && !valueMoved && removed.length === 0 && !missing) {
-      return { changed: false, keys: [] };
+      return { ops: [], result: { changed: false, keys: [] } };
     }
 
     /*
@@ -249,7 +257,9 @@ async function storeKeyed(
      * missing, in the old single-record layout), so no key's hash can be
      * trusted and every key counts as moved.
      */
-    const storedHashes = specMoved ? {} : (readKeyedHashes(db) ?? {});
+    const storedHashes: Record<string, string> = specMoved
+      ? {}
+      : ((await indexes.get(space, KEYED_HASHES_KEY)) ?? {});
     const moved = new Set<string>();
     for (const [key, entryHash] of Object.entries(hashes)) {
       if (
@@ -261,20 +271,25 @@ async function storeKeyed(
       }
     }
 
-    if (specMoved) db.clearSync();
+    const ops: IndexOp[] = [];
     for (const [key, entry] of entries) {
-      if (moved.has(key)) db.putSync(keyedEntryKey(key), entry);
+      if (moved.has(key)) ops.push({ put: keyedEntryKey(key), value: entry });
     }
     if (!specMoved) {
-      for (const key of removed) db.removeSync(keyedEntryKey(key));
+      for (const key of removed) ops.push({ remove: keyedEntryKey(key) });
     }
-    db.putSync(KEYED_HASHES_KEY, hashes);
-    db.putSync(RECORD_KEY, {
-      value: { keys: entries.length },
-      hash,
-      specHash,
-      updatedAt: Date.now(),
-    } satisfies AggregateRecord<KeyedAggregateHeader>);
+    ops.push(
+      { put: KEYED_HASHES_KEY, value: hashes },
+      {
+        put: RECORD_KEY,
+        value: {
+          value: { keys: entries.length },
+          hash,
+          specHash,
+          updatedAt: Date.now(),
+        } satisfies AggregateRecord<KeyedAggregateHeader>,
+      },
+    );
 
     /*
      * A spec change that leaves every value as it was is a rewrite, not news.
@@ -282,12 +297,14 @@ async function storeKeyed(
      * removed, a missing record restored — is reported, with its keys.
      */
     const keys = [...moved, ...removed].sort();
-    if (specMoved && !valueMoved && removed.length === 0) {
-      return { changed: false, keys: [] };
-    }
-    return keys.length > 0 || valueMoved
-      ? { changed: true, keys }
-      : { changed: false, keys: [] };
+    const news =
+      !(specMoved && !valueMoved && removed.length === 0) &&
+      (keys.length > 0 || valueMoved);
+    return {
+      ops,
+      clear: specMoved,
+      result: news ? { changed: true, keys } : { changed: false, keys: [] },
+    };
   });
 }
 

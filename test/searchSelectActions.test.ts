@@ -154,7 +154,7 @@ describe("65j addRecipesToGroup", () => {
   it("refuses when signed out, and writes nothing", async () => {
     signedIn = null;
     expect(await addRecipesToGroup("plan", ["salad"])).toEqual({
-      error: "Sign in to add recipes to a group.",
+      error: "Sign in to add recipes to a plan.",
     });
     expect(await stored("plan")).toEqual(PLAN_ROWS);
   });
@@ -168,7 +168,7 @@ describe("65j addRecipesToGroup", () => {
       ["plan", Array.from({ length: 501 }, (_, i) => `r${i}`)],
     ] as const) {
       expect(await addRecipesToGroup(group, recipes)).toEqual({
-        error: "Pick a group and at least one recipe.",
+        error: "Pick a plan and at least one recipe.",
       });
     }
   });
@@ -177,14 +177,14 @@ describe("65j addRecipesToGroup", () => {
     /* An agent's group_add_item between the action's read and its write. */
     afterRead = () => groups.addItem(ctx, "plan", { recipe: "bread" });
     expect(await addRecipesToGroup("plan", ["salad"])).toEqual({
-      error: "The group changed while adding. Reload the page and try again.",
+      error: "The plan changed while adding. Reload the page and try again.",
     });
     expect(await stored("plan")).toEqual([...PLAN_ROWS, { recipe: "bread" }]);
   });
 
   it("answers a group that is gone", async () => {
     expect(await addRecipesToGroup("nope", ["salad"])).toEqual({
-      error: "That group is gone. Reload the page to see the list.",
+      error: "That plan is gone. Reload the page to see the list.",
     });
   });
 });

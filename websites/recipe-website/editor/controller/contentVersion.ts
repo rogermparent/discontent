@@ -20,19 +20,21 @@ import { recipeContentTypes } from "./contentTypes";
 
 export function currentContentStamps(
   contentDirectory?: string,
-): Record<string, string> {
+): Promise<Record<string, string>> {
   return readContentStamps(recipeContentTypes, contentDirectory);
 }
 
 /** The version as the header and the endpoint say it: `recipes:…,groups:…`. */
-export function currentContentVersion(contentDirectory?: string): string {
-  return formatContentStamps(currentContentStamps(contentDirectory));
+export async function currentContentVersion(
+  contentDirectory?: string,
+): Promise<string> {
+  return formatContentStamps(await currentContentStamps(contentDirectory));
 }
 
 /** The version, or `undefined` (logged) when the indexes can't be stamped. */
-function versionOrNothing(): string | undefined {
+async function versionOrNothing(): Promise<string | undefined> {
   try {
-    return currentContentVersion();
+    return await currentContentVersion();
   } catch (error) {
     console.error("[search] content version unavailable:", error);
     return undefined;
@@ -61,7 +63,7 @@ export function versionedResponse(
 export async function versionedJson(
   read: () => Promise<unknown>,
 ): Promise<Response> {
-  const version = versionOrNothing();
+  const version = await versionOrNothing();
   return versionedResponse(await read(), version);
 }
 

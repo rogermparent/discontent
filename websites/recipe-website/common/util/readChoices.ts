@@ -18,7 +18,7 @@ import { detectHeading } from "./detectHeading";
 import { stripMarkup } from "./ingredientNames";
 import { sectionKey } from "./stepIngredients";
 import { readFills } from "./fills";
-import { readLineChoices } from "./orLines";
+import { readLineChoices, readOrLine } from "./orLines";
 import {
   ALL_OPTIONS,
   choiceSlug,
@@ -156,12 +156,20 @@ export function readChoices(recipe: ChoiceFields): Choices {
  * (`readLineChoices`) — what a plan row's pick and the recipe page read.
  * Kept apart from `readChoices`, which the index and Make call for every
  * recipe and which needs no line read.
+ *
+ * `read` is how a line is read (`orLines.ts`): the recipe page, where the cook
+ * picks a side of each, and the shopping list, which is told what was picked
+ * there, pass `readAnyOrLine`. A plan row offers only what `readOrLine` reads.
  */
-export function readVariations(recipe: ChoiceFields): Choices {
+export function readVariations(
+  recipe: ChoiceFields,
+  read = readOrLine,
+): Choices {
   const choices = readChoices(recipe);
   const lines = readLineChoices(
     recipe.ingredients,
     new Set(choices.sets.map((set) => set.key)),
+    read,
   );
   const fills = readFills(recipe.ingredients ?? []);
   return {

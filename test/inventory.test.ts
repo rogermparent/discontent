@@ -22,6 +22,7 @@ import {
   makeable,
   patchInventory,
   readInventory,
+  readMakeCorpus,
   readInventoryDays,
   setInventory,
   setInventoryDay,
@@ -397,6 +398,39 @@ describe("makeable", () => {
       further: 0,
     });
     expect(result.buyNext[0]).toMatchObject({ item: "lime juice", unlocks: 1 });
+  });
+
+  it("scopes by tool as the page does: slow cooker, no mixer", async () => {
+    await createRecipe(ctx, {
+      name: "Pulled Pork",
+      ingredients: ["1 pork shoulder"],
+      instructions: [{ text: "Cook in a slow cooker for 8 hours." }],
+    });
+    await createRecipe(ctx, {
+      name: "Meringue",
+      ingredients: ["3 egg whites"],
+      instructions: [{ text: "Whip with a hand mixer until stiff." }],
+    });
+    const slugs = async (query: string) => {
+      const found = await makeable(ctx, { query, staples: false });
+      return { total: found.total, first: found.oneAway.map((r) => r.slug) };
+    };
+    expect(await slugs("slow cooker")).toEqual({
+      total: 1,
+      first: ["pulled-pork"],
+    });
+    expect(await slugs("tool:mixer")).toEqual({
+      total: 1,
+      first: ["meringue"],
+    });
+    /* Six recipes, less the one that needs a mixer. */
+    expect((await slugs("no mixer")).total).toBe(5);
+    /* Ask reads the same rows. */
+    const rows = await readMakeCorpus(ctx);
+    expect(rows.find((row) => row.slug === "meringue")?.tools).toEqual([
+      "mixer",
+      "hand-mixer",
+    ]);
   });
 
   it("takes a scope, and reads stored headings off the index", async () => {
