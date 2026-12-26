@@ -111,8 +111,8 @@ its own store code deleted.
   must read the new key), the plan's and the shopping list's mode, the store
   shopped at, the current list.
 - **Lists of the reader's:** recent searches, what's on hand on Make, the
-  curator's Later, dismissed jobs. Bookmarks last: the service worker's kept
-  recipes follow them.
-- **Not here:** the shell's session, the theme (the component library's), the
+  curator's Later, dismissed jobs.
+- **Not here:** saved recipes, which follow the person to each device
+  (`docs/saved-everywhere.md`), the shell's session, the theme (the component library's), the
   shopping list's offline copy and outbox, the public site's lists, and the
   service worker's session marker.

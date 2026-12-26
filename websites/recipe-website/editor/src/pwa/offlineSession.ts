@@ -12,6 +12,7 @@ import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut, signOutOwner } from "./shoppingSignOut";
 import { dropSharedPhotos } from "./sharedPhotos";
 import { appShell } from "./shellInstance";
+import { putAwaySaved } from "../saved/savedKeys";
 
 /*
  * 64b (69b review): the page's side of the worker's kept copies — asking the
@@ -142,7 +143,8 @@ export async function tellSession(until: number | null): Promise<void> {
  * notifications are dropped (69n) while the marker reads "pending", so whatever
  * happens next the following page purges again, and the worker is asked to
  * purge now — waited on for about 2 s, so the sign-out is never held up by
- * a slow worker. Never throws.
+ * a slow worker. The saved recipes go with the account
+ * (`docs/saved-everywhere.md`). Never throws.
  */
 export async function prepareSignOut(): Promise<boolean> {
   if (!(await askBeforeLeaving())) return false;
@@ -155,6 +157,7 @@ export async function prepareSignOut(): Promise<boolean> {
   /* 70b (D8): and this window's open pages, titles and all. */
   appShell()?.forget();
   appState().signedOut();
+  putAwaySaved();
   /* Photos shared in and never imported. */
   await within(dropSharedPhotos(), SIGN_OUT_WAIT_MS);
   /* 69n: and this device's push notifications stop, in the same wait. */

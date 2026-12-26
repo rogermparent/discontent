@@ -770,6 +770,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the device and are sent once the editor answers; how each is made once however
   often it is sent,
   how a clash is settled, and what a new kind of change needs.
+- `websites/recipe-website/docs/saved-everywhere.md` — saved recipes on each of a
+  person's devices: a TinyBase store beside `recipe_bookmarks`, which every page
+  still reads, how two lists become one, and what sign-out does with it.
 - `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
   and Done shopping asks whether what was bought goes on the shelf (what's on
   hand): what is offered, both lists it goes on, and how it waits offline in the
