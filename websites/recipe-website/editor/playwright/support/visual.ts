@@ -56,6 +56,17 @@ export async function fixWidth(
   });
 }
 
+/**
+ * "Ready by" left out of a picture that is about something else on the
+ * page. `ready-by.spec.ts` covers what it says, where it sits and how it fits.
+ */
+export async function withoutReadyBy(page: Page): Promise<void> {
+  await expect(page.getByTestId("ready-by")).toBeVisible();
+  await page.addStyleTag({
+    content: "[data-testid='ready-by'] { display: none !important; }",
+  });
+}
+
 function defaultMasks(page: Page): Locator[] {
   return [
     page.locator("time"),

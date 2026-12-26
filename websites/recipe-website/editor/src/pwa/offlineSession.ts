@@ -10,6 +10,7 @@ import { askBeforeLeaving } from "../outbox/leave";
 import { clearOutbox } from "../outbox/store";
 import { OWN_CACHE, PURGE_PENDING } from "./serviceWorkerRules";
 import { settleShoppingBeforeSignOut, signOutOwner } from "./shoppingSignOut";
+import { dropSharedPhotos } from "./sharedPhotos";
 import { appShell } from "./shellInstance";
 
 /*
@@ -154,6 +155,8 @@ export async function prepareSignOut(): Promise<boolean> {
   /* 70b (D8): and this window's open pages, titles and all. */
   appShell()?.forget();
   appState().signedOut();
+  /* Photos shared in and never imported. */
+  await within(dropSharedPhotos(), SIGN_OUT_WAIT_MS);
   /* 69n: and this device's push notifications stop, in the same wait. */
   const push = within(forgetPushDevice(), SIGN_OUT_WAIT_MS);
   try {

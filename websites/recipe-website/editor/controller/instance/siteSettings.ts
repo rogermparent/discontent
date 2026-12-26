@@ -1,7 +1,7 @@
 /**
  * Site settings follow the workstation (epic 28, D7).
  *
- * Theme, presets, footer note, contact and time zone are site identity, but they live
+ * Theme, presets, footer note, contact, time zone and region are site identity, but they live
  * per instance in `SETTINGS_DIRECTORY/settings.json`, outside the content
  * repository, so a mirror's copy froze at setup. After every sync that
  * succeeded, the workstation sends its site keys to the mirror's
@@ -26,6 +26,7 @@ import {
   type SettingsPushState,
 } from "@discontent/cms/git/syncState";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { parseRegion } from "recipe-website-common/util/produceSeasons";
 import {
   parseTimeZone,
   systemTimeZone,
@@ -45,6 +46,7 @@ export const SITE_KEYS = [
   "footerNote",
   "contact",
   "timeZone",
+  "region",
 ] as const;
 
 /** The contact keys the footer knows, in display order. */
@@ -77,6 +79,8 @@ export function pickSiteSettings(settings: Settings): SiteSettings {
   if (settings.contact && Object.keys(settings.contact).length > 0) {
     site.contact = settings.contact;
   }
+  const region = parseRegion(settings.region);
+  if (region) site.region = region;
   return site;
 }
 
@@ -186,6 +190,14 @@ export function parseSiteSettings(body: unknown): SiteSettings {
       throw new ValidationError("timeZone must be an IANA time zone.");
     }
     site.timeZone = timeZone;
+  }
+
+  if (body.region != null) {
+    const region = parseRegion(body.region);
+    if (!region) {
+      throw new ValidationError("region must be one of the seasons’ regions.");
+    }
+    site.region = region;
   }
 
   return site;

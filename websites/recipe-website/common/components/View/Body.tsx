@@ -48,6 +48,8 @@ import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
 import { PrintedSize, SendRecipe, type PublicSite } from "./SendRecipe";
 import { recipeShareText } from "../../util/shareText";
+import { ReadyBy } from "./ReadyBy";
+import { readReadyBy } from "../../util/readyByRead";
 import { RECIPE_PHOTO_ATTR } from "../../photoMove/photoMove";
 
 /* An odd recipe makes no panel rather than a broken page or export build; said once per recipe. */
@@ -169,6 +171,8 @@ export function RecipeViewBody({
   /* 45e: every heads-up sentence, where it was found; the notes on the
      reader's path are chosen in the browser (`PathHeadsUpNotes`). */
   const headsUps = headsUpCandidates(instructions, timelines);
+  /* "Ready by": the steps read here, laid out in the browser. */
+  const readyRecipes = readReadyBy(recipe);
   /* 45e (G1): the recipe's sets of alternatives, as a model the browser
      can read without the matcher. */
   /* 65k: and its "X or Y" lines, for the cook to pick a side of, and for a
@@ -396,6 +400,7 @@ export function RecipeViewBody({
                       />
                       <DrinkSpecBar drink={recipe.drink} />
                       {cookedLog}
+                      <ReadyBy slug={slug} recipes={readyRecipes} />
                       {/* 45e: its count follows the reader's path, as the
                         steps do; the server renders the default's. */}
                       <PathJumpLinks

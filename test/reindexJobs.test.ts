@@ -138,7 +138,7 @@ describe("computeIndexVersion (39-D1)", () => {
    * spec change that moved it is the one you meant.
    */
   it("pins this site's version", () => {
-    expect(base).toMatchInlineSnapshot(`"0b57410af406977b"`);
+    expect(base).toMatchInlineSnapshot(`"2c1b64462d08757f"`);
   });
 
   /*

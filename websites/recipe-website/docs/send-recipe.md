@@ -76,4 +76,5 @@ gives too.
   address, the editor's (`AppShell/LinkMenu.tsx`).
 - The pages drawn away from the editor (`/away`) send text only: they aren't
   told the public address.
-- Plans, tags and lists have no such button.
+- Plans and tags have no such button. A shopping list has its own link
+  (`list-link.md`).

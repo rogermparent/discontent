@@ -23,7 +23,14 @@ export async function generateMetadata({
 }) {
   const { slug: slugSegments } = await params;
   const slug = slugSegments.join("/");
-  return { title: slug };
+  try {
+    return { title: (await getPageBySlug(slug)).name };
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") {
+      notFound();
+    }
+    throw e;
+  }
 }
 
 export default async function Page({

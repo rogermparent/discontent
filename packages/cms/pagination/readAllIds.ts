@@ -1,11 +1,6 @@
-import type { Key } from "lmdb";
-import { environmentExists } from "../lmdb/environmentCache";
-import {
-  PAGED,
-  SORTED,
-  getPaginationDatabase,
-  getPaginationDirectory,
-} from "./database";
+import type { Key } from "../store/types";
+import { indexesOf, paginationSpace } from "../store/indexes";
+import { PAGED, SORTED } from "./database";
 import type { PaginationIndexOptions } from "./types";
 
 /**
@@ -19,21 +14,12 @@ export async function readAllIds<TIndexValue, TKey extends Key, TItem>(
   options: PaginationIndexOptions<TIndexValue, TKey, TItem>,
 ): Promise<string[]> {
   const { config, paginationConfig, contentDirectory } = options;
-  // Unbuilt reads as empty and stays unbuilt: opening would create it (F30).
-  if (
-    !environmentExists(
-      getPaginationDirectory(config, paginationConfig, contentDirectory),
-    )
-  ) {
-    return [];
-  }
-  const db = getPaginationDatabase(config, paginationConfig, contentDirectory);
-  const ids: string[] = [];
-  for (const key of db.getKeys({ start: [SORTED], end: [PAGED] })) {
-    const fullKey = key as Key[];
-    ids.push(String(fullKey[fullKey.length - 1]));
-  }
-  return ids;
+  /* An unbuilt index reads as empty and stays unbuilt (F30). */
+  const keys = await indexesOf(contentDirectory).keys<Key[]>(
+    paginationSpace(config, paginationConfig),
+    { start: [SORTED], end: [PAGED] },
+  );
+  return keys.map((key) => String(key[key.length - 1]));
 }
 
 export default readAllIds;

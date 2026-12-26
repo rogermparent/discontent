@@ -10,6 +10,7 @@ import {
   FileText,
   FolderOpen,
   Download,
+  History,
 } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 
@@ -37,7 +38,10 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   },
   {
     label: "System",
-    items: [{ name: "Export", href: "/export", icon: Download }],
+    items: [
+      { name: "Export", href: "/export", icon: Download },
+      { name: "History", href: "/history", icon: History },
+    ],
   },
 ];
 

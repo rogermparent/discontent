@@ -75,6 +75,8 @@ export default function TermFields({
   parentOptions,
   pinnedSuggestions = [],
   defaultImage,
+  imageFile,
+  clearImage,
 }: {
   state?: TermFormState;
   initial?: TermFieldsInitial;
@@ -85,6 +87,9 @@ export default function TermFields({
   pinnedSuggestions?: string[];
   /** The record's current picture, transformed by the page (server-side). */
   defaultImage?: StaticImageProps;
+  /** The picture picked, and "Remove Image", before the fields began again. */
+  imageFile?: File;
+  clearImage?: boolean;
 }) {
   const values: TermFormValues & TermFieldsInitial = {
     ...initial,
@@ -170,7 +175,9 @@ export default function TermFields({
         existingAlt="Existing term image"
         defaultImage={defaultImage}
         allowUrl
-        imageToImport={state?.formData?.imageImportUrl}
+        imageToImport={state?.formData?.imageImportUrl || undefined}
+        initialFile={imageFile}
+        initialClear={clearImage}
         errors={state?.errors?.image}
       />
       <SelectInput

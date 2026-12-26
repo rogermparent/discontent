@@ -9,16 +9,45 @@ above the index, no stat tiles and no gradient. Typing in the index filters rows
 in place — no results page, no modal, no route change.
 
 Because the same content should be able to serve a designer, a developer and a
-job-seeker, the index has three **postures**:
+job-seeker, the index has four **postures**:
 
-| Posture    | Shape                                                            |
-| ---------- | ---------------------------------------------------------------- |
-| **Index**  | A catalog of works, newest first, on a year rail. The default.   |
-| **Studio** | Plates lead as a grid. Image-forward.                            |
-| **Résumé** | Statement, roles, and a compact works list. Credentials-forward. |
+| Posture     | Shape                                                            |
+| ----------- | ---------------------------------------------------------------- |
+| **Index**   | A catalog of works, newest first, on a year rail. The default.   |
+| **Studio**  | Plates lead as a grid. Image-forward.                            |
+| **Résumé**  | Statement, roles, and a compact works list. Credentials-forward. |
+| **History** | You first, then the featured works in the order they happened.   |
 
 Same components, same corpus, same search — a different order and weight. Pick
 one under **Settings → Site details**; it is baked into the static build.
+
+**History** is the exception to "no hero above the index", for a portfolio whose
+projects explain each other. It opens with the title, the statement and the
+**Introduction** (Markdown, in the same settings card), then runs the works
+marked Featured oldest to newest, all the same size, and says once which tags
+they share. The rest are listed below.
+
+### A small editor inside a case study
+
+A line of its own reading `<TryIt />` in a project's content puts a small working
+editor there. A visitor changes a sample recipe and watches the file, its history
+and the page follow, then swaps the recipe for a résumé or for the page they are
+on. Everything happens in their browser (`common/components/TryIt/`): it calls
+nothing and changes nothing on the site, and what they typed is gone when the tab
+closes. The address and rename rules are the engine's own functions, not a copy.
+
+A picture line whose file is a video is a clip:
+`![What it shows](/uploads/project/<slug>/uploads/import.mp4)`, with `import.jpg`
+beside it as its still, and `import-dark.mp4` and `import-dark.jpg` for the dark
+theme if there are any. It plays once, silently, when it comes into view, and
+waits for the reader who has asked for less motion or less data. Until the video
+is there the page shows the still, and without a still it shows nothing, so a page
+can be written before its clips are made
+(`packages/projects-collection/components/View/Clip.tsx`).
+
+Keep a clip to a megabyte or two: it is fetched whole before it plays. Cloudflare
+Pages answers a request for part of a file with all of it, and Safari can refuse to
+play a video served that way, so the player doesn't leave the asking to Safari.
 
 ## Sub-packages
 
@@ -111,9 +140,56 @@ does not:
    first successful Build recreated it.
 
 3. **Bakes the owner's settings** — theme, posture, title, description, statement,
-   contact links — into the build's environment. The export app has no settings
-   store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT` and the
-   `NEXT_PUBLIC_SITE_*` vars at build time.
+   contact links, site address — into the build's environment. The export app
+   has no settings store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT`,
+   `ROOT_URL` and the `NEXT_PUBLIC_SITE_*` vars at build time.
+
+**Settings → Export → Deploy** publishes the last finished build to Cloudflare
+Pages, live. It needs setting up once: [docs/deploy.md](docs/deploy.md).
+
+## From the command line, and from Claude
+
+`pnpm --silent portfolio <tool> [input]`, from anywhere in this repo, works on the same files as the editor. The input is the tool's arguments as JSON, typed, in a file, or `-` for standard input. `--help` lists the tools and `help <tool>` shows one's fields.
+
+```bash
+pnpm --silent portfolio project_list
+pnpm --silent portfolio project_set_image '{"slug": "alpha", "file": "./alpha.png"}'
+```
+
+The same fourteen are MCP tools, served over standard input and output by `pnpm --silent --filter portfolio-website-editor mcp`; no port is opened. `.mcp.json` registers them as `portfolio`. Claude Code asks before it starts that server and before it uses each tool, because `.claude/settings.json` turns neither on for you.
+
+- **What they cover:** projects and their pictures, pages, the masthead's menu, and the site's title, description, statement, layout and contact links.
+- **What they leave out:** deleting, building and publishing, which stay buttons in the editor. What a tool writes shows in the editor at once, and on the public site only after the next build you publish. A tag page the editor already drew doesn't list a new project until you press Build.
+- **What the Markdown may hold:** pictures only from this site, and no HTML attributes, since either could fetch an address or cover the editor when the page is opened. HTML in a code block is fine.
+- **Pictures:** the file is opened as a picture, so nothing else can be put on the site this way, and SVGs are refused. The copy that is stored leaves out where and with what camera it was taken.
+- **Which folders:** `--content-dir` or `PORTFOLIO_CONTENT_DIRECTORY`, else the `CONTENT_DIRECTORY` in this editor's own `.env.local` or `.env`, else `editor/content`. The site's details live outside that folder: name a content folder by hand and `site_get` and `site_set` refuse until `PORTFOLIO_SETTINGS_DIRECTORY` names theirs. `CONTENT_DIRECTORY` in the shell is not read, since the recipe site's tools use it.
+
+The fields are written down once, in `editor/controller/curation/schema.ts`. The tests are `test/portfolioTools.test.ts` at the repo root.
+
+### From another machine
+
+`POST /api/mcp` on the running editor serves the same tools to a client that sends an API token. Until you make one, nobody gets in. Being signed in to the editor doesn't count there, so no other site your browser has open can use it.
+
+```bash
+cd editor
+pnpm token create -e you@example.com -n laptop   # --read-only for one that can't write
+pnpm token list -e you@example.com
+pnpm token revoke -e you@example.com --id 1a2b3c4d
+
+claude mcp add --transport http portfolio https://your-editor.example/api/mcp \
+  --header "Authorization: Bearer $PORTFOLIO_API_TOKEN"
+```
+
+A token acts as the user it was made for, and its changes carry their email in the git history. It is shown once; the user's file keeps only a hash. Send it over HTTPS, since plain HTTP shows it to the network. Pictures can't be set this way, because the tool takes a path on the editor's own machine. Tests: `test/portfolioMcpHttp.test.ts`.
+
+## History and a backup
+
+**Settings → History → Keep history** makes the content folder a git
+repository. Every save of a project, page, menu or the site details is then
+listed with what it changed, and can be put back, a deleted one included. The
+same page sends a private copy to a place you name: a folder on another disk or
+an empty private repository. See
+[the engine's notes](../../packages/cms/docs/site-history.md).
 
 ## Theming
 

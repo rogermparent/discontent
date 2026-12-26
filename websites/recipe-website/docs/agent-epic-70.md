@@ -1240,6 +1240,13 @@ adding to a plan or group, without cluttering the visible ui".
   add (`addAndSay`, now `common/util/shoppingAddAndSay.ts`), at the scale the
   recipe would open at (`openingScale`). With one list it is added at once;
   with several the menu asks which, the one used last first.
+- **Then what the recipe's page has buttons for** (Roger, 2026-12-25):
+  Start cooking and Save on both sites, for anyone
+  (`AppShell/RecipeItemActions.tsx`), and Edit and Feature for an owner
+  (`OwnerItemActions`), which go while the editor can't be reached. Start
+  cooking opens the cook view at the scale and picks the link carries; a dish
+  on the go says "Carry on cooking" and opens as it was. A row's words can
+  depend on the item (`label` as a function), read as the menu opens.
 - ⌘K has "Copy link to this page" in the app's window, which has no address
   bar. So nothing is in the menu alone: a tab is in Tabs, a group on the
   recipe's page.
