@@ -56,7 +56,7 @@ export function countFromItems(
  * featured ingredient is **used** in, the lines the features meet. A
  * feature is judged as the inventory would be — `analyzeMakeable` with the
  * feature as the whole list, no staples, and close matches counted (always,
- * since 43m; `countClose` stays for the tests) — so `gin` meets a Martini's gin, never a Moscow Mule's
+ * since 43m; `countClose: false` is "Use first"'s) — so `gin` meets a Martini's gin, never a Moscow Mule's
  * ginger beer or a non-alcoholic gin, and "extra dry vermouth" every dry
  * vermouth line. Only required lines count: a lime wedge for garnish
  * doesn't put a drink in "with lime". Not the search language's word-prefix

@@ -318,9 +318,23 @@ export async function visionDigest(
 /** Shown in the step log (37-D2): a short excerpt, never the whole text. */
 export const TRANSCRIPT_EXCERPT_CHARS = 160;
 
+/** The words a transcription is asked with: a recipe's, or another page's. */
+export interface TranscribeAsk {
+  system: string;
+  user: (page: number, pages: number) => string;
+}
+
+/** A photo of a recipe (38e): what is asked unless a caller says otherwise. */
+const RECIPE_ASK: TranscribeAsk = {
+  system: TRANSCRIBE_SYSTEM_PROMPT,
+  user: transcribeUserPrompt,
+};
+
 /** What `transcribePhotos` answers. */
 export interface Transcription {
   text: string;
+  /** A page's answer stopped at the model's limit: its last lines are missing. */
+  cutOff?: true;
   /** The vision model that read it. */
   model: string;
   /** Wall time of the model call(s). */
@@ -362,12 +376,15 @@ export function tidyTranscript(text: string): string {
 export async function transcribePhotos({
   photos,
   config = visionConfig(),
+  ask = RECIPE_ASK,
   next,
   signal,
   job: run,
 }: {
   photos: readonly PhotoBytes[];
   config?: LlmConfig;
+  /** What the photos are of, in the model's words (default: a recipe). */
+  ask?: TranscribeAsk;
   /** The text model that reads the transcription next, for the swap note. */
   next?: string;
   signal?: AbortSignal;
@@ -388,6 +405,7 @@ export async function transcribePhotos({
   let durationMs = 0;
   /* Who read the photos: Claude after 62b's switch, else the vision model. */
   let readBy = vision.model;
+  let cutOff = false;
   for (const [index, photo] of photos.entries()) {
     const last = index === photos.length - 1;
     const image = images[index];
@@ -405,8 +423,8 @@ export async function transcribePhotos({
         },
         async (step) => {
           const answer = await chatText({
-            system: TRANSCRIBE_SYSTEM_PROMPT,
-            user: transcribeUserPrompt(index + 1, photos.length),
+            system: ask.system,
+            user: ask.user(index + 1, photos.length),
             images: [image],
             config: vision,
             numCtx: VISION_NUM_CTX,
@@ -446,6 +464,7 @@ export async function transcribePhotos({
     }
     durationMs += result.durationMs;
     readBy = result.model;
+    if (result.doneReason === "length") cutOff = true;
     if (result.text) pages.push(result.text);
   }
   const text = pages.join("\n\n");
@@ -464,5 +483,11 @@ export async function transcribePhotos({
       ...(photos.length > 1 ? { photos: photos.length } : {}),
     },
   );
-  return { text, model: readBy, durationMs, sha: textSha(text) };
+  return {
+    text,
+    ...(cutOff ? { cutOff: true as const } : {}),
+    model: readBy,
+    durationMs,
+    sha: textSha(text),
+  };
 }

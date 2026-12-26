@@ -121,4 +121,50 @@ test.describe("Menu Editor", () => {
       });
     });
   });
+
+  test.describe("with a page to link to", () => {
+    test.beforeEach(async ({ page, resetData }) => {
+      await resetData("about-page");
+      await page.goto("/menus/edit/header");
+      await fillSignInForm(page);
+    });
+
+    test("should keep nested items, pick a page and name a dead link", async ({
+      page,
+    }) => {
+      const append = page.getByRole("button", {
+        name: "Append",
+        exact: true,
+      });
+      await expectHydrated(append);
+      await append.click();
+
+      /* Picking the page fills in its name and address. */
+      await page.getByRole("combobox", { name: "Page" }).click();
+      await page.getByRole("option", { name: "About", exact: true }).click();
+      await expect(page.getByLabel("Name")).toHaveValue("About");
+      await expect(page.getByLabel("Href")).toHaveValue("/about");
+
+      await page.getByRole("button", { name: "Append child" }).click();
+      await page.locator('[name="items[0].children[0].name"]').fill("Talks");
+      await page.locator('[name="items[0].children[0].href"]').fill("/talks");
+      await expect(
+        page.getByText("This site has no page at “/talks”."),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Submit", exact: true }).click();
+
+      await expect(page.getByText("Menu Editor")).toBeVisible();
+      await expect(page.getByText("1 link goes nowhere")).toBeVisible();
+
+      await openMenu(page, "Header");
+      const talks = page.locator('[name="items[0].children[0].name"]');
+      await expect(talks).toHaveValue("Talks");
+      await page.getByRole("button", { name: "Submit", exact: true }).click();
+
+      /* Saving again keeps them: it used to drop every nested item. */
+      await expect(page.getByText("Menu Editor")).toBeVisible();
+      await openMenu(page, "Header");
+      await expect(talks).toHaveValue("Talks");
+    });
+  });
 });
