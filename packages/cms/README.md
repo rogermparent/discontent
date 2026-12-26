@@ -117,6 +117,9 @@ were renamed away from, so an old URL can still find them
   owner's list in the same write and commit. The generic actions answer it
   with `slugConflict` plus `formerSlugOf`, and their overwrite actions (or a
   `reuseFormerSlug=1` form field) confirm it.
+- **A fold.** `foldContent` (`content/foldContent.ts`) makes two items one:
+  what a rename does to everything that named the folded item, onto the slug
+  of the one kept, whose former slugs then include the folded one's.
 
 ## Records that change shape
 

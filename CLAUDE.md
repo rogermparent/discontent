@@ -211,6 +211,8 @@ wave 2e).
   never sees `reuseFormerSlug`. An overwrite or re-import drops the
   recipe's former slugs (a create stores none). Code from before this
   drops them on save: deploy both machines and restart MCP servers first.
+- Folding one recipe into another (`/duplicates`, a person's press only) leaves
+  its slugs to the one kept: `websites/recipe-website/docs/recipes-twice.md`.
 
 ## Durable docs
 
