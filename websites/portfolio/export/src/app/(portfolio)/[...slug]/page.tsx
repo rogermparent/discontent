@@ -16,7 +16,19 @@ export async function generateMetadata({
   params: Promise<{ slug: string[] }>;
 }) {
   const { slug: slugSegments } = await params;
-  return { title: slugSegments.join("/") };
+  const slug = slugSegments.join("/");
+  // The placeholder param from generateStaticParams names no page.
+  if (!slug || slug === "/") {
+    return {};
+  }
+  try {
+    return { title: (await getPageBySlug(slug)).name };
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") {
+      notFound();
+    }
+    throw e;
+  }
 }
 
 export default async function Page({

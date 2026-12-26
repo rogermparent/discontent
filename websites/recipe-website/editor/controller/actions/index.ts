@@ -536,6 +536,9 @@ const remoteSchema = z.object({
 });
 
 export async function rebuildRecipeIndex() {
+  /* A server action is a public POST: the button's page is signed in, a
+   * request need not be. */
+  if (!(await authenticateUser())) return;
   const contentDirectory = getContentDirectory();
   /* Under the write lock (34d): see `lockedRebuild`. Busy: nothing moved. */
   const rebuilt = await lockedRebuild(contentDirectory, "rebuild recipes", () =>
@@ -608,6 +611,8 @@ export async function rebuildRecipeIndex() {
  * be a deadlock).
  */
 export async function rebuildAllIndexes() {
+  /* Every caller has checked already; a request naming this action hasn't. */
+  if (!(await authenticateUser())) throw new Error("Authentication required");
   const { runSpec } = await import("../jobs/kinds");
   await runSpec({
     kind: "reindex",

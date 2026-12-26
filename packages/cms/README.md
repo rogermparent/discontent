@@ -117,6 +117,9 @@ were renamed away from, so an old URL can still find them
   owner's list in the same write and commit. The generic actions answer it
   with `slugConflict` plus `formerSlugOf`, and their overwrite actions (or a
   `reuseFormerSlug=1` form field) confirm it.
+- **A fold.** `foldContent` (`content/foldContent.ts`) makes two items one:
+  what a rename does to everything that named the folded item, onto the slug
+  of the one kept, whose former slugs then include the folded one's.
 
 ## Records that change shape
 
@@ -178,7 +181,10 @@ The recipe site's forms then compare three versions, the one opened, the one
 typed and the one stored: `common/util/threeWayMerge.ts` takes what one side
 changed, joins what both changed where it can and asks about the rest, and
 `ChangedSinceOpened` shows it. The merge only fills the form; the person still
-presses Save, now over the newer version.
+presses Save, now over the newer version. Pages, terms and homepage features do
+it through one hook, `useVersionedForm`, given how the form reads
+(`termMerge.ts`, `featureMerge.ts`, `drafts/pageFields.ts`). A write path of
+its own, as the term form's, answers with `staleState` (`content/staleState.ts`).
 
 ## All or nothing
 
