@@ -22,6 +22,7 @@ import {
   roundLabel,
 } from "recipe-website-common/util/nutrition";
 import {
+  PAGE_SERVING_KCAL_MIN,
   servingsOf,
   yieldReading as commonYieldReading,
 } from "recipe-website-common/util/servings";
@@ -431,6 +432,62 @@ describe("servings (D4)", () => {
       count: 8,
       estimate: true,
     });
+  });
+
+  it("counts by the source page's own serving when there is no yield", () => {
+    const main = { tags: ["main"] };
+    const page = { perServing: { kcal: 210 } };
+    expect(servingsOf(main, 640, page)).toEqual({
+      count: 3,
+      how: "≈ 3 servings, worked out from 640 kcal at the source page's 210 a serving",
+      estimate: true,
+      fromPage: true,
+    });
+    /* A yield of its own wins, a whole pan too. */
+    expect(servingsOf({ recipeYield: "Serves 4" }, 640, page).count).toBe(4);
+    expect(
+      servingsOf({ recipeYield: "1 9x13-inch pan" }, 640, page).fromPage,
+    ).toBeUndefined();
+    /* Pieces, grams, a page serving that is a piece, a label with no
+     * calories, and a recipe far short of one page serving: a main's guess. */
+    for (const other of [
+      { ...page, servingSize: "2 rolls" },
+      { ...page, servingSize: "100 g" },
+      { perServing: { kcal: PAGE_SERVING_KCAL_MIN - 1 } },
+      { perServing: {} },
+      { perServing: { kcal: 1500 } },
+      {},
+      undefined,
+    ]) {
+      expect(servingsOf(main, 640, other)).toEqual(servingsOf(main, 640));
+    }
+  });
+
+  it("asks the page only when enough of the recipe is counted", () => {
+    const page = {
+      source: "page" as const,
+      perServing: { kcal: 200 },
+      readAt: 1,
+    };
+    const flour = { ingredient: stored("240 g all-purpose flour") };
+    const labelOf = (unknown: string) =>
+      recipeNutrition(
+        {
+          tags: ["main"],
+          ingredients: [flour, { ingredient: stored(unknown) }],
+          nutrition: page,
+        } as never,
+        { grams, nutrition },
+      );
+    const counted = labelOf("20 g dragonfruit");
+    expect(counted.servings.fromPage).toBe(true);
+    expect(counted.servings.count).toBe(
+      Math.round(counted.exact.total.kcal / 200),
+    );
+    expect(counted.perServing.kcal).toBe(
+      roundLabel("kcal", counted.exact.total.kcal / counted.servings.count),
+    );
+    expect(labelOf("900 g dragonfruit").servings.fromPage).toBeUndefined();
   });
 
   it("works one out from calories and the course, marked", () => {

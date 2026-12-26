@@ -5,11 +5,12 @@ import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateD
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { pageContentConfig } from "@discontent/pages-collection/controller/pageContentConfig";
 import { projectContentConfig } from "@discontent/projects-collection/controller/projectContentConfig";
-import { ensureSymlink } from "fs-extra";
+import { ensureDir, ensureSymlink, remove } from "fs-extra";
 import { resolve } from "path";
 import { auth, redirectToLogin } from "@/auth";
 import { readSettings } from "@/settings";
 import { portfolioContentTypes } from "../../../../../controller/contentTypes";
+import { exportBuildEnv } from "../../../../../controller/exportEnv";
 import { runCommand } from "./runCommand";
 
 /**
@@ -26,8 +27,8 @@ import { runCommand } from "./runCommand";
  *    build with a bare ENOENT naming neither the link nor its target — so these
  *    are ensured immediately before the build rather than left to setup.
  * 3. **The owner's settings are baked in.** The export app has no settings
- *    store; it reads `SITE_THEME`, `SITE_LAYOUT` and the `NEXT_PUBLIC_SITE_*`
- *    vars at build time. Without this the published site would ignore
+ *    store; it reads `SITE_THEME`, `SITE_LAYOUT`, `ROOT_URL` and the
+ *    `NEXT_PUBLIC_SITE_*` vars at build time (`exportBuildEnv`). Without this the published site would ignore
  *    everything set in the editor — which is exactly what made the posture a
  *    developer-only feature.
  */
@@ -43,14 +44,20 @@ export async function buildExport() {
   const contentDirectory = getContentDirectory();
   const exportDirectory = resolve("..", "export");
 
-  await ensureSymlink(
-    resolve(contentDirectory, "transformed-images"),
-    resolve(exportDirectory, "public", "image"),
-  );
-  await ensureSymlink(
-    resolve(contentDirectory, "uploads"),
-    resolve(exportDirectory, "public", "uploads"),
-  );
+  /*
+   * Made first where they are missing: a link to nothing is refused, and new
+   * content has no uploads yet, nor any resized images.
+   */
+  for (const [folder, name] of [
+    ["transformed-images", "image"],
+    ["uploads", "uploads"],
+  ]) {
+    await ensureDir(resolve(contentDirectory, folder));
+    await ensureSymlink(
+      resolve(contentDirectory, folder),
+      resolve(exportDirectory, "public", name),
+    );
+  }
 
   await rebuildIndex({ config: projectContentConfig, contentDirectory });
   await rebuildIndex({ config: pageContentConfig, contentDirectory });
@@ -72,19 +79,23 @@ export async function buildExport() {
    */
   revalidateDerivedState(portfolioContentTypes);
 
-  const { theme, posture, title, description, statement, contactLinks } =
-    await readSettings();
-  const extraEnv: Record<string, string> = {};
-  if (theme) extraEnv.SITE_THEME = JSON.stringify(theme);
-  if (posture) extraEnv.SITE_LAYOUT = posture;
-  if (title) extraEnv.NEXT_PUBLIC_SITE_TITLE = title;
-  if (description) extraEnv.NEXT_PUBLIC_SITE_DESCRIPTION = description;
-  if (statement) extraEnv.NEXT_PUBLIC_SITE_STATEMENT = statement;
-  if (contactLinks?.length)
-    extraEnv.SITE_CONTACT = JSON.stringify(contactLinks);
+  /*
+   * The export app's own copy of the same reads. `next build` keeps its data
+   * cache from one build to the next, and nothing expires it: without this a
+   * tag page went on listing a project by the name and address it had two
+   * builds ago, or one that is gone.
+   */
+  await remove(resolve(exportDirectory, ".next", "cache", "fetch-cache"));
 
-  return runCommand(
-    "build",
-    Object.keys(extraEnv).length > 0 ? extraEnv : undefined,
-  );
+  return runCommand("build", exportBuildEnv(await readSettings()));
+}
+
+/**
+ * Publish the last finished build, live (`scripts/deploy-pages.mjs`). It takes
+ * nothing from its caller: a server action is a public POST, and a command or
+ * an environment named in one would be run on this machine. `runCommand`
+ * checks who is asking.
+ */
+export async function deployExport() {
+  return runCommand("deploy");
 }

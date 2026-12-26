@@ -449,6 +449,10 @@ describe("site settings follow the workstation (D7)", () => {
     expect(parseSiteSettings({ timeZone: " America/New_York " })).toEqual({
       timeZone: "America/New_York",
     });
+    expect(parseSiteSettings({ region: "midwest" })).toEqual({
+      region: "midwest",
+    });
+    expect(() => parseSiteSettings({ region: "Atlantis" })).toThrow(/region/);
     expect(() => parseSiteSettings({ timeZone: "Mars/Olympus" })).toThrow(
       /timeZone/,
     );

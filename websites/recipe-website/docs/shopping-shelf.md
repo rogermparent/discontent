@@ -31,6 +31,10 @@ hand; "Not this time" doesn't.
   is there already by its own name or a pattern there (`any bean`). Never what
   only could stand in for it: lemons at home are no bottle of lemon juice. With
   nothing left to offer there is no question.
+- **Bought again counts from today.** What the shelf has by its own name is sent
+  too, once the list's Undo is past, and only its day changes there
+  ([use first](use-first.md)): in the outbox it is an add like any other, and
+  the editor knows a trip's adds by the outbox's own header.
 - **The list's own Undo waits for the answer.** Its 8 seconds start when the
   sheet closes. A phone locked with the sheet open clears the list as it always
   has; the question stays.

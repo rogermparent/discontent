@@ -115,9 +115,19 @@ describe("the export never carries the saved inventory (U6)", () => {
     );
   });
 
+  /* A paper cookbook's index is for the person who owns the book. */
+  it("reaches nothing that reads the cookbook shelf", () => {
+    const readers = files.filter((file) =>
+      /readBookShelf|BOOKS_DIRECTORY|util\/book(?:Index|Search|Reading)|books\/store/.test(
+        code(file),
+      ),
+    );
+    expect(readers.map(rel)).toEqual([]);
+  });
+
   it("reaches nothing that reads the inventory file", () => {
     const readers = files.filter((file) =>
-      /on-hand\.json|INVENTORY_FILE|readInventory\b|["'`]inventory\/|join\([^)]*["']inventory["']/.test(
+      /on-hand\.json|since\.json|INVENTORY_(?:DAYS_)?FILE|readInventory(?:Days)?\b|["'`]inventory\/|join\([^)]*["']inventory["']/.test(
         code(file),
       ),
     );
@@ -144,6 +154,17 @@ describe("the export never carries the saved inventory (U6)", () => {
     const home = "export/src/app/(recipes)/page.tsx";
     expect(files.map(rel)).toContain(home);
     expect(code(join(site, home))).not.toMatch(/editor|lookBacks/);
+  });
+
+  /* What is in the cook's fridge and freezer is theirs too. */
+  it("has no leftovers", () => {
+    const readers = files.filter((file) =>
+      /readLeftover|LEFTOVERS_DIRECTORY|util\/leftovers|curation\/leftovers/.test(
+        code(file),
+      ),
+    );
+    expect(readers.map(rel)).toEqual([]);
+    expect(existsSync(join(exportSrc, "app/(recipes)/leftovers"))).toBe(false);
   });
 
   it("does not depend on the editor package", () => {
