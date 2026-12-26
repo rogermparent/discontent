@@ -50,13 +50,15 @@ interface RunOptions {
   input?: string;
   /** Stop the command after this long: one that talks to another machine. */
   timeoutMs?: number;
+  /** Exit codes besides 0 that are an answer and not a failure. */
+  accept?: readonly number[];
 }
 
 /** `runGit`'s output as it came: a stored file's bytes. */
 export function runGitBytes(
   cwd: string,
   args: string[],
-  { env, input, timeoutMs }: RunOptions = {},
+  { env, input, timeoutMs, accept = [] }: RunOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", args, {
@@ -71,7 +73,8 @@ export function runGitBytes(
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(out));
+      if (code === 0 || (code !== null && accept.includes(code)))
+        resolve(Buffer.concat(out));
       else
         reject(
           new GitCommandError(args, code, Buffer.concat(err).toString("utf8")),
