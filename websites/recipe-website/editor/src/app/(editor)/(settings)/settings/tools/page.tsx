@@ -20,6 +20,10 @@ import {
 import { readRenameTakenSlugs } from "recipe-editor/controller/agent/takenSlugs";
 import { readClaudeSearch } from "recipe-editor/controller/agent/searchSetting";
 import { CuratorSearch } from "./CuratorSearch";
+import { curatorSetup } from "recipe-editor/controller/agent/curator";
+import { readCuratorModelSetting } from "recipe-editor/controller/llm/curatorModelSetting";
+import { whoAnswers } from "@/curator/whoIsSet";
+import { CuratorModelSetting } from "./CuratorModelSetting";
 import {
   aiModels,
   publicAiModels,
@@ -51,6 +55,9 @@ export default async function ToolsPage() {
     readLastTaskPick(),
   ]);
   const models = publicAiModels(aiModels());
+  const curator = curatorSetup();
+  const savedCurator = await readCuratorModelSetting();
+  const curatorNow = curator && whoAnswers(curator, savedCurator);
   return (
     <PageMain>
       <PageSection maxWidth="4xl" grow>
@@ -68,6 +75,32 @@ export default async function ToolsPage() {
           >
             <LocalModelStatus />
           </SettingsCard>
+          {curator && curatorNow && (
+            <div id="who-answers" className="scroll-mt-24">
+              <SettingsCard
+                title="Who answers the curator"
+                description="Which model answers what you ask on the Curator page, on every device that opens this editor. A follow-up stays with the model that answered first, and the command line picks its own."
+              >
+                <CuratorModelSetting
+                  setup={curator}
+                  initial={{
+                    ...(curatorNow.option
+                      ? { model: curatorNow.option.id }
+                      : {}),
+                    newerWebTools: curatorNow.newerWebTools,
+                  }}
+                />
+                {curatorNow.problem && (
+                  <p
+                    role="alert"
+                    className="mt-3 border-l-2 border-destructive pl-2 text-sm"
+                  >
+                    {curatorNow.problem} Pick who should answer.
+                  </p>
+                )}
+              </SettingsCard>
+            </div>
+          )}
           <SettingsCard
             title="AI model for imports"
             description="Which model reads a page with no recipe data, pasted text, a video and photos. Auto uses the local model while the GPU is free and Claude when it's busy: a transcription running, the model sitting partly on the CPU, or a wait in the GPU queue past about 30 seconds. Each import can still pick its own."

@@ -196,7 +196,8 @@ const FIRST_VISIT = 30_000;
 /* A run: three model turns and two tools, in a job. */
 const RUN = 30_000;
 
-async function signInAndOpen(page: Page, path = "/curator") {
+/** Signed in, on the ask with no job picked, or at `path`. */
+async function signInAndOpen(page: Page, path = "/curator?job=ask") {
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
@@ -263,14 +264,6 @@ async function start(page: Page, prompt: string) {
   });
 }
 
-/** Who answers, and what else is set per ask, are behind one line. */
-async function openWho(page: Page) {
-  const who = page.getByTestId("curator-who");
-  await expectHydrated(who);
-  await who.click();
-  await expect(who).toHaveAttribute("aria-expanded", "true");
-}
-
 /**
  * The page's main column (not the bar, whose waiting count depends on what
  * ran before), its times and durations masked. Sticky chrome is released
@@ -330,20 +323,15 @@ test.describe("Curator", () => {
   test("a run shows its tools and answer, what changed, and follows up on the same run", async ({
     page,
   }) => {
-    /* 66c: the landing is the wizard's Ask step, with "Waiting on you"
-     * and History in the bar (65e's list is its own view). */
-    await signInAndOpen(page);
+    /* The jobs come first, with "Waiting on you" and History in the bar. */
+    await signInAndOpen(page, "/curator");
     await expect(
       page.getByRole("heading", { level: 1, name: "Curator" }),
     ).toBeVisible();
-    /* "Just ask": an empty box, no kind to pick; who answers in one line. */
-    await expect(askBox(page)).toHaveValue("");
-    await expect(page.getByTestId("curator-who")).toHaveText(
-      /^Answered by qwen3:8b on this machine, free$/,
-    );
-    await expect(page.getByTestId("curator-models")).toBeHidden();
-    await snapshotMain(page, "curator-idle.png");
-    await openWho(page);
+    await expect(askBox(page)).toHaveCount(0);
+    const jobs = page.getByTestId("curator-jobs");
+    await expect(jobs.getByRole("listitem")).toHaveCount(6);
+    await snapshotMain(page, "curator-jobs.png");
     const bar = page.getByRole("navigation", { name: "Curator" });
     await expect(
       bar.getByRole("link", { name: /^Waiting on you/ }),
@@ -354,28 +342,33 @@ test.describe("Curator", () => {
     );
     await expect(bar.getByRole("link", { name: "New ask" })).toHaveCount(0);
     await expect(page.getByTestId("curator-recent")).toHaveCount(0);
-    /* 48-close #12: with no Claude key, the picker still shows Claude,
-     * disabled, saying what to set; the local model is picked. */
-    const models = page.getByTestId("curator-models");
+    await expectNoViolations(page);
+
+    /* A job's ask: which one is on, an empty box, and its own ready asks. */
+    const plan = jobs.getByRole("link", { name: /^Plan dinners/ });
+    await expectHydrated(plan);
+    await plan.click();
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
     await expect(
-      models.getByRole("radio", { name: /qwen3:8b on this machine/ }),
-    ).toBeChecked();
-    await expect(
-      models.getByText(
-        "Free · best for reads and single imports · no web search",
-      ),
-    ).toBeVisible();
-    const claude = models.getByRole("radio", {
-      name: /Claude Sonnet 5 through the API/,
-    });
-    await expect(claude).toBeDisabled();
-    await expect(
-      page.getByTestId("curator-model-unavailable-claude"),
-    ).toContainText(
-      "Not set up here: add RECIPE_LLM_CLAUDE_API_KEY to this editor's editor/.env to offer it.",
+      page.getByRole("heading", { name: "Plan dinners" }),
+    ).toBeFocused();
+    await expect(askBox(page)).toHaveValue("");
+    await snapshotMain(page, "curator-ask.png");
+    await page.getByRole("link", { name: "All jobs" }).click();
+    await expect(page).toHaveURL(/\/curator$/);
+
+    /* In your own words: an empty box, and no kind to pick. */
+    const own = jobs.getByRole("link", { name: /^Something else/ });
+    await expectHydrated(own);
+    await own.click();
+    await expect(page).toHaveURL(/\/curator\?job=ask$/);
+    await expect(askBox(page)).toHaveValue("");
+    await expect(askBox(page)).toBeFocused();
+    /* Who answers is one line, and Settings' to change (2026-12-26). */
+    await expect(page.getByTestId("curator-who")).toHaveText(
+      "Answered by qwen3:8b on this machine, free. Change in Settings",
     );
-    /* 46d: Claude's newer web tools are not offered to a local model. */
-    await expect(page.getByTestId("curator-newer-web-tools")).toHaveCount(0);
+    await expect(page.getByTestId("curator-models")).toHaveCount(0);
     await expectNoViolations(page);
 
     await start(page, "Find a pork shoulder braise I don't have yet");
@@ -570,7 +563,7 @@ test.describe("Curator", () => {
     await expectHydrated(newAsk);
     await newAsk.click();
     await expect(page).toHaveURL(/\/curator$/);
-    await expect(askBox(page)).toBeVisible();
+    await expect(page.getByTestId("curator-jobs")).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`run=${first}$`));
     await expect(page.getByTestId("curator-ask")).toHaveCount(1);
@@ -803,7 +796,7 @@ test.describe("Curator", () => {
     await expect(naan).toHaveCount(0);
 
     /* An address in the ask: the open loop's, not the online search's. */
-    await page.goto("/curator", { timeout: FIRST_VISIT });
+    await page.goto("/curator?job=ask", { timeout: FIRST_VISIT });
     await start(page, `Import the naan page at ${importUrl}`);
     await expect(status(page)).toHaveText("Finished", { timeout: RUN });
     const id = runIdOf(page);
@@ -1108,8 +1101,9 @@ test.describe("Curator", () => {
     await expectHydrated(askBox(page));
     await page.getByRole("button", { name: "Ask", exact: true }).click();
     await expect(page.getByTestId("curator-which")).toBeVisible();
+    /* A kind with no ask is ignored: the jobs. */
     await page.goto("/curator?intent=mine");
-    await expect(askBox(page)).toHaveValue("");
+    await expect(page.getByTestId("curator-jobs")).toBeVisible();
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
     expect(new URL(page.url()).searchParams.has("run")).toBe(false);
     expect(starts).toEqual([]);
@@ -1133,7 +1127,7 @@ test.describe("Curator", () => {
       .getByRole("link", { name: "New ask" })
       .click();
     await expect(page).toHaveURL(/\/curator$/);
-    await expect(askBox(page)).toBeVisible();
+    await expect(page.getByTestId("curator-jobs")).toBeVisible();
 
     /* The runs list's old `?show=changed` opens History on Changed. */
     await page.goto("/curator?show=changed");

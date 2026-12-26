@@ -1,0 +1,2 @@
+Pick who answers the curator once, in Settings. Claude does, with its web tools, where it is set up.
+/settings/tools

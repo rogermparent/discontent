@@ -88,7 +88,8 @@ async function axeClean(page: Page) {
   await expectNoViolations(page);
 }
 
-async function signInAndOpen(page: Page, path = "/curator") {
+/** Signed in, on the ask with no job picked, or at `path`. */
+async function signInAndOpen(page: Page, path = "/curator?job=ask") {
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
@@ -1264,17 +1265,11 @@ test.describe("Curator by intent", () => {
   test("asks one question back, then again as another kind as a new run", async ({
     page,
   }) => {
-    await signInAndOpen(page);
-    /* "Just ask": one empty box, no kind to pick. Who answers is one line;
-     * opened, the curator's own model first, the import model, then
-     * Claude shown but not offered (no key). */
-    await expect(page.getByTestId("curator-intents")).toHaveCount(0);
-    const who = page.getByTestId("curator-who");
-    await expectHydrated(who);
-    await who.click();
+    /* Who answers is a setting: the curator's own model first, the import
+     * model, then Claude shown but not offered (no key). */
+    await signInAndOpen(page, "/settings/tools");
     const models = page.getByTestId("curator-models");
-    const radios = models.getByRole("radio");
-    await expect(radios).toHaveCount(3);
+    await expect(models.getByRole("radio")).toHaveCount(3);
     await expect(
       models.getByRole("radio", { name: /qwen3\.5:9b on this machine/ }),
     ).toBeChecked();
@@ -1287,9 +1282,31 @@ test.describe("Curator by intent", () => {
     await expect(
       models.getByRole("radio", { name: /Claude Sonnet 5 through the API/ }),
     ).toBeDisabled();
-    await models
-      .getByRole("radio", { name: /qwen3:8b on this machine/ })
-      .check();
+    await expect(
+      page.getByTestId("curator-model-unavailable-claude"),
+    ).toContainText(
+      "Not set up here: add RECIPE_LLM_CLAUDE_API_KEY to this editor's editor/.env to offer it.",
+    );
+    /* 46d: Claude's newer web tools are not offered to a local model. */
+    await expect(page.getByTestId("curator-newer-web-tools")).toHaveCount(0);
+    const importModel = models.getByRole("radio", {
+      name: /qwen3:8b on this machine/,
+    });
+    await expectHydrated(importModel);
+    await importModel.check();
+    await page
+      .getByTestId("curator-model-setting")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await expect(page.getByTestId("curator-model-status")).toHaveText(
+      "Saved: qwen3:8b answers the curator from now on.",
+    );
+    await page.goto("/curator?job=ask", { timeout: FIRST_VISIT });
+    await expect(page.getByTestId("curator-who")).toContainText(
+      "Answered by qwen3:8b on this machine, free.",
+    );
+    await expect(page.getByTestId("curator-intents")).toHaveCount(0);
+    await expectHydrated(askBox(page));
 
     /* Words that don't say which kind: one question back, nothing sent. */
     await askBox(page).fill("Say hello");

@@ -18,6 +18,7 @@ import {
 } from "recipe-editor/controller/actions/shopping";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { readShoppingLists } from "recipe-editor/controller/curation/shopping";
+import { readCuratorModelSetting } from "recipe-editor/controller/llm/curatorModelSetting";
 import { readMyDays } from "recipe-editor/controller/agent/myDays";
 import { recipeTagReads } from "recipe-website-common/controller/data/readRecipeTagIndex";
 import { tagTermReads } from "recipe-website-common/controller/data/readTagTerms";
@@ -59,9 +60,11 @@ function param(value: string | string[] | undefined): string | undefined {
  * (66c: the runs list moved to `/curator/history`) — unless it carries an
  * ask, which the ask keeps. `?intent=` without an ask is ignored.
  *
- * Since "Just ask" (2026-12-25) nothing else fills the box, and there is no
- * builder to open: an old `?build=` link lands on the ask, whose ready asks
- * run with a tap. `/suggest` redirects here. Tonight's ideas (66b's, the
+ * Since 2026-12-26 `/curator` opens on the jobs (`jobs.ts`), and `?job=<id>`
+ * is a job's ask; `?prompt=` goes straight to the box. Both are read in the
+ * browser, where they change in place. Nothing else fills the box, and there
+ * is no builder to open: an old `?build=` link lands on the jobs, and
+ * `/suggest` redirects here. Tonight's ideas (66b's, the
  * homepage's old Tonight row) are read here from tags.
  */
 export default async function CuratorPage({
@@ -83,16 +86,18 @@ export default async function CuratorPage({
   }
   /* 51d: a mine card adds a recipe to a list (50d's picker, as the recipe
    * page's); a failed read offers the main list. Read beside the runs. */
-  const [runs, lists, { myDays }, byRecipeTag, termTree] = await Promise.all([
-    listCuratorRuns({ limit: RECENT_RUNS }),
-    readShoppingLists(curationContextFor(session.user.email)).catch(
-      () => undefined,
-    ),
-    /* 66e: the ready asks' people, and Tonight's ideas. */
-    readMyDays(),
-    recipeTagReads.byTerm.read(),
-    tagTermReads.tree.read(),
-  ]);
+  const [runs, lists, { myDays }, byRecipeTag, termTree, whoSetting] =
+    await Promise.all([
+      listCuratorRuns({ limit: RECENT_RUNS }),
+      readShoppingLists(curationContextFor(session.user.email)).catch(
+        () => undefined,
+      ),
+      /* 66e: the ready asks' people, and Tonight's ideas. */
+      readMyDays(),
+      recipeTagReads.byTerm.read(),
+      tagTermReads.tree.read(),
+      readCuratorModelSetting(),
+    ]);
   const intent = param(query.intent);
   const handed =
     prompt && isAgentIntent(intent) && intent !== "any" ? intent : undefined;
@@ -110,6 +115,7 @@ export default async function CuratorPage({
             ? { view: "waiting" as const }
             : {})}
           people={myDays.people}
+          {...(whoSetting ? { whoSetting } : {})}
           ideas={
             <TonightIdeas
               candidates={tonightCandidates({

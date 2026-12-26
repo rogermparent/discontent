@@ -137,8 +137,6 @@ describe("the curator's kept ask", () => {
   const ask = {
     draft: "dinners",
     handed: { prompt: "dinners", intent: "plan" },
-    model: "claude",
-    newerWebTools: false,
   };
 
   it("reads back as it was, through JSON", () => {
@@ -153,8 +151,11 @@ describe("the curator's kept ask", () => {
         /* From before "Just ask": the builder's choices. */
         choices: { what: "week" },
         buildOpen: true,
+        /* From before who answers was a setting. */
+        model: "claude",
+        newerWebTools: false,
       }),
-    ).toEqual({ draft: "dinners", model: "claude", newerWebTools: false });
+    ).toEqual({ draft: "dinners" });
     expect(readKeptAsk({ handed: ask.handed })).toBeNull();
   });
 });

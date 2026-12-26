@@ -1,4 +1,3 @@
-import type { CuratorModelOption } from "recipe-editor/controller/agent/curator";
 import {
   isAgentIntent,
   type AgentIntent,
@@ -8,8 +7,6 @@ import {
 export interface KeptAsk {
   draft: string;
   handed?: { prompt: string; intent: AgentIntent };
-  model?: CuratorModelOption["id"];
-  newerWebTools: boolean;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -18,7 +15,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /**
  * What was kept, checked: another version of the app may have written it.
  * One from before "Just ask" may hold its builder's choices too: the words
- * in the box are what comes back.
+ * in the box are what comes back. Who answers is a setting since 2026-12-26,
+ * so a model kept with an older ask is left out too.
  */
 export function readKeptAsk(kept: unknown): KeptAsk | null {
   if (!isObject(kept) || typeof kept.draft !== "string") return null;
@@ -30,9 +28,5 @@ export function readKeptAsk(kept: unknown): KeptAsk | null {
     isAgentIntent(handed.intent)
       ? { handed: { prompt: handed.prompt, intent: handed.intent } }
       : {}),
-    ...(typeof kept.model === "string"
-      ? { model: kept.model as CuratorModelOption["id"] }
-      : {}),
-    newerWebTools: kept.newerWebTools === true,
   };
 }

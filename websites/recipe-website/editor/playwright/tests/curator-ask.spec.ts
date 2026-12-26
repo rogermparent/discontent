@@ -58,7 +58,7 @@ async function withQuickDinner(
   expect(created.status()).toBe(201);
 }
 
-async function openCurator(page: Page, path = "/curator") {
+async function openCurator(page: Page, path = "/curator?job=ask") {
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
@@ -271,11 +271,7 @@ test.describe("Just ask", () => {
       "Dinner tonight from what I have",
       "One dinner for 8",
     ]);
-    /* Tonight's ideas stay, whatever is typed. */
     await askBox(page).fill("half a thought");
-    await expect(page.getByTestId("curator-ideas-quick")).toContainText(
-      "Weeknight Stir Fry",
-    );
 
     /* Held open, so the box can be read while it starts. */
     let go = () => {};
@@ -316,7 +312,73 @@ test.describe("Just ask", () => {
     expect(posted).toHaveLength(1);
   });
 
-  test("/suggest lands on the ask; a handed ask keeps its words", async ({
+  test("opens on the jobs, and the one picked decides", async ({ page }) => {
+    const RUN = "01JD25A0PICKED00000000000A";
+    const posted = await stubStarts(page, RUN);
+    await stubRun(page, finishedRun(RUN, "find new recipes", "online"));
+    await page.goto("/");
+    await signIn(page);
+    await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
+    await page.goto("/curator", { timeout: FIRST_VISIT });
+    const jobs = page.getByTestId("curator-jobs");
+    await expect(jobs.getByRole("link")).toHaveText([
+      /^Find new recipes online/,
+      /^Pick from my recipes/,
+      /^Plan dinners/,
+      /^Cook what I have/,
+      /^Tidy my recipes/,
+      /^Something else/,
+    ]);
+    /* Tonight's ideas are the way to skip the ask. */
+    await expect(page.getByTestId("curator-ideas-quick")).toContainText(
+      "Weeknight Stir Fry",
+    );
+
+    /* The wrong one of the two, then the other with one tap. */
+    const mine = jobs.getByRole("link", { name: /^Pick from my recipes/ });
+    await expectHydrated(mine);
+    await mine.click();
+    await expect(page).toHaveURL(/\?job=mine$/);
+    await expect(
+      page.getByRole("heading", { name: "Pick from my recipes" }),
+    ).toBeFocused();
+    await expect(askBox(page)).toHaveValue("");
+    await askBox(page).fill("find new recipes");
+    await page
+      .getByRole("link", { name: "Find new ones online instead" })
+      .click();
+    await expect(page).toHaveURL(/\?job=find$/);
+    await expect(page.getByTestId("curator-job")).toContainText(
+      "This looks on the web, not in your own recipes.",
+    );
+    await expect(askBox(page)).toHaveValue("find new recipes");
+    /* No web search on this server: said, never a quiet look at home. */
+    await expect(page.getByTestId("curator-no-search")).toBeVisible();
+
+    /* Back is the other job, then the jobs, which say what is unsent. */
+    await page.goBack();
+    await expect(page).toHaveURL(/\?job=mine$/);
+    await page.goBack();
+    await expect(jobs).toBeVisible();
+    await expect(page.getByTestId("curator-jobs-kept")).toContainText(
+      "You typed “find new recipes”.",
+    );
+    await jobs.getByRole("link", { name: /^Find new recipes online/ }).click();
+    await askButton(page).click();
+    await expect(page).toHaveURL(new RegExp(`run=${RUN}$`), {
+      timeout: FIRST_VISIT,
+    });
+    expect(posted).toEqual([
+      { prompt: "find new recipes", intent: "online", hold: true },
+    ]);
+    /* And on the run, the other place is still one tap away. */
+    await expect(page.getByTestId("curator-other-place")).toHaveText(
+      "Pick from my recipes instead",
+      { timeout: FIRST_VISIT },
+    );
+  });
+
+  test("/suggest lands on the jobs; a handed ask keeps its words", async ({
     page,
   }) => {
     /* A guest signs in first. */
@@ -327,7 +389,7 @@ test.describe("Just ask", () => {
     await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
     await page.goto("/suggest", { timeout: FIRST_VISIT });
     await expect(page).toHaveURL(/\/curator$/);
-    await expect(askBox(page)).toHaveValue("");
+    await expect(page.getByTestId("curator-jobs")).toBeVisible();
     await expect(
       page
         .getByRole("contentinfo")
@@ -340,9 +402,9 @@ test.describe("Just ask", () => {
     await expect(page).toHaveURL(/\/curator\?prompt=[^&]+&intent=organize$/);
     await expect(askBox(page)).toHaveValue("tag my soups as winter");
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
-    /* An old address with the builder's `?build=` is just the ask. */
+    /* An old address with the builder's `?build=` is just the jobs. */
     await page.goto("/curator?build=plan");
-    await expect(askBox(page)).toHaveValue("");
+    await expect(page.getByTestId("curator-jobs")).toBeVisible();
 
     /* Without a model (68s, f02) it is the no-AI picker, with no ask box. */
     await useModel(page, false);
@@ -358,8 +420,17 @@ test.describe("Just ask", () => {
       await openCurator(page);
       await expectMode(page, mode);
       await settledAxe(page);
-      await page.getByTestId("curator-who").click();
-      await expect(page.getByTestId("curator-models")).toBeVisible();
+      for (const at of ["/curator", "/curator?job=find", "/curator?job=tidy"]) {
+        await page.goto(at);
+        await expect(page.locator("#curator-job-heading")).toBeVisible();
+        await settledAxe(page);
+      }
+      await page.goto("/curator?job=ask");
+      await expectHydrated(askBox(page));
+      await askBox(page).fill("find new chicken recipes with rice");
+      await expect(page.getByTestId("curator-ask-reading")).toContainText(
+        "I'll look online for new recipes.",
+      );
       await settledAxe(page);
       await askBox(page).fill("things to make in a takoyaki pan");
       await askButton(page).click();
@@ -380,7 +451,7 @@ test.describe("Just ask @mobile", () => {
     await useModel(page, false);
   });
 
-  test("Ask is on the first screen, and everything is thumb-sized", async ({
+  test("the jobs, then Ask, are on the first screen, and everything is thumb-sized", async ({
     page,
   }) => {
     await openCurator(page);
@@ -393,7 +464,6 @@ test.describe("Just ask @mobile", () => {
         ),
       ).toBeLessThanOrEqual(0);
     await fits();
-    await expect(ideas(page)).toBeVisible();
     /* The button is in reach without scrolling (it sat two screens down). */
     const viewport = page.viewportSize();
     const button = await askButton(page).boundingBox();
@@ -407,9 +477,15 @@ test.describe("Just ask @mobile", () => {
       }
     };
     await thumbSized(ready(page));
-    expect(
-      (await page.getByTestId("curator-who").boundingBox())?.height ?? 0,
-    ).toBeGreaterThanOrEqual(44);
+    await page.getByRole("link", { name: "All jobs" }).click();
+    const jobs = page.getByTestId("curator-jobs").getByRole("link");
+    await expect(jobs).toHaveCount(6);
+    for (const job of await jobs.all()) {
+      expect((await job.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await expect(ideas(page)).toBeVisible();
+    await fits();
+    await page.goBack();
     await askBox(page).fill("things to make in a takoyaki pan");
     await askButton(page).click();
     await thumbSized(which(page));
