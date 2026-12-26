@@ -800,6 +800,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
   workstation/mirror roles.
+- `websites/recipe-website/docs/save-check.md` — does saving a recipe work in the
+  build an update installed: `pnpm workstation save-check` and `pnpm deploy:pi
+--save-check` sign in, edit and save on a temporary copy, never the real
+  recipes. What it checks, what it can't, and what to do when it fails.
 - `websites/recipe-website/docs/shopping-trips.md` — a dated plan as two trips on
   one list: which lines won't keep, the two fields on an item (`day`, `buyOn`),
   and how what waits comes back by itself.
@@ -963,6 +967,8 @@ the workstation editor and deploys the Pi. A PR need not be up to date with
 main. A group that fails is tested in halves until the PR that fails is found.
 It reports as the `ship-runner` status and one PR comment; a failure swaps the
 label for `ship-failed` (add `ship` again to retry the same commit).
+The runner doesn't try a save: after an update, `pnpm workstation save-check`
+and `pnpm deploy:pi --save-check` do (`docs/save-check.md`).
 `Ship-Deploy: none` in the body merges without deploying. A change to the
 gate itself is a change to `.ship-runner.json`, which takes effect only once
 it is on main. A workflow renamed in `.github/workflows` must be renamed in
