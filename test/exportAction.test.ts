@@ -116,6 +116,7 @@ describe("buildExport", () => {
       SITE_HOUSE_INVENTORY: "",
       SITE_YEAR_PAGES: "",
       SITE_TIME_ZONE: systemTimeZone(),
+      SITE_PRODUCE_REGION: "",
     });
     expect(mocks.readInventory).not.toHaveBeenCalled();
   });

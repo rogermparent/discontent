@@ -31,10 +31,19 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import { SAVE_AS_FIELD } from "recipe-website-common/controller/formState";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
+import { NO_TERM_RECORD } from "recipe-website-common/controller/termFormState";
 import type { Group, Recipe } from "recipe-website-common/controller/types";
 
 import { saveRecipe } from "../websites/recipe-website/editor/controller/actions";
+import {
+  createFeaturedRecipe,
+  updateFeaturedRecipe,
+} from "../websites/recipe-website/editor/controller/actions/featuredRecipes";
 import { updateGroup as updateGroupAction } from "../websites/recipe-website/editor/controller/actions/groups";
+import {
+  createPage,
+  updatePage,
+} from "../websites/recipe-website/editor/controller/actions/pages";
 import { resolveConflict } from "../websites/recipe-website/editor/controller/actions/sync";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
@@ -54,6 +63,7 @@ import {
   renameTerm,
   updateTerm,
 } from "../websites/recipe-website/editor/controller/curation/terms";
+import { submitTermForm } from "../websites/recipe-website/editor/controller/termForm";
 import { refreshAfterForeignWrites } from "../websites/recipe-website/editor/controller/instance/start";
 import { readConflictChoices } from "../websites/recipe-website/editor/controller/sync/conflicts";
 import { auth } from "./stub_auth.js";
@@ -546,5 +556,175 @@ describe("restoring a version whose photo's name has an accent", () => {
     await gitRestore(ctx, { type: "recipe", slug: "stew", rev });
     expect((await stored("stew")).description).toBeUndefined();
     expect(await readFile(join(contentDirectory, photo), "utf8")).toBe("one");
+  });
+});
+
+describe("a page's, a feature's or a term's form over a newer version", () => {
+  const fields = (typed: Record<string, string>, version?: string) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(typed)) form.set(key, value);
+    if (version) form.set(BASE_VERSION_FIELD, version);
+    return form;
+  };
+  const read = (path: string) => readJson(join(contentDirectory, path));
+  /** The version the form's page would have handed it. */
+  const versionOf = async (path: string) => contentVersion(await read(path));
+  const commits = async () => (await git().log()).total;
+
+  it("refuses the page's save, says what is there now, and takes it over that", async () => {
+    const file = "pages/data/about/page.json";
+    const page = { name: "About", slug: "about", date: "1970-01-01T00:00:01" };
+    await createPage(null, fields({ ...page, content: "One." }));
+    const opened = await versionOf(file);
+    await updatePage(
+      1000,
+      "about",
+      null,
+      fields({ ...page, content: "Two." }, opened),
+    );
+    const before = await commits();
+
+    const mine = { ...page, name: "About us", content: "One." };
+    const state = await updatePage(1000, "about", null, fields(mine, opened));
+    expect(state).toMatchObject({
+      message:
+        "This page changed since you opened it, so nothing was saved yet.",
+      changed: { slug: "about", record: { name: "About", content: "Two." } },
+      formData: { name: "About us" },
+    });
+    expect(await commits()).toBe(before);
+
+    await updatePage(1000, "about", null, fields(mine, state.changed!.version));
+    expect(await read(file)).toMatchObject({ name: "About us" });
+  });
+
+  it("says a page that is not there any more was deleted or renamed", async () => {
+    const page = { name: "About", slug: "about", date: "1970-01-01T00:00:01" };
+    await createPage(null, fields({ ...page, content: "One." }));
+    const opened = await versionOf("pages/data/about/page.json");
+    await updatePage(
+      1000,
+      "about",
+      null,
+      fields({ ...page, slug: "us", content: "One." }, opened),
+    );
+    expect(
+      await updatePage(
+        1000,
+        "about",
+        null,
+        fields({ ...page, content: "Mine." }, opened),
+      ),
+    ).toMatchObject({
+      gone: true,
+      message:
+        "This page was deleted or renamed since you opened it, so nothing was saved.",
+    });
+  });
+
+  it("refuses the feature's save", async () => {
+    await stew();
+    const feature = {
+      recipe: "stew",
+      slug: "front",
+      date: "1970-01-01T00:00:01",
+    };
+    await createFeaturedRecipe(null, fields({ ...feature, note: "One." }));
+    const file = "featured-recipes/data/front/featured-recipe.json";
+    const opened = await versionOf(file);
+    await updateFeaturedRecipe(
+      1000,
+      "front",
+      null,
+      fields({ ...feature, note: "Two." }, opened),
+    );
+    const state = await updateFeaturedRecipe(
+      1000,
+      "front",
+      null,
+      fields({ ...feature, note: "Mine." }, opened),
+    );
+    expect(state.changed).toMatchObject({
+      slug: "front",
+      record: { recipe: "stew", note: "Two." },
+    });
+    expect(await read(file)).toMatchObject({ note: "Two." });
+  });
+
+  it("refuses the term's save, before and under the lock", async () => {
+    const file = "taxonomies/tag/data/soups/term.json";
+    await createTerm(ctx, { label: "Soups", slug: "soups" });
+    const opened = await versionOf(file);
+    await updateTerm(ctx, "soups", { description: "Theirs." });
+    const outcome = await submitTermForm(
+      ctx,
+      { kind: "edit", slug: "soups" },
+      fields({ label: "Hot soups" }, opened),
+    );
+    expect(outcome).toMatchObject({
+      ok: false,
+      state: {
+        changed: {
+          slug: "soups",
+          version: await versionOf(file),
+          record: { label: "Soups", description: "Theirs." },
+        },
+        formData: { label: "Hot soups" },
+      },
+    });
+    await expect(
+      updateTerm(ctx, "soups", { label: "No" }, { expectVersion: opened }),
+    ).rejects.toBeInstanceOf(ContentChangedError);
+
+    /* One that lands while the save waits for the lock. */
+    const now = await versionOf(file);
+    let release!: () => void;
+    const held = withWriteLock(
+      contentDirectory,
+      "test",
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const waiting = updateTerm(
+      ctx,
+      "soups",
+      { label: "Late" },
+      { expectVersion: now },
+    );
+    waiting.catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await outputFile(
+      join(contentDirectory, file),
+      JSON.stringify({ label: "Soups", date: 1 }),
+    );
+    release();
+    await held;
+    await expect(waiting).rejects.toBeInstanceOf(ContentChangedError);
+
+    expect(
+      await submitTermForm(
+        ctx,
+        { kind: "edit", slug: "soups" },
+        fields({ label: "Hot soups" }, await versionOf(file)),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("tells a term's record made since from one deleted since", async () => {
+    const target = { kind: "edit", slug: "soups" } as const;
+    const bare = fields({ label: "Soups" }, NO_TERM_RECORD);
+    await createTerm(ctx, { label: "Broths", slug: "soups" });
+    expect(await submitTermForm(ctx, target, bare)).toMatchObject({
+      ok: false,
+      state: { changed: { record: { label: "Broths" } } },
+    });
+
+    const opened = await versionOf("taxonomies/tag/data/soups/term.json");
+    await rm(join(contentDirectory, "taxonomies/tag/data/soups"), {
+      recursive: true,
+    });
+    expect(
+      await submitTermForm(ctx, target, fields({ label: "Soups" }, opened)),
+    ).toMatchObject({ ok: false, state: { gone: true } });
+    expect(await submitTermForm(ctx, target, bare)).toMatchObject({ ok: true });
   });
 });

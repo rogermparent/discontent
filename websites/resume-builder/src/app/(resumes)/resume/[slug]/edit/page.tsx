@@ -1,6 +1,7 @@
 import getResumeBySlug from "@/controller/data/read";
 import { resumeHistoryKinds } from "@/controller/history";
 import { EarlierVersions } from "@discontent/component-library/components/History/EarlierVersions";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./EditResumeForm";
 import { notFound } from "next/navigation";
 
@@ -27,7 +28,7 @@ export default async function Resume({
         kinds={resumeHistoryKinds}
         item={{ kind: "resume", slug }}
       />
-      <EditForm resume={resume} slug={slug} />
+      <EditForm resume={resume} slug={slug} version={contentVersion(resume)} />
     </main>
   );
 }

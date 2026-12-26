@@ -86,6 +86,7 @@ export const portfolioHistoryKinds: readonly HistoryKind[] = [
       { key: "title", label: "Title" },
       { key: "description", label: "Description" },
       { key: "statement", label: "Statement" },
+      { key: "intro", label: "Introduction" },
       { key: "contactLinks", label: "Contact links" },
       { key: "siteAddress", label: "Site address" },
       { key: "posture", label: "Layout" },

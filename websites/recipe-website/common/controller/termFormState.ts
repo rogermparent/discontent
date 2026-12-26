@@ -31,3 +31,9 @@ export interface TermFormValues {
 }
 
 export type TermFormState = ContentFormState<TermFormErrors, TermFormValues>;
+
+/**
+ * The version (`BASE_VERSION_FIELD`) the form sends for a term that had no
+ * record when it was opened, so one made since is a change like any other.
+ */
+export const NO_TERM_RECORD = "no-record";

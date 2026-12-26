@@ -13,11 +13,14 @@
     "e2e-dev:headed": "playwright test --project=e2e --ui",
     "e2e-start": "PLAYWRIGHT_BUILD=1 playwright test --project=e2e",
     "e2e-start:headed": "PLAYWRIGHT_BUILD=1 playwright test --project=e2e --ui",
-    "generate-fixtures": "playwright test --project=generators"
+    "generate-fixtures": "playwright test --project=generators",
+    "resumes": "tsx ./src/cli/index.ts",
+    "mcp": "tsx ./src/mcp/server.ts"
   },
   "dependencies": {
     "@discontent/cms": "^1.0.0",
     "@discontent/component-library": "^1.0.0",
+    "@discontent/content-tools": "^1.0.0",
     "@tailwindcss/postcss": "^4.3.5",
     "cbor-x": "^1.6.9",
     "fs-extra": "^11.4.1",
@@ -28,6 +31,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@playwright/test": "^1.66.1",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^26.6.12",
@@ -38,6 +42,7 @@
     "postcss": "^8.5.35",
     "simple-git": "^4.3.0",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   }
 }

@@ -6,11 +6,13 @@
  * commit that touched it, followed through its renames. Putting one back is a
  * save like any other: a new commit through the engine, over the version the
  * page was opened on and no other, so nothing after the old version is lost
- * and a change made meanwhile is never written over.
+ * and a change made meanwhile is never written over. An edit made by hand and
+ * in no save yet is saved first.
  */
 import { contentVersion } from "@discontent/cms/content/contentVersion";
 import {
   getContentFilePath,
+  getContentItemDirectory,
   getUploadFilePath,
   getUploadsBaseDirectory,
 } from "@discontent/cms/content/filesystem";
@@ -27,7 +29,9 @@ import {
   readBlob,
   readObjects,
 } from "@discontent/cms/git/objects";
+import { OUTSIDE_CHANGES } from "@discontent/cms/git/keepHistory";
 import { directoryIsGitRepo, runGit } from "@discontent/cms/git/run";
+import { commitContentChanges } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import path from "node:path";
@@ -117,6 +121,12 @@ const uploadFile = (contentDirectory: string, slug: string, name: string) =>
     contentDirectory,
     getUploadFilePath(config, slug, name, contentDirectory),
   );
+
+/** All of a recipe's own files: its record's folder and its uploads'. */
+const recipePaths = (contentDirectory: string, slug: string) => [
+  getContentItemDirectory(config, slug, contentDirectory),
+  getUploadsBaseDirectory(config, slug, contentDirectory),
+];
 
 function parsed(text: string | undefined): Recipe | undefined {
   if (text === undefined) return undefined;
@@ -685,6 +695,16 @@ export async function putBackRecipe(
     `put back recipe ${slug}`,
     async () => {
       const { recipe: current } = await getRecipe(ctx, slug);
+      /* What was changed by hand since the last save is in no version yet.
+       * Over any other version than `base` the write below is refused. */
+      if (contentVersion(current) === base) {
+        await commitContentChanges(
+          OUTSIDE_CHANGES,
+          ctx.author,
+          recipePaths(contentDirectory, slug),
+          contentDirectory,
+        );
+      }
       const data: Recipe = { ...current };
       const known = new Set([...KEPT, ...every.flatMap(({ keys }) => keys)]);
       const take = (key: string) => {

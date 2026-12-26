@@ -3,6 +3,7 @@ import { EarlierVersions } from "@discontent/component-library/components/Histor
 import { portfolioHistoryKinds } from "../../../../../../../controller/history";
 import EditForm from "./form";
 import { deleteMenu } from "../../../../../../../controller/actions/menus";
+import { getMenuDestinations } from "../../../../../../../controller/menuDestinations";
 import { auth, redirectToLogin } from "@/auth";
 import { ConfirmDeleteButton } from "@discontent/component-library/components/ConfirmDelete";
 
@@ -30,7 +31,10 @@ export default async function Menu({
   }
   const slug = slugSegments.join("/");
   const deleteThisMenu = deleteMenu.bind(null, slug);
-  const menu = await maybeGetMenu(slug);
+  const [menu, destinations] = await Promise.all([
+    maybeGetMenu(slug),
+    getMenuDestinations(),
+  ]);
 
   return (
     <main className="flex flex-col items-center px-2 grow max-w-xl w-full h-full">
@@ -39,7 +43,13 @@ export default async function Menu({
         kinds={portfolioHistoryKinds}
         item={{ kind: "menu", slug }}
       />
-      <EditForm menu={menu} slug={slug} />
+      {slug === "header" && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          Children are saved with the menu. The site’s header shows only the top
+          level for now.
+        </p>
+      )}
+      <EditForm menu={menu} slug={slug} destinations={destinations} />
       <form id="delete-menu-form" action={deleteThisMenu} />
       <ConfirmDeleteButton
         formId="delete-menu-form"

@@ -23,7 +23,13 @@ import { KeptNote } from "../pwa/KeptNote";
 import { InstallCard } from "../pwa/InstallCard";
 import { installPromptScript } from "../pwa/installPrompt";
 import { BarShoppingCount } from "../shopping/BarShoppingCount";
-import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "../pwa/shell";
+import {
+  AppShell,
+  PhoneTabs,
+  RecipeItemActions,
+  ShellProvider,
+  TabStrip,
+} from "../pwa/shell";
 import { SHELL_NAME, START_URL } from "../pwa/shellInstance";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { resumePrePaintScript } from "recipe-website-common/shell/session";
@@ -103,6 +109,8 @@ export default async function RootLayout({
       <Suspense fallback={null}>
         <AppShell session={null} />
       </Suspense>
+      {/* Cook and save, in the app's menu on a recipe's link. */}
+      <RecipeItemActions />
     </AppLayout>
   );
 }

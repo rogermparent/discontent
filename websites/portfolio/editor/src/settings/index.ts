@@ -42,6 +42,8 @@ export interface Settings extends ThemedSettings {
   posture?: Posture;
   /** The statement above the index — two lines at most. */
   statement?: string;
+  /** Who the owner is, in Markdown. The History posture opens with it. */
+  intro?: string;
   /** The wordmark. */
   title?: string;
   description?: string;
@@ -57,6 +59,8 @@ export interface Settings extends ThemedSettings {
    * come back.
    */
   contactLinks?: ContactLink[];
+  /** Where visitors open the published site. Baked into the export. */
+  siteAddress?: string;
 }
 
 // `ContactLink` was declared here *and* in `common/config/site.ts`,

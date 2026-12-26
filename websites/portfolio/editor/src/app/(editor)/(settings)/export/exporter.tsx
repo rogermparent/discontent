@@ -3,7 +3,7 @@
 import { Button } from "@discontent/component-library/components/Button";
 import { ReactNode, useCallback, useState } from "react";
 import { type StreamActionResult } from "./runCommand";
-import { buildExport } from "./exportAction";
+import { buildExport, deployExport } from "./exportAction";
 
 const decoder = new TextDecoder();
 
@@ -51,6 +51,7 @@ function useStreamText() {
           })();
         })
         .catch(() => {
+          setStreamText("This didn't start. The editor's own log says why.");
           setIsRunning(false);
         });
     },
@@ -88,15 +89,11 @@ function StreamActionLog({
   );
 }
 
-/**
- * Build only. There is no Deploy: the portfolio export has no `deploy` script
- * (it listed netlify-cli but never ran it), so a Deploy button could only fail
- * with "missing script". The recipe site has its own.
- */
 export function Exporters() {
   return (
     <div className="p-2 w-full">
       <StreamActionLog streamAction={buildExport} buttonText="Build" />
+      <StreamActionLog streamAction={deployExport} buttonText="Deploy" />
     </div>
   );
 }

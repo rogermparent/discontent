@@ -1,6 +1,7 @@
 import getPageBySlug from "@discontent/pages-collection/controller/data/read";
 import { EarlierVersions } from "@discontent/component-library/components/History/EarlierVersions";
 import { portfolioHistoryKinds } from "../../../../../../../controller/history";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./form";
 import { notFound } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
@@ -33,7 +34,7 @@ export default async function Page({
         kinds={portfolioHistoryKinds}
         item={{ kind: "page", slug }}
       />
-      <EditForm page={page} slug={slug} />
+      <EditForm page={page} slug={slug} version={contentVersion(page)} />
     </main>
   );
 }
