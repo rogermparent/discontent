@@ -470,6 +470,13 @@ jobs:
             exit 1
           fi
 
+      # The check an update runs on the editor it installs (docs/save-check.md),
+      # about ten seconds. Here so a change that breaks the check itself, a new
+      # Next say, is found before an update calls a good build bad.
+      - name: Save a recipe with this build
+        working-directory: websites/recipe-website/editor
+        run: node scripts/save-check.mjs
+
       # A tar, not the directory: `.next/node_modules` holds relative links
       # to the externals (lmdb, sharp, bcrypt) that an artifact upload would
       # not keep. Not the cache, which `next start` never reads.

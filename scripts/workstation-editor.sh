@@ -10,6 +10,8 @@
 #                                             last good one
 #     scripts/workstation-editor.sh restart | stop | status | logs
 #     scripts/workstation-editor.sh uninstall disable and remove the unit
+#     scripts/workstation-editor.sh save-check  save a recipe with this build,
+#                                             on a copy (docs/save-check.md)
 #
 # It runs the checkout this script lives in — normally the main checkout —
 # with `next start -H 0.0.0.0` on :3000 (the Pi's WORKSTATION_URL points
@@ -227,6 +229,13 @@ case "$cmd" in
     step "Restart"
     systemctl --user restart "$UNIT"
     health
+    ;;
+  save-check)
+    # Reads the recipes to copy from the content repository, and writes there
+    # nothing. The editor can stay up.
+    recipes=$(. "$env_file" 2>/dev/null; echo "${CONTENT_DIRECTORY:-}")
+    step "Save check"
+    node "$editor/scripts/save-check.mjs" ${recipes:+--recipes "$recipes"}
     ;;
   restart)
     systemctl --user restart "$UNIT"
