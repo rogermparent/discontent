@@ -104,15 +104,10 @@ async function ask(page: Page) {
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
   await page.goto("/curator", { timeout: FIRST_VISIT });
-  const box = page.getByLabel("What should the curator do?", { exact: true });
+  const box = page.getByLabel("What are you after?", { exact: true });
   await expectHydrated(box);
   await box.fill(ASK);
-  await expect(
-    page
-      .getByTestId("curator-intents")
-      .getByRole("button", { name: "Plan meals", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page).toHaveURL(/\/curator\?run=[0-9A-Z]{26}$/, {
     timeout: FIRST_VISIT,
   });

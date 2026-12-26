@@ -12,7 +12,6 @@ import {
   timerOnPage,
 } from "recipe-website-common/util/kitchenTimers";
 import { readKeptWalk } from "recipe-website-common/components/ShoppingPage/Walkthrough";
-import { freshChoices } from "../websites/recipe-website/editor/controller/agent/askComposer";
 import { readKeptAsk } from "../websites/recipe-website/editor/src/curator/keptAsk";
 
 /*
@@ -135,13 +134,10 @@ describe("the timers a closed app kept", () => {
 });
 
 describe("the curator's kept ask", () => {
-  const choices = freshChoices("week", 4, 3);
   const ask = {
     draft: "dinners",
-    choices,
-    buildOpen: true,
-    setAside: null,
-    intent: "plan",
+    handed: { prompt: "dinners", intent: "plan" },
+    model: "claude",
     newerWebTools: false,
   };
 
@@ -150,12 +146,16 @@ describe("the curator's kept ask", () => {
   });
 
   it("drops what another version wrote and this one can't read", () => {
-    const { counts: _gone, ...old } = choices;
-    const read = readKeptAsk({ ...ask, choices: old, intent: "dance" });
-    expect(read?.draft).toBe("dinners");
-    expect(read?.choices).toBeUndefined();
-    expect(read?.intent).toBeUndefined();
-    expect(readKeptAsk({ choices })).toBeNull();
+    expect(
+      readKeptAsk({
+        ...ask,
+        handed: { prompt: "dinners", intent: "dance" },
+        /* From before "Just ask": the builder's choices. */
+        choices: { what: "week" },
+        buildOpen: true,
+      }),
+    ).toEqual({ draft: "dinners", model: "claude", newerWebTools: false });
+    expect(readKeptAsk({ handed: ask.handed })).toBeNull();
   });
 });
 
