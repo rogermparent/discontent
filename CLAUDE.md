@@ -799,6 +799,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
   see), `/drinks/round`, several drinks made at once, and `/drinks/party`,
   people and hours as bottles, limes and ice on the shopping list.
+- `websites/recipe-website/docs/cookbooks.md` — `/books`, paper cookbooks
+  searched by their own indexes: photos read free unless Claude is picked (no
+  Auto there), what is kept (dishes and pages, never a page's text), and why it
+  is no content type.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.

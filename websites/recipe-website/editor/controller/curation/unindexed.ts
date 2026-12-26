@@ -30,6 +30,8 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
  * `leftovers`, read the same way.
  */
 export const UNINDEXED_DIRECTORIES = [
+  /* The paper cookbooks' own indexes, which only `/books` reads. */
+  "books",
   "shopping",
   "inventory",
   "conversions",
