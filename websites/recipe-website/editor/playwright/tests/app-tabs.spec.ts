@@ -2,7 +2,14 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectNoViolations } from "../support/a11y";
-import { asApp, shellReady, tab, tabRows, tabs } from "../support/appWindow";
+import {
+  asApp,
+  shellReady,
+  tab,
+  tabRows,
+  tabs,
+  type Launcher,
+} from "../support/appWindow";
 import { expectHydrated } from "../support/hydration";
 import { expectPageFits } from "../support/pageWidth";
 import { fixturePath } from "../support/tasks";
@@ -236,6 +243,62 @@ test.describe("70e: the tab strip", () => {
     await page.setViewportSize({ width: 660, height: 800 });
     await expect(strip(page)).toBeVisible();
     await expectPageFits(page, "a narrow window with four tabs");
+  });
+
+  /* The browser alone can hide its title bar, and says where its buttons
+   * are: here the stand-in says it has, and the strip is as high as it is
+   * anywhere (`docs/title-bar.md`). */
+  test("with the window's title bar the tabs are its top, and nothing is under them", async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(context, page, "/recipe/first-recipe");
+    await link(page, "Drinks").click({ button: "middle" });
+    await expect(tabs(page)).toHaveCount(2);
+    const give = (given: boolean) =>
+      page.evaluate(
+        (to) =>
+          (window as unknown as { launcher: Launcher }).launcher.titleBar(to),
+        given,
+      );
+    const tops = () =>
+      page.evaluate(() => {
+        const box = (selector: string) =>
+          document.querySelector(selector)!.getBoundingClientRect();
+        return {
+          strip: Math.round(box("[data-tab-strip]").top),
+          under: Math.round(box("header").top - box("[data-tab-strip]").bottom),
+        };
+      });
+    await give(true);
+    await expect.poll(tops).toEqual({ strip: 0, under: 0 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect.poll(tops).toEqual({ strip: 0, under: 0 });
+    await expectNoViolations(page);
+
+    /* What covers the window leaves its title bar alone. */
+    await page.getByRole("button", { name: "Cook view" }).click();
+    const cook = page.getByTestId("focus-view");
+    await expect(cook).toBeVisible();
+    expect((await cook.boundingBox())!.y).toBe(
+      (await strip(page).boundingBox())!.height,
+    );
+    await page.keyboard.press("Escape");
+    await expect(cook).toHaveCount(0);
+
+    /* Tiled narrow, it is still the window's top. */
+    await page.setViewportSize({ width: 420, height: 800 });
+    await expect(tabs(page)).toHaveCount(2);
+    await expect.poll(tops).toEqual({ strip: 0, under: 0 });
+    await expectPageFits(page, "a narrow window with its title bar");
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await give(false);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect
+      .poll(async () => (await strip(page).boundingBox())!.y)
+      .toBe(56);
   });
 
   test("a browser tab has no strip", async ({ page }) => {

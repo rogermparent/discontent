@@ -16,6 +16,7 @@ import {
 import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
 import type { Library } from "recipe-website-common/library/library";
 import { CookedLog, MadeItAfterCooking } from "../cooked/MadeIt";
+import { PlanLog } from "../cooked/PlanLog";
 import { TakeWithMe } from "../taken/TakeWithMe";
 import { groupChoicesFrom } from "./groupChoices";
 
@@ -60,6 +61,7 @@ export function AwayExtras({
           add={addRecipeToGroup}
         />
       ),
+      planLog: (slug, draw) => <PlanLog slug={slug} draw={draw} />,
       planTakeAway: (slug) => <TakeWithMe slug={slug} />,
       planShopping: (slug, name) => (
         <section

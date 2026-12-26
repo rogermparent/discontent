@@ -3,6 +3,7 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
 import {
   AppWindowIcon,
+  Columns2Icon,
   LinkIcon,
   Share2Icon,
   SquarePlusIcon,
@@ -20,6 +21,7 @@ import {
 } from "@discontent/component-library/components/ui/sheet";
 import type { ShellSnapshot } from "../../shell/shell";
 import { appShell } from "../../shell/appShell";
+import { goesBeside } from "../../shell/beside";
 import {
   MENU_ROW,
   menuItem,
@@ -29,6 +31,7 @@ import {
   type ItemRun,
   type MenuItem,
 } from "./itemActions";
+import { openBeside, useSideBySide } from "./useBeside";
 import { useDesktop } from "./useShell";
 
 /** Copies an address, and says so where the shell's notices are. */
@@ -46,6 +49,12 @@ const openTab: ItemRun = {
   label: "Open in new tab",
   icon: SquarePlusIcon,
   run: ({ url, name }) => appShell()?.openBehind(url, name),
+};
+const beside: ItemRun = {
+  id: "open-beside",
+  label: "Open side by side",
+  icon: Columns2Icon,
+  run: ({ url }) => openBeside(url),
 };
 const openWindow: ItemRun = {
   id: "open-window",
@@ -96,6 +105,7 @@ function walk(event: KeyboardEvent<HTMLUListElement>) {
  */
 export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
   const desktop = useDesktop();
+  const front = useSideBySide()?.front;
   const registered = useItemActions();
   const { menu } = shell;
   /* What it was open on last stays in it as it slides away. Each opening is
@@ -111,16 +121,17 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
     [shown],
   );
   if (!shown || !item) return null;
+  const { pathname, search } = new URL(item.url);
+  const address = pathname + search;
 
   const actions: ItemAction[] = [
     openTab,
+    ...(front && goesBeside(window.location.pathname, address) ? [beside] : []),
     ...(desktop ? [openWindow] : []),
     ...registered.filter((one) => !one.kinds || one.kinds.includes(item.kind)),
     copy,
     ...(typeof navigator.share === "function" ? [share] : []),
   ];
-  const { pathname, search } = new URL(item.url);
-  const address = pathname + search;
 
   const Panel = panel?.panel;
   const body = Panel ? (

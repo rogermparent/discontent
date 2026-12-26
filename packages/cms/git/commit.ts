@@ -68,6 +68,7 @@ import {
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { ulid } from "../util/ulid";
+import { addIndexedSince } from "./indexedSince";
 import { advanceIndexedHead } from "./indexStamp";
 import {
   ATOMIC_TEMP,
@@ -684,6 +685,12 @@ async function commitLocked(
      * the HEAD this commit landed on (`indexStamp.ts`). Right away, before
      * the refresh below can wait on `index.lock`.
      */
+    if (touched === null) {
+      /* All there was, whoever changed it: no index may know of it. */
+      await addIndexedSince(contentDirectory, { all: true }).catch(
+        () => undefined,
+      );
+    }
     await advanceIndexedHead(contentDirectory, landed.parent, landed.commit);
 
     /* Step 6: the paths the commit changed — never "everything". */

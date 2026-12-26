@@ -11,6 +11,9 @@
 /* The installed app's tab strip and its resume (70c, 70e, 70f); the export
  * imports the same file. */
 @import "../../node_modules/recipe-website-common/components/AppShell/shell.css";
+/* A page's width where two are side by side, not the window's; the export imports
+ * the same file. */
+@import "../../node_modules/recipe-website-common/components/AppShell/panes.css";
 @source "../../node_modules/recipe-website-common/components";
 @source "../../node_modules/@discontent/component-library/components";
 

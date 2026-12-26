@@ -94,7 +94,7 @@ point."
 | 70e   | `claude/70e-tabs-09ez0g`       | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
 | 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
 | 70j   |                                | 🟡     | **The middle button scrolls** in the installed app, where the browser doesn't do it, and knows the app's own areas. See "70j — Middle-button scrolling".                                                                                                                        |
-| 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
+| 70g   |                                | 🔨     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
 | 70h   |                                | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 | 70i   | `claude/project-thread-w0qufh` | 🟡     | **The menu on a link:** held down on a phone or right-clicked in the app's window, with actions by what the link leads to. See "70i — The menu on a link".                                                                                                                      |
 
@@ -1053,6 +1053,13 @@ containers we know about".
    is pasted. Middle click in the field: it is.
 
 ## 70g — Views and layouts
+
+> **Begun 2026-12-25**: a meal plan and a recipe side by side, in both apps
+> ([side-by-side.md](side-by-side.md)). It is simpler than what follows: the page
+> in front stays the router's, and the one beside it is an address on the tab's
+> step, drawn from the library (72a) instead of an endpoint a page. The other
+> presets, the view bus and the live edit preview are not built.
+> The tabs can also be the window's title bar ([title-bar.md](title-bar.md)).
 
 **The ask** (D4b, D11–D14). One app window shows N views at once. A view is
 a page whose route is shell state; the shell lays views out, and only the

@@ -38,6 +38,8 @@ export const CONTENT_QUERIES: Readonly<Record<string, readonly string[]>> = {
   groups: ["recipes", "groups"],
   terms: ["recipes", "groups", "tag-terms"],
   "term-descriptions": ["tag-terms"],
+  /* Every recipe and plan, once a page is opened beside another. */
+  library: ["recipes", "groups", "tag-terms"],
 };
 
 export const CONTENT_QUERY_NAMES = Object.keys(CONTENT_QUERIES);
