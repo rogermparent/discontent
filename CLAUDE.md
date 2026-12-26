@@ -812,6 +812,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
+- `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
+  changed on its own (`saveLine`): when it is refused, what goes with the line,
+  Undo, and what the recipe page still needs.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
