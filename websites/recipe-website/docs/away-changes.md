@@ -11,8 +11,11 @@ Each is kept on the device and made once the editor answers:
 - **Group**: a recipe into a plan or collection that exists.
 - **Made it**, with its day and its note.
 - **A link shared into the app.** Before this it was lost.
+- **Save on a recipe's edit form** that was opened before the editor went out of
+  reach. A new photo or video can't wait, and Save says so; the words stay in the
+  form.
 
-They work on the recipe and plan pages, whether kept or drawn from the library
+The others work on the recipe and plan pages, whether kept or drawn from the library
 (`/away`), and in the menu a held link opens.
 
 ## What the person sees
@@ -23,7 +26,10 @@ They work on the recipe and plan pages, whether kept or drawn from the library
   "3 changes sent.", or "1 change couldn’t be made. It’s still here."
 - **See** opens `/outbox`, "Done away from home": what waits, what couldn't be
   made and why (Try again, Remove), and the last ones sent, each with a link to
-  what it changed.
+  what it changed. An edit's row shows what it changes, and has **Open the edit**
+  when the editor has to ask.
+- A saved edit stays in its form, which says that it is kept, and then that it is
+  saved. Saved again before it went, it still waits once, with the last words.
 - Signing out with something waiting asks first. A guest is told to sign in.
 
 ## When it is sent
@@ -48,9 +54,12 @@ the id it was sent with. On the editor's side that id is what the change writes:
 | Made it  | the entry's file name; or the same note, on that dish that day |
 | A link   | the "Import several links" record names it                     |
 | A plan   | the recipe is in it already                                    |
+| An edit  | its commit's message names it (`Change: <id>`)                 |
 
 So a line bought and cleared, or an entry removed, doesn't come back when an old
-sending arrives late.
+sending arrives late, and an edit doesn't undo what was changed after it. The
+form's own Save sends an id too (`CHANGE_ID_FIELD`), for the one that landed and
+whose answer was lost.
 
 ## Clashes
 
@@ -60,6 +69,13 @@ sending arrives late.
 - **The recipe or plan deleted since**, or a share with no link in it: refused
   with the reason. It stays on the device, note and all, until the person tries
   again or removes it.
+- **The recipe changed since an edit's form was opened**: the edit carries the
+  recipe it was made on, and the editor joins the two as the edit page does
+  (`planMerge`): changes to different fields, or to different lines of the
+  ingredients, steps, tags or notes. Where both changed the same line, or the
+  photo, nothing is written and the edit waits for the person. **Open the edit**
+  puts it back in the form over the newer recipe, where "This recipe changed"
+  asks which to keep, and Save settles it.
 - **The editor busy, or its content repo mid-merge**: it waits, and goes later.
 
 One that can't be made holds up none of the others.
@@ -90,7 +106,13 @@ which asks first. A link shared while signed out waits for the next sign-in.
   It reads the same store as `store.ts`: change both together.
 - `editor/controller/awayChanges.ts` behind `POST /api/outbox`: each change
   through the seat its button uses, one commit apiece.
-- `controller/curation/committedBefore.ts`: was this id's file ever committed.
+- `editor/controller/awayEdit.ts`: an edit read, joined and written under one
+  write lock.
+- `editor/src/outbox/useKeptEdit.ts`: the edit form's Save when the editor doesn't
+  answer. It isn't `through`: a save that worked is a redirect, which reaches the
+  page as an error.
+- `controller/curation/committedBefore.ts`: was this id's file ever committed, or
+  named by a commit.
 
 A new kind of change needs a shape, words (`words.ts`), a case in
 `awayChanges.ts` with its own "once", and `through` at the button.
@@ -104,4 +126,5 @@ A new kind of change needs a shape, words (`words.ts`), a case in
 - Changing or removing a Made it entry away.
 - Adding from a card's button in search results (Select), or from What goes
   with this.
-- Editing a recipe.
+- Opening a recipe's edit form away. What only the editor does stays off there: a
+  new photo, a fill from the source, anything that asks a model.

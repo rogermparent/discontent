@@ -12,7 +12,7 @@ import {
   type EditField,
 } from "../../util/editRequest";
 import type { MergeField } from "../../util/threeWayMerge";
-import type { RecipeFormValues } from "./formContext";
+import type { RecipeFormValues } from "./formValues";
 
 const sentenceCase = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);

@@ -30,6 +30,40 @@ const CLIENT_ID_SLACK_MS = 7 * 24 * 60 * 60_000;
  */
 const CLIENT_ID_MAX_LOOKBACK_MS = 90 * 24 * 60 * 60_000;
 
+/** From when the history is read for what `ids` wrote. */
+function sinceIds(ids: readonly string[]): string {
+  const now = Date.now();
+  const oldest = Math.min(...ids.map((id) => Math.min(ulidTime(id), now)));
+  return new Date(
+    Math.max(oldest - CLIENT_ID_SLACK_MS, now - CLIENT_ID_MAX_LOOKBACK_MS),
+  ).toISOString();
+}
+
+/** The line a commit names a device's change by, where no file can. */
+export function changeNote(id: unknown): string | undefined {
+  return typeof id === "string" && isChangeId(id) ? `Change: ${id}` : undefined;
+}
+
+/** Whether a commit names the change `id` (`changeNote`). */
+export async function namedBefore(
+  ctx: Pick<CurationContext, "contentDirectory">,
+  id: string,
+): Promise<boolean> {
+  try {
+    const out = await contentGit({ baseDir: ctx.contentDirectory }).raw([
+      "log",
+      "--max-count=1",
+      `--since=${sinceIds([id])}`,
+      "--format=%H",
+      "--fixed-strings",
+      `--grep=${changeNote(id)}`,
+    ]);
+    return out.trim() !== "";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Those of `ids` (ULIDs) whose file, `fileOf(id)` from the content
  * directory, the history has. Not a repository, or git failing: none.
@@ -40,11 +74,7 @@ export async function committedBefore(
   fileOf: (id: string) => string,
 ): Promise<string[]> {
   if (ids.length === 0) return [];
-  const now = Date.now();
-  const oldest = Math.min(...ids.map((id) => Math.min(ulidTime(id), now)));
-  const since = new Date(
-    Math.max(oldest - CLIENT_ID_SLACK_MS, now - CLIENT_ID_MAX_LOOKBACK_MS),
-  ).toISOString();
+  const since = sinceIds(ids);
   const byPath = new Map(
     ids.map((id) => [fileOf(id).split(path.sep).join("/"), id]),
   );

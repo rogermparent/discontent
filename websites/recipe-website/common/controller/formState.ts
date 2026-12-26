@@ -50,3 +50,10 @@ export type RecipeFormState = ContentFormState<
 
 /** What a refusal's own button asks of the edit form's save: "overwrite", "new". */
 export const SAVE_AS_FIELD = "saveAs";
+
+/**
+ * The id the edit form gives a save. The commit names it, so the same edit
+ * sent again from the device, its answer lost, is made once
+ * (`docs/away-changes.md`).
+ */
+export const CHANGE_ID_FIELD = "changeId";

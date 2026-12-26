@@ -766,8 +766,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   and what "ready" is said of), and Settings › On this device: what the app
   keeps, how big and how old.
 - `websites/recipe-website/docs/away-changes.md` — changes made away from home:
-  adding to a list or a plan, Made it and a shared link wait on the device and are
-  sent once the editor answers; how each is made once however often it is sent,
+  adding to a list or a plan, Made it, a shared link and a recipe's edit form wait
+  on the device and are sent once the editor answers; how each is made once however
+  often it is sent,
   how a clash is settled, and what a new kind of change needs.
 - `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
   and Done shopping asks whether what was bought goes on the shelf (what's on

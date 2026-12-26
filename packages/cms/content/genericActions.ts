@@ -475,7 +475,12 @@ export function createGenericActions<
         data,
         contentDirectory,
         author: { name: email, email },
-        commitMessage: `Update ${editorConfig.label}: ${slug}`,
+        commitMessage: [
+          `Update ${editorConfig.label}: ${slug}`,
+          editorConfig.commitNote?.(formData),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         uploads,
         uploadFetch: editorConfig.uploadFetch,
         alongside: editorConfig.alongside?.(parsed, { name: email, email }),
@@ -494,9 +499,7 @@ export function createGenericActions<
       return {
         ...stale(e),
         message:
-          stale(e)?.message ??
-          refusalMessage(e) ??
-          `Failed to update ${label}`,
+          stale(e)?.message ?? refusalMessage(e) ?? `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
       } as TFormState;
     }
@@ -601,9 +604,7 @@ export function createGenericActions<
       return {
         ...stale(e),
         message:
-          stale(e)?.message ??
-          refusalMessage(e) ??
-          `Failed to update ${label}`,
+          stale(e)?.message ?? refusalMessage(e) ?? `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
       } as TFormState;
     }
@@ -638,12 +639,7 @@ export function createGenericActions<
     });
 
     const deleteConfig = editorConfig.deleteSuccessConfig || successConfig;
-    handleContentSuccess(
-      deleteConfig,
-      contentConfig.contentType,
-      result,
-      slug,
-    );
+    handleContentSuccess(deleteConfig, contentConfig.contentType, result, slug);
   }
 
   return {

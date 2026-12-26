@@ -31,6 +31,8 @@ export function changeText(change: AwayChange): string {
       return sharedLink(change) && !listFromLink(sharedLink(change)!)
         ? `Import ${shareText(change)}`
         : shareText(change);
+    case "edit":
+      return `Edit to ${change.name || "a recipe"}`;
   }
 }
 
@@ -47,6 +49,8 @@ export function keptText(change: AwayChange): string {
       return listFromLink(sharedLink(change) ?? "")
         ? "Kept on this device. Pick what you need from it when you’re home."
         : "Kept on this device. It’s imported when you’re home.";
+    case "edit":
+      return "Kept on this device. It’s saved when you’re home.";
   }
 }
 
