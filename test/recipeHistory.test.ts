@@ -321,6 +321,45 @@ describe("putting a version back", () => {
     });
   });
 
+  it("saves an edit made by hand first, so it can come back", async () => {
+    await updateRecipe(ctx, "stew", { cookTime: 90 });
+    await setRecipeImage(ctx, "stew", { file: picture("pot.jpg", "saved") });
+    /* In the files, and in no save: an editor, a script, a copied photo. */
+    const file = join(ctx.contentDirectory, "recipes/data/stew/recipe.json");
+    const byHand = {
+      ...JSON.parse(await readFile(file, "utf8")),
+      description: "Written by hand.",
+    };
+    await writeFile(file, JSON.stringify(byHand));
+    await outputFile(
+      join(ctx.contentDirectory, "uploads/recipe/stew/uploads/pot.jpg"),
+      "by hand",
+    );
+    await outputFile(join(ctx.contentDirectory, "notes.txt"), "Not a recipe.");
+
+    const { commit, base, parts } = await oldest();
+    await putBackRecipe(ctx, "stew", {
+      commit,
+      base,
+      parts: parts.map(({ key }) => key),
+    });
+    expect((await stored()).description).toBe("Crème first.");
+
+    const kept = (await rows())[1];
+    expect(kept.how).toBe("Changes made outside the editor");
+    const version = await readRecipeVersion(ctx, "stew", kept.commit);
+    await putBackRecipe(ctx, "stew", {
+      commit: kept.commit,
+      base: version.base,
+      parts: version.parts.map(({ key }) => key),
+    });
+    expect(await stored()).toEqual(byHand);
+    const { bytes } = await readVersionPhoto(ctx, "stew", kept.commit);
+    expect(bytes.toString("utf8")).toBe("by hand");
+    /* The recipe's own files only: nothing else is swept into its history. */
+    expect((await git().status()).not_added).toEqual(["notes.txt"]);
+  });
+
   it("asks for a sign-in, and for a version of this recipe", async () => {
     await updateRecipe(ctx, "stew", { cookTime: 90 });
     await createRecipe(ctx, { name: "Soup" });
