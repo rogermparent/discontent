@@ -8,9 +8,9 @@ import { SlugSchema } from "@discontent/content-tools/fields";
 import {
   ADD,
   CHANGE,
-  createServer,
   READ,
   tool,
+  type ServerInfo,
   type Tool,
 } from "@discontent/content-tools/mcp";
 import { z } from "zod";
@@ -25,7 +25,6 @@ import {
   listProjects,
   reindex,
   setMenu,
-  setProjectImage,
   setSite,
   updatePage,
   updateProject,
@@ -41,7 +40,7 @@ import {
 } from "../controller/curation/schema";
 import packageJson from "../package.json";
 
-/** Kept by hand, so a tool that appears or goes shows up in a test. */
+/** On this machine. Kept by hand, so a tool that appears or goes shows up in a test. */
 export const TOOL_NAMES = [
   "project_list",
   "project_get",
@@ -75,12 +74,20 @@ const bySlug = z.strictObject({ slug: SlugSchema });
 const newSlug = SlugSchema.optional().describe(
   "Its address. Left out, it is made from the name.",
 );
-const expectVersion = z.string().max(100).optional();
+export const expectVersion = z.string().max(100).optional();
 const move =
   "The slug stays when the name changes; newSlug moves it, and the old address stops working.";
 
-/** `at` is asked only when a tool runs, so listing them needs no folder. */
-export const portfolioTools = (at: () => PortfolioTarget): Tool[] => [
+/**
+ * `at` is asked only when a tool runs, so listing them needs no folder.
+ * `pictureTools` is the one that takes a path on this machine (`local.ts`);
+ * over HTTP the caller is on another one, and has no business naming files
+ * here, so there it is left out.
+ */
+export const portfolioTools = (
+  at: () => PortfolioTarget,
+  pictureTools: Tool[] = [],
+): Tool[] => [
   tool({
     name: "project_list",
     title: "List projects",
@@ -121,20 +128,7 @@ export const portfolioTools = (at: () => PortfolioTarget): Tool[] => [
     run: async ({ slug, patch, ...options }) =>
       updateProject(at(), slug, patch, options),
   }),
-  tool({
-    name: "project_set_image",
-    title: "Set a project's picture",
-    description:
-      "Put a picture from this machine on a project, in place of the one it has: a JPEG, PNG, WebP, AVIF or GIF up to 15 MB. The place and camera details in the file are left out. null takes the picture off.",
-    inputSchema: z.strictObject({
-      slug: SlugSchema,
-      file: z.string().min(1).max(4096).nullable().describe("A path."),
-      expectVersion,
-    }),
-    annotations: CHANGE,
-    run: async ({ slug, file, ...options }) =>
-      setProjectImage(at(), slug, file, options),
-  }),
+  ...pictureTools,
   tool({
     name: "page_list",
     title: "List pages",
@@ -220,12 +214,8 @@ export const portfolioTools = (at: () => PortfolioTarget): Tool[] => [
   }),
 ];
 
-export const createPortfolioServer = (target: PortfolioTarget) =>
-  createServer(
-    {
-      name: "portfolio",
-      version: packageJson.version,
-      instructions: INSTRUCTIONS,
-    },
-    portfolioTools(() => target),
-  );
+export const PORTFOLIO_SERVER: ServerInfo = {
+  name: "portfolio",
+  version: packageJson.version,
+  instructions: INSTRUCTIONS,
+};

@@ -28,6 +28,9 @@
     ],
     "cwd": "websites/recipe-website/editor",
     "cmd": [
+      "env",
+      "RECIPE_LLM_URL=http://127.0.0.1:11434",
+      "RECIPE_SEARCH_URL=http://127.0.0.1:8888",
       "pnpm",
       "exec",
       "tsx",

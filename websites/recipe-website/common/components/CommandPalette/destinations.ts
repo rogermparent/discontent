@@ -20,6 +20,7 @@ import {
   FilePlus,
   Columns2,
   CookingPot,
+  Refrigerator,
   ShoppingCart,
   Bot,
   Sparkles,
@@ -135,6 +136,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     ownerOnly: true,
     keywords: ["groceries", "shop", "buy", "store", "list"],
+  },
+  /* What is in the fridge and the freezer: the cook's own, editor only. */
+  {
+    name: "Leftovers",
+    href: "/leftovers",
+    icon: Refrigerator,
+    group: "Browse",
+    ownerOnly: true,
+    keywords: ["fridge", "freezer", "eat by", "frozen", "put away"],
   },
   /* A page for the turn of the year, so not a row all year round. */
   {
