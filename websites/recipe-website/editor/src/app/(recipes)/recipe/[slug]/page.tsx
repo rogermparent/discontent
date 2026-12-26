@@ -99,7 +99,7 @@ export default async function RecipePage({
     ? await readShoppingLists(curationContextFor(email)).catch(() => undefined)
     : undefined;
 
-  /* 51: the groups the "Group" button offers; a failed read offers none. */
+  /* 51: the groups the "Add to plan" button offers; a failed read offers none. */
   const groupChoices = email
     ? await readGroupChoices(curationContextFor(email), slug).catch(
         () => undefined,
