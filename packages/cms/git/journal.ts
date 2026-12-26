@@ -43,6 +43,7 @@ import {
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { deserialize, serialize } from "node:v8";
 import type { BatchOptions, IndexOp, IndexStore, Key } from "../store/types";
+import { addIndexedSince } from "./indexedSince";
 import {
   directoryIsGitRepo,
   gitDirectory,
@@ -267,6 +268,7 @@ export class Journal {
       !(await this.stillHeld()) ||
       (await readHeadCommit(this.directory)) !== this.head
     ) {
+      await addIndexedSince(this.directory, { all: true });
       await this.settle(steps);
       return false;
     }
@@ -327,6 +329,7 @@ async function recover(
   /* HEAD elsewhere: its commit landed and only the note of it is missing, or
    * something else has committed since. Either way the files stay. */
   if (steps.size > 0 && (await readHeadCommit(directory)) !== head) {
+    await addIndexedSince(directory, { all: true });
     steps.clear();
   }
   const last = await stat(join(path, "steps")).catch(() => null);
@@ -413,6 +416,7 @@ export async function recoverJournals(
         );
       }
     } catch (error) {
+      await addIndexedSince(directory, { all: true }).catch(() => undefined);
       await rename(path, `${path}.failed`).catch(() => undefined);
       console.warn(
         `A write was interrupted and could not be put back; what it noted is in ${path}.failed: ${error instanceof Error ? error.message : String(error)}`,

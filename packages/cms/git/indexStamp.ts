@@ -23,7 +23,8 @@
  * HEAD without making the indexes stale, and `commitChanges` advances the stamp
  * — but only when the stamp named the HEAD the commit was made on top of. A
  * stamp that was already behind stays behind: an incremental write does not
- * repair a corpus that changed underneath it.
+ * repair a corpus that changed underneath it. The commit is noted instead
+ * (`indexedSince.ts`), for whoever brings the indexes up to date.
  *
  * ## The index version (epic 39, D1)
  *
@@ -41,6 +42,7 @@
  */
 import { readFile, writeFile } from "fs/promises";
 import { join } from "path";
+import { addIndexedSince } from "./indexedSince";
 import { directoryIsGitRepo, gitDirectory, readHeadCommit } from "./run";
 import { computeAggregateSpecHash } from "../aggregates/database";
 import type { AnyContentTypeConfig } from "../content/types";
@@ -125,8 +127,16 @@ export async function advanceIndexedHead(
 ): Promise<void> {
   if (!previousHead) return;
   try {
-    if ((await readIndexedHead(contentDirectory)) !== previousHead) return;
-    await writeIndexedHead(contentDirectory, head);
+    const indexed = await readIndexedHead(contentDirectory);
+    if (indexed === previousHead) {
+      await writeIndexedHead(contentDirectory, head);
+    } else if (indexed) {
+      const commit = head ?? (await readHead(contentDirectory));
+      await addIndexedSince(
+        contentDirectory,
+        commit ? { commits: [commit] } : { all: true },
+      );
+    }
   } catch {
     /* See above: never fail a write that already committed. */
   }

@@ -222,6 +222,40 @@ notes along with the files they describe: nothing here waits for the disk.
 `test/wholeSaves.test.ts` stops a create, a rename and a delete at a sample of
 the changes they make to the disk (`WHOLE_SAVES_EVERY=1`: at every one).
 
+## After a pull
+
+`catchUpIndexes({ types, version })` brings every list up to HEAD by reading
+only the records that changed since the lists were last right, and the ones that
+borrow a field from them. It is for what moves the files without the engine: a
+pull, a revert, a restore, a push from elsewhere. Each record it reads moves its
+type's stamp (`readContentStamps`), also when its row reads as before; a changed
+file that is no record moves the stamp of its folder's type, or of every type.
+It can't see lists that are wrong under a stamp that says they are right, so
+what a person presses to repair them should be a full rebuild.
+
+```ts
+const result = await catchUpIndexes({ types, version });
+if (!result.caughtUp) {
+  // result.reason says why only a full rebuild will do
+  for (const config of types) {
+    await rebuildIndex({ config, cascadeDependents: false });
+  }
+  await noteFullRebuild({ types, version });
+}
+```
+
+Git says what changed between the commit the lists' stamp names and HEAD. What
+the lists picked up beside that commit is noted next to the stamp
+(`git/indexedSince.ts`): saves made while the stamp was behind, and records that
+were changed and not committed when the lists were made. It answers
+`caughtUp: false` when there is no stamp, when other code built the lists, when
+one type was rebuilt on its own, when git no longer has a commit it needs, or
+when more than half of a type changed.
+
+`test/catchUp.test.ts` holds it to a full rebuild, row for row. The full rebuild
+stays: `version` is `computeIndexVersion(types)`, and lists built by other code
+are always made again whole.
+
 ## Sub-modules
 
 ### `content/`
