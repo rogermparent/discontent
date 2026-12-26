@@ -1551,6 +1551,22 @@ describe("searchRecipes", () => {
     expect(result.recipes[0].slug).toBe("quick-salad");
   });
 
+  it("narrows by a typed tool:, and leaves a tool in plain words alone", async () => {
+    await createRecipe(ctx, {
+      name: "Pulled Pork",
+      instructions: [{ text: "Cook in a slow cooker for 8 hours." }],
+    });
+    const typed = await searchRecipes(ctx, "tool:crockpot");
+    expect(typed.recipes.map((row) => row.slug)).toEqual(["pulled-pork"]);
+    /* The rows keep their shape: what they use is not answered. */
+    expect(typed.recipes[0]).not.toHaveProperty("tools");
+    expect((await searchRecipes(ctx, "-tool:crockpot")).total).toBe(3);
+
+    const words = await searchRecipes(ctx, "slow cooker");
+    expect(words.query.text).toBe("slow cooker");
+    expect(words.total).toBe(0);
+  });
+
   it("runs the mandatory free-text pass over names and ingredients", async () => {
     /* Without the second pass this would return the whole corpus (fact 3). */
     const byName = await searchRecipes(ctx, "choc");

@@ -51,10 +51,12 @@ async function setAddress(page: Page) {
 }
 
 async function open(page: Page) {
-  const button = page.getByRole("button", { name: "Send this recipe" });
+  const button = page.getByRole("button", {
+    name: "Send or print this recipe",
+  });
   await expectHydrated(button);
   await button.click();
-  const sheet = page.getByRole("dialog", { name: "Send this recipe" });
+  const sheet = page.getByRole("dialog", { name: "Send or print this recipe" });
   await expect(sheet).toBeVisible();
   return sheet;
 }
@@ -149,4 +151,44 @@ test("a visitor to the editor sends text alone, and it fits a phone", async ({
   expect(
     await sheet.evaluate((node) => node.scrollWidth - node.clientWidth),
   ).toBeLessThanOrEqual(0);
+});
+
+test("prints at the scale on the screen, the boxes empty", async ({ page }) => {
+  await page.addInitScript(() => {
+    const at = window as unknown as { printed: string[] };
+    at.printed = [];
+    window.print = () => {
+      at.printed.push(
+        document.querySelector("[role=dialog]") ? "with the sheet" : "alone",
+      );
+    };
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`/recipe/${SLUG}`);
+  const scale = page.getByRole("textbox", { name: "Multiply" });
+  await expectHydrated(scale);
+  await scale.fill("2");
+  const flour = page.getByRole("checkbox", { name: "4 cups flour" });
+  await flour.click();
+  await expect(page.getByTestId("printed-size")).toBeHidden();
+  const sheet = await open(page);
+  await sheet.getByRole("button", { name: "Print at 2×" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { printed: string[] }).printed),
+    )
+    .toEqual(["alone"]);
+
+  await page.emulateMedia({ media: "print", colorScheme: "dark" });
+  await expect(page.getByTestId("printed-size")).toHaveText(
+    "Made at 2×: the amounts are for 2× the recipe. The times are the recipe’s own.",
+  );
+  await expect(page.getByText("4 cups flour")).toBeVisible();
+  await expect(page.getByText("Clear ticks")).toBeHidden();
+  await expect(flour.locator("svg")).toBeHidden();
+  /* Dark words on white, in the dark theme too. */
+  await expect(page.getByTestId("printed-size")).toHaveCSS(
+    "color",
+    "rgb(0, 0, 0)",
+  );
 });

@@ -48,19 +48,22 @@ function baseEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
 interface RunOptions {
   env?: Record<string, string>;
   input?: string;
+  /** Stop the command after this long: one that talks to another machine. */
+  timeoutMs?: number;
 }
 
 /** `runGit`'s output as it came: a stored file's bytes. */
 export function runGitBytes(
   cwd: string,
   args: string[],
-  { env, input }: RunOptions = {},
+  { env, input, timeoutMs }: RunOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", args, {
       cwd,
       env: baseEnv(env),
       stdio: ["pipe", "pipe", "pipe"],
+      ...(timeoutMs ? { timeout: timeoutMs } : {}),
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
