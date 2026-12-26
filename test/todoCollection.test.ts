@@ -1,0 +1,287 @@
+// @vitest-environment node
+//
+// Todo lists that remember everything: the made-up week of two copies that the
+// todo app's own tests and clips use, read back and changed. Scratch folders
+// only.
+
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { runGit } from "@discontent/cms/git/run";
+import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
+import {
+  deletedLists,
+  todoHistory,
+} from "@discontent/todo-collection/components/history";
+import { createTodoActions } from "@discontent/todo-collection/controller/actions";
+import {
+  setCopyOffline,
+  type TodoPlace,
+} from "@discontent/todo-collection/controller/copy";
+import { readTodoData } from "@discontent/todo-collection/controller/read";
+import { answerSync } from "@discontent/todo-collection/controller/syncRoute";
+import {
+  addTodo,
+  createList,
+  deleteList,
+  placeAfterMove,
+  putBackList,
+  setDone,
+} from "@discontent/todo-collection/controller/write";
+import {
+  makeExampleWeek,
+  type TwoCopies,
+} from "../websites/todo/scripts/exampleWeek";
+
+let folder: string;
+let week: TwoCopies;
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), "todo-"));
+  week = await makeExampleWeek(folder);
+}, 90_000);
+
+afterAll(async () => {
+  await closeCachedEnvironments();
+  await rm(folder, { recursive: true, force: true });
+});
+
+const read = (place: TodoPlace) => readTodoData(place.contentDirectory);
+const listed = async (place: TodoPlace, name: string) => {
+  const data = await read(place);
+  const list = data.now.lists.find((one) => one.name === name)!;
+  const history = todoHistory(data.timeline, [list.id]);
+  return { ...data, list, history };
+};
+const sync = async (
+  place: TodoPlace,
+  body: object = {},
+  from = "same-origin",
+) => {
+  const response = await answerSync(
+    new Request("http://localhost/api/sync", {
+      method: "POST",
+      headers: { "sec-fetch-site": from },
+      body: JSON.stringify(body),
+    }),
+    place,
+  );
+  return { status: response.status, ...(await response.json()) };
+};
+
+describe("a week of two copies", () => {
+  it("is the same on both, and nothing about it is in the records", async () => {
+    const [maya, leo] = await Promise.all([read(week.maya), read(week.leo)]);
+    expect(leo.now).toEqual(maya.now);
+    expect(maya.copy).toMatchObject({ shared: true, unsent: 0 });
+    expect(JSON.stringify(maya.now)).not.toMatch(/Maya|Leo/);
+    expect(
+      (await runGit(week.maya.contentDirectory, ["status", "--short"])).trim(),
+    ).toBe("");
+  });
+
+  it("says what each save did to one list, and leaves the others' out", async () => {
+    const { history } = await listed(week.maya, "Cabin weekend");
+    const said = history.lines.points.map(({ save }) => history.words(save));
+    expect(said[0]).toBe("started the list “Cabin weekend”");
+    expect(said).toContain("moved “Check the tires”");
+    expect(said).toContain("deleted “Download some music”");
+    expect(said).toContain(
+      "renamed “Buy firewood” to “Buy firewood and kindling”",
+    );
+    expect(said).toContain(
+      "noted on “Print the trail map”: The long loop, not the lake one.",
+    );
+    expect(said).toContain("Both copies joined: 8 changes");
+    expect(said.join()).not.toMatch(/tap|Peaches|library/);
+  });
+
+  it("keeps the evening apart as two lines, and as one where nobody was", async () => {
+    const cabin = await listed(week.maya, "Cabin weekend");
+    const [apart, ...others] = cabin.history.lines.branches;
+    expect(others).toEqual([]);
+    const by = (lane: number) =>
+      cabin.history.lines.points
+        .slice(apart.from + 1, apart.to)
+        .filter((point) => point.lane === lane)
+        .map(({ save }) => save.by);
+    expect(new Set(by(0))).toEqual(new Set(["Leo"]));
+    expect(new Set(by(apart.lane))).toEqual(new Set(["Maya"]));
+
+    const farm = await listed(week.maya, "Farm stand");
+    expect(farm.history.lines.branches).toEqual([]);
+    expect(farm.history.lines.points.every(({ lane }) => lane === 0)).toBe(
+      true,
+    );
+  });
+
+  it("has the whole list at any save, and who ticked what", async () => {
+    const { history, now, list, copy } = await listed(
+      week.maya,
+      "Cabin weekend",
+    );
+    const { points } = history.lines;
+    const before = points.find(({ save }) =>
+      history.words(save).startsWith("deleted"),
+    )!.save.parents[0];
+    const then = history.todosAt(before);
+    expect(then.map(({ title }) => title)).toContain("Download some music");
+    expect(then[0].title).toBe("Check the tires");
+    expect(history.todosAt(copy.head!)).toEqual(
+      now.todos.filter((todo) => todo.list === list.id),
+    );
+    const who = (title: string) =>
+      history.tickedBy(
+        now.todos.find((todo) => todo.title === title)!.id,
+        copy.head!,
+      );
+    expect(who("Check the tires")).toBe("Leo");
+    /* Renamed or noted on the other copy meanwhile, and still theirs. */
+    expect(who("Pack the board games")).toBe("Maya");
+    expect(who("Print the trail map")).toBe("Maya");
+  });
+
+  it("is all there in a copy just cloned, before anything is saved in it", async () => {
+    const contentDirectory = join(folder, "third");
+    await runGit(folder, ["clone", "--quiet", week.hub, contentDirectory]);
+    expect(await readdir(contentDirectory)).not.toContain("todos/index");
+    const { now } = await readTodoData(contentDirectory);
+    expect(now).toEqual((await read(week.maya)).now);
+  });
+});
+
+describe("changing the lists", () => {
+  it("brings a deleted list back with every todo that was on it", async () => {
+    const before = await listed(week.maya, "Hardware store");
+    await deleteList(week.maya, before.list.id);
+    const without = await read(week.maya);
+    expect(without.now.lists).toHaveLength(before.now.lists.length - 1);
+    const [gone] = deletedLists(without.timeline, without.now.lists);
+    expect(gone).toMatchObject({ id: before.list.id, name: "Hardware store" });
+
+    await putBackList(week.maya, gone.id, gone.save);
+    const after = await read(week.maya);
+    expect(after.now).toEqual(before.now);
+    expect(deletedLists(after.timeline, after.now.lists)).toEqual([]);
+  });
+
+  it("answers in words when it can't, and saves nothing", async () => {
+    const buttons = createTodoActions({
+      place: async () => week.maya,
+      revalidate: () => {},
+    });
+    const { copy, now } = await read(week.maya);
+    const [todo] = now.todos;
+    const [list] = now.lists;
+    const refused = await Promise.all([
+      buttons.addTodo(list.id, "   "),
+      buttons.addTodo("not-a-list", "Something"),
+      buttons.setDone("../../secret", true),
+      buttons.putBackTodo(todo.id, "HEAD"),
+      buttons.putBackTodo(todo.id, "0".repeat(40)),
+      buttons.createTogether("One", [list.id]),
+      buttons.moveTodo(todo.id, "sideways" as "up"),
+    ]);
+    for (const outcome of refused) {
+      expect(outcome).toEqual({ error: expect.stringMatching(/\.$/) });
+    }
+    expect((await read(week.maya)).copy.head).toBe(copy.head);
+    const stranger = createTodoActions({
+      place: async () => null,
+      revalidate: () => {},
+    });
+    expect(await stranger.setDone(todo.id, true)).toHaveProperty("error");
+  });
+
+  it("starts a history of its own in an empty folder", async () => {
+    const place: TodoPlace = {
+      contentDirectory: join(folder, "alone"),
+      author: { name: "Ada", email: "ada@todo.invalid" },
+    };
+    expect((await read(place)).now.lists).toEqual([]);
+    const list = await createList(place, "  Errands ");
+    await Promise.all([
+      addTodo(place, list, "One"),
+      addTodo(place, list, "Two"),
+    ]);
+    const { now, copy, timeline } = await read(place);
+    expect(now.lists).toMatchObject([{ name: "Errands" }]);
+    expect(now.todos.map(({ position }) => position)).toEqual([1, 2]);
+    expect(copy).toMatchObject({ shared: false, offline: false });
+    expect(timeline.saves.at(-1)).toMatchObject({ by: "Ada" });
+  });
+
+  it("moves one todo without touching the others", () => {
+    const list = [1, 2, 3].map((position) => ({
+      id: `t${position}`,
+      position,
+    }));
+    expect(placeAfterMove(list, "t3", "up")).toBe(1.5);
+    expect(placeAfterMove(list, "t3", "top")).toBe(0);
+    expect(placeAfterMove(list, "t1", "down")).toBe(2.5);
+    expect(placeAfterMove(list, "t2", "down")).toBe(4);
+    expect(placeAfterMove(list, "t1", "up")).toBeUndefined();
+    expect(placeAfterMove(list, "t1", "top")).toBeUndefined();
+    expect(placeAfterMove(list, "gone", "up")).toBeUndefined();
+  });
+});
+
+describe("keeping the copies in step", () => {
+  it("holds a change while offline, then sends it", async () => {
+    const { now } = await listed(week.leo, "Around the house");
+    const tap = now.todos.find(
+      ({ title }) => title === "Fix the dripping tap",
+    )!;
+    await sync(week.maya);
+    await sync(week.leo);
+    await setCopyOffline(week.leo, true);
+    await setDone(week.leo, tap.id, true);
+    expect(await sync(week.leo)).toMatchObject({ offline: true, unsent: 1 });
+
+    await setCopyOffline(week.leo, false);
+    expect(await sync(week.leo)).toMatchObject({ state: "synced", unsent: 0 });
+    await sync(week.maya);
+    const there = (await read(week.maya)).now.todos;
+    expect(there.find(({ id }) => id === tap.id)?.done).toBe(true);
+  });
+
+  it("asks about what both changed, and does as it is told", async () => {
+    const buttons = (at: TodoPlace) =>
+      createTodoActions({ place: async () => at, revalidate: () => {} });
+    const { now } = await read(week.maya);
+    const eggs = now.todos.find(({ title }) => title === "Eggs")!;
+    const edit = (title: string) => ({ title, note: "" });
+    await buttons(week.maya).editTodo(eggs.id, edit("Eggs, a dozen"));
+    await buttons(week.leo).editTodo(eggs.id, edit("Eggs, two dozen"));
+    expect(await sync(week.maya)).toMatchObject({ state: "synced" });
+
+    const asked = await sync(week.leo);
+    expect(asked).toMatchObject({ state: "clash", unsent: 1 });
+    const [{ path, fields }] = asked.clashes;
+    expect(fields).toMatchObject([
+      { field: "title", ours: "Eggs, two dozen", theirs: "Eggs, a dozen" },
+    ]);
+    const settled = await sync(week.leo, {
+      choices: { [path]: { title: "theirs" } },
+    });
+    expect(settled).toMatchObject({ state: "synced", unsent: 0 });
+    await sync(week.maya);
+    for (const place of [week.maya, week.leo]) {
+      const { todos } = (await read(place)).now;
+      expect(todos.find(({ id }) => id === eggs.id)?.title).toBe(
+        "Eggs, a dozen",
+      );
+    }
+  });
+
+  it("answers only its own page, and only what it understands", async () => {
+    expect(await sync(week.leo, {}, "cross-site")).toMatchObject({
+      status: 403,
+    });
+    expect(await sync(week.leo, { choices: "ours" })).toMatchObject({
+      status: 400,
+    });
+  });
+});

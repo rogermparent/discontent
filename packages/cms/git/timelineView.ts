@@ -179,3 +179,46 @@ function byTime(saves: readonly TimelineSave[]): TimelineSave[] {
   }
   return ordered;
 }
+
+/**
+ * Only the saves that matter to one page, on the lines they were on. Where
+ * just one side of two copies did anything that matters, nobody was apart as
+ * far as this page goes, so those saves are on one line and the join is left
+ * out.
+ */
+export function focusLines(
+  { points, branches }: TimelineLines,
+  matters: (save: TimelineSave) => boolean,
+): TimelineLines {
+  const keep = new Set<number>();
+  points.forEach(({ save }, index) => {
+    if (save.parents.length < 2 && matters(save)) keep.add(index);
+  });
+  const lanes = points.map(({ lane }) => lane);
+  const apart = branches.flatMap((branch) => {
+    const own = branch.points.filter((index) => keep.has(index));
+    if (own.length === 0) return [];
+    let beside = false;
+    for (let index = branch.from + 1; index < branch.to; index++) {
+      if (keep.has(index) && lanes[index] !== branch.lane) beside = true;
+    }
+    if (beside) return [{ ...branch, points: own }];
+    for (const index of own) lanes[index] = 0;
+    return [];
+  });
+  for (const { to } of apart) keep.add(to);
+  const order = [...keep].sort((a, b) => a - b);
+  const place = new Map(order.map((index, at) => [index, at]));
+  return {
+    points: order.map((index) => ({
+      save: points[index].save,
+      lane: lanes[index],
+    })),
+    branches: apart.map(({ lane, points: own, from, to }) => ({
+      lane,
+      points: own.map((index) => place.get(index)!),
+      from: order.findLastIndex((index) => index <= from),
+      to: place.get(to)!,
+    })),
+  };
+}

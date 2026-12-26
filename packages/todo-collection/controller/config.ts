@@ -1,0 +1,45 @@
+import type {
+  AnyContentTypeConfig,
+  ContentTypeConfig,
+} from "@discontent/cms/content/types";
+import type { Todo, TodoList, Together } from "./types";
+
+/*
+ * Every record is a file of its own, named by an id and not by its words: two
+ * copies can both add "Milk" while they are apart, and a rename moves nothing.
+ */
+
+type Key = [number, string];
+
+export const todoConfig: ContentTypeConfig<Todo, Todo, Key> = {
+  contentType: "todo",
+  dataDirectory: "todos/data",
+  indexDirectory: "todos/index",
+  dataFilename: "todo.json",
+  buildIndexValue: (data) => data,
+  buildIndexKey: (slug, data) => [data.position, slug],
+};
+
+export const listConfig: ContentTypeConfig<TodoList, TodoList, Key> = {
+  contentType: "list",
+  dataDirectory: "lists/data",
+  indexDirectory: "lists/index",
+  dataFilename: "list.json",
+  buildIndexValue: (data) => data,
+  buildIndexKey: (slug, data) => [data.date, slug],
+};
+
+export const togetherConfig: ContentTypeConfig<Together, Together, Key> = {
+  contentType: "together",
+  dataDirectory: "together/data",
+  indexDirectory: "together/index",
+  dataFilename: "together.json",
+  buildIndexValue: (data) => data,
+  buildIndexKey: (slug, data) => [data.date, slug],
+};
+
+export const todoTypes = [
+  listConfig,
+  todoConfig,
+  togetherConfig,
+] as unknown as readonly AnyContentTypeConfig[];

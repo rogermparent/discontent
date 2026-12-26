@@ -60,6 +60,9 @@ jobs:
             portfolio:
               - *shared
               - 'websites/portfolio/**'
+            todo:
+              - *shared
+              - 'websites/todo/**'
       # A job-level `if` cannot see `matrix`, so the matrix itself is built
       # from the sites that changed.
       - name: Sites to typecheck
@@ -68,6 +71,7 @@ jobs:
           sites=()
           if [ "${{ steps.filter.outputs.recipe }}" = true ]; then sites+=('"websites/recipe-website/editor"'); fi
           if [ "${{ steps.filter.outputs.portfolio }}" = true ]; then sites+=('"websites/portfolio/editor"'); fi
+          if [ "${{ steps.filter.outputs.todo }}" = true ]; then sites+=('"websites/todo"'); fi
           echo "typecheck=[$(IFS=,; echo "${sites[*]}")]" >> "$GITHUB_OUTPUT"
 
   lint:

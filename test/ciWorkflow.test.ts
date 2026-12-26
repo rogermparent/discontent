@@ -57,6 +57,7 @@ describe("the suites a package's change skips", () => {
       (app) => `websites/portfolio/${app}/package.json`,
     ),
     resume: ["websites/resume-builder/package.json"],
+    todo: ["websites/todo/package.json"],
     demo: ["packages/cms/demo/package.json"],
   };
   const packages = readdirSync(join(REPO, "packages"));

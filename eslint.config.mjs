@@ -19,6 +19,7 @@ const eslintConfig = defineConfig([
           "websites/recipe-website/editor",
           "websites/recipe-website/export",
           "websites/resume-builder",
+          "websites/todo",
         ],
       },
     },

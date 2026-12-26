@@ -1,0 +1,58 @@
+# @discontent/todo-collection
+
+Todo lists that remember everything that happened to them, for any Discontent
+site. [`websites/todo`](../../websites/todo) is a whole app around it, and
+little more than its pages, its colours and whose copy it is.
+
+## What a page gets
+
+- **A list, or several together.** `TodoScreen` shows one list, or a view of
+  several with a section for each. A view holds no todos: each one stays on its
+  own list, and taking the view away changes nothing else.
+- **Rewind.** The whole history runs along the bottom: a dot for each save, in
+  the colour of whoever made it. Drag back and the page shows the list as it
+  was, with **Put back** on whatever is different now. Only saves about the
+  lists on screen are there.
+- **Copies.** Each person has a whole copy, which works offline. Two copies are
+  joined todo by todo and field by field, and a person is asked only about a
+  field that both changed. An evening apart shows as two lines, and either can
+  be looked at.
+- **A todo's life.** Tap its words: every change to it, by whom, and a way back
+  to each.
+
+## Putting it in a site
+
+1. Say whose lists they are, and where (`TodoPlace`): a folder of their own,
+   which becomes a git repository at the first save.
+2. Make the buttons with `createTodoActions({ place, revalidate })`, and export
+   a thin wrapper for each from a `"use server"` file. `place` answers null for
+   someone who may not, so sign-in stays the site's.
+3. Answer `POST /api/sync` with `answerSync(request, place)`.
+4. Draw `HomeScreen` and `TodoScreen` with `readTodoData(contentDirectory)`.
+   They link to `/list/<id>` and `/together/<id>`.
+5. Have Tailwind look in this package's `components` and the component
+   library's (`@source`). The colours are the kit's own tokens.
+
+## How it is kept
+
+| What           | Where                              | Holds                              |
+| -------------- | ---------------------------------- | ---------------------------------- |
+| A todo         | `todos/data/<id>/todo.json`        | its words, note, tick, list, place |
+| A list         | `lists/data/<id>/list.json`        | its name                           |
+| Lists together | `together/data/<id>/together.json` | a name, and which lists            |
+
+- **Who and when are nowhere in the records.** Every save is a commit, and the
+  history is read from those (`packages/cms/docs/copies.md`). A record that
+  said it too could disagree.
+- **An id is never the words.** Two copies can both add "Milk" while they are
+  apart, and a rename moves no file.
+- **A todo's place is a number of its own**, halfway between its neighbours
+  after a move, so moving one changes one file and two copies can both move
+  things.
+- **Deleting a list deletes only the list.** Its todos stay, so bringing it
+  back brings them all.
+- **Offline is about one copy**, so it is noted in its git directory and never
+  sent.
+
+`components/history.ts` puts the history in words and is pure. The strip itself
+is `component-library/components/Rewind`, and knows nothing about todos.

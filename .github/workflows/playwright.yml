@@ -46,6 +46,7 @@ jobs:
       recipe: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.recipe == 'true' }}
       portfolio: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.portfolio == 'true' }}
       resume: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.resume == 'true' }}
+      todo: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.todo == 'true' }}
       demo: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.demo == 'true' }}
       # 66t2: which Recipe specs run, and on how many shards.
       recipe-e2e: ${{ steps.affected.outputs.run }}
@@ -93,10 +94,12 @@ jobs:
               - *shared
               - 'websites/recipe-website/**'
               - '!packages/projects-collection/**'
+              - '!packages/todo-collection/**'
               - '!packages/cms/demo/**'
             portfolio:
               - *shared
               - 'websites/portfolio/**'
+              - '!packages/todo-collection/**'
               - '!packages/cms/demo/**'
             resume:
               - *shared
@@ -105,6 +108,18 @@ jobs:
               - '!packages/menus-collection/**'
               - '!packages/pages-collection/**'
               - '!packages/projects-collection/**'
+              - '!packages/todo-collection/**'
+              - '!packages/url-guard/**'
+              - '!packages/cms/demo/**'
+            todo:
+              - *shared
+              - 'websites/todo/**'
+              - '!packages/auth/**'
+              - '!packages/content-tools/**'
+              - '!packages/menus-collection/**'
+              - '!packages/pages-collection/**'
+              - '!packages/projects-collection/**'
+              - '!packages/publish/**'
               - '!packages/url-guard/**'
               - '!packages/cms/demo/**'
             demo:
@@ -115,6 +130,7 @@ jobs:
               - '!packages/next-static-image/**'
               - '!packages/pages-collection/**'
               - '!packages/projects-collection/**'
+              - '!packages/todo-collection/**'
               - '!packages/url-guard/**'
 
       # 66t2: a pull request runs only the Recipe specs its changes reach
@@ -677,6 +693,68 @@ jobs:
           path: |
             websites/resume-builder/playwright-report
             websites/resume-builder/test-results
+          retention-days: 14
+
+  # The todo app's suite: two production servers, one for each copy of an
+  # example week, kept in step through a bare repository on disk.
+  todo:
+    name: Todo
+    needs: changes
+    if: ${{ needs.changes.outputs.todo == 'true' }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure git
+        # Every save is a commit, and git asks for an identity.
+        run: |
+          git config --global user.name "Playwright Tester"
+          git config --global user.email "playwright@example.com"
+          git config --global init.defaultBranch main
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
+      - name: Enable pnpm
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the image matches @playwright/test
+        working-directory: websites/todo
+        run: ../../scripts/check-playwright-image.sh
+
+      - name: Run Playwright tests
+        working-directory: websites/todo
+        env:
+          PLAYWRIGHT_BUILD: "1"
+        run: pnpm exec playwright test --reporter=list,html
+
+      - name: Upload report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-todo
+          path: |
+            websites/todo/playwright-report
+            websites/todo/test-results
           retention-days: 14
 
   # `packages/cms/demo` is the CMS's own suite — the only place the core is

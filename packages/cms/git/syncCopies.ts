@@ -10,10 +10,7 @@
  * The recipe editor has a sync of its own (`controller/curation/sync.ts`), with
  * mirrors, media and jobs. This is the part any site can use.
  */
-import { catchUpIndexes, noteFullRebuild } from "../content/catchUpIndexes";
-import { rebuildIndex } from "../content/rebuildIndex";
-import type { AnyContentTypeConfig, ContentTypeConfig } from "../content/types";
-import { computeIndexVersion } from "./indexStamp";
+import { freshenIndexes } from "../content/freshenIndexes";
 import { joinCopies, type JoinClash, type JoinOptions } from "./joinCopies";
 import { GitCommandError, readHeadCommit, runGit } from "./run";
 import { withWriteLock } from "./writeLock";
@@ -117,7 +114,7 @@ export async function syncCopies(
             theirs,
           });
           if (result.state === "joined") {
-            await freshLists(contentDirectory, types);
+            await freshenIndexes(types, contentDirectory);
           }
           return result;
         },
@@ -147,23 +144,4 @@ function said(error: unknown): string {
     return error.stderr.trim().split("\n")[0] || error.message;
   }
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Every list as the records now are, reading only what changed when it can. */
-async function freshLists(
-  contentDirectory: string,
-  types: readonly AnyContentTypeConfig[],
-): Promise<void> {
-  const version = computeIndexVersion(types);
-  const caught = await catchUpIndexes({ types, contentDirectory, version });
-  if (caught.caughtUp) return;
-  const head = await readHeadCommit(contentDirectory);
-  for (const config of types) {
-    await rebuildIndex({
-      config: config as unknown as ContentTypeConfig,
-      contentDirectory,
-      cascadeDependents: false,
-    });
-  }
-  await noteFullRebuild({ types, contentDirectory, version, head });
 }

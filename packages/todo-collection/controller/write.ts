@@ -1,0 +1,452 @@
+/**
+ * Every change to the lists. Each is one save through the engine, so each is
+ * one commit, and the history needs nothing written down for it here.
+ *
+ * A change reads the record it changes inside the write lock, so two at once
+ * never write over each other.
+ */
+import { createContent } from "@discontent/cms/content/createContent";
+import { deleteContent } from "@discontent/cms/content/deleteContent";
+import { readContentFromFilesystem } from "@discontent/cms/content/filesystem";
+import { isContentSlug } from "@discontent/cms/content/slugShape";
+import type { ContentTypeConfig } from "@discontent/cms/content/types";
+import { updateContent } from "@discontent/cms/content/updateContent";
+import { readObjects } from "@discontent/cms/git/objects";
+import { runGit } from "@discontent/cms/git/run";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
+import { ulid } from "@discontent/cms/util/ulid";
+import { z } from "zod";
+import { listConfig, todoConfig, togetherConfig } from "./config";
+import { ensureCopy, type TodoPlace } from "./copy";
+import { readNow } from "./read";
+import {
+  MOVES,
+  NAME_LIMIT,
+  NOTE_LIMIT,
+  TITLE_LIMIT,
+  type Move,
+  type Todo,
+  type TodoList,
+} from "./types";
+
+/** Why a change couldn't be made, for the person who asked for it. */
+export class TodoRefusal extends Error {}
+
+type Config<T> = ContentTypeConfig<T, T, [number, string]>;
+
+const id = z.string().refine(isContentSlug, "There is no such thing here.");
+const words = (limit: number, what: string) =>
+  z
+    .string()
+    .transform((text) => text.replace(/\s+/g, " ").trim())
+    .pipe(
+      z
+        .string()
+        .min(1, `${what} needs some words.`)
+        .max(limit, `That is too long. ${limit} characters at most.`),
+    );
+const title = words(TITLE_LIMIT, "A todo");
+const name = words(NAME_LIMIT, "A list");
+const note = z
+  .string()
+  .transform((text) => text.replace(/\r\n/g, "\n").trim())
+  .pipe(z.string().max(NOTE_LIMIT, "That note is too long."));
+
+function checked<T>(schema: z.ZodType<T, unknown>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new TodoRefusal(parsed.error.issues[0].message);
+}
+
+const newId = () => ulid().toLowerCase();
+const quoted = (text: string) => `“${text}”`;
+
+/* --- one record ------------------------------------------------------------- */
+
+async function add<T extends object>(
+  place: TodoPlace,
+  config: Config<T>,
+  data: T,
+  commitMessage: string,
+  slug = newId(),
+): Promise<string> {
+  await createContent({
+    config,
+    slug,
+    data,
+    contentDirectory: await ensureCopy(place),
+    author: place.author,
+    commitMessage,
+  });
+  return slug;
+}
+
+async function stored<T>(
+  config: Config<T>,
+  directory: string,
+  slug: string,
+): Promise<T | undefined> {
+  return readContentFromFilesystem<T>(
+    config as unknown as ContentTypeConfig<T>,
+    slug,
+    directory,
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+}
+
+async function change<T extends object>(
+  place: TodoPlace,
+  config: Config<T>,
+  slug: string,
+  patch: (now: T) => T,
+  message: (now: T, next: T) => string,
+): Promise<void> {
+  checked(id, slug);
+  const directory = await ensureCopy(place);
+  await withWriteLock(directory, `change ${slug}`, async () => {
+    const now = await stored(config, directory, slug);
+    if (!now) throw new TodoRefusal("It was deleted meanwhile.");
+    const data = patch(now);
+    await updateContent({
+      config,
+      slug,
+      currentSlug: slug,
+      currentIndexKey: config.buildIndexKey(slug, now),
+      data,
+      contentDirectory: directory,
+      author: place.author,
+      commitMessage: message(now, data),
+    });
+  });
+}
+
+async function remove<T extends object>(
+  place: TodoPlace,
+  config: Config<T>,
+  slug: string,
+  message: (now: T) => string,
+): Promise<void> {
+  checked(id, slug);
+  const directory = await ensureCopy(place);
+  await withWriteLock(directory, `delete ${slug}`, async () => {
+    const now = await stored(config, directory, slug);
+    if (!now) return;
+    await deleteContent({
+      config,
+      slug,
+      indexKey: config.buildIndexKey(slug, now),
+      contentDirectory: directory,
+      author: place.author,
+      commitMessage: message(now),
+    });
+  });
+}
+
+/* --- todos ------------------------------------------------------------------ */
+
+export async function addTodo(
+  place: TodoPlace,
+  listId: string,
+  text: string,
+): Promise<string> {
+  const data = { list: checked(id, listId), title: checked(title, text) };
+  const directory = await ensureCopy(place);
+  /* One hold, so two added at once don't land in one place. */
+  return withWriteLock(directory, "add a todo", async () => {
+    const { todos, lists } = await readNow(directory);
+    if (!lists.some((list) => list.id === listId)) {
+      throw new TodoRefusal("That list was deleted meanwhile.");
+    }
+    const last = todos.filter(({ list }) => list === listId).at(-1);
+    return add(
+      place,
+      todoConfig,
+      {
+        ...data,
+        done: false,
+        position: (last?.position ?? 0) + 1,
+      },
+      `Add ${quoted(data.title)}`,
+    );
+  });
+}
+
+export function setDone(
+  place: TodoPlace,
+  todo: string,
+  done: boolean,
+): Promise<void> {
+  return change(
+    place,
+    todoConfig,
+    todo,
+    (now) => ({ ...now, done: checked(z.boolean(), done) }),
+    (now) => `${done ? "Tick" : "Untick"} ${quoted(now.title)}`,
+  );
+}
+
+export function editTodo(
+  place: TodoPlace,
+  todo: string,
+  edit: { title: string; note: string },
+): Promise<void> {
+  const next = {
+    title: checked(title, edit.title),
+    note: checked(note, edit.note),
+  };
+  return change(
+    place,
+    todoConfig,
+    todo,
+    ({ note: _note, ...now }) => ({
+      ...now,
+      title: next.title,
+      ...(next.note ? { note: next.note } : {}),
+    }),
+    (now) =>
+      now.title === next.title
+        ? `Note on ${quoted(now.title)}`
+        : `Rename ${quoted(now.title)} to ${quoted(next.title)}`,
+  );
+}
+
+export async function moveTodo(
+  place: TodoPlace,
+  todo: string,
+  move: Move,
+): Promise<void> {
+  checked(z.enum(MOVES, "That is no way to move it."), move);
+  const directory = await ensureCopy(place);
+  await withWriteLock(directory, `move ${todo}`, async () => {
+    const { todos } = await readNow(directory);
+    const moved = todos.find((one) => one.id === todo);
+    if (!moved) throw new TodoRefusal("It was deleted meanwhile.");
+    const position = placeAfterMove(
+      todos.filter(({ list }) => list === moved.list),
+      todo,
+      move,
+    );
+    if (position === undefined) return;
+    await change(
+      place,
+      todoConfig,
+      todo,
+      (now) => ({ ...now, position }),
+      (now) =>
+        `Move ${quoted(now.title)} ${move === "top" ? "to the top" : move}`,
+    );
+  });
+}
+
+/**
+ * The position that puts a todo one place on, or first; undefined when it is
+ * there already. It is halfway between its new neighbours, so no other todo
+ * has to change.
+ */
+export function placeAfterMove(
+  ordered: readonly { id: string; position: number }[],
+  todo: string,
+  move: Move,
+): number | undefined {
+  const from = ordered.findIndex(({ id }) => id === todo);
+  const to = move === "top" ? 0 : move === "up" ? from - 1 : from + 1;
+  if (from < 0 || to < 0 || to >= ordered.length || to === from) {
+    return undefined;
+  }
+  const rest = ordered.filter(({ id }) => id !== todo);
+  const [before, after] = [rest[to - 1], rest[to]];
+  if (!before) return after.position - 1;
+  if (!after) return before.position + 1;
+  return (before.position + after.position) / 2;
+}
+
+export function deleteTodo(place: TodoPlace, todo: string): Promise<void> {
+  return remove(
+    place,
+    todoConfig,
+    todo,
+    (now) => `Delete ${quoted(now.title)}`,
+  );
+}
+
+/* --- lists, and lists together ---------------------------------------------- */
+
+export async function createList(
+  place: TodoPlace,
+  text: string,
+): Promise<string> {
+  const data = { name: checked(name, text), date: Date.now() };
+  return add(place, listConfig, data, `Start the list ${quoted(data.name)}`);
+}
+
+export function renameList(
+  place: TodoPlace,
+  list: string,
+  text: string,
+): Promise<void> {
+  const next = checked(name, text);
+  return change(
+    place,
+    listConfig,
+    list,
+    (now) => ({ ...now, name: next }),
+    (now) => `Rename the list ${quoted(now.name)} to ${quoted(next)}`,
+  );
+}
+
+/**
+ * Only the list goes. Its todos stay where they are, on a list that isn't
+ * there, so bringing it back brings them all back with it.
+ */
+export function deleteList(place: TodoPlace, list: string): Promise<void> {
+  return remove(
+    place,
+    listConfig,
+    list,
+    (now) => `Delete the list ${quoted(now.name)}`,
+  );
+}
+
+const several = z
+  .array(id)
+  .transform((lists) => [...new Set(lists)])
+  .pipe(z.array(z.string()).min(2, "Pick two lists or more.").max(50));
+
+export async function createTogether(
+  place: TodoPlace,
+  text: string,
+  lists: string[],
+): Promise<string> {
+  const data = {
+    name: checked(name, text),
+    lists: checked(several, lists),
+    date: Date.now(),
+  };
+  return add(
+    place,
+    togetherConfig,
+    data,
+    `See lists together: ${quoted(data.name)}`,
+  );
+}
+
+export function editTogether(
+  place: TodoPlace,
+  together: string,
+  text: string,
+  lists: string[],
+): Promise<void> {
+  const next = { name: checked(name, text), lists: checked(several, lists) };
+  return change(
+    place,
+    togetherConfig,
+    together,
+    (now) => ({ ...now, ...next }),
+    () => `Change ${quoted(next.name)}`,
+  );
+}
+
+export function deleteTogether(
+  place: TodoPlace,
+  together: string,
+): Promise<void> {
+  return remove(
+    place,
+    togetherConfig,
+    together,
+    (now) => `Stop seeing lists together: ${quoted(now.name)}`,
+  );
+}
+
+/* --- putting back ------------------------------------------------------------ */
+
+const storedTodo = z.object({
+  title: z.string(),
+  done: z.boolean(),
+  note: z.string().optional(),
+  list: z.string(),
+  position: z.number(),
+});
+const storedList = z.object({ name: z.string(), date: z.number() });
+
+const COMMIT = z.string().regex(/^[0-9a-f]{40,64}$/, "There is no such save.");
+
+/** The record as `commit` left it: a save this copy's history holds. */
+async function asOf<T>(
+  place: TodoPlace,
+  config: Config<T>,
+  schema: z.ZodType<T>,
+  slug: string,
+  commit: string,
+): Promise<T> {
+  checked(id, slug);
+  checked(COMMIT, commit);
+  const directory = await ensureCopy(place);
+  const gone = new TodoRefusal("There is no such save.");
+  try {
+    await runGit(directory, ["merge-base", "--is-ancestor", commit, "HEAD"]);
+  } catch {
+    throw gone;
+  }
+  const [text] = await readObjects(directory, [
+    `${commit}:${config.dataDirectory}/${slug}/${config.dataFilename}`,
+  ]);
+  if (text === undefined) throw gone;
+  return schema.parse(JSON.parse(text));
+}
+
+/**
+ * Make a todo what it was after a save: its words, its note and its tick. It
+ * keeps its place on the list. One that was deleted comes back whole. It is a
+ * new save, so it can be taken back like any other.
+ */
+export async function putBackTodo(
+  place: TodoPlace,
+  todo: string,
+  commit: string,
+): Promise<void> {
+  const then: Todo = await asOf(place, todoConfig, storedTodo, todo, commit);
+  const directory = await ensureCopy(place);
+  const message = `Put back ${quoted(then.title)}`;
+  await withWriteLock(directory, message, async () => {
+    if (!(await stored(todoConfig, directory, todo))) {
+      await add(place, todoConfig, then, message, todo);
+      return;
+    }
+    await change(
+      place,
+      todoConfig,
+      todo,
+      (now) => ({ ...then, position: now.position, list: now.list }),
+      () => message,
+    );
+  });
+}
+
+/** Bring back a deleted list as a save left it, and with it its todos. */
+export async function putBackList(
+  place: TodoPlace,
+  list: string,
+  commit: string,
+): Promise<void> {
+  const then: TodoList = await asOf(
+    place,
+    listConfig,
+    storedList,
+    list,
+    commit,
+  );
+  const directory = await ensureCopy(place);
+  await withWriteLock(directory, `bring back ${list}`, async () => {
+    if (await stored(listConfig, directory, list)) return;
+    await add(
+      place,
+      listConfig,
+      then,
+      `Bring back the list ${quoted(then.name)}`,
+      list,
+    );
+  });
+}
