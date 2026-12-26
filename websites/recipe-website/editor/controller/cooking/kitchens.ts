@@ -174,6 +174,20 @@ function answerFor(
   };
 }
 
+declare global {
+  var __discontentCookingQueue: Promise<unknown> | undefined;
+}
+
+/** One at a time: the queue is this process's (two screens answer one change at
+ * once, and none of them waits on the file), the lock other processes'. */
+function kitchensAlone<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const run = (global.__discontentCookingQueue ?? Promise.resolve()).then(() =>
+    withPushLock(dir, "kitchens", fn),
+  );
+  global.__discontentCookingQueue = run.catch(() => undefined);
+  return run;
+}
+
 /** One look, or one change, by a screen of `user`'s. */
 export async function visitKitchens(
   user: string,
@@ -181,7 +195,7 @@ export async function visitKitchens(
   screen: Screen,
   { dir = cookingDirectory(), now = Date.now() } = {},
 ): Promise<VisitResult> {
-  return withPushLock(dir, "kitchens", async () => {
+  return kitchensAlone(dir, async () => {
     const file = await readKitchens(dir);
     const stored = Object.hasOwn(file.users, user) ? file.users[user] : [];
     let kitchens = current(stored, now);
