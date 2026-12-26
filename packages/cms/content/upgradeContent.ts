@@ -1,6 +1,7 @@
 import { readJson, readdir } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
+import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
 import {
   getContentFilePath,
@@ -67,23 +68,25 @@ export async function upgradeContent(options: {
       if (options.dryRun || failed.length > 0 || upgraded.length === 0) {
         return { upgraded, newer, failed };
       }
-      const paths: string[] = [];
-      for (const [slug, record] of records) {
-        paths.push(
-          await writeContentToFilesystem(
-            config,
-            slug,
-            record,
-            contentDirectory,
-          ),
+      await allOrNothing(contentDirectory, async () => {
+        const paths: string[] = [];
+        for (const [slug, record] of records) {
+          paths.push(
+            await writeContentToFilesystem(
+              config,
+              slug,
+              record,
+              contentDirectory,
+            ),
+          );
+        }
+        await commitContentChanges(
+          `Upgrade ${upgraded.length} ${config.contentType} to version ${config.schema!.version}`,
+          options.author,
+          paths,
+          contentDirectory,
         );
-      }
-      await commitContentChanges(
-        `Upgrade ${upgraded.length} ${config.contentType} to version ${config.schema!.version}`,
-        options.author,
-        paths,
-        contentDirectory,
-      );
+      });
       return { upgraded, newer, failed };
     },
   );

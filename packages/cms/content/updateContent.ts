@@ -1,6 +1,7 @@
 import type { IndexOp, Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
+import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
 import { contentSpace, indexesOf } from "../store/indexes";
 import {
@@ -77,6 +78,8 @@ export async function defaultUpdateUploadsProcessor(
  * 6b. On a rename, runs the caller's `onRename` for state outside the engine
  * 7. Commits the changes to git (or, with `commit: false`, returns their paths)
  *
+ * All of it or none of it, as `createContent` is.
+ *
  * @example
  * ```ts
  * await updateContent({
@@ -114,7 +117,9 @@ export async function updateContent<TData, TIndexValue, TKey extends Key>(
         options.expectVersion,
         contentDirectory,
       );
-      return updateContentLocked({ ...options, contentDirectory });
+      return allOrNothing(contentDirectory, () =>
+        updateContentLocked({ ...options, contentDirectory }),
+      );
     },
   );
 }
@@ -348,19 +353,20 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   };
   if (willRename && options.onRename) {
     /*
-     * Never fatal (Db6): by now the item has moved and its dependents are
-     * rewritten on disk and in the indexes, so a hook that throws must not
-     * leave all of that uncommitted. Its error becomes a warning and the
-     * write commits what it did; whatever the hook wrote before it threw is
-     * not known here, so it stays in the working tree.
+     * Never fatal (Db6): the rename is what was asked for, so a hook that
+     * throws becomes a warning and the write commits without it. Whatever the
+     * hook wrote through `atomicWrite` before it threw is put back.
      */
+    const { onRename } = options;
     try {
-      renamePaths = await options.onRename({
-        contentDirectory,
-        previousSlug: currentSlug,
-        slug,
-        warn,
-      });
+      renamePaths = await allOrNothing(contentDirectory, () =>
+        onRename({
+          contentDirectory,
+          previousSlug: currentSlug,
+          slug,
+          warn,
+        }),
+      );
       touchedPaths.push(...renamePaths);
     } catch (error) {
       warn(

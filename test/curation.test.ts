@@ -2827,7 +2827,7 @@ const ALLOWED: RegExp[] = [
   /* The write lock and atomic writes joined at 34d (epic 34, D6/D8): plain
    * Node — `fs`, `AsyncLocalStorage`, the engine's own `run` — and the locks
    * the batch, inventory, git and reindex seats take. */
-  /^@discontent\/cms\/git\/writeLock$/,
+  /^@discontent\/cms\/git\/(writeLock|journal)$/,
   /^@discontent\/cms\/fs\/atomicWrite$/,
   /^@discontent\/cms\/util\/ulid$/,
   /* Wave 2e: slugs are proposed through `proposeSlug` (the npm slugify,

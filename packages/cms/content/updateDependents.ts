@@ -9,6 +9,7 @@ import {
   readContentFromFilesystem,
   writeContentToFilesystem,
 } from "./filesystem";
+import { NewerRecordError } from "./errors";
 import { rewriteAt, slugsAt } from "./referencePath";
 import {
   borrowedFieldsOf,
@@ -231,6 +232,7 @@ async function updateDependentsForSpec(options: {
 
   for (const candidate of candidates) {
     const { slug } = candidate;
+    let writing = false;
     try {
       /*
        * Read once, write at most once. Sequencing a slug rewrite pass and a
@@ -258,6 +260,7 @@ async function updateDependentsForSpec(options: {
         if (!candidate.rewritten) {
           rewriteAt(data, dataFieldName as string, targetSlug, newSlug);
         }
+        writing = true;
         touchedPaths.push(
           await writeContentToFilesystem(
             dependentConfig,
@@ -266,6 +269,7 @@ async function updateDependentsForSpec(options: {
             contentDirectory,
           ),
         );
+        writing = false;
       }
 
       const refs = await resolveReferences({
@@ -295,8 +299,11 @@ async function updateDependentsForSpec(options: {
     } catch (error) {
       /*
        * One unreadable dependent must not fail the write that triggered
-       * this. Said out loud rather than swallowed.
+       * this, nor one that newer code wrote. Said out loud rather than
+       * swallowed. One that should have been written and wasn't fails it: the
+       * rename is taken back, rather than leave a link to the old slug.
        */
+      if (writing && !(error instanceof NewerRecordError)) throw error;
       console.warn(
         `Failed to update dependent ${dependentConfig.contentType}/${slug}: ${
           error instanceof Error ? error.message : String(error)
