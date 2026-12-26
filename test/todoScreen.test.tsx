@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Timeline, TimelineSave } from "@discontent/cms/git/timelineView";
+import { BringScreen } from "@discontent/todo-collection/components/BringScreen";
 import { HomeScreen } from "@discontent/todo-collection/components/HomeScreen";
 import { TodoScreen } from "@discontent/todo-collection/components/TodoScreen";
 import type { TodoData } from "@discontent/todo-collection/controller/read";
@@ -18,7 +19,7 @@ import type {
   TodoButtons,
 } from "@discontent/todo-collection/controller/types";
 
-const router = { push: vi.fn(), refresh: vi.fn() };
+const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 /* jsdom has none, and a checkbox in a form asks for one. */
@@ -255,5 +256,41 @@ describe("the front page", () => {
       "shop",
     ]);
     expect(router.push).toHaveBeenCalledWith("/together/new");
+  });
+});
+
+describe("a list from another app", () => {
+  it("says what it will do, and does it on a tap", async () => {
+    window.location.hash = "#t=Shop&a=Dairy&i=Milk&i=Butter&n=2";
+    render(<BringScreen now={example().now} buttons={buttons} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Shop");
+    expect(screen.getByText("Butter")).toBeVisible();
+    expect(screen.getByText("Ticked here already")).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Untick the 1/ }));
+    vi.mocked(buttons.bringList).mockResolvedValueOnce({
+      ok: true,
+      id: "/list/shop",
+    });
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Bring it up to date" }),
+      ),
+    );
+    expect(buttons.bringList).toHaveBeenCalledWith(
+      {
+        title: "Shop",
+        sections: [{ name: "Dairy", lines: ["Milk", "Butter"] }],
+      },
+      true,
+    );
+    expect(router.replace).toHaveBeenCalledWith("/list/shop");
+  });
+
+  it("says so when there is no list in the link", () => {
+    window.location.hash = "";
+    render(<BringScreen now={example().now} buttons={buttons} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "No list in this link",
+    );
   });
 });

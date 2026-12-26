@@ -409,6 +409,12 @@ export const publicAddress = defineState<string>({
   read: (value) => (typeof value === "string" ? value : undefined),
 });
 
+/** Where this device's todo app is, for "To my todo app" on a list's Export. */
+export const todoAddress = defineState<string>({
+  name: "todo-address",
+  read: (value) => (typeof value === "string" ? value : undefined),
+});
+
 /** A form's unsaved work (70d), as `draftKeeper.ts` writes it. */
 export interface Draft {
   /** When it was last typed in. */

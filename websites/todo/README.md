@@ -32,6 +32,11 @@ after `pnpm --filter todo build`, then <http://localhost:3005>.
   a bare repository in a shared folder, or a private one at a host. Everyone
   else clones it and points their own app at their clone.
 
+### Shopping lists from the recipe editor
+
+On the editor's shopping list, **Export › To my todo app** opens the list here.
+Send it again and the lists are brought up to date.
+
 There is no sign-in, so it answers only on the computer it runs on. Anyone who
 can open it can change the lists.
 
