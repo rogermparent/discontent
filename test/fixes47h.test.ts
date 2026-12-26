@@ -348,6 +348,7 @@ describe("the git page's words (rows 9, 10)", () => {
       "Shopping list item",
     );
     expect(labelForPath("inventory/on-hand.json")).toBe("What's on hand");
+    expect(labelForPath("leftovers/01abc.json")).toBe("Leftovers");
     expect(labelForPath("pages/data/about/page.json")).toBe("Page: about");
     const names = contentNames(dir);
     expect(

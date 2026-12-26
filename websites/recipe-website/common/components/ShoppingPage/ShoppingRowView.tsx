@@ -21,10 +21,23 @@ export interface RowHandlers {
   tick(ids: readonly string[], checked: boolean): void;
   update(patch: unknown): void;
   saveSettings(patch: unknown): void;
+  /** Buy this row most weeks (`docs/shopping-usuals.md`). */
+  usual?: {
+    is(row: ShoppingRow): boolean;
+    make(row: ShoppingRow): void;
+    saving: boolean;
+    /** Why the last one was refused. */
+    note?: string;
+  };
   /** 49a: Split a merged row (delete its decision); absent where unsupported. */
   split?(id: string): void;
   /** 49b: a merged row's "Ask the model about this" (its decision's id). */
   askAbout?(id: string): void;
+  /**
+   * A second trip is planned: the row's menu moves the row to it, or, for a
+   * row that `waits` for it, onto this one (`docs/shopping-trips.md`).
+   */
+  trip?: { day: string; name: string; waits?: boolean };
 }
 
 /** 49a: "1 cup white flour (Pancakes) · 2 cups all-purpose flour (Bread)". */
@@ -297,6 +310,27 @@ function RowMenu({
             Buy even if on hand
           </label>
         )}
+        {handlers.usual &&
+          (handlers.usual.is(row) ? (
+            <p className="text-sm text-muted-foreground">One of your usuals</p>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={handlers.usual.saving}
+                onClick={() => handlers.usual?.make(row)}
+              >
+                Make it a usual
+              </Button>
+              {handlers.usual.note && (
+                <p className="text-xs text-muted-foreground">
+                  {handlers.usual.note}
+                </p>
+              )}
+            </>
+          ))}
         {row.merge && handlers.split && (
           <Button
             type="button"
@@ -315,6 +349,25 @@ function RowMenu({
             onClick={() => handlers.askAbout?.(row.merge!.id)}
           >
             Ask the model about this
+          </Button>
+        )}
+        {handlers.trip && !row.checked && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              handlers.update({
+                buyOn: {
+                  ids: row.ids,
+                  day: handlers.trip!.waits ? null : handlers.trip!.day,
+                },
+              })
+            }
+          >
+            {handlers.trip.waits
+              ? "Buy it on this trip"
+              : `Buy it on ${handlers.trip.name}`}
           </Button>
         )}
         <Button

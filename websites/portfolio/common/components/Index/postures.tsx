@@ -6,13 +6,13 @@ import { useIndexSearch } from "./SearchContext";
 import { highlightMatch } from "./highlight";
 
 /*
- * The two alternate postures.
+ * Two of the alternate postures.
  *
  * Same components, same data, same search — different order and weight. This is
  * what lets one template serve a developer, a designer and a job-seeker without
  * anyone forking it, which was the whole "audience: all of them" decision.
  *
- * `Index` (the default) lives in ./index.tsx; these are the other two.
+ * `Index` (the default) lives in ./index.tsx, and `History` in ./history.tsx.
  */
 
 function yearOf(date: number): string {
