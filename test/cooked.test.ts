@@ -447,7 +447,10 @@ describe("the recipe page's actions", () => {
       await logCooked("pie", { date: "2026-12-10", note: "Less salt" }),
     ).toEqual({ ok: true });
     expect((await git.log()).latest?.author_email).toBe("cook@test.local");
-    expect(revalidatedPaths).toMatchObject([{ path: "/recipe/pie" }]);
+    expect(revalidatedPaths).toMatchObject([
+      { path: "/recipe/pie" },
+      { path: "/made" },
+    ]);
     /* A refusal says why in words, not "Invalid input". */
     expect(await logCooked("pie", { date: "2999-01-01", note: "" })).toEqual({
       error: "The date is in the future",
@@ -467,7 +470,9 @@ describe("the recipe page's actions", () => {
     expect(await readCookedLog(ctx)).toEqual([]);
     expect(revalidatedPaths.map(({ path }) => path)).toEqual([
       "/group/week-1",
+      "/made",
       "/group/week-1",
+      "/made",
     ]);
   });
 });

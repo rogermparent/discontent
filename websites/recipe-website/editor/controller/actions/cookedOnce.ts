@@ -34,5 +34,6 @@ export async function logCookedOnce(
     return { error: issues?.[0]?.message ?? message };
   }
   revalidatePath(`/recipe/${recipe}`);
+  revalidatePath("/made");
   return { ok: true };
 }

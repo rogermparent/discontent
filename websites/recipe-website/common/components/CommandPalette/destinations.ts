@@ -21,6 +21,7 @@ import {
   FilePlus,
   Columns2,
   CookingPot,
+  NotebookPen,
   Refrigerator,
   ShoppingCart,
   Bot,
@@ -157,6 +158,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     ownerOnly: true,
     keywords: ["fridge", "freezer", "eat by", "frozen", "put away"],
+  },
+  /* The Made it log by month (72c): the cook's own, editor only. */
+  {
+    name: "Kitchen diary",
+    href: "/made",
+    icon: NotebookPen,
+    group: "Browse",
+    ownerOnly: true,
+    keywords: ["made it", "cooked", "photos", "log"],
   },
   /* A page for the turn of the year, so not a row all year round. */
   {

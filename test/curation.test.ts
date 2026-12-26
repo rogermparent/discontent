@@ -2809,6 +2809,10 @@ const ALLOWED: RegExp[] = [
   /^fs-extra$/,
   /^zod$/,
   /^simple-git$/,
+  /* `sharp` joined at 72c, for the Made it log's photos (`cookedPhoto.ts`):
+   * buffers in and out, loaded only when a photo is added, as the photo
+   * import's `llm/photoPrep` does. A Node library, no Next API. */
+  /^sharp$/,
   /^@discontent\/cms\/content\/[^/]+$/,
   /^@discontent\/cms\/aggregates\/[^/]+$/,
   /* The taxonomy kind's Node-safe reads (24b): `listTags` folds through
