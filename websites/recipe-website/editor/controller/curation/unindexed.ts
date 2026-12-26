@@ -34,6 +34,8 @@ export const UNINDEXED_DIRECTORIES = [
   "books",
   "shopping",
   "inventory",
+  /* The pairs a person said are not one recipe (`recipeTwins.ts`). */
+  "two-recipes",
   "conversions",
   "cooked",
   "leftovers",

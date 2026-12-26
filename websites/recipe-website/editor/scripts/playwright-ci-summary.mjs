@@ -2,12 +2,14 @@
 /*
  * 66t1: flaky tests in plain sight. CI retries a failed test (twice, see
  * `playwright.config.ts`), and a test that passes on a retry turns the run
- * green with nothing on the page to say so. The merge job runs this over the
- * merged JSON report: every test that passed only on a retry, and every one
- * that never passed, goes into the run's summary (`$GITHUB_STEP_SUMMARY`) with
- * its file, line and first error, and into `flaky.json` for later tooling.
+ * green with nothing on the page to say so. Each shard runs this over its own
+ * JSON report, and the merge job, when a shard failed, over the merged one:
+ * every test that passed only on a retry, and every one that never passed,
+ * goes into the run's summary (`$GITHUB_STEP_SUMMARY`) with its file, line and
+ * first error, and into `flaky.json` for later tooling.
  *
  *   node scripts/playwright-ci-summary.mjs results.json [--flaky-out flaky.json]
+ *     [--title "shard 1/4"]
  *
  * Without `GITHUB_STEP_SUMMARY` the summary goes to stdout. Exits 0 either
  * way: the shards' own status is the gate.
@@ -26,13 +28,13 @@ function cell(text) {
     .slice(0, 200);
 }
 
-/** The summary's Markdown for one merged report. */
-export function summarize(report) {
+/** The summary's Markdown for one report; `title` says which shard's. */
+export function summarize(report, title = "") {
   const { flaky, failed } = retriedTests(report);
   const tests = flattenTests(report);
   const count = (status) => tests.filter((t) => t.status === status).length;
   const lines = [
-    "## Recipe Playwright: retried tests",
+    `## Recipe Playwright${title && `, ${title}`}: retried tests`,
     "",
     `${count("expected")} passed first time, **${flaky.length} passed only on a retry**, ` +
       `${failed.length} failed, ${count("skipped")} skipped.`,
@@ -73,14 +75,16 @@ export function summarize(report) {
 
 function main(argv) {
   const [input, ...rest] = argv;
-  if (!input) throw new Error("give the merged JSON report's path");
+  if (!input) throw new Error("give the JSON report's path");
   let flakyOut;
+  let title;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--flaky-out") flakyOut = rest[++i];
+    else if (rest[i] === "--title") title = rest[++i];
     else throw new Error(`unknown argument ${rest[i]}`);
   }
   const report = JSON.parse(readFileSync(input, "utf8"));
-  const { markdown, flaky, failed } = summarize(report);
+  const { markdown, flaky, failed } = summarize(report, title);
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + "\n");
   else process.stdout.write(markdown + "\n");

@@ -2,11 +2,10 @@
 /*
  * 66t2: which Recipe Playwright specs a pull request's changes can reach.
  *
- * Main's pushes run the whole suite, and so does a PR labelled `full-e2e` or
- * `ship`, or whose body has a `Ship: ready` line (68 t17; `prMarks` reads
- * them, from what the workflow's `changes` job fetches when the run starts).
- * Every other PR runs the specs this file maps its changed paths to, path by
- * path:
+ * A push (a ship group, or main) runs the whole suite, and so does a PR
+ * labelled `full-e2e` (`prMarks` reads the label, from what the workflow's
+ * `changes` job fetches when the run starts). Every other PR runs the specs
+ * this file maps its changed paths to, path by path:
  *
  * 0. Prose (`PROSE`: docs, READMEs) reaches nothing.
  * 1. A path matching `FULL` means the whole suite: code every page renders
@@ -48,26 +47,25 @@
  * against the graph, add one more of the last 120.
  *
  * A seam is a guess about what a change can reach, and a spec that reaches
- * a page only by clicking to it can fall outside it. Main runs the whole
- * suite after every merge, so a miss costs a red main run, not a broken
- * merge. `test/playwrightAffected.test.ts` checks the seams.
+ * a page only by clicking to it can fall outside it. The ship queue runs the
+ * whole suite on every group before main moves to it, so a miss costs that
+ * group a second run, not a broken main. `test/playwrightAffected.test.ts`
+ * checks the seams.
  *
  *   node scripts/playwright-affected.mjs --base origin/main     # git diff base...HEAD
  *   node scripts/playwright-affected.mjs --files changed.txt    # one path per line
  *   node scripts/playwright-affected.mjs --base HEAD^1 --pr --github-output   # CI
  *   node scripts/playwright-affected.mjs --full "a push to main" --github-output
- *   PR_JSON="$(gh pr view N --json labels,body)" \
+ *   PR_JSON="$(gh pr view N --json labels)" \
  *     node scripts/playwright-affected.mjs --base HEAD^1 --pr --marks-env PR_JSON --github-output
  *
  * `--pr` (68t): a pull request's run, so the whole suite takes
  * `PR_SHARDS` shards, not main's `MAX_SHARDS`.
  *
  * `--marks-env NAME` (68 t17): the env var holding the PR's
- * `{labels: [{name}], body}` as `gh pr view --json labels,body` prints it.
- * The body comes through the environment, never through the shell's text,
- * so nothing in it can run. `prMarks` turns it into a whole-suite reason
- * (and whether that run is a PR's, on `PR_SHARDS`, or the ship's, on
- * `MAX_SHARDS`), or none.
+ * `{labels: [{name}]}` as `gh pr view --json labels` prints it. They come
+ * through the environment, never through the shell's text, so nothing in them
+ * can run.
  *
  * Prints JSON: `{ "full": true, "reason": "<path>: <why>" }` or
  * `{ "full": false, "specs": ["tests/x.spec.ts", …], "reasons": {…} }`.
@@ -96,7 +94,7 @@ export const FULL = [
   [/^packages\//, "the engine and shared packages"],
   [/(^|\/)package\.json$/, "a package manifest"],
   [/^pnpm-(lock|workspace)\.yaml$/, "the lockfile or workspace"],
-  [/^\.github\/workflows\//, "a workflow"],
+  [/^\.github\/workflows\/playwright\.yml$/, "this workflow"],
   [
     // Less the two page directories `RULES` narrows file by file (67t);
     // their other files fall through to the whole suite.
@@ -398,10 +396,8 @@ export function affectedSpecs(changed, io = {}) {
 }
 
 /**
- * The whole suite's shards on main's pushes and on a PR marked to ship
- * (the `ship` label, or since 68 t17 a `Ship: ready` line in its body):
- * the shortest path (66t2: about 8–9 min through the build, the slowest
- * shard and the merge).
+ * The whole suite's shards on a push, a ship group's above all: the shortest
+ * path (66t2: about 8–9 min).
  */
 export const MAX_SHARDS = 6;
 /**
@@ -413,6 +409,26 @@ export const MAX_SHARDS = 6;
  * Measured on real CI against six; the numbers are in the README.
  */
 export const PR_SHARDS = 4;
+/**
+ * How many pull requests' shards run at once, over every open pull request
+ * (`test`'s `concurrency` in the workflow). GitHub runs 20 jobs at once for
+ * this account; with no limit, some 25 waiting pull requests put about 100
+ * shards in front of a ship group. Replaying 25 December 2026's five busiest
+ * hours (README, "The runners' line"), 12 was the most that still let a group
+ * through in 7–19 min, and pull requests were no slower for it; at 10 they
+ * were.
+ */
+export const PR_LANES = 12;
+/**
+ * Each shard's lane: the runs, in order, deal their shards round the lanes.
+ * A push's shards take none.
+ */
+export function shardLanes(runNumber, shards, lanes = PR_LANES) {
+  return Array.from(
+    { length: shards },
+    (_, i) => (runNumber * PR_SHARDS + i) % lanes,
+  );
+}
 /**
  * About this much recorded test time per shard of a narrowed run, on
  * average: `ceil(total / MS_PER_SHARD)` bounds the mean shard, not each
@@ -448,9 +464,9 @@ export function shardCount(specs, weights, cap = PR_SHARDS) {
 }
 
 /**
- * How many shards a run takes: the whole suite on `MAX_SHARDS` for main
- * and a PR marked to ship, on `PR_SHARDS` for any other pull request's
- * (`pr`), and a narrowed run by `shardCount`.
+ * How many shards a run takes: the whole suite on `MAX_SHARDS` for a push,
+ * on `PR_SHARDS` for a pull request (`pr`), and a narrowed run by
+ * `shardCount`.
  */
 export function runShards(result, weights, { pr = false } = {}) {
   if (result.full) return pr ? PR_SHARDS : MAX_SHARDS;
@@ -458,41 +474,18 @@ export function runShards(result, weights, { pr = false } = {}) {
 }
 
 /**
- * 68 t17: a `Ship: ready` line, by the ship runner's own rule: the whole
- * line, any case, spaces around the colon and at either end allowed, CRLF
- * or LF. "Ship: ready now" or a `Ship-Gate:` line is not one.
- */
-export const SHIP_READY = /^\s*Ship\s*:\s*ready\s*$/i;
-
-/** Whether a PR body has a `Ship: ready` line (`SHIP_READY`). */
-export function shipReady(body) {
-  return String(body ?? "")
-    .split(/\r?\n/)
-    .some((line) => SHIP_READY.test(line));
-}
-
-/**
- * What a pull request's marks ask of its run, read when the run starts
- * (labels from `gh pr view`, the body likewise; editing the body starts
- * no run): the `ship` label or a `Ship: ready` line run the whole suite
- * on `MAX_SHARDS`, as main does (68 t17: the body line counts as the
- * label); `full-e2e` runs it on `PR_SHARDS`; anything else, `null`, and
- * the run is narrowed by its changes.
+ * Why a pull request's labels ask for the whole suite, or `null`: `full-e2e`
+ * does. `ship` (and a `Ship: ready` line) did too, until the ship queue began
+ * to run the whole suite on each group.
  *
- * @param {{ labels?: Array<string | { name?: string }>, body?: string | null }} marks
- * @returns {{ reason: string, pr: boolean } | null}
+ * @param {{ labels?: Array<string | { name?: string }> }} marks
+ * @returns {string | null}
  */
-export function prMarks({ labels = [], body = "" } = {}) {
+export function prMarks({ labels = [] } = {}) {
   const names = (labels ?? []).map((l) =>
     typeof l === "string" ? l : l?.name,
   );
-  if (names.includes("ship"))
-    return { reason: "the PR is labelled ship", pr: false };
-  if (shipReady(body))
-    return { reason: "the PR body says Ship: ready", pr: false };
-  if (names.includes("full-e2e"))
-    return { reason: "the PR is labelled full-e2e", pr: true };
-  return null;
+  return names.includes("full-e2e") ? "the PR is labelled full-e2e" : null;
 }
 
 function changedSince(base) {
@@ -506,8 +499,8 @@ function changedSince(base) {
 
 /**
  * The workflow's outputs (`--github-output`): `run` (any spec at all),
- * `shards` (the matrix, `[1, …, n]`), `total` (n) and `specs` (`all`, or the
- * `--test-list` lines), and a line for the run's summary page.
+ * `shards` (the matrix, `[1, …, n]`), `total` (n), `lanes` (`shardLanes`) and
+ * `specs` (`all`, or the `--test-list` lines), and a line for the run's summary page.
  */
 function writeGithubOutput(result, { pr }) {
   const weights = readTimings().files;
@@ -518,6 +511,7 @@ function writeGithubOutput(result, { pr }) {
     `run=${run}`,
     `shards=${JSON.stringify(Array.from({ length: shards }, (_, i) => i + 1))}`,
     `total=${shards}`,
+    `lanes=${JSON.stringify(shardLanes(Number(process.env.GITHUB_RUN_NUMBER ?? 0), shards))}`,
     "specs<<SPECS_END",
     ...(specs === null ? ["all"] : specs),
     "SPECS_END",
@@ -535,7 +529,7 @@ function writeGithubOutput(result, { pr }) {
 
 /**
  * The PR's marks from the env var `name` (`--marks-env`): JSON as
- * `gh pr view --json labels,body` prints it. Unset, empty or unreadable
+ * `gh pr view --json labels` prints it. Unset, empty or unreadable
  * (the fetch failed) reads as no marks, so the run is narrowed as before.
  */
 function marksFromEnv(name) {
@@ -574,10 +568,7 @@ function main(argv) {
   if (!changed && full === undefined)
     throw new Error("give --base <ref>, --files <list> or --full <reason>");
   const marks = full === undefined && marksEnv ? marksFromEnv(marksEnv) : null;
-  if (marks) {
-    full = marks.reason;
-    pr = marks.pr;
-  }
+  if (marks) full = marks;
   const result =
     full !== undefined
       ? { full: true, reason: full }
