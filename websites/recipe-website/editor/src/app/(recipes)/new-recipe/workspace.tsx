@@ -22,6 +22,8 @@ export default function NewRecipeWorkspace({
   initialImportUrl,
   fromBatch,
   sharedText,
+  sharedPhotos,
+  lookForPhotos,
   tagPicker,
   terms,
   llmModel,
@@ -35,6 +37,10 @@ export default function NewRecipeWorkspace({
   fromBatch?: FromBatch;
   /** `/new-recipe?shared=<words>` (65h): a share to the app with no link. */
   sharedText?: string;
+  /** `/new-recipe?photos=<id>`: photos shared to the app, on this device. */
+  sharedPhotos?: string;
+  /** Opened plain: photos shared earlier may be waiting on this device. */
+  lookForPhotos?: boolean;
   initialState: RecipeActionState | null;
   /** `/new-recipe?job=<id>` (37c): the form import to reopen or follow. */
   initialJob?: string;
@@ -63,6 +69,8 @@ export default function NewRecipeWorkspace({
         initialImportUrl={initialImportUrl}
         fromBatch={fromBatch}
         sharedText={sharedText}
+        sharedPhotos={sharedPhotos}
+        lookForPhotos={lookForPhotos}
         tagPicker={tagPicker}
         terms={terms}
         llmModel={llmModel}
