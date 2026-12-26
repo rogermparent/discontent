@@ -244,9 +244,8 @@ survives a cleared context.
   28a–28f.
 - `websites/recipe-website/docs/agent-epic-29.md` — epic 29: faster reindex —
   a batched, atomic full rebuild and its measurements (29a, Pi 13.5 s →
-  2.5 s); after a pull, a revert or a foreign HEAD move only the records that
-  changed are read (29b–29c, `catchUpIndexes`), and a rebuild someone asks for
-  is still a full one.
+  2.5 s); incremental reindex from the git diff (29b–29d) is planned but
+  deferred, with the trigger for reopening it.
 - `websites/recipe-website/docs/agent-epic-30.md` — epic 30: readers that
   never create indexes (F30) and other engine hygiene, accent contrast in the
   cyan/teal band, group thumbnails on ⌘K and `/search` from the corpus, and a
