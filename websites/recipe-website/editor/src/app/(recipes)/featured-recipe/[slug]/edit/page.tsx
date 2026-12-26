@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getFeaturedRecipeBySlug } from "recipe-website-common/controller/data/readFeaturedRecipes";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditFeaturedRecipeForm from "./form";
 import {
   PageMain,
@@ -33,7 +34,11 @@ export default async function EditFeaturedRecipePage({
   return (
     <PageMain>
       <PageSection maxWidth="xl" grow>
-        <EditFeaturedRecipeForm featuredRecipe={featuredRecipe} slug={slug} />
+        <EditFeaturedRecipeForm
+          featuredRecipe={featuredRecipe}
+          slug={slug}
+          version={contentVersion(featuredRecipe)}
+        />
       </PageSection>
     </PageMain>
   );

@@ -67,7 +67,7 @@ export function ShowGramsToggle() {
       aria-pressed={shown === value}
       onClick={() => setShown(value)}
       className={cn(
-        "rounded-sm px-2.5 py-1 text-sm transition-colors",
+        "touch-tall rounded-sm px-2.5 py-1 text-sm transition-colors",
         shown === value
           ? "bg-card text-foreground shadow-xs"
           : "text-muted-foreground hover:text-foreground",

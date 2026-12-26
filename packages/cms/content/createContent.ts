@@ -1,10 +1,10 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { exists } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { SlugConflictError } from "./errors";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { withWriteLock } from "../git/writeLock";
-import { getContentDatabase, writeToIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import {
   assertWritable,
   getContentItemDirectory,
@@ -203,11 +203,9 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   const refs = await resolveReferences({ config, data, resolver });
   const indexKey = config.buildIndexKey(slug, data);
   const indexValue = config.buildIndexValue(data, refs);
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-  await writeToIndex(db, indexKey, indexValue);
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    { put: indexKey, value: indexValue },
+  ]);
 
   // 3b. A reused former slug comes off the item that held it.
   const released = releaseFrom

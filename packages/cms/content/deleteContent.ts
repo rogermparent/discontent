@@ -1,8 +1,8 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { withWriteLock } from "../git/writeLock";
-import { getContentDatabase, removeFromIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import { syncPaginationIndexes } from "../pagination/syncContentItem";
 import {
   assertWritable,
@@ -100,12 +100,10 @@ async function deleteContentLocked<TData, TIndexValue, TKey extends Key>(
   );
 
   // 2. Remove from index
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-  await removeFromIndex(db, indexKey);
-  if (stored) await removeFromIndex(db, config.buildIndexKey(slug, stored));
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    { remove: indexKey },
+    ...(stored ? [{ remove: config.buildIndexKey(slug, stored) }] : []),
+  ]);
 
   // 3. Update pagination indexes. No `entry`, which is how phase 1 says
   //    "remove this item".

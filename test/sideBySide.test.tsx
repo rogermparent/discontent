@@ -436,6 +436,29 @@ describe("in the app's window", () => {
     expect(printsBeside()).toBe(true);
   });
 
+  it("prints the recipe beside from its own Print, which is in a sheet", async () => {
+    await open(PLAN);
+    fireEvent.click(toggle()!);
+    pick("/recipe/stew");
+    await within(beside()).findByRole("heading", { name: "Stew" });
+    let printed: boolean | undefined;
+    window.print = () => {
+      window.dispatchEvent(new Event("beforeprint"));
+      printed = document.documentElement.hasAttribute("data-print-beside");
+      window.dispatchEvent(new Event("afterprint"));
+    };
+    /* As a browser does: the press comes before the click. */
+    const press = (button: HTMLElement) => {
+      fireEvent.pointerDown(button);
+      fireEvent.click(button);
+    };
+    press(screen.getByRole("button", { name: "Send or print this recipe" }));
+    const sheet = await screen.findByTestId("send-recipe");
+    expect(beside().contains(sheet)).toBe(false);
+    press(within(sheet).getByRole("button", { name: /^Print/ }));
+    await waitFor(() => expect(printed).toBe(true));
+  });
+
   it("isn't offered in a narrow window", async () => {
     wide = false;
     await open(PLAN);

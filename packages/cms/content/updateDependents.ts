@@ -1,9 +1,9 @@
 import { pathExists, readdir } from "fs-extra";
-import type { Key } from "lmdb";
+import type { IndexOp, IndexStore, Key } from "../store/types";
 import { hashValue } from "../pagination/hash";
 import { syncPaginationItems } from "../pagination/syncContentItems";
 import type { SyncPaginationItem } from "../pagination/types";
-import { getContentDatabase } from "./database";
+import { LISTED, contentSpace, indexesOf } from "../store/indexes";
 import {
   getDataDirectory,
   readContentFromFilesystem,
@@ -186,8 +186,8 @@ async function updateDependentsForSpec(options: {
    * No data directory means no items of this type, so nothing can borrow from
    * the write that got us here.
    *
-   * Checked *before* `getContentDatabase`, which is the whole point: opening an
-   * LMDB environment creates it. Without this, every write of a referenced type
+   * Checked before anything opens that type's index, which is the whole point:
+   * opening an LMDB environment to write creates it. Without this, every write of a referenced type
    * materialized an empty index directory for each of its dependent types, in
    * content directories that have never held one of those items — new derived
    * state appearing in a git-tracked content repository as a side effect of an
@@ -203,20 +203,14 @@ async function updateDependentsForSpec(options: {
     return { touchedPaths: [] };
   }
 
-  const db = getContentDatabase<Record<string, unknown>, Key>(
-    dependentConfig,
-    contentDirectory,
-  );
+  const indexes = indexesOf(contentDirectory);
+  const space = contentSpace(dependentConfig);
 
   const items: SyncPaginationItem<Record<string, unknown>, Key>[] = [];
   const updatedSlugs: string[] = [];
   const touchedPaths: string[] = [];
-  /* Written in one transaction after the loop (29a), not one commit each. */
-  const indexWrites: {
-    remove?: Key;
-    key: Key;
-    value: Record<string, unknown>;
-  }[] = [];
+  /* Written in one batch after the loop (29a), not one commit each. */
+  const indexWrites: IndexOp[] = [];
 
   const candidates = rewrite
     ? await findViaRewrite(
@@ -227,7 +221,7 @@ async function updateDependentsForSpec(options: {
         contentDirectory,
       )
     : indexField
-      ? await findViaIndex(db, indexField, targetSlug)
+      ? await findViaIndex(indexes, space, indexField, targetSlug)
       : await findViaDataFiles(
           dependentConfig,
           dataFieldName as string,
@@ -258,7 +252,7 @@ async function updateDependentsForSpec(options: {
        * file has drifted from it.
        */
       const oldKey = candidate.key ?? dependentConfig.buildIndexKey(slug, data);
-      const oldValue = candidate.value ?? db.get(oldKey);
+      const oldValue = candidate.value ?? (await indexes.get(space, oldKey));
 
       if (renamed) {
         if (!candidate.rewritten) {
@@ -292,11 +286,8 @@ async function updateDependentsForSpec(options: {
          * dependent sits in the index twice, which is a latent orphan the
          * rename path had until now.
          */
-        indexWrites.push({
-          remove: keyMoved ? oldKey : undefined,
-          key: newKey,
-          value: newValue,
-        });
+        if (keyMoved) indexWrites.push({ remove: oldKey });
+        indexWrites.push({ put: newKey, value: newValue });
         items.push({ id: slug, entry: { key: newKey, value: newValue } });
       }
 
@@ -315,12 +306,7 @@ async function updateDependentsForSpec(options: {
   }
 
   if (indexWrites.length > 0) {
-    await db.transaction(() => {
-      for (const { remove, key, value } of indexWrites) {
-        if (remove !== undefined) db.removeSync(remove);
-        db.putSync(key, value);
-      }
-    });
+    await indexes.batch(space, indexWrites);
   }
 
   if (updatedSlugs.length === 0) return { touchedPaths };
@@ -352,12 +338,13 @@ async function updateDependentsForSpec(options: {
  * corpus ever grows big enough for this to show up in a profile.
  */
 async function findViaIndex(
-  db: ReturnType<typeof getContentDatabase<Record<string, unknown>, Key>>,
+  indexes: IndexStore,
+  space: string,
   indexFieldName: string,
   targetSlug: string,
 ): Promise<Candidate[]> {
   const candidates: Candidate[] = [];
-  const entries = await db.getRange().asArray;
+  const entries = await indexes.range<Record<string, unknown>>(space, LISTED);
 
   for (const { key, value } of entries) {
     if (!slugsAt(value, indexFieldName).includes(targetSlug)) continue;

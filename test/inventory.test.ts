@@ -17,11 +17,15 @@ import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import {
+  INVENTORY_DAYS_FILE,
   INVENTORY_FILE,
   makeable,
   patchInventory,
   readInventory,
+  readMakeCorpus,
+  readInventoryDays,
   setInventory,
+  setInventoryDay,
 } from "../websites/recipe-website/editor/controller/curation/inventory";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import { createHttpBackend } from "../websites/recipe-website/editor/cli/backend/http";
@@ -35,8 +39,13 @@ import { analyzeMakeable } from "recipe-website-common/util/makeable";
 vi.mock("recipe-editor/controller/apiContext", () => ({
   requireCurationContext: async () => ctx,
 }));
+vi.mock("../websites/recipe-website/editor/src/pwa/ownerRefusal", () => ({
+  ownerRefusal: async () => undefined,
+}));
 const { GET: makeRoute } =
   await import("../websites/recipe-website/editor/src/app/api/inventory/make/route");
+const { PATCH: patchRoute } =
+  await import("../websites/recipe-website/editor/src/app/api/inventory/route");
 
 let contentDirectory: string;
 let settingsDirectory: string;
@@ -102,6 +111,109 @@ describe("readInventory", () => {
     const result = await readInventory(ctx);
     expect(result.items).toEqual([]);
     expect(result.path).toBe(join(contentDirectory, INVENTORY_FILE));
+  });
+});
+
+describe("the day each thing went on the list", () => {
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+  it("is kept in a file of its own, in the list's own commit", async () => {
+    expect(await readInventoryDays(ctx)).toEqual({});
+    await patchInventory(ctx, { add: ["Spinach", "lime"] });
+    const days = await readInventoryDays(ctx);
+    expect(Object.keys(days)).toEqual(["lime", "spinach"]);
+    expect(days.spinach).toMatch(DAY);
+    expect(await messages()).toHaveLength(2);
+    expect((await git.status()).isClean()).toBe(true);
+    /* The list itself is as an older editor reads it. */
+    expect(await readJson(join(contentDirectory, INVENTORY_FILE))).toEqual({
+      items: ["lime", "Spinach"],
+    });
+  });
+
+  it("stays through other changes, and goes with the thing", async () => {
+    await patchInventory(ctx, { add: ["spinach", "lime"] });
+    await setInventoryDay(ctx, { item: "Spinach", day: "2026-12-01" });
+    await patchInventory(ctx, { add: ["milk"] });
+    expect((await readInventoryDays(ctx)).spinach).toBe("2026-12-01");
+    /* Already there: the day it has stays. */
+    await patchInventory(ctx, { add: ["spinach", "eggs"] });
+    expect((await readInventoryDays(ctx)).spinach).toBe("2026-12-01");
+    await setInventory(ctx, { items: ["spinach", "gin"] });
+    const days = await readInventoryDays(ctx);
+    expect(Object.keys(days)).toEqual(["gin", "spinach"]);
+    expect(days.spinach).toBe("2026-12-01");
+    await patchInventory(ctx, { remove: ["spinach"] });
+    expect(await readInventoryDays(ctx)).not.toHaveProperty("spinach");
+  });
+
+  it("starts over for what was bought again", async () => {
+    await patchInventory(ctx, { add: ["milk", "lime"] });
+    for (const item of ["milk", "lime"]) {
+      await setInventoryDay(ctx, { item, day: "2026-12-01" });
+    }
+    /* A shopping trip's outbox says whose it is; nothing else does. */
+    const patch = (add: string[], headers = {}) =>
+      patchRoute(
+        new Request("http://editor.test/api/inventory", {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ add }),
+        }),
+      );
+    const bought = { "x-shopping-owner": "a-cook" };
+    await patch(["Milk"]);
+    expect((await readInventoryDays(ctx)).milk).toBe("2026-12-01");
+
+    const count = (await messages()).length;
+    expect(await (await patch(["Milk"], bought)).json()).toMatchObject({
+      items: ["lime", "milk"],
+      added: [],
+    });
+    const { milk, lime } = await readInventoryDays(ctx);
+    expect(milk).toMatch(DAY);
+    expect(milk).not.toBe("2026-12-01");
+    expect(lime).toBe("2026-12-01");
+    expect((await messages())[0]).toBe(`Inventory: Milk from ${milk}`);
+    /* Sent twice: one commit. */
+    await patch(["milk"], bought);
+    expect(await messages()).toHaveLength(count + 1);
+
+    /* With something new, in the new thing's own commit. */
+    await patch(["lime", "eggs"], bought);
+    expect((await messages())[0]).toBe("Update inventory: +eggs");
+    expect((await readInventoryDays(ctx)).lime).toBe(milk);
+    expect(await messages()).toHaveLength(count + 2);
+  });
+
+  it("is set again for a new one, today without a day", async () => {
+    await patchInventory(ctx, { add: ["spinach"] });
+    await setInventoryDay(ctx, { item: "spinach", day: "2026-12-01" });
+    expect((await messages())[0]).toBe("Inventory: spinach from 2026-12-01");
+    const count = (await messages()).length;
+    await setInventoryDay(ctx, { item: "spinach", day: "2026-12-01" });
+    expect(await messages()).toHaveLength(count);
+    const { spinach } = await setInventoryDay(ctx, { item: "spinach" });
+    expect(spinach).toMatch(DAY);
+    expect(spinach).not.toBe("2026-12-01");
+    for (const wrong of [
+      { item: "gin" },
+      { item: "spinach", day: "soon" },
+      { item: "" },
+    ]) {
+      await expect(setInventoryDay(ctx, wrong)).rejects.toThrow();
+    }
+  });
+
+  it("reads a broken file as no days", async () => {
+    await patchInventory(ctx, { add: ["spinach"] });
+    await writeFile(
+      join(contentDirectory, INVENTORY_DAYS_FILE),
+      "<<<<<<< ours",
+    );
+    expect(await readInventoryDays(ctx)).toEqual({});
+    await patchInventory(ctx, { add: ["milk"] });
+    expect(Object.keys(await readInventoryDays(ctx))).toEqual(["milk"]);
   });
 });
 
@@ -286,6 +398,39 @@ describe("makeable", () => {
       further: 0,
     });
     expect(result.buyNext[0]).toMatchObject({ item: "lime juice", unlocks: 1 });
+  });
+
+  it("scopes by tool as the page does: slow cooker, no mixer", async () => {
+    await createRecipe(ctx, {
+      name: "Pulled Pork",
+      ingredients: ["1 pork shoulder"],
+      instructions: [{ text: "Cook in a slow cooker for 8 hours." }],
+    });
+    await createRecipe(ctx, {
+      name: "Meringue",
+      ingredients: ["3 egg whites"],
+      instructions: [{ text: "Whip with a hand mixer until stiff." }],
+    });
+    const slugs = async (query: string) => {
+      const found = await makeable(ctx, { query, staples: false });
+      return { total: found.total, first: found.oneAway.map((r) => r.slug) };
+    };
+    expect(await slugs("slow cooker")).toEqual({
+      total: 1,
+      first: ["pulled-pork"],
+    });
+    expect(await slugs("tool:mixer")).toEqual({
+      total: 1,
+      first: ["meringue"],
+    });
+    /* Six recipes, less the one that needs a mixer. */
+    expect((await slugs("no mixer")).total).toBe(5);
+    /* Ask reads the same rows. */
+    const rows = await readMakeCorpus(ctx);
+    expect(rows.find((row) => row.slug === "meringue")?.tools).toEqual([
+      "mixer",
+      "hand-mixer",
+    ]);
   });
 
   it("takes a scope, and reads stored headings off the index", async () => {

@@ -100,3 +100,16 @@
     display: none !important;
   }
 }
+
+/*
+ * On paper every box is empty, to tick by hand: the ticks on the screen are
+ * today's, kept on this device.
+ */
+@media print {
+  .recipe-body [data-slot="checkbox"] {
+    background: transparent !important;
+  }
+  .recipe-body [data-slot="checkbox-indicator"] {
+    display: none;
+  }
+}

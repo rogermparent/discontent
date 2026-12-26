@@ -13,6 +13,7 @@ import { usePane } from "../../../context/PageAddress";
 import { parseScale } from "../../../util/scale";
 import { openingScale, recipeScale } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
+import type { ScaleHelp } from "../../../util/scaleHelp";
 
 interface MultiplierState {
   multiplier?: Fraction;
@@ -72,6 +73,9 @@ function ScaleLink({
  */
 const DrinkBaseContext = React.createContext<number | undefined>(undefined);
 
+/** The recipe's pan and amounts, for "My pan" and "What I have". */
+const ScaleHelpContext = React.createContext<ScaleHelp | undefined>(undefined);
+
 /**
  * The recipe's scale. What the reader sets is the app's stored state
  * (`state/kinds.ts`, `recipeScale`), so it is there however the recipe is
@@ -81,10 +85,12 @@ export function MultiplierProvider({
   children,
   slug,
   drinkBase,
+  scaleHelp,
 }: {
   children: ReactNode;
   slug: string;
   drinkBase?: number;
+  scaleHelp?: ScaleHelp;
 }) {
   const [link, setLink] = useState<string | null>(null);
   const pane = usePane();
@@ -104,17 +110,19 @@ export function MultiplierProvider({
   return (
     <MultiplierContext.Provider value={value}>
       <DrinkBaseContext.Provider value={drinkBase}>
-        {pane ? (
-          <ScaleLink
-            param={new URLSearchParams(pane.search).get("scale")}
-            onLink={setLink}
-          />
-        ) : (
-          <Suspense fallback={null}>
-            <WindowScaleLink onLink={setLink} />
-          </Suspense>
-        )}
-        {children}
+        <ScaleHelpContext.Provider value={scaleHelp}>
+          {pane ? (
+            <ScaleLink
+              param={new URLSearchParams(pane.search).get("scale")}
+              onLink={setLink}
+            />
+          ) : (
+            <Suspense fallback={null}>
+              <WindowScaleLink onLink={setLink} />
+            </Suspense>
+          )}
+          {children}
+        </ScaleHelpContext.Provider>
       </DrinkBaseContext.Provider>
     </MultiplierContext.Provider>
   );
@@ -123,6 +131,11 @@ export function MultiplierProvider({
 /** The drink count at 1× when the scaler counts drinks (42c2). */
 export function useDrinkBase(): number | undefined {
   return React.useContext(DrinkBaseContext);
+}
+
+/** None on a drink, or with no amount to scale. */
+export function useScaleHelp(): ScaleHelp | undefined {
+  return React.useContext(ScaleHelpContext);
 }
 
 export function useMultiplier() {

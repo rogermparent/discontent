@@ -395,6 +395,11 @@ A tuple key rather than a bare string so the keyspace can grow the way the pagin
 nothing. `specHash` covers `name` plus the aggregate's required `version`, exactly as the
 pagination one does since F16.
 
+**Since the lists went behind an adapter** the engine reaches every index through
+`store/indexes.ts` (`IndexStore`, LMDB by default, at the paths this document names). Where the
+text below says "one transaction", it is one batch, and "inside the transaction callback" is
+`updateSpace`: read, plan, and write only if nothing else wrote meanwhile.
+
 The environment cache both kinds use lives in `lmdb/environmentCache.ts`, extracted at F10b
 rather than copied — the inode-signature rule that makes a replaced content directory reopen
 instead of serving from an unlinked mapping is subtle enough that two implementations of it

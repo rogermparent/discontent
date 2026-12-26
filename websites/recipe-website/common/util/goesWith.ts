@@ -151,7 +151,7 @@ export function isMainDish(entry: SuggestEntry): boolean {
 }
 
 /** The slot a recipe could fill beside a main. */
-function slotOf(entry: SuggestEntry): GoesWithSlotName | undefined {
+export function slotOf(entry: SuggestEntry): GoesWithSlotName | undefined {
   const { tags, kinds, recipe } = entry;
   if (!entry.food) {
     return NOT_POURED.test(entry.name) ? undefined : "drink";

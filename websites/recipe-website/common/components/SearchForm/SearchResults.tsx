@@ -332,7 +332,7 @@ export function SearchResultsPage({
   }
 
   const narrow =
-    hasResults && hasNarrowRows(model, counts, query) ? (
+    hasResults && hasNarrowRows(model, counts, query, sortedRecipes) ? (
       <NarrowColumn model={model} counts={counts} recipes={sortedRecipes} />
     ) : null;
 

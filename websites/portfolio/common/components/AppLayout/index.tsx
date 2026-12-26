@@ -43,7 +43,7 @@ async function SiteMasthead({ extraNavItems }: { extraNavItems?: ReactNode }) {
   // room, released below 600px of viewport height. `print:hidden` still wins.
   return (
     <header className="sticky-chrome top-0 z-40 h-[var(--header-height)] w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 print:hidden">
-      <div className="mx-auto flex h-full w-full max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-full w-full max-w-5xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <Link
           href="/"
           className="flex items-center gap-2.5 rounded-sm font-display text-base font-semibold tracking-tight hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
@@ -65,7 +65,7 @@ async function SiteMasthead({ extraNavItems }: { extraNavItems?: ReactNode }) {
             <Link
               key={href}
               href={href}
-              className="rounded-sm px-2 py-1 font-mono text-xs uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="rounded-sm px-1.5 py-1 font-mono text-xs uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground sm:px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {name}
             </Link>

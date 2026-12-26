@@ -538,6 +538,8 @@ describe("the registry", () => {
         "form-url",
         /* 38e: photos, from the form and from the CLI / API / MCP. */
         "form-photo",
+        /* The "Save recipe" bookmark: a page as the person had it open. */
+        "form-clip",
         /* 50b: "Tidy with the model". */
         "shopping-tidy",
         "import-photo",
@@ -567,6 +569,8 @@ describe("the registry", () => {
         "edit",
         /* 49b: the shopping list's merges asked of a model. */
         "shopping-merge",
+        /* A photo of a paper cookbook's index page. */
+        "book-index",
         /* 50e: recipes already here, read again for the recipes they link. */
         "linked-scan",
         /* 59b: the source pages' own nutrition labels. */

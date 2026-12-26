@@ -5,11 +5,12 @@ import Link from "next/link";
 import {
   useId,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { FileTextIcon, LinkIcon, SendIcon } from "lucide-react";
+import { FileTextIcon, LinkIcon, PrinterIcon, SendIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   Sheet,
@@ -48,9 +49,34 @@ interface SendRecipeProps {
   site?: PublicSite;
 }
 
+/**
+ * On paper only, under the recipe's name: whose amounts these are, when they
+ * aren't one batch's. The scaler that says so on screen isn't printed.
+ */
+export function PrintedSize() {
+  const [{ multiplier }] = useMultiplier();
+  const drinkBase = useDrinkBase();
+  const { mode } = useUnits();
+  /* Parts are a ratio: no scale is in them. */
+  if (!multiplier || multiplier.equals(1) || mode === "parts") return null;
+  return (
+    <p data-testid="printed-size" className="mb-2 hidden text-sm print:block">
+      {drinkBase === undefined
+        ? `Made at ${formatScale(multiplier)}: the amounts are for ${formatScale(multiplier)} the recipe. The times are the recipe’s own.`
+        : `Amounts for ${drinkCountLabel(drinkCount(drinkBase, multiplier))}.`}
+    </p>
+  );
+}
+
 /** The button beside the bookmark, and its sheet. */
 export function SendRecipe(props: SendRecipeProps) {
   const [open, setOpen] = useState(false);
+  /* Printed once the sheet has gone, so the page alone is on the paper. */
+  const printNext = useRef(false);
+  const print = () => {
+    printNext.current = true;
+    setOpen(false);
+  };
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -58,9 +84,9 @@ export function SendRecipe(props: SendRecipeProps) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground hover:text-primary"
-          title="Send this recipe"
-          aria-label="Send this recipe"
+          className="touch-tall text-muted-foreground hover:text-primary"
+          title="Send or print this recipe"
+          aria-label="Send or print this recipe"
         >
           <SendIcon aria-hidden className="size-5" />
         </Button>
@@ -68,13 +94,21 @@ export function SendRecipe(props: SendRecipeProps) {
       <SheetContent
         side="bottom"
         data-testid="send-recipe"
+        onCloseAutoFocus={() => {
+          if (!printNext.current) return;
+          printNext.current = false;
+          window.print();
+        }}
         className="max-h-[90dvh] gap-0 overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-md sm:border-x print:hidden"
       >
-        <SheetTitle className="pr-8 text-lg">Send this recipe</SheetTitle>
+        <SheetTitle className="pr-8 text-lg">
+          Send or print this recipe
+        </SheetTitle>
         <SheetDescription className="sr-only">
-          Send a link to it on the public site, or the whole recipe as text.
+          Send a link to it on the public site, or the whole recipe as text, or
+          print it.
         </SheetDescription>
-        <SendForm {...props} />
+        <SendForm {...props} onPrint={print} />
       </SheetContent>
     </Sheet>
   );
@@ -149,7 +183,14 @@ function useOnScreen({
   ]);
 }
 
-function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
+function SendForm({
+  slug,
+  recipe,
+  about,
+  photo,
+  site,
+  onPrint,
+}: SendRecipeProps & { onPrint: () => void }) {
   const { text, scale, link } = useOnScreen({ slug, recipe });
   const { address, state } = useLinkState(slug, site);
   const [picked, setPicked] = useState<"link" | "text">();
@@ -279,6 +320,15 @@ function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
           onClick={() => void copy()}
         >
           Copy
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11"
+          onClick={onPrint}
+        >
+          <PrinterIcon aria-hidden />
+          {scale ? `Print at ${scale}` : "Print"}
         </Button>
       </div>
       <p

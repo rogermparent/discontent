@@ -22,7 +22,12 @@ import { capShared } from "@/pwa/shareTarget";
 import { sharedPhotosParam } from "@/pwa/sharedPhotos";
 
 /** The form kinds whose result fills this page (37c). */
-const FORM_KINDS = new Set(["form-url", "form-text", "form-photo"]);
+const FORM_KINDS = new Set([
+  "form-url",
+  "form-text",
+  "form-photo",
+  "form-clip",
+]);
 
 /**
  * One search param as a string: a repeated one (`?import=a&import=b`) is an
@@ -34,7 +39,8 @@ function single(value: string | string[] | undefined): string | undefined {
 
 /**
  * Where sign-in comes back to: the same `?job=`, `?batch=`, `?import=`,
- * (65h, a share with no link) `?shared=` or (shared photos) `?photos=`.
+ * (65h, a share with no link) `?shared=`, (shared photos) `?photos=` or
+ * (`/books`) `?start=photo`.
  */
 function returnTo(
   job?: string,
@@ -42,6 +48,7 @@ function returnTo(
   batch?: { id: string; link: string },
   shared?: string,
   photos?: string,
+  startInPhoto = false,
 ): string {
   if (job) return `/new-recipe?job=${encodeURIComponent(job)}`;
   if (batch) {
@@ -50,6 +57,7 @@ function returnTo(
   if (importURL) return `/new-recipe?import=${encodeURIComponent(importURL)}`;
   if (shared) return `/new-recipe?shared=${encodeURIComponent(shared)}`;
   if (photos) return `/new-recipe?photos=${photos}`;
+  if (startInPhoto) return "/new-recipe?start=photo";
   return "/new-recipe";
 }
 
@@ -63,6 +71,7 @@ export default async function NewRecipe({
     link?: string | string[];
     shared?: string | string[];
     photos?: string | string[];
+    start?: string | string[];
   }>;
 }) {
   const params = await searchParams;
@@ -75,12 +84,21 @@ export default async function NewRecipe({
   const sharedParam = shared === undefined ? undefined : capShared(shared);
   /* Photos shared to the app: this device has them, by this id. */
   const photosParam = sharedPhotosParam(single(params.photos));
+  /* `/books`: a paper cookbook's page, to photograph. */
+  const startInPhoto = single(params.start) === "photo";
   const fromBatchParams =
     batchParam && linkParam ? { id: batchParam, link: linkParam } : undefined;
   const user = await auth();
   if (!user) {
     return redirectToLogin(
-      returnTo(jobParam, importURL, fromBatchParams, sharedParam, photosParam),
+      returnTo(
+        jobParam,
+        importURL,
+        fromBatchParams,
+        sharedParam,
+        photosParam,
+        startInPhoto,
+      ),
     );
   }
 
@@ -207,6 +225,7 @@ export default async function NewRecipe({
         aiModels={publicAiModels(models)}
         modelDefault={modelDefault}
         localVision={localVision}
+        startInPhoto={startInPhoto}
       />
     </PageMain>
   );

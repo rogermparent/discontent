@@ -10,6 +10,7 @@ import React, {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -68,6 +69,11 @@ import {
 import { useScreenWakeLock } from "../WakeLock";
 import { createTimerAlarm, type TimerAlarm } from "./alarm";
 import { NewTimer } from "./NewTimer";
+import {
+  SmallWindow,
+  useSmallWindow,
+  type SmallWindowState,
+} from "./SmallWindow";
 import {
   keepsRinging,
   setKeepsRinging,
@@ -155,11 +161,22 @@ interface TimersValue {
   start: (timer: KitchenTimerStart) => void;
   pause: (id: string) => void;
   resume: (id: string) => void;
+  /** Take out one that is done: Clear, and an alarm's Stop. */
   remove: (id: string) => void;
+  /** Take out one still going or paused, with Undo for a while. */
+  cancel: (id: string) => void;
+  /** The ones cancelled a moment ago, as they were. */
+  cancelled: readonly KitchenTimer[];
+  /** Undo a cancel: it ends when it would have. */
+  putBack: (id: string) => void;
+  /** Its Undo is under the pointer or a keyboard's focus, so it waits. */
+  holdUndo: (id: string, held: boolean) => void;
   /** Minutes more, on a timer going, paused or done. */
   extend: (id: string, minutes: number) => void;
   /** Asks for a timer of the cook's own; only above every page. */
   newTimer?: () => void;
+  /** The window that stays on top, above every page alone (`SmallWindow`). */
+  small?: SmallWindowState;
   /** Ring until stopped from now on, or once: which also stops it now. */
   keepRinging: (keep: boolean) => void;
   /** The recipe's page a timer button here belongs to (70c). */
@@ -237,6 +254,8 @@ function TimersHost({
 }) {
   const events = useContext(TimerEventsContext);
   const [timers, setTimers] = useState<readonly KitchenTimer[]>([]);
+  const [cancelled, setCancelled] = useState<readonly KitchenTimer[]>([]);
+  const [heldUndo, setHeldUndo] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
   const [hosts, setHosts] = useState(0);
@@ -291,20 +310,27 @@ function TimersHost({
 
   const ringing = anyRinging(timers);
   const going = anyRunning(timers) || ringing;
+  const small = useSmallWindow(timers.length + cancelled.length > 0);
+  const smallWindow = small.window;
   useEffect(() => {
     if (!going) return;
-    /* Twice a second so the countdown never skips a visible second. */
-    const interval = window.setInterval(check, 500);
+    /*
+     * Twice a second so the countdown never skips a visible second. On the
+     * small window's own clock while it is open: the page behind other work
+     * is hidden, and a hidden page's clock slows to once a minute.
+     */
+    const clock = smallWindow ?? window;
+    const interval = clock.setInterval(check, 500);
     /* A tab coming back from the background catches up at once. */
     const onVisible = () => {
       if (document.visibilityState === "visible") check();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      window.clearInterval(interval);
+      clock.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [going, check]);
+  }, [going, check, smallWindow]);
 
   useEffect(() => {
     if (!ringing) return;
@@ -405,15 +431,30 @@ function TimersHost({
     [events, recipe],
   );
 
+  const forget = useCallback(
+    (id: string) =>
+      setCancelled((current) => current.filter((timer) => timer.id !== id)),
+    [],
+  );
+
+  const holdUndo = useCallback(
+    (id: string, held: boolean) =>
+      setHeldUndo((now) => (held ? id : now === id ? undefined : now)),
+    [],
+  );
+
   const value = useMemo<TimersValue>(
     () => ({
       timers,
       now,
+      cancelled,
+      holdUndo,
       start: (timer) => {
         primeAudio();
         const at = Date.now();
         setNow(at);
         setTimers((current) => startTimer(current, timer, at));
+        forget(timer.id);
         setAnnouncement(`Timer started: ${timer.label}`);
         tell({ ...timer, status: "running" }, at + timer.seconds * 1000);
       },
@@ -437,6 +478,31 @@ function TimersHost({
       remove: (id) => {
         stopped(id);
         setTimers((current) => removeTimer(current, id));
+      },
+      cancel: (id) => {
+        const timer = timersRef.current.find((one) => one.id === id);
+        if (!timer) return;
+        stopped(id);
+        setTimers((current) => removeTimer(current, id));
+        setCancelled((current) => [...removeTimer(current, id), timer]);
+        setHeldUndo(undefined);
+        setAnnouncement(`Timer cancelled: ${timer.label}`);
+      },
+      putBack: (id) => {
+        const timer = cancelled.find((one) => one.id === id);
+        if (!timer) return;
+        primeAudio();
+        const at = Date.now();
+        /* The editor let its alert go, so it is asked again. */
+        const back = { ...timer, alert: undefined };
+        setNow(at);
+        forget(id);
+        setTimers((current) => [...removeTimer(current, id), back]);
+        setAnnouncement(`Timer back: ${timer.label}`);
+        /* One whose end went by meanwhile rings here, at the next check. */
+        if (back.endsAt !== undefined && back.endsAt > at) {
+          tell(back, back.endsAt);
+        }
       },
       extend: (id, minutes) => {
         primeAudio();
@@ -465,22 +531,41 @@ function TimersHost({
       host,
       hosted: hosts > 0,
     }),
-    [timers, now, primeAudio, announcement, host, hosts, stopped, tell],
+    [
+      timers,
+      now,
+      cancelled,
+      forget,
+      holdUndo,
+      primeAudio,
+      announcement,
+      host,
+      hosts,
+      stopped,
+      tell,
+    ],
   );
 
   const [asking, setAsking] = useState(false);
   const above = useMemo<TimersValue>(
-    () => (everywhere ? { ...value, newTimer: () => setAsking(true) } : value),
-    [everywhere, value],
+    () =>
+      everywhere ? { ...value, newTimer: () => setAsking(true), small } : value,
+    [everywhere, value, small],
   );
 
   const Context = everywhere ? KitchenContext : TimersContext;
   return (
     <Context.Provider value={above}>
       {children}
+      {cancelled.map(({ id }) => (
+        <UndoClock key={id} id={id} held={heldUndo === id} onGone={forget} />
+      ))}
       {everywhere && (
         <TimersContext.Provider value={above}>
           <Tray variant="floating" strip />
+          <SmallWindow into={small.window} setSlot={small.setSlot}>
+            <SmallTimers />
+          </SmallWindow>
           <NewTimer
             open={asking}
             onOpenChange={setAsking}
@@ -562,36 +647,45 @@ export function TimerButton({
         else
           start({ id: stepId, label: `Step ${step} · ${text}`, text, seconds });
       }}
-      className={cn(
-        "mx-0.5 inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 align-baseline font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal",
-        "outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-        status === "idle" &&
-          "bg-accent text-accent-foreground hover:bg-accent/80",
-        status === "running" && "bg-primary text-primary-foreground",
-        status === "paused" &&
-          "bg-secondary text-secondary-foreground ring-1 ring-inset ring-primary",
-        status === "done" &&
-          "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-1 ring-offset-background",
-      )}
+      /*
+       * The button is the touch area, 44px tall for a finger, over the words
+       * above and below; what is drawn is the chip in it, which is over every
+       * other timer's touch area (`isolate` in `StepText`).
+       */
+      className="group/timer touch-tall mx-0.5 inline-flex items-baseline align-baseline outline-none"
     >
-      {status === "done" ? (
-        <Check aria-hidden="true" className="size-3.5 self-center" />
-      ) : (
-        <TimerIcon
-          aria-hidden="true"
-          className={cn(
-            "size-3.5 self-center print:hidden",
-            status === "idle" && "text-primary",
-          )}
-        />
-      )}
-      {text}
-      {left !== undefined && (
-        <span className="font-normal">
-          {" · "}
-          {status === "done" ? "done" : left}
-        </span>
-      )}
+      <span
+        className={cn(
+          "inline-flex min-h-6 items-baseline gap-1 rounded-md px-1.5 py-0.5 font-mono text-[0.92em] font-semibold tabular-nums transition-colors print:bg-transparent print:p-0 print:font-normal pointer-coarse:relative pointer-coarse:z-[1]",
+          "group-focus-visible/timer:ring-[3px] group-focus-visible/timer:ring-ring",
+          status === "idle" &&
+            "bg-accent text-accent-foreground group-hover/timer:bg-accent/80",
+          status === "running" && "bg-primary text-primary-foreground",
+          status === "paused" &&
+            "bg-secondary text-secondary-foreground ring-1 ring-inset ring-primary",
+          status === "done" &&
+            "bg-primary text-primary-foreground ring-2 ring-primary ring-offset-1 ring-offset-background",
+        )}
+      >
+        {status === "done" ? (
+          <Check aria-hidden="true" className="size-3.5 self-center" />
+        ) : (
+          <TimerIcon
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 self-center print:hidden",
+              status === "idle" && "text-primary",
+            )}
+          />
+        )}
+        {text}
+        {left !== undefined && (
+          <span className="font-normal">
+            {" · "}
+            {status === "done" ? "done" : left}
+          </span>
+        )}
+      </span>
     </button>
   );
 }
@@ -664,12 +758,15 @@ export function StepText({
   components?: MarkdownToJSX.Overrides;
 }) {
   return (
-    <StyledMarkdown
-      components={components}
-      renderRule={timerRenderRule(step, timerKey)}
-    >
-      {joinSplitNumbers(text)}
-    </StyledMarkdown>
+    /* A link by a timer keeps its own taps, over the timer's touch area. */
+    <span className="pointer-coarse:isolate pointer-coarse:[&_a]:relative pointer-coarse:[&_a]:z-[1]">
+      <StyledMarkdown
+        components={components}
+        renderRule={timerRenderRule(step, timerKey)}
+      >
+        {joinSplitNumbers(text)}
+      </StyledMarkdown>
+    </span>
   );
 }
 
@@ -731,7 +828,6 @@ function Tray({
 }) {
   const context = useTimers();
   const dishes = useCookingDishes();
-  const keeps = useKeepsRinging();
   const pathname = usePathname();
   const trayRef = useRef<HTMLDivElement>(null);
   const away = strip
@@ -748,8 +844,14 @@ function Tray({
   );
   /* Said wherever they are shown: the strip and the cook view's own steps too. */
   const lost = lostTimers(all);
+  /* Under an open cook view, that one's tray has the Undo. */
+  const cancelled =
+    context && (variant === "inline") === context.hosted
+      ? context.cancelled
+      : [];
   const shown = Boolean(
-    context && (timers.length > 0 || lead || lost.length > 0),
+    context &&
+    (timers.length > 0 || cancelled.length > 0 || lead || lost.length > 0),
   );
   /* The dialog with an announcer in it (the cook view) has its own tray. */
   const ringing = anyRinging(context?.timers ?? []);
@@ -792,7 +894,6 @@ function Tray({
     };
   }, [shown, variant]);
   if (!context || !shown) return null;
-  const { pause, resume, remove, extend, keepRinging } = context;
   return (
     <div
       ref={trayRef}
@@ -816,42 +917,7 @@ function Tray({
           {lostWords(lost)}
         </p>
       )}
-      {timers.length > 0 && (
-        <section
-          aria-label="Timers"
-          data-testid="timer-tray"
-          className="flex flex-col gap-1.5"
-        >
-          {timers.map((timer) => {
-            const row = {
-              timer,
-              now,
-              elsewhere:
-                timer.page && timer.page !== pathname
-                  ? timer.recipe
-                  : undefined,
-              onExtend: (minutes: number) => extend(timer.id, minutes),
-            };
-            return timer.ringing ? (
-              <RingingRow
-                key={timer.id}
-                {...row}
-                onStop={() => remove(timer.id)}
-                onOnce={() => keepRinging(false)}
-              />
-            ) : (
-              <TimerRow
-                key={timer.id}
-                {...row}
-                onPause={() => pause(timer.id)}
-                onResume={() => resume(timer.id)}
-                onRemove={() => remove(timer.id)}
-                onKeepRinging={keeps ? undefined : () => keepRinging(true)}
-              />
-            );
-          })}
-        </section>
-      )}
+      <TimerRows context={context} timers={timers} cancelled={cancelled} />
       {lead && (
         <CookingStrip
           dish={lead}
@@ -864,12 +930,227 @@ function Tray({
   );
 }
 
+/** The rows, each with what its buttons do, and those just cancelled. */
+function TimerRows({
+  context,
+  timers,
+  cancelled,
+  links = true,
+}: {
+  context: TimersValue;
+  timers: readonly KitchenTimer[];
+  cancelled: readonly KitchenTimer[];
+  /** A timer from another recipe leads to it; the small window opens none. */
+  links?: boolean;
+}) {
+  const { now, pause, resume, remove, cancel, putBack, holdUndo, extend } =
+    context;
+  const keeps = useKeepsRinging();
+  const pathname = usePathname();
+  /* The timer whose button was just pressed here and went with its row: the
+     row that comes in its place takes the focus, once. */
+  const pressedRef = useRef<string>(undefined);
+  return (
+    <>
+      {timers.length > 0 && (
+        <section
+          aria-label="Timers"
+          data-testid="timer-tray"
+          className="flex flex-col gap-1.5"
+        >
+          {timers.map((timer) => {
+            const row = {
+              timer,
+              now,
+              elsewhere:
+                timer.page && (!links || timer.page !== pathname)
+                  ? timer.recipe
+                  : undefined,
+              links,
+              onExtend: (minutes: number) => extend(timer.id, minutes),
+            };
+            return timer.ringing ? (
+              <RingingRow
+                key={timer.id}
+                {...row}
+                onStop={() => remove(timer.id)}
+                onOnce={() => context.keepRinging(false)}
+              />
+            ) : (
+              <TimerRow
+                key={timer.id}
+                {...row}
+                pressedRef={pressedRef}
+                onPause={() => pause(timer.id)}
+                onResume={() => resume(timer.id)}
+                onRemove={() => {
+                  if (timer.status === "done") return remove(timer.id);
+                  pressedRef.current = timer.id;
+                  cancel(timer.id);
+                }}
+                onKeepRinging={
+                  keeps ? undefined : () => context.keepRinging(true)
+                }
+              />
+            );
+          })}
+        </section>
+      )}
+      {cancelled.map((timer) => (
+        <CancelledRow
+          key={timer.id}
+          timer={timer}
+          pressedRef={pressedRef}
+          onUndo={(id) => {
+            pressedRef.current = id;
+            putBack(id);
+          }}
+          onHold={holdUndo}
+        />
+      ))}
+    </>
+  );
+}
+
+/** How long a cancelled timer can be had back. */
+const UNDO_MS = 10_000;
+
+/** One clock for each, however many places show its Undo. */
+function UndoClock({
+  id,
+  held,
+  onGone,
+}: {
+  id: string;
+  held: boolean;
+  onGone: (id: string) => void;
+}) {
+  useEffect(() => {
+    if (held) return;
+    const timeout = setTimeout(() => onGone(id), UNDO_MS);
+    return () => clearTimeout(timeout);
+  }, [held, id, onGone]);
+  return null;
+}
+
+type Pressed = RefObject<string | undefined>;
+
+/** Focus for a row that comes in where the pressed one was, as it comes in. */
+function useTakeFocus(id: string, pressedRef: Pressed) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (pressedRef.current !== id) return;
+    pressedRef.current = undefined;
+    button.current?.focus();
+  }, [id, pressedRef]);
+  return button;
+}
+
+/**
+ * "Cancelled Step 4 · 50 minutes. Undo", for ten seconds, and for as long as
+ * the pointer or a keyboard's focus is on it (WCAG 2.2.1). A finger's tap
+ * leaves focus here too, unseen, and doesn't hold it.
+ */
+function CancelledRow({
+  timer: { id, label },
+  pressedRef,
+  onUndo,
+  onHold,
+}: {
+  timer: KitchenTimer;
+  pressedRef: Pressed;
+  onUndo: (id: string) => void;
+  onHold: (id: string, held: boolean) => void;
+}) {
+  const undoRef = useTakeFocus(id, pressedRef);
+  const [over, setOver] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const held = over || focused;
+  useEffect(() => {
+    if (!held) return;
+    onHold(id, true);
+    return () => onHold(id, false);
+  }, [held, id, onHold]);
+  return (
+    <div
+      data-testid="timer-cancelled"
+      onPointerEnter={(event) => setOver(event.pointerType === "mouse")}
+      onPointerLeave={() => setOver(false)}
+      className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pr-1 pl-3 text-sm text-card-foreground shadow-sm"
+    >
+      <p className="min-w-0 flex-1 truncate">Cancelled {label}</p>
+      <button
+        ref={undoRef}
+        type="button"
+        onClick={() => onUndo(id)}
+        onFocus={(event) =>
+          setFocused(event.currentTarget.matches(":focus-visible"))
+        }
+        onBlur={() => setFocused(false)}
+        aria-label={`Undo, ${label}`}
+        className="min-h-11 shrink-0 rounded-md px-4 font-semibold text-primary underline outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        Undo
+      </button>
+    </div>
+  );
+}
+
+/** What the small window shows under the step (`SmallWindow`). */
+function SmallTimers() {
+  const context = useTimers();
+  if (!context) return null;
+  const { timers, cancelled, announcement } = context;
+  return (
+    <>
+      <TimerRows
+        context={context}
+        timers={timers}
+        cancelled={cancelled}
+        links={false}
+      />
+      {timers.length + cancelled.length === 0 && (
+        <p className="text-sm text-muted-foreground">No timers running.</p>
+      )}
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </>
+  );
+}
+
 interface RowProps {
   timer: KitchenTimer;
   now: number;
   /** The recipe's name, when it isn't the page on screen. */
   elsewhere?: string;
+  /** …and leads there. */
+  links: boolean;
   onExtend: (minutes: number) => void;
+}
+
+/** The recipe a timer is from, where it isn't on the page on screen. */
+function Elsewhere({
+  timer,
+  elsewhere,
+  links,
+  className,
+}: Pick<RowProps, "timer" | "elsewhere" | "links"> & { className: string }) {
+  if (!elsewhere || !timer.page) return null;
+  if (!links) {
+    return <span className={cn("block truncate", className)}>{elsewhere}</span>;
+  }
+  return (
+    <Link
+      href={cookHref(timer.page)}
+      className={cn(
+        "block truncate rounded-sm py-1 underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+        className,
+      )}
+    >
+      {elsewhere}
+    </Link>
+  );
 }
 
 /** What a timer can be given more of, in minutes. */
@@ -900,12 +1181,15 @@ function TimerRow({
   timer,
   now,
   elsewhere,
+  links,
+  pressedRef,
   onExtend,
   onPause,
   onResume,
   onRemove,
   onKeepRinging,
 }: RowProps & {
+  pressedRef: Pressed;
   onPause: () => void;
   onResume: () => void;
   onRemove: () => void;
@@ -914,10 +1198,11 @@ function TimerRow({
 }) {
   const [adding, setAdding] = useState(false);
   const addId = useId();
+  const removeRef = useTakeFocus(timer.id, pressedRef);
   const done = timer.status === "done";
   const running = timer.status === "running";
   const iconButton =
-    "inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring";
+    "touch-tall inline-flex size-10 items-center justify-center rounded-md outline-none hover:bg-current/10 focus-visible:ring-[3px] focus-visible:ring-ring";
   return (
     <div
       data-testid="timer-row"
@@ -944,14 +1229,12 @@ function TimerRow({
       </button>
       <p className="min-w-0 text-sm leading-tight">
         <span className="block truncate">{timer.label}</span>
-        {elsewhere && timer.page && (
-          <Link
-            href={cookHref(timer.page)}
-            className="block truncate rounded-sm py-1 text-xs underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            {elsewhere}
-          </Link>
-        )}
+        <Elsewhere
+          timer={timer}
+          elsewhere={elsewhere}
+          links={links}
+          className="text-xs"
+        />
         {done && onKeepRinging && (
           <button
             type="button"
@@ -969,7 +1252,8 @@ function TimerRow({
       >
         {done ? "Done" : formatCountdown(remainingMs(timer, now))}
       </span>
-      <div className="flex flex-row">
+      {/* Apart: Pause's neighbour takes the timer out. */}
+      <div className="flex flex-row gap-2">
         {!done && (
           <button
             type="button"
@@ -985,6 +1269,7 @@ function TimerRow({
           </button>
         )}
         <button
+          ref={removeRef}
           type="button"
           onClick={onRemove}
           aria-label={`${done ? "Clear" : "Cancel"} ${timer.label}`}
@@ -1016,6 +1301,7 @@ function RingingRow({
   timer,
   now,
   elsewhere,
+  links,
   onExtend,
   onStop,
   onOnce,
@@ -1042,14 +1328,12 @@ function RingingRow({
         />
         <div className="min-w-0 flex-1">
           <p className="text-lg leading-tight font-semibold">{timer.label}</p>
-          {elsewhere && timer.page && (
-            <Link
-              href={cookHref(timer.page)}
-              className="block truncate rounded-sm py-1 text-sm underline outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            >
-              {elsewhere}
-            </Link>
-          )}
+          <Elsewhere
+            timer={timer}
+            elsewhere={elsewhere}
+            links={links}
+            className="text-sm"
+          />
           <p
             role="timer"
             aria-label={`${timer.label}: done`}

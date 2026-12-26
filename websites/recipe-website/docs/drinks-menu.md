@@ -1,8 +1,9 @@
 # The guests' drinks menu, a round, and a party's amounts
 
 > **Durable doc**: how `/drinks/menu` (the editor) and `/menu` (the public
-> site) fit together, what must be live before a party, `/drinks/round`, which
-> makes several drinks at once, and `/drinks/party`, which says what to buy.
+> site) fit together, what must be live before a party, `/drinks/bar`, which
+> takes guests' orders at home, `/drinks/round`, which makes several drinks at
+> once, and `/drinks/party`, which says what to buy.
 
 The host picks the night's drinks in the editor and gets a QR code. Guests scan
 it and get the menu on their own phones: each drink's name, photo, what's in it
@@ -36,9 +37,10 @@ keeps showing the menu it was printed with.
 
 ## What a guest can reach
 
-- **Never the editor.** The code holds the public site's address and nothing
+- **Never the editor.** This code holds the public site's address and nothing
   else's; an address that only works at home is refused
-  (`common/config/siteAddress.ts`).
+  (`common/config/siteAddress.ts`). The bar's code (below) opens a small server
+  of its own, which isn't the editor either.
 - **Only the menu.** `/menu` is a page of its own, outside the app and its
   layout: no masthead, search, links or service worker, and a policy that lets
   it load only its own script, the drinks' files and their photos.
@@ -59,7 +61,7 @@ keeps showing the menu it was printed with.
 | `common/util/menuIngredients.ts`          | "Gin, Campari, sweet vermouth" from the recipe's lines              |
 | `common/controller/data/readDrinkMenu.ts` | What a guest is told about a drink; what the maker lists            |
 | `common/components/GuestMenu/page.ts`     | The page, written out as HTML (`export/src/app/menu.html/route.ts`) |
-| `export/public/menu/menu.js`              | Its script, hand-written as `sw.js` is                              |
+| `common/components/GuestMenu/menu.js`     | Its script, hand-written as `sw.js` is; the bar's page runs it too  |
 | `editor/src/drinkMenu/`                   | The maker                                                           |
 
 - `menu.js` reads the link on its own, since that page loads none of the app.
@@ -71,6 +73,69 @@ keeps showing the menu it was printed with.
   says so beside "Allergies? Ask your host."
 - A drink's old slugs have a file too, so a rename doesn't break a printed code.
 - It adds one file a drink to the site's 20,000.
+
+## The bar
+
+**Drinks › Take orders** (`/drinks/bar`, signed in): guests at home scan a code,
+order from their own phones, and their orders line up on the host's. **Ready**
+tells the guest's phone to come and get it.
+
+- **It works on the home Wi-Fi only.** Nothing is put online, and nothing needs
+  publishing. The code opens this machine's own address, such as
+  `http://192.168.1.20:3080/…`. A guest on mobile data can't reach it.
+- **Open the bar** starts from the menu made on `/drinks/menu` in that browser.
+  Change that menu later (a drink ran out) and **Use the changed menu** puts it
+  on the same code.
+- **The line** is oldest first. "Not ready" puts an order back where it was.
+  "Can't make it" takes it off, and the guest's phone says to ask the host.
+  "Make them all as one round" hands the line to `/drinks/round`.
+- **A guest's phone** shows how many orders are ahead of theirs, and keeps that
+  through a reload or a second scan. It asks every four seconds while an order
+  waits.
+- **Both pages have to be open.** A page on a plain `http://` address can't
+  send a phone alert, so a guest whose phone is locked sees "Ready" when they
+  next look. The host's page keeps its screen on and buzzes for a new order.
+- **Closing** deletes the orders and the names on them, and ends the code. It
+  closes by itself after 12 hours. Each opening makes a new code, so a card
+  printed for one night doesn't open the next.
+
+### What guests can reach there
+
+The bar is not a page of the editor. It is a server of its own
+(`editor/controller/bar/server.ts`), in the editor's process, on a port of its
+own, that listens only while the bar is open.
+
+- **Four things are answered**: the menu's page and script, its drinks, those
+  drinks' photos, and orders. Anything else is a 404: it has no route to a
+  recipe, a page or an API.
+- **It listens on one private address**, never on every interface, and drops a
+  connection from outside the home network even if a router let one in. Docker's
+  and a VPN's networks aren't offered (`places.ts`).
+- **The code's ten letters are the way in.** Without them there is no menu and
+  no ordering.
+- **An order is counts of drinks on the menu, and a name.** Names are cut to one
+  line of 40 characters and shown as text. A phone can send 12 in ten minutes.
+- **A guest is told only of their own orders**, by an id their phone made up.
+  Sent twice because an answer was lost, it is still one order.
+- **The orders are in** `<settings>/bar/bar.json`, readable by the editor's user
+  alone, never in the content repository. A restart of the editor picks them up
+  on the same address and code.
+
+### Setting it up
+
+Usually nothing. The host's machine has to be on the same network as the
+guests, and a firewall on it has to let port 3080 in. Open the link under the
+code on a phone before the party: if it opens there, it works for everyone.
+Many routers keep a guest Wi-Fi apart from the rest of the house, and phones on
+such a network can't reach it.
+
+- `RECIPE_BAR_PORT` (default 3080; the next nine are tried if it is taken).
+- `RECIPE_BAR_HOST`: this machine's home address, when it has several and the
+  page's guess is wrong.
+
+The parts: `common/util/bar.ts` (what both sides share),
+`editor/controller/bar/`, `editor/src/app/api/bar/route.ts` (the host's side)
+and `editor/src/drinkBar/` (the page).
 
 ## A round
 
