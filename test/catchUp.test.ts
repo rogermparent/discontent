@@ -397,7 +397,8 @@ describe("what the lists picked up on their own", () => {
     const before = await stamps(hands);
     const rows = await lists(hands.directory);
     hands.editRecipe("recipe-3", {
-      instructions: [{ text: "Something else entirely." }],
+      /* As it was, and a word: the list knows the tools the steps name. */
+      instructions: [{ name: "", text: "Mix and bake. Enjoy." }],
     });
     hands.commit();
     expect(await catchUp(hands)).toMatchObject({ caughtUp: true });
