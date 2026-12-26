@@ -19,6 +19,7 @@ Reusable packages are composable — any implementation retains full control ove
 | [`@discontent/next-static-image`](packages/next-static-image)     | Build-time image optimization for Next.js static exports using `sharp`                                                                    |
 | [`@discontent/menus-collection`](packages/menus-collection)       | Content module for managing navigation menus with nested `MenuItem` entries                                                               |
 | [`@discontent/pages-collection`](packages/pages-collection)       | Content module for managing CMS pages with name, date, and markdown content                                                               |
+| [`@discontent/content-tools`](packages/content-tools)             | What a site's command line and MCP server are made of: read, create, copy and update for a content type                                   |
 | [`@discontent/projects-collection`](packages/projects-collection) | Content module for managing portfolio projects with name, date, and markdown content                                                      |
 
 ## Websites

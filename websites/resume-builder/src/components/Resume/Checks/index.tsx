@@ -46,6 +46,29 @@ function measurePages(resume: HTMLElement): number {
   }
 }
 
+/** "2 pages, Letter size." for the resume on this page, once measured. */
+export function PageCount({ resumeId }: { resumeId: string }) {
+  const [pages, setPages] = useState<number>();
+  useEffect(() => {
+    let left = false;
+    /* After the fonts, which set where the lines wrap. */
+    Promise.resolve(document.fonts?.ready).then(() => {
+      const resume = document.getElementById(resumeId);
+      if (!left && resume) setPages(measurePages(resume));
+    });
+    return () => {
+      left = true;
+    };
+  }, [resumeId]);
+
+  if (pages === undefined) return null;
+  return (
+    <>
+      {pages} {pages === 1 ? "page" : "pages"}, Letter size.
+    </>
+  );
+}
+
 /**
  * What to know before a resume is sent: how many pages it prints on, what
  * the PDF will be called, and any address that couldn't be made a link.
@@ -61,19 +84,6 @@ export function ResumeChecks({
   title: string;
   unlinked: { field: string; typed: string }[];
 }) {
-  const [pages, setPages] = useState<number>();
-  useEffect(() => {
-    let left = false;
-    /* After the fonts, which set where the lines wrap. */
-    Promise.resolve(document.fonts?.ready).then(() => {
-      const resume = document.getElementById(resumeId);
-      if (!left && resume) setPages(measurePages(resume));
-    });
-    return () => {
-      left = true;
-    };
-  }, [resumeId]);
-
   return (
     <section
       aria-label="Before you send it"
@@ -92,12 +102,7 @@ export function ResumeChecks({
       <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
         <Button onClick={() => window.print()}>Save as PDF</Button>
         <p>
-          {pages !== undefined && (
-            <>
-              {pages} {pages === 1 ? "page" : "pages"}, Letter size.{" "}
-            </>
-          )}
-          File name: {title}.pdf
+          <PageCount resumeId={resumeId} /> File name: {title}.pdf
         </p>
       </div>
     </section>

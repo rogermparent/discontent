@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "../support/test";
 import { expectHydrated } from "../support/hydration";
 import { fillSignInForm, searchFor } from "../support/helpers";
-import { snapshotPage } from "../support/visual";
+import { snapshotPage, withoutReadyBy } from "../support/visual";
 import { expectMode, expectNoViolations } from "../support/a11y";
 
 /*
@@ -377,6 +377,7 @@ test.describe("Alternatives on the recipe page (45e1)", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openDough(page, "?pick=pretzels");
     await expect(page.locator("#step-pretzels-3")).toBeVisible();
+    await withoutReadyBy(page);
     await snapshotPage(page, "alternatives-desktop.png");
   });
 });
@@ -580,6 +581,7 @@ test.describe("Alternatives on a phone @mobile", () => {
         document.documentElement.clientWidth,
     );
     expect(width).toBeLessThanOrEqual(0);
+    await withoutReadyBy(page);
     await snapshotPage(page, "alternatives-phone.png");
   });
 });

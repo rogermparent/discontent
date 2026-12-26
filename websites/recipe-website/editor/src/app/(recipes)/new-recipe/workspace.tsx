@@ -31,6 +31,7 @@ export default function NewRecipeWorkspace({
   aiModels,
   modelDefault,
   localVision,
+  startInPhoto,
 }: {
   /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
   fromBatch?: FromBatch;
@@ -57,6 +58,8 @@ export default function NewRecipeWorkspace({
   modelDefault?: ModelChoice;
   /** 61a review: a local vision model is set up (Photo mode's Local). */
   localVision?: boolean;
+  /** `?start=photo`: Start from opens on Photo. */
+  startInPhoto?: boolean;
 }) {
   return (
     <RecipeFormFrame title="New recipe">
@@ -75,6 +78,7 @@ export default function NewRecipeWorkspace({
         aiModels={aiModels}
         modelDefault={modelDefault}
         localVision={localVision}
+        startInPhoto={startInPhoto}
       />
     </RecipeFormFrame>
   );
