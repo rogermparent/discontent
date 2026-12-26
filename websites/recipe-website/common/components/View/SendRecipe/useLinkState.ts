@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { readSiteAddress } from "../../../config/siteAddress";
 import { publicAddress } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
+import { LIST_SCRIPT } from "../../../util/listLink";
 import { publicRecipeUrl } from "../../../util/publicRecipe";
 
 /** Where the public site is, for a link anyone can open. */
@@ -49,11 +50,47 @@ async function askPublicRecipe(
   }
 }
 
+/**
+ * Asked from this browser too: whether the public site has the page a shared
+ * list opens (`/list`), which it does from its first publish with it. The
+ * script is asked for, since a host may answer a missing page with another.
+ */
+export async function askPublicListPage(
+  address: string,
+): Promise<PublicRecipeState> {
+  try {
+    const response = await fetch(address + LIST_SCRIPT, {
+      cache: "no-cache",
+      credentials: "omit",
+      signal: AbortSignal.timeout(ASK_MS),
+    });
+    if (response.status === 404 || response.status === 410) return "missing";
+    if (!response.ok) return "unknown";
+    return (await response.text()).includes("shared-list:")
+      ? "live"
+      : "missing";
+  } catch {
+    return "unknown";
+  }
+}
+
 export type LinkState = PublicRecipeState | "asking" | "unset";
 
-/** Whether there is a page to link to: asked each time the sheet opens. */
+/** Whether there is a recipe's page to link to: asked each time the sheet opens. */
 export function useLinkState(
   slug: string,
+  site: PublicSite | undefined,
+): { address?: string; state: LinkState } {
+  return usePublicPage(slug, askPublicRecipe, site);
+}
+
+/**
+ * The public site's address, and whether `page` is on it by `ask` (a function
+ * that stays the same between renders).
+ */
+export function usePublicPage(
+  page: string,
+  ask: (address: string, page: string) => Promise<PublicRecipeState>,
   site: PublicSite | undefined,
 ): { address?: string; state: LinkState } {
   const [own] = useAppState(publicAddress);
@@ -77,13 +114,13 @@ export function useLinkState(
   useEffect(() => {
     if (!address || known) return;
     let left = false;
-    void askPublicRecipe(address, slug).then((state) => {
+    void ask(address, page).then((state) => {
       if (!left) setAnswer({ of: address, state });
     });
     return () => {
       left = true;
     };
-  }, [address, known, slug]);
+  }, [address, ask, known, page]);
   return {
     address,
     state: known ?? (answer?.of === address ? answer!.state : "asking"),

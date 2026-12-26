@@ -11,6 +11,7 @@ import { groupItems } from "../../controller/data/readGroupItem";
 import { readPlanHoliday } from "../../controller/data/readPlanPage";
 import { groupCountLabel } from "../../util/groupCountLabel";
 import { groupKindLabel } from "../../util/groupKindLabel";
+import { IN_SEASON_HREF } from "../InSeason/shared";
 import { EmptyState } from "../EmptyState";
 import { PlanHolidayWhen } from "../GroupDetailPage/PlanHead";
 import { PlanStrip } from "../GroupThumbnail/PlanStrip";
@@ -102,7 +103,7 @@ async function PlanRow({
         </p>
       </div>
       <div className="flex gap-2 sm:flex-col">
-        <Button asChild variant="outline" className="flex-1">
+        <Button asChild variant="outline" className="flex-1 max-sm:h-11">
           <Link
             href={`/group/${entry.slug}?mode=plan`}
             aria-label={`Plan ${entry.name}`}
@@ -111,7 +112,7 @@ async function PlanRow({
             Plan
           </Link>
         </Button>
-        <Button asChild variant="outline" className="flex-1">
+        <Button asChild variant="outline" className="flex-1 max-sm:h-11">
           <Link
             href={`/group/${entry.slug}?mode=cook`}
             aria-label={`Cook ${entry.name}`}
@@ -165,7 +166,7 @@ export function GroupIndexPageWrapper({
               )}
             </div>
             {extras?.canCreate && (
-              <Button asChild>
+              <Button asChild className="max-sm:h-11">
                 <Link href="/group/new">
                   <Plus aria-hidden className="size-4" />
                   New plan
@@ -173,6 +174,16 @@ export function GroupIndexPageWrapper({
               </Button>
             )}
           </div>
+          {extras && (
+            <p className="m-0 -mt-2 text-sm">
+              <Link
+                href={IN_SEASON_HREF}
+                className={`inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline ${FOCUS}`}
+              >
+                What’s in season this month
+              </Link>
+            </p>
+          )}
           {page.items.length > 0 ? (
             <>
               <ul data-testid="group-list" className="flex flex-col gap-3">

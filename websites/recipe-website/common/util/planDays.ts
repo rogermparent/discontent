@@ -117,6 +117,7 @@
  */
 import { amountWords, type PlanNutrient } from "./planAmounts";
 import { dishWords, sameDish } from "./dishNames";
+import { COUNTED_COVERAGE_MIN } from "./servings";
 
 export { SAME_DISH_JACCARD, dishWords, sameDish } from "./dishNames";
 
@@ -516,7 +517,7 @@ export const LIGHT_MAIN_KCAL = 450;
  */
 export const COOK_SCALE_MAX = 2;
 /** Coverage by weight a dish needs to count toward targets (D: 60%). */
-export const PLAN_COVERAGE_MIN = 0.6;
+export const PLAN_COVERAGE_MIN = COUNTED_COVERAGE_MIN;
 /** "About 2,000 kcal" is between ±5% (D9). */
 export const PLAN_ABOUT = 0.05;
 /** The local search's moves, a run. */

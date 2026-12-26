@@ -1,10 +1,11 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { exists } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { SlugConflictError } from "./errors";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
+import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
-import { getContentDatabase, writeToIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import {
   assertWritable,
   getContentItemDirectory,
@@ -65,6 +66,9 @@ export async function defaultCreateUploadsProcessor(
  * 5. Brings any content that borrows fields from this item back in step
  * 6. Commits the changes to git (or, with `commit: false`, returns their paths)
  *
+ * All of it or none of it, in a git repository: a step that fails, the commit
+ * included, puts back what the others did (`git/journal.ts`).
+ *
  * @example
  * ```ts
  * await createContent({
@@ -94,7 +98,9 @@ export async function createContent<TData, TIndexValue, TKey extends Key>(
     `create ${options.config.contentType}/${options.slug}`,
     async () => {
       await assertNoMergeInProgress(contentDirectory);
-      return createContentLocked({ ...options, contentDirectory });
+      return allOrNothing(contentDirectory, () =>
+        createContentLocked({ ...options, contentDirectory }),
+      );
     },
   );
 }
@@ -203,11 +209,9 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   const refs = await resolveReferences({ config, data, resolver });
   const indexKey = config.buildIndexKey(slug, data);
   const indexValue = config.buildIndexValue(data, refs);
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-  await writeToIndex(db, indexKey, indexValue);
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    { put: indexKey, value: indexValue },
+  ]);
 
   // 3b. A reused former slug comes off the item that held it.
   const released = releaseFrom

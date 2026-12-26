@@ -79,6 +79,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    /* The tabs in the title bar, on a computer (`docs/title-bar.md`). */
+    display_override: ["window-controls-overlay"],
     launch_handler: { client_mode: ["focus-existing", "auto"] },
     theme_color: mode.chrome,
     background_color: mode.background,

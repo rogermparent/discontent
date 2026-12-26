@@ -99,6 +99,7 @@ describe("ContentFreshness (67r)", () => {
     await h.freshness.check({ force: true });
     expect(h.last()).toEqual([
       "groups",
+      "library",
       "recipe-ingredients",
       "recipe-text",
       "recipes",
@@ -106,18 +107,18 @@ describe("ContentFreshness (67r)", () => {
     ]);
   });
 
-  it("a group write refetches the groups and terms, never the recipe corpus", async () => {
+  it("a group write refetches the groups, terms and library, never the recipe corpus", async () => {
     const h = harness();
     h.state.version = V1.replace("g1", "g2");
     await h.freshness.check({ force: true });
-    expect(h.last()).toEqual(["groups", "terms"]);
+    expect(h.last()).toEqual(["groups", "library", "terms"]);
   });
 
-  it("a term write refetches the terms and their descriptions; a featured write nothing", async () => {
+  it("a term write refetches the terms, their descriptions and the library; a featured write nothing", async () => {
     const h = harness();
     h.state.version = V1.replace("t1", "t2");
     await h.freshness.check({ force: true });
-    expect(h.last()).toEqual(["term-descriptions", "terms"]);
+    expect(h.last()).toEqual(["library", "term-descriptions", "terms"]);
 
     const featured = harness();
     featured.state.version = V1.replace("f1", "f2");
@@ -135,9 +136,10 @@ describe("ContentFreshness (67r)", () => {
     h.freshness.observe("recipe-text", V2);
     h.state.version = V2;
     await h.freshness.check({ force: true });
-    expect(h.last()).toEqual(["groups", "terms"]);
+    expect(h.last()).toEqual(["groups", "library", "terms"]);
     /* Refetched, they carry V2 too: nothing more to do. */
     h.freshness.observe("groups", V2);
+    h.freshness.observe("library", V2);
     h.freshness.observe("terms", V2);
     h.invalidate.mockClear();
     await h.freshness.check({ force: true });
@@ -153,6 +155,7 @@ describe("ContentFreshness (67r)", () => {
     await h.freshness.check({ force: true });
     expect(h.last()).toEqual([
       "groups",
+      "library",
       "recipe-ingredients",
       "recipe-text",
       "recipes",
@@ -248,6 +251,7 @@ describe("ContentFreshness (67r)", () => {
     await h.freshness.refresh();
     expect(h.last()).toEqual([
       "groups",
+      "library",
       "recipe-ingredients",
       "recipe-text",
       "recipes",
@@ -301,6 +305,7 @@ describe("ContentFreshness (67r)", () => {
     /* It is a check: what is read from the recipes is fetched again. */
     expect(h.last()).toEqual([
       "groups",
+      "library",
       "recipe-ingredients",
       "recipe-text",
       "recipes",
@@ -389,7 +394,7 @@ describe("ContentFreshnessSync (67r)", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     await settle();
     expect(server.fetch).toHaveBeenCalledTimes(1);
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledTimes(3);
     expect(invalidate).toHaveBeenCalledWith(
       { queryKey: ["groups"] },
       KEEP_FETCH,

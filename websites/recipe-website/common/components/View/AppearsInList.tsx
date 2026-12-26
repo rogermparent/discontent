@@ -1,3 +1,4 @@
+import { useId } from "react";
 import Link from "next/link";
 import { Badge } from "@discontent/component-library/components/ui/badge";
 import type { AppearsInEntry } from "../../controller/groupAggregateConfigs";
@@ -23,18 +24,17 @@ export function AppearsInList({
 }: {
   groups?: AppearsInEntry[] | null;
 }) {
+  /* Two pages side by side may each have one. */
+  const heading = useId();
   if (!groups || groups.length === 0) return null;
 
   return (
     <section
       data-testid="appears-in"
-      aria-labelledby="appears-in-heading"
+      aria-labelledby={heading}
       className="container mx-auto p-2 print:hidden"
     >
-      <h2
-        id="appears-in-heading"
-        className="mb-2 font-display text-lg font-semibold"
-      >
+      <h2 id={heading} className="mb-2 font-display text-lg font-semibold">
         Appears in
       </h2>
       <ul className="flex flex-col flex-nowrap gap-2">

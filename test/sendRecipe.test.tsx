@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  PrintedSize,
   SendRecipe,
   type PublicSite,
 } from "recipe-website-common/components/View/SendRecipe";
@@ -42,7 +43,9 @@ const show = (site?: PublicSite) => {
       />
     </MultiplierProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Send this recipe" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Send or print this recipe" }),
+  );
 };
 const answer = (status: number, body = "") =>
   vi.fn(async (_url: string) => new Response(body, { status }));
@@ -61,6 +64,48 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+});
+
+describe("Print this recipe", () => {
+  const print = vi.fn(() => {
+    /* The page alone: the sheet has gone by then. */
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  beforeEach(() => {
+    print.mockClear();
+    vi.stubGlobal("print", print);
+  });
+
+  it("closes the sheet, then prints", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Print" }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+  });
+
+  it("does not print when the sheet is only closed", async () => {
+    show();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await new Promise((done) => setTimeout(done, 20));
+    expect(print).not.toHaveBeenCalled();
+  });
+
+  it("names the size on the button and on the paper", () => {
+    appState().set(recipeScale, "cookies", { input: "3/2", over: null });
+    show();
+    expect(screen.getByRole("button", { name: "Print at 1½×" })).toBeTruthy();
+    cleanup();
+    const paper = (drinkBase?: number) =>
+      render(
+        <MultiplierProvider slug="cookies" drinkBase={drinkBase}>
+          <PrintedSize />
+        </MultiplierProvider>,
+      ).container.textContent;
+    expect(paper()).toMatch(/^Made at 1½×: the amounts are for 1½× the recipe/);
+    expect(paper(2)).toBe("Amounts for 3 drinks.");
+    appState().set(recipeScale, "cookies", undefined);
+    expect(paper()).toBe("");
+  });
 });
 
 describe("Send this recipe", () => {

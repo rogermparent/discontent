@@ -120,6 +120,7 @@ import {
   mergeReadings,
 } from "recipe-editor/controller/llm/mergeReadings";
 import type { ImportedRecipe } from "recipe-website-common/util/importRecipeData";
+import { SharedPhotosNote, useSharedPhotos } from "./SharedPhotos";
 import { MAX_PHOTOS, PHOTO_ACCEPT } from "recipe-editor/controller/photoLimits";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
 import type { ModelChoice } from "recipe-editor/controller/llm/modelChoice";
@@ -392,6 +393,8 @@ export default function NewOrImportRecipeForm({
   initialImportUrl,
   fromBatch,
   sharedText,
+  sharedPhotos,
+  lookForPhotos = false,
   tagPicker,
   terms = [],
   llmModel: anyReader,
@@ -399,6 +402,7 @@ export default function NewOrImportRecipeForm({
   aiModels,
   modelDefault,
   localVision,
+  startInPhoto,
 }: {
   slug?: string;
   /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
@@ -409,6 +413,10 @@ export default function NewOrImportRecipeForm({
    * Text when a model can read it.
    */
   sharedText?: string;
+  /** `/new-recipe?photos=<id>`: photos shared to the app, on this device. */
+  sharedPhotos?: string;
+  /** Opened plain: photos shared earlier may be waiting on this device. */
+  lookForPhotos?: boolean;
   initialState: RecipeActionState | null;
   /**
    * A job to follow from the start (37c: `/new-recipe?job=<id>`); with
@@ -440,6 +448,11 @@ export default function NewOrImportRecipeForm({
    * Photo mode's "Read with" turns Local off (it would fail as `usage`).
    */
   localVision?: boolean;
+  /**
+   * `/new-recipe?start=photo`: open on Photo, where a model reads photos
+   * (`/books`: the page of a paper cookbook a search found).
+   */
+  startInPhoto?: boolean;
 }) {
   const keeper = useDraftKeeper<RecipeDraft>();
   const parts = useDraftParts(keeper.touch);
@@ -448,7 +461,9 @@ export default function NewOrImportRecipeForm({
   /* 65h: a share with no link opens on Text, filled in, when a model can
    * read it (Import still starts the job). */
   const sharedInText = !!sharedText && !!anyReader;
-  const [mode, setMode] = useState<StartMode>(sharedInText ? "text" : "url");
+  const [mode, setMode] = useState<StartMode>(
+    sharedInText ? "text" : startInPhoto && anyVision ? "photo" : "url",
+  );
   const textMode = mode === "text";
   const photoMode = mode === "photo";
   /*
@@ -505,6 +520,16 @@ export default function NewOrImportRecipeForm({
     photosRef.current = next;
     setPhotoList(next);
   };
+  const shared = useSharedPhotos({
+    id: sharedPhotos,
+    look: lookForPhotos,
+    canRead: !!anyVision && !!anyReader,
+    take: (files) => {
+      if (files.length > 0) setPhotos(files.slice(0, MAX_PHOTOS));
+      setMode("photo");
+    },
+    drop: () => setPhotos([]),
+  });
   /* The photos the last photo import read: the image the form may start with. */
   const [photosRead, setPhotosRead] = useState<File[]>([]);
   /*
@@ -549,6 +574,9 @@ export default function NewOrImportRecipeForm({
           : undefined,
       );
       const started = await importRecipeAction(previous, formData);
+      if (started.job && formData.get("importMode") === "photo") {
+        shared.imported();
+      }
       if (started.job && started.stored === false) {
         /* No record to follow or reopen (38-Tb5): no `?job=` either. */
         const job = started.job;
@@ -1102,6 +1130,7 @@ export default function NewOrImportRecipeForm({
           {!collapsed && sharedText ? (
             <SharedNote text={sharedText} inText={sharedInText} />
           ) : null}
+          {collapsed ? null : <SharedPhotosNote {...shared} />}
           {collapsed ? null : (
             <div
               role="radiogroup"
@@ -1234,6 +1263,13 @@ export default function NewOrImportRecipeForm({
                     Up to {MAX_PHOTOS}, in page order — a card&apos;s front and
                     back, a cookbook spread. {visionModel} transcribes them,
                     then {llmModel} reads the recipe.
+                  </p>
+                  <p className="mb-1 text-sm">
+                    In a paper cookbook?{" "}
+                    <Link href="/books" className="underline">
+                      Your cookbooks
+                    </Link>{" "}
+                    says which one has it, and on what page.
                   </p>
                   {photoNote ? (
                     <p role="status" className="mb-1 text-sm">
@@ -1769,7 +1805,7 @@ export default function NewOrImportRecipeForm({
                 submissionState.slugConflict ? overwriteDispatch : undefined
               }
               overwriteLabel={
-                submissionState.formerSlugOf ? "Take the slug" : undefined
+                submissionState.formerSlugOf ? "Take the address" : undefined
               }
               notice={wide ? copyNotice : undefined}
             />

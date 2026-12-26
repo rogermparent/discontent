@@ -589,6 +589,7 @@
 
     return {
       isAway,
+      isThere: probe,
       stand,
       failed,
       missed,

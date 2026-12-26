@@ -5,6 +5,8 @@
  *
  * One DOM, three layouts, placed by grid areas:
  *
+ * (By the page's own width where two are side by side: `AppShell/panes.css`.)
+ *
  * - below `lg` (64rem): one column — schedule, heads-up, ingredients, steps,
  *   "Appears in" — each block centred at the old 36rem measure;
  * - from `lg`: canvas B — the heads-up across the top, the ingredients a
@@ -24,8 +26,8 @@
     flex-direction: column;
   }
 
-  @media (min-width: 64rem) {
-    .recipe-body {
+  .recipe-body {
+    @variant lg {
       display: grid;
       max-width: 72rem;
       margin-inline: auto;
@@ -38,26 +40,36 @@
         "ingredients steps"
         "appears appears";
     }
-    .recipe-area-schedule {
+  }
+  .recipe-area-schedule {
+    @variant lg {
       grid-area: schedule;
     }
-    .recipe-area-headsup {
+  }
+  .recipe-area-headsup {
+    @variant lg {
       grid-area: headsup;
     }
-    .recipe-area-ingredients {
+  }
+  .recipe-area-ingredients {
+    @variant lg {
       grid-area: ingredients;
     }
-    .recipe-area-steps {
+  }
+  .recipe-area-steps {
+    @variant lg {
       grid-area: steps;
     }
-    .recipe-area-appears {
+  }
+  .recipe-area-appears {
+    @variant lg {
       grid-area: appears;
       margin-top: 1rem;
     }
   }
 
-  @media (min-width: 100rem) {
-    :root:not([data-recipe-columns="two"]) .recipe-body {
+  :root:not([data-recipe-columns="two"]) .recipe-body {
+    @variant wide {
       max-width: 102rem;
       grid-template-columns:
         minmax(18rem, 22rem) minmax(0, 1fr)
@@ -68,7 +80,9 @@
         "ingredients steps schedule"
         "ingredients steps appears";
     }
-    :root:not([data-recipe-columns="two"]) .recipe-area-appears {
+  }
+  :root:not([data-recipe-columns="two"]) .recipe-area-appears {
+    @variant wide {
       margin-top: 0;
     }
   }
@@ -84,5 +98,18 @@
 @media screen {
   [data-off-path] {
     display: none !important;
+  }
+}
+
+/*
+ * On paper every box is empty, to tick by hand: the ticks on the screen are
+ * today's, kept on this device.
+ */
+@media print {
+  .recipe-body [data-slot="checkbox"] {
+    background: transparent !important;
+  }
+  .recipe-body [data-slot="checkbox-indicator"] {
+    display: none;
   }
 }

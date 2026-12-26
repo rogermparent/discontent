@@ -45,6 +45,9 @@ import {
 } from "recipe-website-common/library/library";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
+import { readLeftoverViews } from "recipe-editor/controller/curation/leftovers";
+import { RecipeLeftovers } from "@/leftovers/RecipeLeftovers";
+import { cookToday } from "@/leftovers/today";
 
 export const dynamic = "force-dynamic";
 
@@ -96,7 +99,7 @@ export default async function RecipePage({
     ? await readShoppingLists(curationContextFor(email)).catch(() => undefined)
     : undefined;
 
-  /* 51: the groups the "Group" button offers; a failed read offers none. */
+  /* 51: the groups the "Add to plan" button offers; a failed read offers none. */
   const groupChoices = email
     ? await readGroupChoices(curationContextFor(email), slug).catch(
         () => undefined,
@@ -112,6 +115,17 @@ export default async function RecipePage({
         recipe.formerSlugs,
       ).catch(() => undefined)
     : undefined;
+
+  /* What is left of it, as private as the log; never asked of a drink. An
+     entry synced in after a rename still names the old slug. */
+  const today = email && !recipe.drink ? await cookToday() : undefined;
+  const leftovers =
+    email && today
+      ? await readLeftoverViews(curationContextFor(email), today, [
+          slug,
+          ...(recipe.formerSlugs ?? []),
+        ]).catch(() => undefined)
+      : undefined;
 
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
@@ -159,11 +173,24 @@ export default async function RecipePage({
           {...(cooked
             ? {
                 cookedLog: (
-                  <CookedLog
-                    recipe={slug}
-                    name={recipe.name}
-                    entries={cooked}
-                  />
+                  <>
+                    <CookedLog
+                      recipe={slug}
+                      name={recipe.name}
+                      entries={cooked}
+                    />
+                    {/* Leftovers come after cooking it: a dish never made, with
+                        none put away, has no more on its page than before. */}
+                    {leftovers &&
+                      today &&
+                      cooked.length + leftovers.length > 0 && (
+                        <RecipeLeftovers
+                          recipe={slug}
+                          leftovers={leftovers}
+                          today={today}
+                        />
+                      )}
+                  </>
                 ),
                 afterCooking: (
                   <MadeItAfterCooking recipe={slug} name={recipe.name} />
@@ -175,7 +202,7 @@ export default async function RecipePage({
       {signedIn && (
         <PageActions>
           {/* 64c: a kept copy offline changes nothing here: the actions
-              wait for the editor, and say so. Group alone can be kept. */}
+              wait for the editor, and say so. Add to plan alone can be kept. */}
           <OfflineGate
             layout="contents"
             reason="Offline: Delete, Edit, Copy and Feature need the editor."

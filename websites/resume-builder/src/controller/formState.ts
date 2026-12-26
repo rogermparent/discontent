@@ -19,4 +19,9 @@ export interface ResumeFormErrors extends Record<string, string[] | undefined> {
 export type ResumeFormState = {
   errors: ResumeFormErrors;
   message: string;
+  /**
+   * The resume changed since the form was opened, and nothing was saved: the
+   * version it is at now, which the next Submit saves over.
+   */
+  changed?: { version: string };
 };

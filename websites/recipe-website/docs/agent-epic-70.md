@@ -94,7 +94,7 @@ point."
 | 70e   | `claude/70e-tabs-09ez0g`       | 🟡     | **Tabs.** On desktop a slim tab strip under the header, app window only; on a phone a Tabs sheet from `PhoneTabBar` (D7). Per-tab back and forward, close, reopen closed; other windows' tabs listed (D4a).                                                                     |
 | 70f   | `claude/project-thread-i1cdcx` | 🟡     | **The read-only site** gets the same shell (D9). No account there, so nothing to clear on sign-out.                                                                                                                                                                             |
 | 70j   |                                | 🟡     | **The middle button scrolls** in the installed app, where the browser doesn't do it, and knows the app's own areas. See "70j — Middle-button scrolling".                                                                                                                        |
-| 70g   |                                | 📝     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
+| 70g   |                                | 🔨     | **Views and layouts** (D4b, D11–D14): N views in one app, presets (Cooking, Planning, Shopping, Browse + build, Recipe + editor), views that talk to each other, the live edit preview, pages split into loader + client view with endpoints. See "70g — Views and layouts".    |
 | 70h   |                                | 📝     | **Kiosk mode** (D12): fullscreen, wake lock, shell-owned timers, a kiosk lock, resume after a power cut, long-running health. See "70h — Kiosk mode".                                                                                                                           |
 | 70i   | `claude/project-thread-w0qufh` | 🟡     | **The menu on a link:** held down on a phone or right-clicked in the app's window, with actions by what the link leads to. See "70i — The menu on a link".                                                                                                                      |
 
@@ -1054,6 +1054,13 @@ containers we know about".
 
 ## 70g — Views and layouts
 
+> **Begun 2026-12-25**: a meal plan and a recipe side by side, in both apps
+> ([side-by-side.md](side-by-side.md)). It is simpler than what follows: the page
+> in front stays the router's, and the one beside it is an address on the tab's
+> step, drawn from the library (72a) instead of an endpoint a page. The other
+> presets, the view bus and the live edit preview are not built.
+> The tabs can also be the window's title bar ([title-bar.md](title-bar.md)).
+
 **The ask** (D4b, D11–D14). One app window shows N views at once. A view is
 a page whose route is shell state; the shell lays views out, and only the
 focused view's route is in the address bar. No iframe and no second copy of
@@ -1232,7 +1239,7 @@ adding to a plan or group, without cluttering the visible ui".
   (a recipe, a plan, a tag, else a page). `useRegisterItemActions` offers more
   while it is mounted, each for the kinds it names; an action runs at once
   (`run`) or asks something in the menu's place (`panel`).
-- **The editor's first: "Add to a plan or group…"** on a recipe, for a
+- **The editor's first: "Add to a plan…"** on a recipe, for a
   signed-in owner (`editor/src/pwa/OwnerItemActions.tsx`, mounted by the
   layout): the recipe page's picker rows (`GroupChoiceList`) and its action.
   The export registers nothing and can't import it.
@@ -1240,6 +1247,13 @@ adding to a plan or group, without cluttering the visible ui".
   add (`addAndSay`, now `common/util/shoppingAddAndSay.ts`), at the scale the
   recipe would open at (`openingScale`). With one list it is added at once;
   with several the menu asks which, the one used last first.
+- **Then what the recipe's page has buttons for** (Roger, 2026-12-25):
+  Start cooking and Save on both sites, for anyone
+  (`AppShell/RecipeItemActions.tsx`), and Edit and Feature for an owner
+  (`OwnerItemActions`), which go while the editor can't be reached. Start
+  cooking opens the cook view at the scale and picks the link carries; a dish
+  on the go says "Carry on cooking" and opens as it was. A row's words can
+  depend on the item (`label` as a function), read as the menu opens.
 - ⌘K has "Copy link to this page" in the app's window, which has no address
   bar. So nothing is in the menu alone: a tab is in Tabs, a group on the
   recipe's page.
@@ -1278,7 +1292,7 @@ adding to a plan or group, without cluttering the visible ui".
 
 1. Phone: hold a recipe card: the app's sheet, not Chrome's. Lift the finger:
    it stays, and nothing opens. Open in new tab, then Tabs.
-2. Phone, signed in: hold a recipe, Add to a plan or group…; hold another,
+2. Phone, signed in: hold a recipe, Add to a plan…; hold another,
    Add to shopping list.
 3. Phone: Share… and Copy link. Scroll with a finger that starts on a card:
    no menu. Hold a step's text: it is marked as before.

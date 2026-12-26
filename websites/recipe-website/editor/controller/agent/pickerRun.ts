@@ -511,7 +511,7 @@ export async function runPickerJob(
     message: { role: "user", text: prompt },
   });
   try {
-    if (!recipeIndexExists(ctx)) {
+    if (!(await recipeIndexExists(ctx))) {
       text = NO_INDEX_ANSWER;
     } else {
       ({ text, outcome } = await pickAndHold(run, built, seed, usualWeek));

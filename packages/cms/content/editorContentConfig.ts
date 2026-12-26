@@ -7,7 +7,7 @@ import type {
   UploadFetch,
   UploadSpec,
 } from "./types";
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 
 export type ContentSuccessConfig = {
   itemBasePath: string;
@@ -88,6 +88,12 @@ export interface EditorContentConfig<
   extractFormData?: (parsed: TParsed) => TFormState["formData"];
 
   label: string;
+
+  /**
+   * What the form's messages call one, where people know it by another name
+   * than its commits do (a `group` is a plan). Absent: `label`.
+   */
+  noun?: string;
 
   /**
    * Returns the signed-in author's identity, or null when unauthenticated.

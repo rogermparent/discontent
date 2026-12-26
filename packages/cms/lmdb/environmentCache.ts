@@ -1,6 +1,7 @@
 import { open, type Key, type RootDatabase } from "lmdb";
 import { existsSync, statSync } from "fs";
 import { join, resolve } from "path";
+import { mendAfterOpening } from "./writeCounter";
 
 /*
  * Opening an LMDB environment maps its file; closing it unmaps. Paying that per
@@ -20,9 +21,31 @@ interface CachedDatabase {
   db: RootDatabase<any, any>;
   /** Identifies the file the environment is mapped to. */
   signature: string;
+  /** Identifies its lock file, which is what LMDB knows an environment by. */
+  lock: string;
 }
 
 const databaseCache = new Map<string, CachedDatabase>();
+
+/**
+ * How many handles this process has on each lock file. LMDB opens an
+ * environment once per process: a second `open` of one, by another bundle's
+ * copy of this module or after its data file was swapped, shares the first.
+ * On `globalThis` for the sake of those copies.
+ */
+const openLocks: Map<string, number> = ((
+  globalThis as unknown as Record<symbol, Map<string, number>>
+)[Symbol.for("@discontent/cms/lmdb-open-locks")] ??= new Map());
+
+async function closeEntry({ db, lock }: CachedDatabase): Promise<void> {
+  try {
+    await db.close();
+  } finally {
+    const others = (openLocks.get(lock) ?? 1) - 1;
+    if (others > 0) openLocks.set(lock, others);
+    else openLocks.delete(lock);
+  }
+}
 
 /**
  * Environments this cache has stopped handing out but has not closed yet.
@@ -78,7 +101,7 @@ function retire(entry: CachedDatabase): void {
       // `closeCachedEnvironments` already drained it.
       return;
     }
-    void entry.db.close().catch(() => {});
+    void closeEntry(entry).catch(() => {});
   }, RETIREMENT_GRACE_MS);
   /*
    * A pending close must never be the reason a process stays alive — a build
@@ -101,9 +124,9 @@ function retire(entry: CachedDatabase): void {
  * An empty signature means "no file", which never matches a real one — so a
  * removed directory always reopens.
  */
-function fileSignature(path: string): string {
+function fileSignature(path: string, file = "data.mdb"): string {
   try {
-    const stats = statSync(resolve(path, "data.mdb"));
+    const stats = statSync(resolve(/*turbopackIgnore: true*/ path, file));
     return `${stats.dev}:${stats.ino}`;
   } catch {
     return "";
@@ -152,8 +175,16 @@ export function openCachedEnvironment<
      */
     retire(cached);
   }
+  const shared = openLocks.has(fileSignature(path, "lock.mdb"));
   const db = open<TValue, TKey>({ path });
-  databaseCache.set(path, { db, signature: fileSignature(path) });
+  const lock = fileSignature(path, "lock.mdb");
+  openLocks.set(lock, (openLocks.get(lock) ?? 0) + 1);
+  databaseCache.set(path, { db, signature: fileSignature(path), lock });
+  /*
+   * Only what this process really opened: sharing touches no count, and the
+   * check would disturb the reads of the handle it shares with.
+   */
+  if (!shared) mendAfterOpening(path, db);
   return db;
 }
 
@@ -170,5 +201,5 @@ export async function closeCachedEnvironments(): Promise<void> {
   const databases = [...databaseCache.values(), ...retiredDatabases];
   databaseCache.clear();
   retiredDatabases.clear();
-  await Promise.all(databases.map(({ db }) => db.close()));
+  await Promise.all(databases.map(closeEntry));
 }

@@ -10,6 +10,11 @@ import type {
   ThemedSettings,
 } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import {
+  DEFAULT_REGION,
+  parseRegion,
+  type RegionKey,
+} from "recipe-website-common/util/produceSeasons";
 import { parseTimeZone } from "recipe-website-common/util/timeZone";
 
 /**
@@ -104,6 +109,12 @@ export interface Settings extends ThemedSettings {
    * (`siteSettings.ts`), since a mirror's container may run on UTC.
    */
   timeZone?: string;
+  /**
+   * Whose seasons `/in-season` shows: a key of `REGIONS`
+   * (`common/util/produceSeasons.ts`). Absent: `DEFAULT_REGION`. Sent to
+   * mirrors, and baked into the public site's Build.
+   */
+  region?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */
   contact?: ContactLinks;
   /**
@@ -198,6 +209,11 @@ export async function readSettingsChecked(): Promise<Settings> {
 /** The owner's time zone, or `undefined` for this machine's. */
 export async function readTimeZone(): Promise<string | undefined> {
   return parseTimeZone((await readSettings()).timeZone);
+}
+
+/** The region `/in-season` is for: the owner's, or the default. */
+export async function readRegion(): Promise<RegionKey> {
+  return parseRegion((await readSettings()).region) ?? DEFAULT_REGION;
 }
 
 export async function writeSettings(settings: Settings): Promise<void> {

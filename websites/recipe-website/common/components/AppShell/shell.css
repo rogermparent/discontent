@@ -19,6 +19,50 @@
   }
 }
 
+/*
+ * The tabs in the window's title bar, on a computer (`docs/title-bar.md`): the
+ * browser gives the page the whole window and says where its own buttons are
+ * not (`titlebar-area-*`). The strip is the title bar then, at any width: it
+ * never scrolls away, and the window is moved by whatever of it isn't a tab.
+ * Everything that pins, or covers the window, starts under it.
+ */
+@media screen {
+  html[data-title-bar] {
+    --title-bar-height: env(titlebar-area-height, 2.25rem);
+    --tab-strip-height: var(--title-bar-height);
+    --header-height: calc(var(--title-bar-height) + var(--masthead-height));
+  }
+  html[data-title-bar] body {
+    padding-top: var(--title-bar-height);
+  }
+  html[data-title-bar] [data-masthead] {
+    top: var(--title-bar-height);
+  }
+  html[data-title-bar] [data-tab-strip] {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  html[data-title-bar] [data-tab-strip] > * {
+    width: env(titlebar-area-width, 100%);
+    max-width: none;
+    margin: 0 0 0 env(titlebar-area-x, 0px);
+    /* Always somewhere to take hold of the window, however many tabs. */
+    padding-right: 3rem;
+  }
+  html[data-title-bar] [data-tab-strip] :is(button, ul) {
+    max-height: 100%;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  html[data-title-bar] [data-slot="sheet-content"]:not([data-side="bottom"]) {
+    top: var(--title-bar-height);
+    height: auto;
+  }
+}
+
 /* 70c: the installed app is on its way back to the page you were on
  * (`resumePrePaintScript`): the start page it opens at stays out of sight. */
 html[data-resuming] main {

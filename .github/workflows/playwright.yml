@@ -21,7 +21,8 @@ env:
   AUTH_SECRET: playwright-ci-only-not-a-secret
 
 # A newer push to the same PR supersedes the run in flight; main's runs are
-# never cancelled, so every merge keeps its record.
+# never cancelled, so every merge keeps its record (or ends at once, when the
+# ship queue tested the same commit: the `changes` job).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -39,20 +40,34 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # "Was this commit tested in the ship queue?" reads the runs.
+      actions: read
     outputs:
-      recipe: ${{ steps.filter.outputs.recipe }}
-      portfolio: ${{ steps.filter.outputs.portfolio }}
-      resume: ${{ steps.filter.outputs.resume }}
-      demo: ${{ steps.filter.outputs.demo }}
+      recipe: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.recipe == 'true' }}
+      portfolio: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.portfolio == 'true' }}
+      resume: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.resume == 'true' }}
+      demo: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.demo == 'true' }}
       # 66t2: which Recipe specs run, and on how many shards.
       recipe-e2e: ${{ steps.affected.outputs.run }}
       recipe-shards: ${{ steps.affected.outputs.shards }}
       recipe-shard-total: ${{ steps.affected.outputs.total }}
       recipe-specs: ${{ steps.affected.outputs.specs }}
+      recipe-lanes: ${{ steps.affected.outputs.lanes }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The ship runner moves main to the very commit its group was tested
+      # on, so main's push would run every suite a second time, in front of
+      # the next group. When this workflow is already green on this commit
+      # on a `ship-queue/**` branch, main's run ends here. A commit that
+      # reached main another way finds no such run and is tested in full.
+      - name: Was this commit tested in the ship queue?
+        id: tested
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-tested-in-queue.sh
       - uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
@@ -65,43 +80,56 @@ jobs:
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
-              - '.github/workflows/**'
+              - '.github/workflows/playwright.yml'
               - 'scripts/check-playwright-image.sh'
               - 'Dockerfile.playwright'
               - '!**/docs/**'
               - '!**/README.md'
               - '!CLAUDE.md'
+            # Below, the packages a suite's site does not use, directly or
+            # through another package: `test/ciWorkflow.test.ts` checks each
+            # against the `package.json`s. A new package runs everything.
             recipe:
               - *shared
               - 'websites/recipe-website/**'
+              - '!packages/projects-collection/**'
+              - '!packages/cms/demo/**'
             portfolio:
               - *shared
               - 'websites/portfolio/**'
+              - '!packages/cms/demo/**'
             resume:
               - *shared
               - 'websites/resume-builder/**'
+              - '!packages/auth/**'
+              - '!packages/menus-collection/**'
+              - '!packages/pages-collection/**'
+              - '!packages/projects-collection/**'
+              - '!packages/url-guard/**'
+              - '!packages/cms/demo/**'
             demo:
               - *shared
+              - '!packages/auth/**'
+              - '!packages/component-library/**'
+              - '!packages/menus-collection/**'
+              - '!packages/next-static-image/**'
+              - '!packages/pages-collection/**'
+              - '!packages/projects-collection/**'
+              - '!packages/url-guard/**'
 
       # 66t2: a pull request runs only the Recipe specs its changes reach
       # (`editor/scripts/playwright-affected.mjs`: seams by path, the
       # whole suite for anything shared or unknown), on as many shards as
-      # their recorded time needs. A push to main runs the whole suite, and
-      # so does a PR labelled `full-e2e` or `ship`, or whose body has a
-      # `Ship: ready` line (68 t17, the ship runner's other mark). The
-      # labels and the body are read here, live, when the run starts: this
-      # workflow doesn't run on `edited`, so after adding a label or the
-      # line rerun the whole workflow run (`gh run rerun <id>`) or push.
+      # their recorded time needs. A push (main, a ship group) runs the
+      # whole suite on six shards, and so does a PR labelled `full-e2e`, on
+      # the script's `PR_SHARDS`. The label is read here, live, when the
+      # run starts: after adding it, rerun the whole workflow run or push.
+      # The `ship` label asks for nothing more (it did, before groups): the
+      # group runs the whole suite before anything merges.
       # The run's summary page says which specs ran and why.
       #
-      # 68t: main and a PR marked to ship (`ship` or `Ship: ready`) run the
-      # whole suite on six shards (the shortest path); any other PR's whole
-      # suite (`--pr`) runs on the script's `PR_SHARDS`, fewer and longer,
-      # for fewer job-minutes.
-      #
-      # The PR's labels and body reach the script only as JSON in the
-      # `PR_JSON` env var (`--marks-env`), never as text in this script:
-      # a body is anyone's words, and `prMarks` reads it there.
+      # The PR's labels reach the script only as JSON in the `PR_JSON` env
+      # var (`--marks-env`), never as text in this script.
       - name: Pick the Recipe specs this change reaches
         id: affected
         if: ${{ steps.filter.outputs.recipe == 'true' }}
@@ -115,31 +143,43 @@ jobs:
             node "$script" --full "a $EVENT to $GITHUB_REF_NAME" --github-output
           else
             PR_JSON=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" \
-              --json labels,body) || PR_JSON=""
+              --json labels) || PR_JSON=""
             export PR_JSON
             # The merge commit's first parent is main as GitHub merged it.
             node "$script" --base HEAD^1 --pr --marks-env PR_JSON --github-output
           fi
 
+  # A pull request's shards. `test-whole` below is the same job for a push.
   test:
     name: Recipe (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     # 66t2: the shards run the production build `recipe-build` made, not
     # `next dev` each.
     needs: [changes, recipe-build]
-    if: ${{ needs.changes.outputs.recipe == 'true' && needs.changes.outputs.recipe-e2e == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.recipe == 'true' && needs.changes.outputs.recipe-e2e == 'true' }}
+    # Lanes, so a ship group is not stuck behind every open pull request.
+    # GitHub runs 20 jobs at once for this account, first come first
+    # served, and pull requests' shards are two thirds of the work. Only
+    # `PR_LANES` (`playwright-affected.mjs`) of them run at once; the rest
+    # wait in a lane, in order, and leave the runners' line to the group
+    # and the short jobs. `queue: max` holds up to 100 a lane; without it
+    # a newer shard would cancel the one waiting.
+    concurrency:
+      group: recipe-pr-lane-${{ fromJSON(needs.changes.outputs.recipe-lanes || '[0,0,0,0,0,0]')[strategy.job-index] }}
+      cancel-in-progress: false
+      queue: max
     # 45, not 30: in #132's first run three of four shards were cancelled at
     # exactly 30 minutes while the fourth finished in 21 with 30 failures, so
     # 30 is inside the noise of a bad run and made that run inconclusive.
     timeout-minutes: 45
     runs-on: ubuntu-latest
-    strategy:
+    strategy: &recipe-shards
       fail-fast: false
       # 66t2, 68t: six for main's whole suite, `PR_SHARDS` for a PR's,
       # fewer when a PR runs a few specs (`playwright-affected.mjs`).
       matrix:
         shardIndex: ${{ fromJSON(needs.changes.outputs.recipe-shards || '[1]') }}
         shardTotal: ${{ fromJSON(format('[{0}]', needs.changes.outputs.recipe-shard-total || '1')) }}
-    container:
+    container: &recipe-shard-container
       # Must match @playwright/test in the workspace — Playwright refuses to run
       # against a mismatched browser bundle. This was pinned to v1.50.0-jammy
       # while Dockerfile.playwright used v1.59.1-noble and the two sites'
@@ -148,7 +188,7 @@ jobs:
       # when any tag here or in Dockerfile.playwright drifts from the resolved
       # version.
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
-    steps:
+    steps: &recipe-shard-steps
       - uses: actions/checkout@v7
 
       - name: Configure git
@@ -234,6 +274,7 @@ jobs:
       # compiled each page the first time it opened it, most of a shard's
       # 20-odd minutes; `next start` serves them compiled.
       - name: Download the editor build
+        if: ${{ github.event_name == 'pull_request' }}
         uses: actions/download-artifact@v8
         with:
           name: recipe-editor-next
@@ -242,8 +283,19 @@ jobs:
           path: recipe-editor-next
 
       - name: Unpack the editor build
+        if: ${{ github.event_name == 'pull_request' }}
         working-directory: websites/recipe-website/editor
         run: tar -xf "$GITHUB_WORKSPACE/recipe-editor-next/editor-next.tar"
+
+      # A push's shard makes the same build itself, about a minute, rather
+      # than wait for `recipe-build` and then join the end of the runners'
+      # line a second time: on 25 December 2026 a ship group's shards spent
+      # 23 of its 60 minutes there. `recipe-build` still runs beside them,
+      # for what it checks.
+      - name: Build the editor
+        if: ${{ github.event_name != 'pull_request' && steps.pick.outputs.empty != 'true' }}
+        working-directory: websites/recipe-website/editor
+        run: pnpm build
 
       - name: Run Playwright tests (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
         if: ${{ steps.pick.outputs.empty != 'true' }}
@@ -271,14 +323,29 @@ jobs:
             done ) > "$RUNNER_TEMP/mem.log" &
           sampler=$!
           status=0
+          # Here, not in `env`: in a container job `runner.temp` names the
+          # host's path.
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/shard-results.json"
           pnpm exec playwright test \
             --project=e2e \
             --project=mobile \
             --test-list "$RUNNER_TEMP/shard-files.txt" \
-            --reporter=blob || status=$?
+            --reporter=blob,json || status=$?
           kill "$sampler" || true
           sort -n "$RUNNER_TEMP/mem.log" | awk '{a[NR]=$1} END{print "memory used (MiB): median " a[int(NR/2)+1] ", peak " a[NR] " over " NR " samples"}'
           exit "$status"
+
+      # 66t1: a test that failed and then passed on a retry turns the run
+      # green with nothing to say so. Each shard lists its own, and every
+      # test that never passed, in the run's summary page.
+      - name: Summarize retried tests
+        if: ${{ !cancelled() && steps.pick.outputs.empty != 'true' }}
+        working-directory: websites/recipe-website/editor
+        run: |
+          if [ -s "$RUNNER_TEMP/shard-results.json" ]; then
+            node scripts/playwright-ci-summary.mjs "$RUNNER_TEMP/shard-results.json" \
+              --title "shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}"
+          fi
 
       - name: Upload blob report
         if: ${{ !cancelled() && steps.pick.outputs.empty != 'true' }}
@@ -287,6 +354,18 @@ jobs:
           name: blob-report-${{ matrix.shardIndex }}
           path: websites/recipe-website/editor/blob-report
           retention-days: 14
+
+  # The whole suite for a push: a ship group, or a commit that reached main
+  # without one. The steps are `test`'s; only what they wait for differs.
+  test-whole:
+    name: Recipe (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
+    needs: changes
+    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.recipe == 'true' && needs.changes.outputs.recipe-e2e == 'true' }}
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    strategy: *recipe-shards
+    container: *recipe-shard-container
+    steps: *recipe-shard-steps
 
   # The editor's production build in the main checkout's shape (41b, #269).
   # There, `editor/content` is a link out of the workspace (the content repo)
@@ -696,11 +775,12 @@ jobs:
 
   merge-reports:
     name: Merge sharded reports
-    # Not when the shards were skipped (no recipe change, no spec this PR
-    # reaches, or 66t2: the build they run failed): there would be no
-    # blobs to merge.
-    if: ${{ !cancelled() && needs.changes.outputs.recipe == 'true' && (needs.test.result == 'success' || needs.test.result == 'failure') }}
-    needs: [changes, test]
+    # Only when a shard failed, for the one HTML report to read. A green
+    # run needs none, and waiting in the runners' line for it held every
+    # run (a ship group too) up to three minutes more. Each shard lists its
+    # own retried tests, and the shard timings read the blobs.
+    if: ${{ !cancelled() && (needs.test.result == 'failure' || needs.test-whole.result == 'failure') }}
+    needs: [changes, test, test-whole]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -732,8 +812,7 @@ jobs:
           merge-multiple: true
 
       # 66t1: and a JSON report beside the HTML one, for the flaky-test
-      # summary below and the shard timings (`scripts/playwright-timings.mjs`
-      # reads the `playwright-results` artifact).
+      # summary below and `flaky.json`.
       - name: Merge into a single HTML report
         working-directory: websites/recipe-website/editor
         env:

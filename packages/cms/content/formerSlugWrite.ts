@@ -5,7 +5,7 @@
  * `updateContent`.
  */
 import type { SyncPaginationItem } from "../pagination/types";
-import { getContentDatabase, writeToIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import { FormerSlugConflictError } from "./errors";
 import {
   assertWritable,
@@ -79,6 +79,8 @@ export async function releaseFormerSlug(
   const refs = await resolveReferences({ config: typed, data, resolver });
   const key = typed.buildIndexKey(owner, data);
   const value = typed.buildIndexValue(data, refs);
-  await writeToIndex(getContentDatabase(typed, contentDirectory), key, value);
+  await indexesOf(contentDirectory).batch(contentSpace(typed), [
+    { put: key, value },
+  ]);
   return { path, item: { id: owner, entry: { key, value } } };
 }

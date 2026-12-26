@@ -44,6 +44,7 @@ import {
   nutritionTableOfBank,
 } from "recipe-website-common/util/nutritionBank";
 import { recipeNutrition } from "recipe-website-common/util/nutrition";
+import { checkPageNutrition } from "recipe-website-common/util/pageNutrition";
 import {
   missingNutritionOf,
   modelEntryOf,
@@ -77,6 +78,8 @@ const ValuesSchema = z.object({
   recipeYield: z.string().max(LINE_MAX),
   tags: z.array(z.string().max(200)).max(200),
   drink: z.boolean(),
+  /* The source page's label, checked by `checkPageNutrition`. */
+  nutrition: z.unknown().optional(),
 });
 
 /* Shapes only: the values are checked by `checkNutrients` / `checkEach` when laid or saved. */
@@ -151,6 +154,7 @@ export async function nutritionPreviewAction(
       readGramsBank(ctx),
       readNutritionBankChecked(ctx),
     ]);
+    const pageLabel = checkPageNutrition(read.data.nutrition);
     const recipe = {
       ingredients: read.data.ingredients.map((line) => ({
         ingredient: line.ingredient,
@@ -163,9 +167,15 @@ export async function nutritionPreviewAction(
       recipeYield: read.data.recipeYield.trim() || undefined,
       tags: read.data.tags,
       ...(read.data.drink ? { drink: {} } : {}),
+      ...(pageLabel ? { nutrition: pageLabel } : {}),
     } as Pick<
       Recipe,
-      "ingredients" | "instructions" | "recipeYield" | "tags" | "drink"
+      | "ingredients"
+      | "instructions"
+      | "recipeYield"
+      | "tags"
+      | "drink"
+      | "nutrition"
     >;
     const model = withModelValues(bank, checkedValues(laid.data));
     const tables = {

@@ -176,8 +176,8 @@ test.describe("Visual baselines @visual", () => {
       timeout: 10_000,
     });
     await markdownEditorReady(page, "description");
-    await page.getByLabel("Slug").clear();
-    await page.getByLabel("Slug").fill("recipe-5");
+    await page.getByLabel("Page address").clear();
+    await page.getByLabel("Page address").fill("recipe-5");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Overwrite", exact: true }),

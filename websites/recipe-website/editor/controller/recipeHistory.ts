@@ -6,11 +6,13 @@
  * commit that touched it, followed through its renames. Putting one back is a
  * save like any other: a new commit through the engine, over the version the
  * page was opened on and no other, so nothing after the old version is lost
- * and a change made meanwhile is never written over.
+ * and a change made meanwhile is never written over. An edit made by hand and
+ * in no save yet is saved first.
  */
 import { contentVersion } from "@discontent/cms/content/contentVersion";
 import {
   getContentFilePath,
+  getContentItemDirectory,
   getUploadFilePath,
   getUploadsBaseDirectory,
 } from "@discontent/cms/content/filesystem";
@@ -21,10 +23,15 @@ import type {
 import { updateContent } from "@discontent/cms/content/updateContent";
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
 import {
-  directoryIsGitRepo,
-  runGit,
-  runGitBytes,
-} from "@discontent/cms/git/run";
+  blobIds,
+  hasCommits,
+  inRepo,
+  readBlob,
+  readObjects,
+} from "@discontent/cms/git/objects";
+import { OUTSIDE_CHANGES } from "@discontent/cms/git/keepHistory";
+import { directoryIsGitRepo, runGit } from "@discontent/cms/git/run";
+import { commitContentChanges } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import path from "node:path";
@@ -106,11 +113,6 @@ export interface RecipeHistory {
 
 const config = recipeContentConfig as unknown as ContentTypeConfig;
 
-/** `target` as git names it: from the repository's top, with `/`. */
-function inRepo(contentDirectory: string, target: string): string {
-  return path.relative(contentDirectory, target).split(path.sep).join("/");
-}
-
 const dataFile = (contentDirectory: string, slug: string) =>
   inRepo(contentDirectory, getContentFilePath(config, slug, contentDirectory));
 
@@ -120,46 +122,11 @@ const uploadFile = (contentDirectory: string, slug: string, name: string) =>
     getUploadFilePath(config, slug, name, contentDirectory),
   );
 
-/** Each `<commit>:<path>`'s text in turn, in one git; undefined when absent. */
-async function readObjects(
-  contentDirectory: string,
-  names: readonly string[],
-): Promise<(string | undefined)[]> {
-  if (names.length === 0) return [];
-  const out = await runGitBytes(contentDirectory, ["cat-file", "--batch"], {
-    input: `${names.join("\n")}\n`,
-  });
-  const texts: (string | undefined)[] = [];
-  let at = 0;
-  while (texts.length < names.length) {
-    const end = out.indexOf(10, at);
-    if (end < 0) break;
-    const size = / blob (\d+)$/.exec(out.toString("utf8", at, end))?.[1];
-    at = end + 1;
-    if (size === undefined) {
-      texts.push(undefined);
-      continue;
-    }
-    texts.push(out.toString("utf8", at, at + Number(size)));
-    at += Number(size) + 1;
-  }
-  return texts;
-}
-
-/** Each name's blob id, or undefined when that commit has no such file. */
-async function blobIds(
-  contentDirectory: string,
-  names: readonly string[],
-): Promise<(string | undefined)[]> {
-  if (names.length === 0) return [];
-  const out = await runGit(contentDirectory, ["cat-file", "--batch-check"], {
-    input: `${names.join("\n")}\n`,
-  });
-  return out
-    .split("\n")
-    .slice(0, names.length)
-    .map((line) => /^([0-9a-f]{40,64}) blob \d+$/.exec(line)?.[1]);
-}
+/** All of a recipe's own files: its record's folder and its uploads'. */
+const recipePaths = (contentDirectory: string, slug: string) => [
+  getContentItemDirectory(config, slug, contentDirectory),
+  getUploadsBaseDirectory(config, slug, contentDirectory),
+];
 
 function parsed(text: string | undefined): Recipe | undefined {
   if (text === undefined) return undefined;
@@ -259,12 +226,7 @@ async function readVersions(
   limit: number,
 ): Promise<Version[]> {
   if (!(await directoryIsGitRepo(contentDirectory))) return [];
-  try {
-    await runGit(contentDirectory, ["rev-parse", "--verify", "-q", "HEAD"]);
-  } catch {
-    /* A repository with no commits yet. */
-    return [];
-  }
+  if (!(await hasCommits(contentDirectory))) return [];
   const versions: Version[] = [];
   let at: string | undefined = slug;
   let from = "HEAD";
@@ -335,21 +297,6 @@ async function findFiles(
   asked.forEach(({ version, field }, index) => {
     if (ids[index]) version.files[field] = ids[index];
   });
-}
-
-/** git-annex keeps a big file elsewhere and this in its place. */
-const ANNEX_POINTER = "/annex/objects/";
-
-/** A stored file's bytes, or undefined when the repository only points at it. */
-async function readBlob(
-  contentDirectory: string,
-  id: string | undefined,
-): Promise<Buffer | undefined> {
-  if (!id) return undefined;
-  const bytes = await runGitBytes(contentDirectory, ["cat-file", "blob", id]);
-  return bytes.toString("latin1", 0, ANNEX_POINTER.length) === ANNEX_POINTER
-    ? undefined
-    : bytes;
 }
 
 /* --- what differs --------------------------------------------------------- */
@@ -748,6 +695,16 @@ export async function putBackRecipe(
     `put back recipe ${slug}`,
     async () => {
       const { recipe: current } = await getRecipe(ctx, slug);
+      /* What was changed by hand since the last save is in no version yet.
+       * Over any other version than `base` the write below is refused. */
+      if (contentVersion(current) === base) {
+        await commitContentChanges(
+          OUTSIDE_CHANGES,
+          ctx.author,
+          recipePaths(contentDirectory, slug),
+          contentDirectory,
+        );
+      }
       const data: Recipe = { ...current };
       const known = new Set([...KEPT, ...every.flatMap(({ keys }) => keys)]);
       const take = (key: string) => {

@@ -371,6 +371,7 @@ export default function EditRecipeForm({
     [grams, slug],
   );
   /* 58b: "Add nutrition", bound to this recipe. */
+  const pageLabel = recipe.nutrition;
   const nutritionSurface = useMemo<NutritionSurface | undefined>(
     () =>
       nutrition
@@ -379,13 +380,19 @@ export default function EditRecipeForm({
             ...(nutrition.unavailable
               ? { unavailable: nutrition.unavailable }
               : {}),
-            preview: (input, pending) => nutritionPreviewAction(input, pending),
+            /* The page's own label goes with the form's values: with no yield,
+               the servings are counted by it, as on the recipe's page. */
+            preview: (input, pending) =>
+              nutritionPreviewAction(
+                { ...input, nutrition: pageLabel },
+                pending,
+              ),
             ask: (asks) => nutritionStartAction(slug, asks),
             result: (job) => nutritionResultAction(job),
             saveToBank: (input) => saveNutritionToBankAction(input),
           }
         : undefined,
-    [nutrition, slug],
+    [nutrition, slug, pageLabel],
   );
   const { date } = recipe;
   const initialState = { message: "", errors: {} } as RecipeFormState;
@@ -968,7 +975,7 @@ export default function EditRecipeForm({
                           shown.gone
                             ? "Save as a new recipe"
                             : shown.formerSlugOf
-                              ? "Take the slug"
+                              ? "Take the address"
                               : undefined
                         }
                         baseline={baseline}

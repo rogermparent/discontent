@@ -16,19 +16,23 @@ import {
   sumOunces,
 } from "../../../util/barUnits";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
-import { Button } from "@discontent/component-library/components/ui/button";
 import { MultiplierInput } from "../Multiplier";
+import { ScaleToFit } from "../Multiplier/ScaleToFit";
 import { INGREDIENTS_ID } from "../JumpLinks";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   hasChoices,
+  lineChoiceAt,
   optionOfLine,
   pathIngredients,
 } from "../../../util/alternatives";
 import { choiceSetId, offPath, useChoices } from "../Choices";
+import { LineSides } from "../Choices/LineSides";
 import { GramsEstimate, ShowGramsToggle } from "../Grams";
 import { TickBox, useCookAbout } from "../Ticks";
-import { changeProgress, ingredientTicks } from "../Ticks/cookProgress";
+import { ClearTicks } from "../Ticks/ClearTicks";
+import { ingredientTicks } from "../Ticks/cookProgress";
+import { SwapRow, useLineSwap } from "../Swaps";
 
 export function IngredientItem({
   ingredient,
@@ -36,7 +40,8 @@ export function IngredientItem({
   shown = true,
   option,
   line,
-  picked,
+  side,
+  filled,
   about,
   tick,
 }: Ingredient & {
@@ -49,17 +54,18 @@ export function IngredientItem({
   option?: { label: string; href: string };
   /** 51f: its place in the list, for "Show grams"' estimate. */
   line?: number;
+  /** The side of an "X or Y" line it is shown on, by its place in the line. */
+  side?: number;
   /**
-   * 65k: an "X or Y" line shown on one side (a plan row's pick): the
-   * choice as written, and the way back to it.
+   * 65k2: a line a plan row filled in: what stands there as written, and the
+   * way back to it.
    */
-  picked?: {
-    label: string;
-    onAsWritten: () => void;
-    /** 65k2: a plan row's fill-in rather than a picked side. */
-    fromPlan?: boolean;
-  };
+  filled?: { label: string; onAsWritten: () => void };
 }) {
+  /* What is used instead today ("Out of it?"); never of a picked side, whose
+     line says something else than the one the swap was read from. */
+  const changed = side !== undefined || filled !== undefined;
+  const swap = useLineSwap(changed ? undefined : line);
   // If the ingredient is a heading, render it as such
   if (type === "heading") {
     return (
@@ -90,34 +96,45 @@ export function IngredientItem({
 
   // Otherwise, render the standard ingredient item. The Checkbox is a labelable
   // control, so clicking anywhere in the wrapping label toggles it.
+  const label = (
+    <label className="touch-tall my-2 flex flex-row flex-nowrap items-center gap-2 [--touch-z:-1] print:h-auto">
+      <TickBox
+        about={about}
+        list="gathered"
+        tick={tick}
+        className="m-2 shrink-0"
+      />
+      <IngredientLineText ingredient={swap?.text ?? ingredient} />
+      {filled && (
+        <button
+          type="button"
+          data-testid="line-fill-as-written"
+          className="shrink-0 rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground print:hidden"
+          onClick={(event) => {
+            /* Inside the line's label: don't tick its box as well. */
+            event.preventDefault();
+            filled.onAsWritten();
+          }}
+        >
+          {`from the plan · show “${filled.label}”`}
+        </button>
+      )}
+      {/* Worked out for the first thing the line names. */}
+      {line !== undefined && !swap && !side ? (
+        <GramsEstimate line={line} />
+      ) : null}
+    </label>
+  );
   return (
-    <li {...offPath(shown)}>
-      <label className="my-2 flex flex-row flex-nowrap items-center gap-2 print:h-auto">
-        <TickBox
-          about={about}
-          list="gathered"
-          tick={tick}
-          className="m-2 shrink-0"
-        />
-        <IngredientLineText ingredient={ingredient} />
-        {picked && (
-          <button
-            type="button"
-            data-testid={
-              picked.fromPlan ? "line-fill-as-written" : "line-pick-as-written"
-            }
-            className="shrink-0 rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground print:hidden"
-            onClick={(event) => {
-              /* Inside the line's label: don't tick its box as well. */
-              event.preventDefault();
-              picked.onAsWritten();
-            }}
-          >
-            {`${picked.fromPlan ? "from the plan" : "picked"} · show “${picked.label}”`}
-          </button>
-        )}
-        {line !== undefined ? <GramsEstimate line={line} /> : null}
-      </label>
+    <li className="pointer-coarse:isolate" {...offPath(shown)}>
+      {line === undefined || changed ? (
+        label
+      ) : (
+        <SwapRow line={line} about={about} tick={tick}>
+          {label}
+        </SwapRow>
+      )}
+      {line !== undefined && <LineSides line={line} className="mb-3 pl-10" />}
     </li>
   );
 }
@@ -213,30 +230,22 @@ export function Ingredients({
       href: `#${choiceSetId(owner.set.key)}`,
     };
   };
-  /* 65k: a plan row's picked side of an "X or Y" line, alone. */
+  /* 65k: the picked side of an "X or Y" line, alone. */
   const pathLines = pathIngredients(ingredients ?? [], context?.path);
-  const pickedAt = (line: number) => {
-    if (!context || context.path.texts?.[line] === undefined) return undefined;
-    /* 65k2: a line a plan row filled in: the default, and the way back. */
-    if (context.path.filled?.includes(line)) {
-      const defaults = (context.choices.fills ?? [])
-        .filter((def) => context.fills[def.key])
-        .flatMap((def) => def.lines.filter((each) => each.line === line))
-        .map((each) => each.words);
-      return {
-        label: defaults.join(", "),
-        fromPlan: true,
-        onAsWritten: context.clearFills,
-      };
-    }
-    const choice = context.choices.lines?.find((each) =>
-      each.lines.some((at) => at.line === line),
-    );
-    if (!choice) return undefined;
-    return {
-      label: choice.label,
-      onAsWritten: () => context.choose(choice.key, ""),
-    };
+  const filledAt = (line: number) => {
+    if (!context?.path.filled?.includes(line)) return undefined;
+    const defaults = (context.choices.fills ?? [])
+      .filter((def) => context.fills[def.key])
+      .flatMap((def) => def.lines.filter((each) => each.line === line))
+      .map((each) => each.words);
+    return { label: defaults.join(", "), onAsWritten: context.clearFills };
+  };
+  const sideAt = (line: number) => {
+    const choice = context && lineChoiceAt(context.choices, line);
+    const picked = choice && context.path.picks[choice.key];
+    return picked
+      ? choice.sides.findIndex((side) => side.slug === picked)
+      : undefined;
   };
   const shownIngredients = shownLines
     ? pathLines.filter((_, i) => shownLines[i] !== false)
@@ -272,7 +281,7 @@ export function Ingredients({
             what makes print beat the components layer. From `lg` the rail
             scrolls itself, so the header pins to the rail's top (`lg:top-0`). */}
         <div className="sticky-chrome top-[var(--header-height)] z-10 -mx-4 mb-2 border-b border-border bg-card px-4 pt-2 pb-2 lg:top-0 print:static print:mx-0 print:border-0 print:px-0 print:pb-0">
-          <div className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <div className="flex min-h-8 flex-row flex-wrap items-center justify-between gap-2">
             {/* 39c: the jump row's target; the margin clears the masthead. */}
             <h2
               id={INGREDIENTS_ID}
@@ -280,20 +289,14 @@ export function Ingredients({
             >
               Ingredients
             </h2>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="print:hidden"
-              onClick={() =>
-                changeProgress(about, (kept) => ({ ...kept, gathered: [] }))
-              }
-            >
-              Reset
-            </Button>
+            {/* Up here, not with the scaler: a third row of controls would
+                make the pinned header taller on a phone. */}
+            <div className="flex flex-row items-center gap-2 print:hidden">
+              <ScaleToFit />
+            </div>
           </div>
           <div className="mt-2 flex flex-row flex-wrap items-center gap-2">
-            <MultiplierInput />
+            <MultiplierInput fit={false} />
             {/* 51f: the bank's grams, at view time. */}
             <ShowGramsToggle />
           </div>
@@ -307,12 +310,22 @@ export function Ingredients({
               shown={shownLines?.[i] !== false}
               option={type === "heading" ? optionAt(i) : undefined}
               line={i}
-              picked={pickedAt(i)}
+              side={sideAt(i)}
+              filled={filledAt(i)}
               about={about}
               tick={ticks[i]}
             />
           ))}
         </ul>
+        {/* Under the list: in the pinned header a thumb met it all the way
+            down the page. */}
+        <ClearTicks
+          about={about}
+          list="gathered"
+          ticks={ticks}
+          of="ingredients"
+          className="my-2"
+        />
         <BatchingNote ingredients={shownIngredients ?? []} drink={drink} />
         {/* Below the list, not in the sticky header: a result line there
             would ride along over the recipe. */}

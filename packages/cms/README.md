@@ -10,7 +10,7 @@ The core CMS engine providing generic, reusable primitives for managing file-bac
 interface ContentTypeConfig<TData, TIndexValue, TKey extends Key> {
   contentType: string; // identifier, e.g. "recipes"
   dataDirectory: string; // subdirectory for data files
-  indexDirectory: string; // subdirectory for the LMDB index
+  indexDirectory: string; // where the content index is, LMDB by default
   dataFilename: string; // filename for each content item, e.g. "recipe.json"
   buildIndexValue(data: TData): TIndexValue;
   buildIndexKey(slug: string, data: TData): TKey;
@@ -117,6 +117,9 @@ were renamed away from, so an old URL can still find them
   owner's list in the same write and commit. The generic actions answer it
   with `slugConflict` plus `formerSlugOf`, and their overwrite actions (or a
   `reuseFormerSlug=1` form field) confirm it.
+- **A fold.** `foldContent` (`content/foldContent.ts`) makes two items one:
+  what a rename does to everything that named the folded item, onto the slug
+  of the one kept, whose former slugs then include the folded one's.
 
 ## Records that change shape
 
@@ -178,7 +181,80 @@ The recipe site's forms then compare three versions, the one opened, the one
 typed and the one stored: `common/util/threeWayMerge.ts` takes what one side
 changed, joins what both changed where it can and asks about the rest, and
 `ChangedSinceOpened` shows it. The merge only fills the form; the person still
-presses Save, now over the newer version.
+presses Save, now over the newer version. Pages, terms and homepage features do
+it through one hook, `useVersionedForm`, given how the form reads
+(`termMerge.ts`, `featureMerge.ts`, `drafts/pageFields.ts`). A write path of
+its own, as the term form's, answers with `staleState` (`content/staleState.ts`).
+
+## All or nothing
+
+`createContent`, `updateContent` and `deleteContent` land whole or leave
+nothing, in a git repository. A save is several steps (uploads, a folder
+renamed, the record, its rows in the lists, the records that name it, the
+commit), and each notes how to undo it first (`git/journal.ts`).
+
+- **A step that fails**, the commit included, puts back what the others did.
+  The error is the step's own, and `CommitFailedError` says nothing was saved.
+- **A process that is killed** is cleaned up after by the next write, whichever
+  process makes it, before it starts. A file someone edited by hand in between
+  is kept in the git directory (`discontent-undo-<id>.edited`), and the log says
+  so.
+- **Once the commit lands**, the save stands.
+- **If something else committed meanwhile**, nothing is put back: the files may
+  be that commit's by then. That is what `CommitConflictError` leaves on disk.
+
+A site that makes one change of several writes can have the same for all of them:
+
+```ts
+await withWriteLock(contentDirectory, "rename a tag", () =>
+  allOrNothing(contentDirectory, async () => {
+    // engine writes with `commit: false`, and `writeJsonAtomic` for its own files
+    await commitContentChanges(message, author, paths, contentDirectory);
+  }),
+);
+```
+
+It covers what goes through the engine and `fs/atomicWrite.ts`. A plain
+`writeFile` isn't noted, and neither is anything outside a repository, where
+there is no lock to write under. A power cut can still lose the last moment's
+notes along with the files they describe: nothing here waits for the disk.
+
+`test/wholeSaves.test.ts` stops a create, a rename and a delete at a sample of
+the changes they make to the disk (`WHOLE_SAVES_EVERY=1`: at every one).
+
+## After a pull
+
+`catchUpIndexes({ types, version })` brings every list up to HEAD by reading
+only the records that changed since the lists were last right, and the ones that
+borrow a field from them. It is for what moves the files without the engine: a
+pull, a revert, a restore, a push from elsewhere. Each record it reads moves its
+type's stamp (`readContentStamps`), also when its row reads as before; a changed
+file that is no record moves the stamp of its folder's type, or of every type.
+It can't see lists that are wrong under a stamp that says they are right, so
+what a person presses to repair them should be a full rebuild.
+
+```ts
+const result = await catchUpIndexes({ types, version });
+if (!result.caughtUp) {
+  // result.reason says why only a full rebuild will do
+  for (const config of types) {
+    await rebuildIndex({ config, cascadeDependents: false });
+  }
+  await noteFullRebuild({ types, version });
+}
+```
+
+Git says what changed between the commit the lists' stamp names and HEAD. What
+the lists picked up beside that commit is noted next to the stamp
+(`git/indexedSince.ts`): saves made while the stamp was behind, and records that
+were changed and not committed when the lists were made. It answers
+`caughtUp: false` when there is no stamp, when other code built the lists, when
+one type was rebuilt on its own, when git no longer has a commit it needs, or
+when more than half of a type changed.
+
+`test/catchUp.test.ts` holds it to a full rebuild, row for row. The full rebuild
+stays: `version` is `computeIndexVersion(types)`, and lists built by other code
+are always made again whole.
 
 ## Sub-modules
 
@@ -192,10 +268,46 @@ Core CRUD operations and indexing.
 | `updateContent(options)`    | Updates an existing content item. Handles slug renames, index key changes, and optional upload processing. `expectVersion` refuses to write over any other version. |
 | `deleteContent(options)`    | Deletes a content item from the filesystem and removes its index entry.                                                                                             |
 | `readContentFile(options)`  | Reads and returns the data file for a single content item by slug.                                                                                                  |
-| `readContentIndex(options)` | Reads paginated entries from the LMDB index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                         |
-| `rebuildIndex(options)`     | Scans all data files and rebuilds the LMDB index from scratch.                                                                                                      |
+| `readContentIndex(options)` | Reads paginated entries from the content index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                      |
+| `rebuildIndex(options)`     | Scans all data files and rebuilds the content index from scratch.                                                                                                   |
 
 All mutation functions accept an optional `author` and `commitMessage` to record a git commit after the change.
+
+### `store/`
+
+Where the lists live. The engine reads and writes every index (a type's own,
+its pagination indexes, its aggregates) through an `IndexStore`: ordered keys
+in named spaces, written in batches that land whole or not at all.
+
+| Export                         | Description                                                                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `indexesOf(contentDirectory?)` | The `IndexStore` of a content directory. LMDB unless `useIndexes` said otherwise.                                                         |
+| `useIndexes(open)`             | Keep this process's lists in another store, before anything reads. No argument goes back to LMDB.                                         |
+| `updateSpace(store, space, …)` | Read, work out a change, and write it only if nothing else wrote meanwhile; start over if something did.                                  |
+| `lmdbIndex(directory)`         | The default: one LMDB environment per space, at the paths `getIndexDirectory`, `getPaginationDirectory` and `getAggregateDirectory` name. |
+| `memoryIndex()`                | Lists in memory, for a test, a one-off script or a host with no disk of its own. Empty until a `rebuildIndex`.                            |
+
+An adapter can't filter or join; the engine plans every list. What each one
+promises is in `store/types.ts`, and `test/indexStores.test.ts` holds each to
+it. `test/indexesElsewhere.test.ts` runs the recipe site's types with their
+lists in memory and in LMDB and expects the same of both.
+
+A batch may name the state it was made over (`expect`, from `stamp`), and is
+refused over another. That is what replaced reading inside a write
+transaction: LMDB can't hold one open across an `await`, and a database across
+a network shouldn't. In LMDB the state is read from the reader's own snapshot,
+never `getStats().lastTxnId`, which moves a moment earlier than what a reader
+sees.
+
+Opening an LMDB environment can put its shared count of writes back past one
+another process has just committed, and the next write would replace it.
+`openCachedEnvironment` and every batch check for that and mend it
+(`lmdb/writeCounter.ts`). Never open and close an environment's `lock.mdb` from
+a process that has it open: closing any handle drops LMDB's own locks.
+
+`getContentDatabase`, `getPaginationDatabase` and `getAggregateDatabase` still
+open the LMDB environments themselves, for tests and measuring scripts. Engine
+and site code goes through `indexesOf`.
 
 ### `fs/`
 
@@ -215,6 +327,8 @@ Git integration.
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `commitChanges(contentDirectory, message, author?, paths?)` | Stages the given paths and creates a git commit. No-ops if the content directory is not a git repo. |
 | `directoryIsGitRepo(dir)`                                   | Returns `true` if the directory contains a `.git` folder.                                           |
+| `withWriteLock(contentDirectory, op, fn)`                   | Runs `fn` as the repository's only writer, across processes.                                        |
+| `allOrNothing(contentDirectory, fn)`                        | Under the lock: if `fn` throws, puts back what it wrote (above).                                    |
 
 ### `forms/`
 
