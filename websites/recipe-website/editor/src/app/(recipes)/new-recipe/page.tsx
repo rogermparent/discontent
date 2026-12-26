@@ -45,6 +45,7 @@ function returnTo(
   importURL?: string,
   batch?: { id: string; link: string },
   shared?: string,
+  startInPhoto = false,
 ): string {
   if (job) return `/new-recipe?job=${encodeURIComponent(job)}`;
   if (batch) {
@@ -52,6 +53,7 @@ function returnTo(
   }
   if (importURL) return `/new-recipe?import=${encodeURIComponent(importURL)}`;
   if (shared) return `/new-recipe?shared=${encodeURIComponent(shared)}`;
+  if (startInPhoto) return "/new-recipe?start=photo";
   return "/new-recipe";
 }
 
@@ -64,6 +66,7 @@ export default async function NewRecipe({
     batch?: string | string[];
     link?: string | string[];
     shared?: string | string[];
+    start?: string | string[];
   }>;
 }) {
   const params = await searchParams;
@@ -74,12 +77,14 @@ export default async function NewRecipe({
   /* 65h: what a share to the app carried when it had no link (`/share`). */
   const shared = single(params.shared);
   const sharedParam = shared === undefined ? undefined : capShared(shared);
+  /* `/books`: a paper cookbook's page, to photograph. */
+  const startInPhoto = single(params.start) === "photo";
   const fromBatchParams =
     batchParam && linkParam ? { id: batchParam, link: linkParam } : undefined;
   const user = await auth();
   if (!user) {
     return redirectToLogin(
-      returnTo(jobParam, importURL, fromBatchParams, sharedParam),
+      returnTo(jobParam, importURL, fromBatchParams, sharedParam, startInPhoto),
     );
   }
 
@@ -202,6 +207,7 @@ export default async function NewRecipe({
         aiModels={publicAiModels(models)}
         modelDefault={modelDefault}
         localVision={localVision}
+        startInPhoto={startInPhoto}
       />
     </PageMain>
   );

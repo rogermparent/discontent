@@ -6,9 +6,9 @@ import { join } from "node:path";
  *
  * A user is one JSON file at `<content>/users/<email>` — no extension — and
  * that file stays the source of truth (47e): it syncs to the Pi with the
- * content, `create-user` writes it, and the recipe editor's API tokens live in
- * it beside the bcrypt hash. Nothing in this package ever writes one, so a
- * sign-in can never drop a token.
+ * content, `create-user` writes it, and an editor's API tokens live in it
+ * beside the bcrypt hash. Sign-in never writes one, so it can never drop a
+ * token; only `users.ts` does, when a token is made or revoked.
  *
  * Only the fields sign-in needs are read; anything else in the file (tokens,
  * notes) is carried along untouched and never leaves this module.

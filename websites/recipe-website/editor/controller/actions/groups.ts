@@ -634,6 +634,9 @@ export async function addRecipesToGroup(
 }
 
 export async function rebuildGroupIndex() {
+  /* A server action is a public POST: the button's page is signed in, a
+   * request need not be. */
+  if (!(await authenticateUser())) return;
   const contentDirectory = getContentDirectory();
   /* Under the write lock (34d): see `lockedRebuild`. Busy: nothing moved. */
   const rebuilt = await lockedRebuild(contentDirectory, "rebuild groups", () =>

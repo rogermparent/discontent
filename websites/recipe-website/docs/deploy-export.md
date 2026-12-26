@@ -14,7 +14,9 @@ by itself (28-D8).
 Build is the way to build it: it rebuilds the indexes, links the photos and
 uploads in, and bakes in the theme, the footer and the shared inventory.
 Deploy is `pnpm run deploy` in `export/` (`pnpm deploy`, without `run`, is a
-pnpm command of its own). `scripts/deploy-pages.mjs --check` looks a build
+pnpm command of its own). The deploy itself is
+[`packages/publish`](../../../packages/publish), shared with the portfolio;
+`export/scripts/deploy-pages.mjs` says which site this is. `scripts/deploy-pages.mjs --check` looks a build
 over and sends nothing.
 
 - **Where it goes is written down**, in `~/.config/recipe-deploy/pages.env`
@@ -41,7 +43,8 @@ over and sends nothing.
 
 **Settings › Export › Site address** is where visitors open the site,
 `https://` and the name alone. Build bakes it into every page (`ROOT_URL`);
-`common/config/siteAddress.ts` is the one place that reads it. It is what puts
+`common/config/siteAddress.ts` is the one place that reads it (the rules are
+`packages/publish/siteAddress.ts`). It is what puts
 these in the pages:
 
 - the picture, address and canonical link of a shared page

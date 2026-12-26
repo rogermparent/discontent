@@ -43,6 +43,7 @@ import type { ReadyDraft, ReadyProposal } from "../curation/readyToCook";
 import type { LinkedScanResult } from "../curation/linkedImport";
 import type { FormLinkedMode } from "../curation/linkedMode";
 import type { NutritionBackfillResult } from "../curation/nutritionBackfill";
+import type { BookIndexResult } from "../books/readIndexPage";
 import type { DetectChoicesResult } from "../llm/detectChoices";
 import type { GramsModelLine, GramsModelResult } from "../llm/gramsModel";
 import type {
@@ -431,6 +432,20 @@ export type JobSpec =
       limit?: number;
       resume?: boolean;
       seed?: number;
+    })
+  /**
+   * One photo of a paper cookbook's index page, read into that book's lines
+   * (`/books`): one job and one commit a photo. `model` is always said, and
+   * is the local one unless a person picked Claude for it.
+   */
+  | (CorpusSpec & {
+      kind: "book-index";
+      book: string;
+      /** The book's title, for the job's label. */
+      title: string;
+      /** One: a list, as every photo spec names its photos (the prune). */
+      photos: [StoredPhoto];
+      model: Exclude<ModelChoice, "auto">;
     });
 
 /** Who asked for a rebuild — the label says it. */
@@ -485,6 +500,7 @@ export interface JobResults {
   "shopping-tidy": ShoppingTidyResult;
   "linked-scan": LinkedScanResult;
   "nutrition-backfill": NutritionBackfillResult;
+  "book-index": BookIndexResult;
 }
 
 /** What "Import N selected" answers: one row per pick. */
@@ -762,6 +778,15 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
         ...(spec.seed !== undefined ? { seed: spec.seed } : {}),
       },
       job,
+    );
+  },
+  async "book-index"(spec, { ctx, job, dir }) {
+    const { readIndexPhoto } = await import("../books/readIndexPage");
+    return readIndexPhoto(
+      contextFor(spec, ctx),
+      { book: spec.book, photo: spec.photos[0] },
+      job,
+      dir ? { dir } : {},
     );
   },
   async fill(spec, { ctx, job }) {
@@ -1067,6 +1092,8 @@ export function jobLabel(spec: JobSpec): string {
       return spec.apply
         ? `add the source pages' nutrition labels${spec.limit !== undefined ? ` (at most ${spec.limit} pages)` : ""}${spec.resume ? ", resumed" : ""}`
         : `read ${spec.limit ?? 40} source pages' nutrition labels (dry run)`;
+    case "book-index":
+      return `index page ${spec.photos[0].name} of ${spec.title}`;
     case "fill":
       return `fill ${spec.slug} from its source${spec.estimate === false ? " (no estimate)" : ""}${spec.uses === false ? " (no uses)" : ""}`;
     case "fill-groups":
@@ -1137,6 +1164,8 @@ export function jobTier(spec: JobSpec): JobTier {
   if (spec.kind === "reindex" && spec.trigger === "instance") return "batch";
   /* 59b: an hour of pages nobody is waiting on — a person's import first. */
   if (spec.kind === "nutrition-backfill") return "batch";
+  /* A book's index is many pages, and slow: a person's import goes first. */
+  if (spec.kind === "book-index") return "batch";
   if (
     (spec.kind === "import-url" ||
       spec.kind === "import-text" ||
@@ -1160,6 +1189,9 @@ export function jobResources(spec: JobSpec): string[] {
     /* The page came with it: nothing is fetched. */
     case "form-clip":
       return ["gpu"];
+    /* An index photo: a local model takes the GPU's line, Claude none. */
+    case "book-index":
+      return spec.model === "claude" ? [] : ["gpu"];
     /* 46f: one model call over the form's outline, nothing fetched. */
     case "choices":
       return spec.model === "claude" ? [] : ["gpu"];
@@ -1237,6 +1269,7 @@ export function importModelAsk(spec: JobSpec):
     case "form-text":
       return { choice: spec.model, reads: true, vision: false };
     case "form-photo":
+    case "book-index":
       return { choice: spec.model, reads: true, vision: true };
     /* 50e's scan imports linked recipes: Settings' default, as an import. */
     case "linked-scan":

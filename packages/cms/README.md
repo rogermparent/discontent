@@ -21,6 +21,7 @@ interface ContentTypeConfig<TData, TIndexValue, TKey extends Key> {
   paginationIndexes?: PaginationIndexConfig[]; // pre-baked paginated queries over this type
   aggregates?: AggregateConfig[]; // values folded from this type's whole index
   taxonomies?: TaxonomyConfig[]; // index-value fields that are vocabularies (see below)
+  schema?: ContentSchema; // how stored records have changed shape (see below)
 }
 ```
 
@@ -116,6 +117,47 @@ were renamed away from, so an old URL can still find them
   owner's list in the same write and commit. The generic actions answer it
   with `slugConflict` plus `formerSlugOf`, and their overwrite actions (or a
   `reuseFormerSlug=1` form field) confirm it.
+- **A fold.** `foldContent` (`content/foldContent.ts`) makes two items one:
+  what a rename does to everything that named the folded item, onto the slug
+  of the one kept, whose former slugs then include the folded one's.
+
+## Records that change shape
+
+A type can say which version its records are at, and how to bring an older one
+up to it:
+
+```ts
+schema: {
+  version: 2,
+  upgrade: {
+    // from 1 to 2: `time` is `cookTime`
+    2: ({ time, ...rest }) => ({ ...rest, cookTime: time }),
+  },
+},
+```
+
+- A record says its version in `schemaVersion`. One that says nothing is
+  version 1, and a type at version 1 writes nothing, so adding a `schema`
+  changes no file.
+- An older record is upgraded wherever the engine reads it: pages, forms, the
+  API, lists, references, a rename that rewrites it. It is stored in the new
+  shape when someone next saves it. An old commit that is restored or merged
+  works the same way.
+- The version is part of the index version, so an instance that checks it
+  (`computeIndexVersion`) makes its lists again at its next start. A site that
+  doesn't check has to rebuild them.
+- A record that newer code wrote still shows, but older code won't save over
+  it, rename it, replace it or delete it (`NewerRecordError`): another machine
+  may be a version ahead, or this one was rolled back.
+- `upgradeContent({ config, dryRun })` stores every older record in the new
+  shape in one commit. It is never needed.
+
+To change a shape: raise `version` by one, add the step, change the type and
+its form. Keep the older steps for as long as any file or old commit may need
+them. A step reads nothing but the record and always gives the same answer.
+Update every machine that saves to the content before any of them saves in the
+new shape; one running an engine from before `schema` doesn't know to refuse.
+Code that reads a data file itself, past the engine, gets the file as stored.
 
 ## Saves over a newer version
 
@@ -139,7 +181,10 @@ The recipe site's forms then compare three versions, the one opened, the one
 typed and the one stored: `common/util/threeWayMerge.ts` takes what one side
 changed, joins what both changed where it can and asks about the rest, and
 `ChangedSinceOpened` shows it. The merge only fills the form; the person still
-presses Save, now over the newer version.
+presses Save, now over the newer version. Pages, terms and homepage features do
+it through one hook, `useVersionedForm`, given how the form reads
+(`termMerge.ts`, `featureMerge.ts`, `drafts/pageFields.ts`). A write path of
+its own, as the term form's, answers with `staleState` (`content/staleState.ts`).
 
 ## Sub-modules
 

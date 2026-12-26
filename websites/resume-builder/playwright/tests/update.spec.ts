@@ -1,3 +1,5 @@
+import { readJson, writeJson } from "fs-extra";
+import { resolve } from "node:path";
 import { test, expect } from "../support/test";
 
 test.describe("Resume Update Operations", () => {
@@ -43,7 +45,9 @@ test.describe("Resume Update Operations", () => {
 
       await page.getByRole("button", { name: "Submit" }).click();
 
-      await expect(page.getByText("Senior Engineer")).toBeVisible();
+      await expect(
+        page.locator("#resume").getByText("Senior Engineer"),
+      ).toBeVisible();
     });
 
     test("should update applicant fields", async ({ page }) => {
@@ -57,7 +61,9 @@ test.describe("Resume Update Operations", () => {
 
       await page.getByRole("button", { name: "Submit" }).click();
 
-      await expect(page.getByText("Updated Name")).toBeVisible();
+      await expect(
+        page.locator("#resume").getByText("Updated Name"),
+      ).toBeVisible();
       await expect(page.getByText("updated@example.com")).toBeVisible();
     });
 
@@ -79,6 +85,19 @@ test.describe("Resume Update Operations", () => {
       expect(response.status()).toBe(404);
     });
 
+    test("should keep the address when the slug is left blank", async ({
+      page,
+    }) => {
+      await page.getByRole("link", { name: "Edit" }).click();
+      await page.getByLabel("Company").fill("New Company");
+      await page.getByText("Advanced").click();
+      await page.getByLabel("Slug").clear();
+      await page.getByRole("button", { name: "Submit" }).click();
+
+      await expect(page.getByText("New Company")).toBeVisible();
+      await expect(page).toHaveURL(/\/resume\/acme-corp-engineer$/);
+    });
+
     test("should keep the edit if the new slug is taken", async ({ page }) => {
       await page.goto("/new-resume");
       await page.getByLabel("Company").fill("Other Corp");
@@ -96,6 +115,32 @@ test.describe("Resume Update Operations", () => {
         page.getByText('another resume is already at "acme-corp-engineer"'),
       ).toBeVisible();
       await expect(page.getByLabel("Job")).toHaveValue("Renamed Engineer");
+    });
+
+    test("should not save over a newer version until told to", async ({
+      page,
+    }) => {
+      await page.getByRole("link", { name: "Edit" }).click();
+      await page.getByLabel("Company").fill("Typed Here");
+
+      /* A tool, another tab or a pull changes it while the form is open. */
+      const path = resolve(
+        __dirname,
+        "../../test-content/resumes/data/acme-corp-engineer/resume.json",
+      );
+      const opened = await readJson(path);
+      await writeJson(path, { ...opened, company: "Changed Elsewhere" });
+
+      await page.getByRole("button", { name: "Submit" }).click();
+      await expect(
+        page.getByText("This resume changed since you opened it"),
+      ).toBeVisible();
+      expect((await readJson(path)).company).toBe("Changed Elsewhere");
+      await expect(page.getByLabel("Company")).toHaveValue("Typed Here");
+
+      await page.getByRole("button", { name: "Submit" }).click();
+      await expect(page).toHaveURL(/\/resume\/acme-corp-engineer$/);
+      expect((await readJson(path)).company).toBe("Typed Here");
     });
 
     test("should cancel edit and return to view page without saving", async ({

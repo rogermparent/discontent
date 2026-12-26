@@ -58,6 +58,8 @@ export const JOB_KIND_NAMES = [
   "linked-scan",
   /* 59b: the source pages' own nutrition labels, read (and with apply, written). */
   "nutrition-backfill",
+  /* A photo of a paper cookbook's index page, read into the book's lines. */
+  "book-index",
 ] as const;
 
 /**

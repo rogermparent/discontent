@@ -284,6 +284,39 @@ export interface Servings {
   how: string;
   /** True when the count is worked out, not the yield's own (D4: shown ≈). */
   estimate: boolean;
+  /** Worked out from the source page's own serving, not a course's usual calories. */
+  fromPage?: true;
+}
+
+/**
+ * The least share of a recipe's known grams that must be counted before its
+ * calories say anything: under it a dish stays out of a plan's totals
+ * (`PLAN_COVERAGE_MIN`) and its servings aren't counted by its page.
+ */
+export const COUNTED_COVERAGE_MIN = 0.6;
+
+/**
+ * 65c (f06): a page's serving under this many kcal is a piece (a dumpling,
+ * a kofta, a slice of a sheet pizza), not a serving to divide a recipe by.
+ */
+export const PAGE_SERVING_KCAL_MIN = 150;
+
+/**
+ * 65c: the page's serving is one serving — none named, or "1 serving" /
+ * "1 portion" / "1 bowl" — not a count of pieces ("2 rolls") or a weight
+ * ("100 g"), which a recipe's own servings can't be measured by.
+ */
+export function servingSizeIsOne(size: string | undefined): boolean {
+  if (!size || !size.trim()) return true;
+  return /^(?:1|one|a)?\s*(?:serving|portion|plate|bowl|person)s?\b/i.test(
+    fold(size).trim(),
+  );
+}
+
+/** What a source page's label says of one serving (`Recipe.nutrition`). */
+export interface PageServing {
+  perServing?: { kcal?: number };
+  servingSize?: string;
 }
 
 const thousands = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -294,7 +327,10 @@ const thousands = (value: number) => Math.round(value).toLocaleString("en-US");
  * 1. a drink: its yield's drinks (`drinkYieldBase`; no yield is 1 drink);
  * 2. its yield, markup stripped (`yieldReading`: servings, pieces, dozens,
  *    or a whole item's estimate);
- * 3. none readable: its total calories over a serving of its course
+ * 3. none readable, and its source page's label (`page`) is of one serving
+ *    of at least `PAGE_SERVING_KCAL_MIN`: its total calories over the
+ *    page's, marked as an estimate (`fromPage`);
+ * 4. else its total calories over a serving of its course
  *    (`COURSE_SERVING_KCAL`), at least 1, marked as an estimate — never
  *    stored unasked.
  * `totalKcal` is the whole recipe's; without it an unread yield is 1
@@ -307,6 +343,7 @@ export function servingsOf(
     drink?: unknown;
   },
   totalKcal?: number,
+  page?: PageServing,
 ): Servings {
   const drink = isDrinkRecipe(recipe);
   if (drink) {
@@ -340,6 +377,22 @@ export function servingsOf(
       how: "≈ 1 serving: no yield, and no calories to work one out from",
       estimate: true,
     };
+  }
+  const pageKcal = page?.perServing?.kcal ?? 0;
+  if (
+    pageKcal >= PAGE_SERVING_KCAL_MIN &&
+    servingSizeIsOne(page?.servingSize)
+  ) {
+    /* Under half a page's serving, the lines are too far short to count by. */
+    const count = Math.round(totalKcal / pageKcal);
+    if (count >= 1) {
+      return {
+        count,
+        how: `≈ ${count} ${count === 1 ? "serving" : "servings"}, worked out from ${thousands(totalKcal)} kcal at the source page's ${thousands(pageKcal)} a serving`,
+        estimate: true,
+        fromPage: true,
+      };
+    }
   }
   const count = Math.max(1, Math.round(totalKcal / course.kcal));
   return {

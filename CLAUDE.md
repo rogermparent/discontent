@@ -15,7 +15,11 @@ A pnpm workspace: a reusable CMS engine plus the sites built on it.
     actions, the JSON API, and the `pnpm recipes` CLI in `editor/cli/`.
   - `export/` (`recipe-website`) — the read-only static site built from the
     same content.
-- `websites/portfolio`, `websites/resume-builder` — smaller consumers.
+- `websites/portfolio`, `websites/resume-builder` — smaller consumers. Each
+  has a CLI (`pnpm --silent portfolio`, `pnpm --silent resumes`) and an MCP
+  server in `.mcp.json`, built on `packages/content-tools`; the READMEs say
+  what they leave out. Never run one on Roger's own content for a test: name
+  a folder with `--content-dir`.
 
 **Content lives in a separate repo.** `websites/recipe-website/editor/content`
 is a symlink to it (and is gitignored here). Never commit anything under
@@ -207,6 +211,8 @@ wave 2e).
   never sees `reuseFormerSlug`. An overwrite or re-import drops the
   recipe's former slugs (a create stores none). Code from before this
   drops them on save: deploy both machines and restart MCP servers first.
+- Folding one recipe into another (`/duplicates`, a person's press only) leaves
+  its slugs to the one kept: `websites/recipe-website/docs/recipes-twice.md`.
 
 ## Durable docs
 
@@ -726,6 +732,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/shopping-usuals.md` — "Your usuals" on
+  `/shopping`: `shopping/usuals.json`, and what is typed most weeks read from the
+  content repository's history rather than a tally.
 - `websites/recipe-website/docs/agent-epic-71.md` — epic 71, recipes you can
   count on: 71a, `/search` offline in the editor (a fifth kept page and
   `search-v1`, network first always) and "Also look in steps and notes"
@@ -745,6 +754,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   a gone editor from a slow one in about two seconds. The public site is only
   read: no cookies, no scripts of it. A new page field is published only when
   named in `library.ts`.
+- `websites/recipe-website/docs/taken-plans.md` — "Take it with me" on a meal
+  plan (its recipes, a photo of each and its shopping list kept on the device,
+  and what "ready" is said of), and Settings › On this device: what the app
+  keeps, how big and how old.
 - `websites/recipe-website/docs/away-changes.md` — changes made away from home:
   adding to a list or a plan, Made it and a shared link wait on the device and are
   sent once the editor answers; how each is made once however often it is sent,
@@ -760,6 +773,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
   workstation/mirror roles.
+- `websites/recipe-website/docs/shopping-trips.md` — a dated plan as two trips on
+  one list: which lines won't keep, the two fields on an item (`day`, `buyOn`),
+  and how what waits comes back by itself.
 - `websites/recipe-website/docs/deploy-export.md` — the public site
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
@@ -772,6 +788,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
   Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
+- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
+  produce with the recipes for it: whose charts the months come from, which
+  recipes count, and the region setting.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.
@@ -780,18 +799,25 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   `common/components/WayBack/`), and `/test-crash` to see them.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
-  see), `/drinks/round`, several drinks made at once, and `/drinks/party`,
+  see), `/drinks/bar`, guests' orders in line at home (a small server of its
+  own, never the editor's pages), `/drinks/round`, several drinks made at once, and `/drinks/party`,
   people and hours as bottles, limes and ice on the shopping list.
+- `websites/recipe-website/docs/cookbooks.md` — `/books`, paper cookbooks
+  searched by their own indexes: photos read free unless Claude is picked (no
+  Auto there), what is kept (dishes and pages, never a page's text), and why it
+  is no content type.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
+- `websites/recipe-website/docs/step-video-times.md` — where each step is in a
+  recipe's video (`recipes video-times <slug>`): guessed from chapters and
+  captions with no model, stored nowhere yet, and what is left.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
   editor's own address, or the whole recipe as text at the amounts on screen.
-- `websites/recipe-website/docs/save-bookmark.md` — the "Save recipe" bookmark
-  (Settings › Tools): the page you have open, signed in or not, into the
-  new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
-  `form-clip` job).
+- `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
+  changed on its own (`saveLine`): when it is refused, what goes with the line,
+  Undo, and what the recipe page still needs.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
@@ -811,10 +837,20 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
   what phone alerts for it would need.
+- `websites/recipe-website/docs/done-temperatures.md` — the USDA's inside
+  temperatures on the step that cooks the meat: the table and its source, which
+  step, when nothing is said, and what the recipe page still needs.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/ready-by.md` — "Ready by" on a recipe: its steps
+  counted back from a time, overnight waits included, and what it offers when that
+  means a start at night (never a shorter wait).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
+  recipe page: what to use instead of an ingredient, how much, and what it does
+  to a bake or brings in. Written from `common/util/swapTable.ts` by
+  `test/swaps.test.ts` (`-u`): change the table, never the page.
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.
@@ -822,6 +858,15 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export; the planner does
   not read it yet.
+- `websites/recipe-website/docs/leftovers.md` — `/leftovers`, what is in the
+  fridge and the freezer and what to eat first: one committed file per dish,
+  never public; and `common/util/keepTimes.ts`, how long food keeps, where every
+  number names the page it was read on (add none from memory) and nothing is
+  ever called safe.
+- `websites/recipe-website/docs/use-first.md` — "Use first" on `/make`: the day
+  each thing went on the shared shelf (`inventory/since.json`), and
+  `common/util/freshKeeps.ts`, how long fresh food keeps, under the leftovers
+  table's rule on sources.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
@@ -841,8 +886,8 @@ on commit via lint-staged. A spec that interacts with a server-rendered
 control right after a full page load waits for it to hydrate first —
 `expectHydrated` in `playwright/support/hydration.ts` (40f) — or the click
 is lost, a controlled `<select>` resets, or a form posts natively. CI's Recipe
-suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and a PR marked to ship — the `ship` label or a `Ship: ready` body line, read when the run starts — on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
-`full-e2e` label runs all; main always does). The narrowing seams in shared
+suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, 12 PR shards at once over all PRs; a ship group on 6×2; and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
+`full-e2e` label runs all; a ship group always does, and main's own run ends at once when its commit is one a group tested). The narrowing seams in shared
 code (`ShoppingPage/`, `MakePage/`) are guarded by an import-graph unit test
 (`test/playwrightAffected.test.ts`) that fails when another page starts importing
 one of their files.

@@ -127,6 +127,33 @@ test.describe("Menu Editor", () => {
           page.getByRole("link", { name: "About", exact: true }),
         ).toHaveCount(0);
       });
+
+      test("should keep a footer column's links", async ({ page }) => {
+        await openMenu(page, "Footer");
+        await page.getByRole("button", { name: "Append", exact: true }).click();
+        await page.locator('[name="items[0].name"]').fill("Kitchen");
+        await page.getByRole("button", { name: "Append child" }).click();
+        await page.locator('[name="items[0].children[0].name"]').fill("Larder");
+        await page
+          .locator('[name="items[0].children[0].href"]')
+          .fill("/tags/larder");
+        await page.getByRole("button", { name: "Submit", exact: true }).click();
+
+        /* A second save, which used to drop the links and the column. */
+        await expect(page.getByText("Menu Editor")).toBeVisible();
+        await openMenu(page, "Footer");
+        await page.locator('[name="items[0].name"]').fill("Pantry");
+        await page.getByRole("button", { name: "Submit", exact: true }).click();
+
+        await expect(page.getByText("Menu Editor")).toBeVisible();
+        const footer = page.getByRole("contentinfo");
+        await expect(
+          footer.getByRole("heading", { name: "Pantry" }),
+        ).toBeVisible();
+        await expect(
+          footer.getByRole("link", { name: "Larder", exact: true }),
+        ).toHaveAttribute("href", "/tags/larder");
+      });
     });
   });
 });
