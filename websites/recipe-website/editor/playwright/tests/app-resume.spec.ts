@@ -349,6 +349,18 @@ test("the curator's typed ask comes back", async ({ context }) => {
     page = await reopen(page);
     await expect(page).toHaveURL(/\/curator\?job=ask$/);
     await expect(ask(page)).toHaveValue("A plan of my own words");
+
+    /* Carried to another job, unchanged, they are kept there too. */
+    await page.getByRole("link", { name: "All jobs" }).click();
+    await page
+      .getByTestId("curator-jobs")
+      .getByRole("link", { name: "Plan dinners" })
+      .click();
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
+    page = await reopen(page);
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
   });
 });
 
@@ -376,7 +388,12 @@ test("two asks open at once are never each other's", async ({ context }) => {
     /* Now both at one address: the second goes there by a plain link. */
     await masthead(page, "Drinks").click();
     await expect(page).toHaveURL(/\/drinks$/);
-    await follow(page, "/curator?job=ask");
+    await follow(page, "/curator");
+    await expect(page).toHaveURL(/\/curator$/);
+    await page
+      .getByTestId("curator-jobs")
+      .getByRole("link", { name: "Something else" })
+      .click();
     await expect(page).toHaveURL(/\/curator\?job=ask$/);
     await ask(page).fill("The third ask");
     await goTo(1);

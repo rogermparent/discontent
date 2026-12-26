@@ -213,7 +213,8 @@ export function CuratorApp({
   };
 
   /* 70c: the installed app comes back to the ask as it was typed. */
-  useKeptState("ask", { draft, handed } satisfies KeptAsk, (kept) => {
+  const keptAsk = { draft, handed, job: jobId } satisfies KeptAsk;
+  useKeptState("ask", keptAsk, (kept) => {
     const back = readKeptAsk(kept);
     if (!back) return;
     setDraft(back.draft.slice(0, maxPrompt));

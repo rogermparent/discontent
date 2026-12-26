@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
+import { PageKeeperContext } from "recipe-website-common/context/PageKeeper";
+
 /*
  * `/curator` opens on its jobs, and a job on its ask ("Pick a job",
  * 2026-12-26). The job decides what kind of ask it is. With none picked the
@@ -367,6 +369,37 @@ describe("who answers", () => {
 });
 
 describe("the ask", () => {
+  /* The installed app keeps what's typed by its place in the history. */
+  it("is kept at each job it is carried to, changed there or not", async () => {
+    const held: Record<string, unknown> = {};
+    const page = {
+      read: () => held[window.location.search],
+      write: (_name: string, value: unknown) => {
+        held[window.location.search] = value;
+      },
+    };
+    window.history.replaceState(null, "", "/curator?job=find");
+    render(
+      <PageKeeperContext value={{ page, window: page }}>
+        <CuratorApp
+          setup={{
+            model: "Claude Sonnet 5 through the API",
+            api: "anthropic",
+            search: true,
+            newerWebTools: false,
+          }}
+          people={2}
+          maxPrompt={4_000}
+          maxTurns={40}
+        />
+      </PageKeeperContext>,
+    );
+    type("something with leeks");
+    await follow("Pick from my recipes instead");
+    expect(box()).toHaveValue("something with leeks");
+    expect(held["?job=mine"]).toMatchObject({ draft: "something with leeks" });
+  });
+
   it("opens on an empty box, with no kind to pick", () => {
     stubStart();
     renderAsk();

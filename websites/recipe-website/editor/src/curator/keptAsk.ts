@@ -2,11 +2,18 @@ import {
   isAgentIntent,
   type AgentIntent,
 } from "recipe-editor/controller/agent/intents/guess";
+import type { JobId } from "./jobs";
 
 /** The ask as the installed app keeps it (70c). */
 export interface KeptAsk {
   draft: string;
   handed?: { prompt: string; intent: AgentIntent };
+  /**
+   * The job it was typed for. Never read back (the address says it): it makes
+   * a change of job a change of what is kept, so words carried from one job
+   * to the next are kept at that address too.
+   */
+  job?: JobId;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
