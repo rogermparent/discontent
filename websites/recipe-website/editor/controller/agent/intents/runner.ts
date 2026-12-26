@@ -66,6 +66,7 @@ import type { OnlineOutcome } from "./online";
 import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 import type { Wish } from "../wishes";
 import type { MyDays } from "../myDaysCheck";
+import type { UsualWeek } from "recipe-website-common/util/usualWeek";
 import type { PlanFollowUp } from "./planChain";
 import type { ReadyOptions } from "../../curation/readyToCook";
 
@@ -124,6 +125,8 @@ export interface IntentRunOptions {
    * where its ask doesn't say. Absent: the planner's own defaults.
    */
   myDays?: MyDays;
+  /** Settings › My days › Your usual week: what each weekday's dinner is. */
+  usualWeek?: UsualWeek;
   /**
    * 57b (Db9): the pages a follow-up's conversation still holds (every
    * held `recipe_import` of the runs it continues), left out of a new
@@ -266,6 +269,11 @@ export class IntentRun {
   /** 58e2: Settings › My days, when saved. */
   get myDays(): MyDays | undefined {
     return this.options.myDays;
+  }
+
+  /** Your usual week, when one is saved. */
+  get usualWeek(): UsualWeek | undefined {
+    return this.options.usualWeek;
   }
   /** 65i2, tests only: `readyToCook`'s stand-ins. */
   get readyStandIn(): ReadyOptions | undefined {

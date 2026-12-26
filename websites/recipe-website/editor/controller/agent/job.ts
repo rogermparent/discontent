@@ -40,6 +40,8 @@ import { claudeSearchModel, claudeSearchTool } from "./tools/claudeSearch";
 import { WEB_SEARCH_TOOL } from "./tools/names";
 import { webSearchConfigured } from "./tools/webSearch";
 import { readMyDays, type MyDays } from "./myDays";
+import { readUsualWeek } from "./usualWeek";
+import type { UsualWeek } from "recipe-website-common/util/usualWeek";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { createLocalBackend } from "../../cli/backend/local";
@@ -662,6 +664,7 @@ export async function runAgentJob(
     autoApprove,
     renameTaken,
     claudeSearch,
+    usualWeek: usualWeekGiven,
   }: {
     ctx: CurationContext;
     job: JobContext;
@@ -679,6 +682,12 @@ export async function runAgentJob(
      * (Settings › Tools › Advanced, on by default).
      */
     claudeSearch?: boolean;
+    /**
+     * Your usual week for this run. Unset: the saved one (Settings › My
+     * days); the case runner gives each case its own, or none, so a case
+     * scores the same whatever is saved.
+     */
+    usualWeek?: UsualWeek;
     /**
      * 53b (w02): whether a held online run may approve its preferred
      * sources' imports itself. Unset: the editor's setting decides
@@ -707,6 +716,8 @@ export async function runAgentJob(
        * (a test never reads the editor's settings for it).
        */
       myDays?: MyDays;
+      /** Your usual week in place of the saved setting; absent, none. */
+      usualWeek?: UsualWeek;
       /**
        * 65i2: `readyToCook`'s stand-ins (its model steps) for the ready
        * intent, in place of the run's own model calls for those steps.
@@ -718,7 +729,14 @@ export async function runAgentJob(
   /* 68s (f02): no model — the panel's week of dinners, picked in code. */
   if (spec.picker) {
     const { runPickerJob } = await import("./pickerRun");
-    return runPickerJob(spec, { ctx, job, dir });
+    return runPickerJob(spec, {
+      ctx,
+      job,
+      dir,
+      usualWeek:
+        usualWeekGiven ??
+        (standIn ? (standIn.usualWeek ?? {}) : await readUsualWeek()),
+    });
   }
   if (!llmConfig()) throw new UsageError(agentUnavailableMessage());
   /* 48b (Db5): the model the ask picked, else the editor's own. */
@@ -907,6 +925,10 @@ export async function runAgentJob(
           read.saved ? read.myDays : undefined,
         )
     : undefined;
+  /* Your usual week, for a whole-day plan. */
+  const usualWeek = planned
+    ? (usualWeekGiven ?? (standIn ? standIn.usualWeek : await readUsualWeek()))
+    : undefined;
   /* 58d (Dd4): the wishes given, checked again (the spec is read back from
    * the store); only an online search takes them — and (58e1, De7) a plan. */
   let wishes: Wish[] | undefined;
@@ -1072,6 +1094,7 @@ export async function runAgentJob(
       /* 58e2: the whole-day plan a follow-up plans again. */
       ...(planFollow && planned === "plan" ? { planFollowUp: planFollow } : {}),
       ...(myDays ? { myDays } : {}),
+      ...(usualWeek ? { usualWeek } : {}),
       ...(wishes ? { wishes } : {}),
       /* 65i2, tests only: readyToCook's stand-ins. */
       ...(standIn?.ready ? { readyStandIn: standIn.ready } : {}),

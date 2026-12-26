@@ -10,6 +10,7 @@ import {
   type PlanNutrient,
 } from "recipe-website-common/util/planAmounts";
 import { kindReportLine } from "recipe-website-common/util/planKinds";
+import { usualReportLine } from "recipe-website-common/util/usualWeek";
 
 /** Each nutrient's row header in the totals. */
 const NUTRIENT_LABELS: Readonly<Record<PlanNutrient, string>> = {
@@ -43,6 +44,8 @@ export function planSlots(days: PlanDaysOutcome): string[] {
     for (const meal of day.meals) {
       if (!seen.includes(meal.meal)) seen.push(meal.meal);
     }
+    /* A meal eaten out is a row too, on a plan with no other. */
+    for (const meal of day.out ?? []) if (!seen.includes(meal)) seen.push(meal);
   }
   const rank = (slot: string) => {
     const at = SLOT_ORDER.indexOf(slot.toLowerCase());
@@ -173,7 +176,14 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
                       data-meal={slot}
                       className="max-w-48 px-3 py-2"
                     >
-                      {!meal || meal.dishes.length === 0 ? (
+                      {day.out?.includes(slot) ? (
+                        <span
+                          data-testid="curator-plan-out"
+                          className="text-muted-foreground"
+                        >
+                          Eating out
+                        </span>
+                      ) : !meal || meal.dishes.length === 0 ? (
                         <>
                           <span
                             aria-hidden="true"
@@ -261,8 +271,13 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
                   {days.days.map((day) => (
                     <td key={day.day} className="px-3 py-1.5 tabular-nums">
                       <span className="inline-flex flex-wrap items-center gap-1">
-                        {shortAmount(nutrient, day.totals[nutrient] ?? 0)}
+                        {day.out &&
+                        day.meals.every((meal) => meal.dishes.length === 0)
+                          ? "—"
+                          : shortAmount(nutrient, day.totals[nutrient] ?? 0)}
                         {targets.map((target) => {
+                          /* A day with a meal out: not all of it is here. */
+                          if (day.meets[target.id] === undefined) return null;
                           const met = day.meets[target.id] === true;
                           /* 59c: a nice one's miss is said as such, muted. */
                           const nice = target.kind === "nice";
@@ -356,6 +371,24 @@ export function PlanDaysCard({ days }: { days: PlanDaysOutcome }) {
             {(days.kinds ?? []).map((kind) => (
               <li key={kind.id} data-met={kind.ok ? "yes" : "no"}>
                 {kindReportLine(kind)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {(days.usual ?? []).length > 0 && (
+        <section
+          aria-labelledby={`${prefix}-usual`}
+          className="flex flex-col gap-1"
+          data-testid="curator-plan-usual"
+        >
+          <h4 id={`${prefix}-usual`} className="text-sm font-semibold">
+            Your usual week
+          </h4>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+            {(days.usual ?? []).map((night) => (
+              <li key={night.day} data-how={night.how}>
+                {usualReportLine(night)}
               </li>
             ))}
           </ul>
