@@ -108,12 +108,33 @@ restore_previous() {
   rmdir "$previous"
 }
 
+# Whether a recipe saves with the build in `.next`, on a temporary copy
+# (docs/save-check.md): it reads the recipes to copy from the content
+# repository, and writes there nothing. Fails unless the check says yes, so one
+# that could not run is never taken for a pass.
+save_check() {
+  step "Save check"
+  if [ "${SAVE_CHECK:-}" = off ]; then
+    note "NOT RUN: SAVE_CHECK=off. Whether this build saves is not known."
+    return
+  fi
+  local recipes code=0
+  recipes=$(. "$env_file" 2>/dev/null; echo "${CONTENT_DIRECTORY:-}")
+  node "$editor/scripts/save-check.mjs" ${recipes:+--recipes "$recipes"} || code=$?
+  case "$code" in
+    0) ;;
+    1) note "saving a recipe does not work with this build" ;;
+    *) note "the save check could not run (exit $code): this build is not tried" ;;
+  esac
+  return "$code"
+}
+
 build_stopped() {
   local code=$?
   trap - EXIT INT TERM HUP
   [ "$code" != 0 ] || code=1
   if restore_previous; then
-    note "the build did not finish; back on the one from $(cut -c1-8 "$stamp_file")"
+    note "the new build is not in use; back on the one from $(cut -c1-8 "$stamp_file")"
     # Not one stopped on purpose (`inactive`), nor a first install's.
     case "$(systemctl --user is-active "$UNIT" || true)" in
       active | activating | failed)
@@ -122,7 +143,7 @@ build_stopped() {
         ;;
     esac
   else
-    note "the build did not finish, and there is no earlier one to go back to"
+    note "the new build is not finished or not proven, and there is no earlier one to go back to"
   fi
   exit "$code"
 }
@@ -141,6 +162,8 @@ build() {
   trap 'exit 143' TERM HUP
   rm -f "$stamp_file"
   (cd "$repo" && pnpm --filter recipe-editor build)
+  # Before the editor is started on it, while the last one can be put back.
+  if [ "$cmd" = update ]; then save_check; fi
   printf '%s%s\n' "$sha" "$dirty" > "$stamp_file"
   trap - EXIT INT TERM HUP
   rm -rf "$previous"
@@ -231,11 +254,8 @@ case "$cmd" in
     health
     ;;
   save-check)
-    # Reads the recipes to copy from the content repository, and writes there
-    # nothing. The editor can stay up.
-    recipes=$(. "$env_file" 2>/dev/null; echo "${CONTENT_DIRECTORY:-}")
-    step "Save check"
-    node "$editor/scripts/save-check.mjs" ${recipes:+--recipes "$recipes"}
+    # The editor can stay up.
+    save_check
     ;;
   restart)
     systemctl --user restart "$UNIT"

@@ -1,16 +1,26 @@
 # The save check
 
-Does saving a recipe work in the build an update just installed? Run these
-after the update, from the checkout the workstation's editor runs from, in
-place of trying a save by hand:
+Does saving a recipe work in the build an update is about to install? Both
+updates ask by themselves, after building and before switching:
+
+- `pnpm workstation update` tries the new build. Unless it passes, the last build
+  is put back and the editor started on it.
+- `pnpm deploy:pi` tries the new image on the Pi. Unless it passes, nothing is
+  switched and the Pi goes on running what it ran.
+
+A check that could not run is not a pass: the update stops the same way, and
+says that it could not run rather than that saving is broken. `SAVE_CHECK=off`
+before either command updates without the check, and says so.
+
+To ask at any other time, from the checkout the workstation's editor runs from:
 
 ```
 pnpm workstation save-check      # the workstation's build
 pnpm deploy:pi --save-check      # the image the Pi runs, on the Pi
 ```
 
-Each says `Saving a recipe works in this build.` and exits 0, or names the step
-that failed and exits 1. The editors stay up, and nobody's password is needed.
+Each says `Saving a recipe works in this build.` and exits 0, names the step
+that failed and exits 1, or says it could not run and exits 2. The editors stay up, and nobody's password is needed.
 
 ## What it does
 
@@ -48,9 +58,10 @@ Then it stops that server and removes the folder.
 
 - `starting the build`: a library is missing or was made for another machine.
   Install and build again.
-- `signing in`, `saving` or `reading … back`: saving is broken in this build. Go
-  back to the last one (`pnpm deploy:pi --rollback`; on the workstation, revert
-  the change and update).
+- `signing in`, `saving` or `reading … back`: saving is broken in this build.
+  The update has kept the last one; revert or fix the change, then update again.
+- `NOT RUN`: the check's own trouble, such as a full temporary folder or no
+  recipes to copy. Nothing is known about the build. Fix that and update again.
 - `the save also changed: …`: the edit page loses those fields. Treat it as
   broken saving: every save by hand would lose them too.
 - `node scripts/save-check.mjs --keep`, in the editor's folder, leaves the copy

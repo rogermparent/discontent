@@ -13,7 +13,7 @@ over ssh to `uraninite` (Raspberry Pi 4, Ubuntu 24.04, root on the SD card),
 runs it there with `docker run`, checks it answers, and rebuilds its indexes.
 
 ```
-pnpm deploy:pi                  # build → ship → switch → health → reindex → prune
+pnpm deploy:pi                  # build → ship → save check → switch → health → reindex → prune
 pnpm deploy:pi --build-only     # build the base image and the app, and stop
 pnpm deploy:pi --ship-only      # build and put recipe-editor:<sha> on the Pi, not running
 pnpm deploy:pi --ship-indexes   # deploy, with indexes built here and swapped in
@@ -23,8 +23,9 @@ pnpm deploy:pi --save-check     # sign in, edit and save on a copy, with the ima
 pnpm deploy:pi --setup          # one-time Pi bootstrap (idempotent)
 ```
 
-After a deploy, `--save-check` says whether saving a recipe works there, on a
-temporary copy: see `save-check.md`.
+The save check tries the new image on the Pi, on a temporary copy, before
+anything is switched: unless it passes, the Pi keeps what it runs
+(`save-check.md`).
 
 Run it from a **clean checkout of main** (the main checkout, or a worktree
 with `node_modules`): the tag is `git rev-parse --short HEAD`, the script

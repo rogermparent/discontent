@@ -9,7 +9,8 @@
  * port with a sign-in made for the copy, signs in, opens each recipe's edit
  * page, saves a change, and reads it back from the app, the file and the copy's
  * git history. Then it stops that server and removes the folder. Exits 1,
- * naming the step, when any of it fails.
+ * naming the step, when any of it fails, and 2 when it could not get as far as
+ * starting the build, which says nothing about saving.
  *
  * - `--recipes`: a content folder to copy up to four recipes from, read and
  *   never written. Without it, this repository's test recipes; an image has none,
@@ -83,6 +84,8 @@ const recipesFrom = resolve(options.recipes ?? testRecipes);
 const fromEditor = createRequire(join(editor, "package.json"));
 
 let step = "getting ready";
+/* Until the build is started, what goes wrong is the check's, not the build's. */
+let tried = false;
 const ok = (what) => console.log(`ok      ${what}`);
 const exists = (path) =>
   access(path).then(
@@ -467,6 +470,7 @@ async function check(copy, serving) {
   ok(`copied ${slugs.length - 1} recipes, and added one of its own`);
 
   step = "starting the build on the copy";
+  tried = true;
   const started = Date.now();
   const port = await sparePort();
   const server = startServer(folder, env, port);
@@ -596,8 +600,12 @@ main().then(
     process.exit(0);
   },
   (error) => {
-    console.error(`FAILED  ${step}: ${error.message}`);
-    console.error("\nSaving a recipe is not proven in this build.");
-    process.exit(1);
+    console.error(`${tried ? "FAILED " : "NOT RUN"} ${step}: ${error.message}`);
+    console.error(
+      tried
+        ? "\nSaving a recipe is not proven in this build."
+        : "\nThe save check could not run, so it says nothing about this build.",
+    );
+    process.exit(tried ? 1 : 2);
   },
 );

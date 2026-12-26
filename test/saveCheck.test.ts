@@ -224,4 +224,38 @@ case "$*" in *"container inspect"*) echo abc1234 ;; *"docker run"*) exit 1 ;; es
     expect(started.match(/ -v /g)).toHaveLength(1);
     expect(started).not.toMatch(/--env-file|\.env/);
   });
+
+  describe("in a deploy", () => {
+    function deploy(exit: number) {
+      writeFileSync(join(root, "none"), "PI_TOKEN=x\n");
+      stub("docker", "echo sha256:0123456789abcdef");
+      for (const name of ["scp", "curl", "sleep"]) stub(name, ":");
+      stub(
+        "ssh",
+        `echo "$*" >> "$CALLS"
+case "$*" in *"docker run"*) exit ${exit} ;; esac`,
+      );
+      return run("deploy-pi.sh", "--allow-dirty");
+    }
+
+    it("come before the switch, on the new image", () => {
+      expect(deploy(0).stdout).toContain("Deployed recipe-editor:");
+      const [check, start] = [/docker run .*save-check/s, /run\.sh \S+/].map(
+        (what) => calls().search(what),
+      );
+      expect(check).toBeGreaterThan(-1);
+      expect(start).toBeGreaterThan(check);
+    });
+
+    it.each([
+      [1, "saving a recipe does not work"],
+      [125, "could not run (exit 125)"],
+    ])("leave the Pi as it is on exit %i", (exit, said) => {
+      const result = deploy(exit);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(said);
+      expect(result.stderr).toContain("not switched");
+      expect(calls()).not.toMatch(/run\.sh|docker stop/);
+    });
+  });
 });
