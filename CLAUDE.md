@@ -235,6 +235,11 @@ survives a cleared context.
 - `websites/recipe-website/docs/agent-taxonomy.md` — the universal-taxonomy
   epic (24a–24f: the engine kind, site adoption, term records, search, seats,
   close-out): decisions, traps, gate results.
+- `websites/recipe-website/docs/search-by-tool.md` — search by tool: `tool:`, and
+  "slow cooker" or "no mixer" in plain words (quotes keep them words); the names
+  (`common/util/kitchenTools.ts`), how a recipe's tools are read when the index
+  is built (`recipeTools.ts`, recipe `indexVersion` "5"), what `mixer?` means,
+  and why the curator's search reads only a typed `tool:`.
 - `websites/recipe-website/docs/agent-mixology.md` — epic 25, the drinks
   track: the `drink` spec on recipes, drink styles as tag terms, bar
   inventory.
@@ -251,8 +256,9 @@ survives a cleared context.
   28a–28f.
 - `websites/recipe-website/docs/agent-epic-29.md` — epic 29: faster reindex —
   a batched, atomic full rebuild and its measurements (29a, Pi 13.5 s →
-  2.5 s); incremental reindex from the git diff (29b–29d) is planned but
-  deferred, with the trigger for reopening it.
+  2.5 s); after a pull, a revert or a foreign HEAD move only the records that
+  changed are read (29b–29c, `catchUpIndexes`), and a rebuild someone asks for
+  is still a full one.
 - `websites/recipe-website/docs/agent-epic-30.md` — epic 30: readers that
   never create indexes (F30) and other engine hygiene, accent contrast in the
   cyan/teal band, group thumbnails on ⌘K and `/search` from the corpus, and a
@@ -777,6 +783,16 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/shopping-live.md` — one list open on two phones:
   the app's one event stream (`/api/shopping/events`), which says a version and
   never the list, and the rules that keep a tick from coming back undone.
+- `websites/recipe-website/docs/overnight.md` — the installed editor's kept
+  copies brought up to date with the app closed: what it refreshes, where the
+  browser allows it, and that it never sends anything.
+- `websites/recipe-website/docs/title-bar.md` — the installed app's tabs in the
+  window's title bar, on a computer: who turns it on, `--title-bar-height`, and
+  what covers the whole window starting under it.
+- `websites/recipe-website/docs/side-by-side.md` — a meal plan and a recipe in one
+  window: which links open beside, what the page beside is drawn from, and what a
+  component needs to be right in half a window (`usePageAddress()`, widths that are
+  the pane's).
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
@@ -822,7 +838,12 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   captions with no model, stored nowhere yet, and what is left.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen.
+  editor's own address, or the whole recipe as text at the amounts on screen;
+  and Print, which says the size on the paper.
+- `websites/recipe-website/docs/save-bookmark.md` — the "Save recipe" bookmark
+  (Settings › Tools): the page you have open, signed in or not, into the
+  new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
+  `form-clip` job).
 - `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
   changed on its own (`saveLine`): when it is refused, what goes with the line,
   Undo, and what the recipe page still needs.
@@ -838,9 +859,20 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/whats-new.md` — what the app tells after an
   update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
+- `websites/recipe-website/docs/cook-screen.md` — cooking from the screen: a
+  finished step stays readable, 44px touch areas (`touch-tall`), Clear ticks and
+  a cancelled timer with Undo, and the small window that stays on top on a
+  computer.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.
+- `websites/recipe-website/docs/cook-another-screen.md` — "Carry on here": a dish
+  started on one signed-in screen, carried on on another with its step, ticks,
+  scale and timers, and which screen is right when they differ.
+- `websites/recipe-website/docs/cook-aloud.md` — the cook view read aloud by the
+  device's own voice, with buttons for messy hands; nothing listens.
+- `websites/recipe-website/docs/pick-a-side.md` — the buttons under an "X or Y"
+  ingredient line: which lines have them, and what follows a pick.
 - `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
@@ -851,6 +883,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/pan-scaling.md` — "My pan" and "What I have"
+  beside the scaler: how a recipe's pan is read (and when it asks instead), how
+  much each pan holds and where that comes from. It sets the scale only; times
+  and oven heat are never rewritten.
 - `websites/recipe-website/docs/ready-by.md` — "Ready by" on a recipe: its steps
   counted back from a time, overnight waits included, and what it offers when that
   means a start at night (never a shorter wait).
@@ -864,8 +900,18 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   browser's view transition, and that nothing ever waits for it.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
-  `<content>/cooked/`, never indexed and never on the export; the planner does
-  not read it yet.
+  `<content>/cooked/`, never indexed and never on the export. Since 72a a
+  signed-in tick on a meal plan is an entry too, and the planner leaves out
+  what was cooked or planned in the last three weeks. Since 72b a finished
+  plan asks "How did it go?" and the next one starts from the answers
+  (`cooked/plans/<plan>.json`; the notes go in the log, never on the plan,
+  which is public). Since 72c `/made` is the kitchen diary, the log by month
+  with the cook's photos (`cooked/photos/`): signed in only, never through the
+  site's image transforms, never on the public site.
+- `packages/cms/docs/site-history.md` — `/history` in the portfolio editor and
+  the resume builder: what a row's "Put back" means, menus and site details in
+  the history, and the private backup (a place the owner names, only where the
+  host turns a stranger away, never with force).
 - `websites/recipe-website/docs/leftovers.md` — `/leftovers`, what is in the
   fridge and the freezer and what to eat first: one committed file per dish,
   never public; and `common/util/keepTimes.ts`, how long food keeps, where every
