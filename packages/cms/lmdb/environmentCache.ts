@@ -126,7 +126,7 @@ function retire(entry: CachedDatabase): void {
  */
 function fileSignature(path: string, file = "data.mdb"): string {
   try {
-    const stats = statSync(resolve(path, file));
+    const stats = statSync(resolve(/*turbopackIgnore: true*/ path, file));
     return `${stats.dev}:${stats.ino}`;
   } catch {
     return "";
