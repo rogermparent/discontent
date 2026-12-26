@@ -10,7 +10,7 @@
  * offer. A drink the public site doesn't have yet carries its name after a
  * `:`, so a guest still reads something sensible.
  *
- * `export/public/menu/menu.js` reads this on the guest's phone, on its own
+ * `components/GuestMenu/menu.js` reads this on the guest's phone, on its own
  * (that page loads nothing of the app). `test/guestMenu.test.ts` holds the
  * two to each other.
  */

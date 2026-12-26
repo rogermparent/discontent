@@ -22,6 +22,8 @@ export default function NewRecipeWorkspace({
   initialImportUrl,
   fromBatch,
   sharedText,
+  sharedPhotos,
+  lookForPhotos,
   tagPicker,
   terms,
   llmModel,
@@ -29,11 +31,16 @@ export default function NewRecipeWorkspace({
   aiModels,
   modelDefault,
   localVision,
+  startInPhoto,
 }: {
   /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
   fromBatch?: FromBatch;
   /** `/new-recipe?shared=<words>` (65h): a share to the app with no link. */
   sharedText?: string;
+  /** `/new-recipe?photos=<id>`: photos shared to the app, on this device. */
+  sharedPhotos?: string;
+  /** Opened plain: photos shared earlier may be waiting on this device. */
+  lookForPhotos?: boolean;
   initialState: RecipeActionState | null;
   /** `/new-recipe?job=<id>` (37c): the form import to reopen or follow. */
   initialJob?: string;
@@ -51,6 +58,8 @@ export default function NewRecipeWorkspace({
   modelDefault?: ModelChoice;
   /** 61a review: a local vision model is set up (Photo mode's Local). */
   localVision?: boolean;
+  /** `?start=photo`: Start from opens on Photo. */
+  startInPhoto?: boolean;
 }) {
   return (
     <RecipeFormFrame title="New recipe">
@@ -60,6 +69,8 @@ export default function NewRecipeWorkspace({
         initialImportUrl={initialImportUrl}
         fromBatch={fromBatch}
         sharedText={sharedText}
+        sharedPhotos={sharedPhotos}
+        lookForPhotos={lookForPhotos}
         tagPicker={tagPicker}
         terms={terms}
         llmModel={llmModel}
@@ -67,6 +78,7 @@ export default function NewRecipeWorkspace({
         aiModels={aiModels}
         modelDefault={modelDefault}
         localVision={localVision}
+        startInPhoto={startInPhoto}
       />
     </RecipeFormFrame>
   );

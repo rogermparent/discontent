@@ -1,6 +1,6 @@
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import type { ContentTypeConfig } from "@discontent/cms/content/types";
-import type { Key } from "lmdb";
+import type { Key } from "@discontent/cms/store/types";
 import {
   LIBRARY_FORMAT,
   libraryGroup,

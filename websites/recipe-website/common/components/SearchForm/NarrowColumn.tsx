@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 import { Button } from "@discontent/component-library/components/ui/button";
 import type { MassagedRecipeEntry } from "../../controller/data/read";
@@ -14,9 +14,16 @@ import {
   type FacetKind,
   type FacetModel,
 } from "../../util/facets";
+import { KITCHEN_TOOLS, usesTool } from "../../util/kitchenTools";
 import { DRINK_ROOT } from "../../controller/drinksPage";
 import { useSearch } from "./SearchContext";
-import { fold, positiveTagValues, removeFilterTerms } from "./queryLanguage";
+import {
+  fold,
+  positiveTagValues,
+  positiveTools,
+  removeFilterTerms,
+  toggleTool,
+} from "./queryLanguage";
 
 /** Rows a group shows before its "N more" (canvas B: two to four). */
 const ROWS_SHOWN = 4;
@@ -164,14 +171,34 @@ function limitByKey<T extends { key: string }>(
 }
 
 /**
- * Whether the column would show a row at all — the Kind, a facet group or a
- * tag — so the page can leave its column (and the phone's Narrow button) out
+ * The tools these recipes use, most used first, each with how many. Ovens and
+ * microwaves are left out (nearly everything has one), and so are the two
+ * kinds of mixer beside "Mixer" — until the query names them.
+ */
+export function toolRows(
+  recipes: readonly { tools?: string[] }[],
+  asked: ReadonlySet<string> = new Set(),
+): { key: string; label: string; count: number }[] {
+  return KITCHEN_TOOLS.filter(({ id, unlisted }) => !unlisted || asked.has(id))
+    .map(({ id, label }) => ({
+      key: id,
+      label,
+      count: recipes.filter(({ tools }) => usesTool(tools, id)).length,
+    }))
+    .filter(({ key, count }) => count > 0 || asked.has(key))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+/**
+ * Whether the column would show a row at all — the Kind, a facet group, a
+ * tool or a tag — so the page can leave its column (and the phone's Narrow button) out
  * rather than hold an empty 232 px beside the results.
  */
 export function hasNarrowRows(
   model: FacetModel,
   counts: FacetCounts,
   query: string,
+  recipes: readonly MassagedRecipeEntry[] = [],
 ): boolean {
   const kind = queryKind(model, query);
   if (
@@ -180,6 +207,7 @@ export function hasNarrowRows(
   )
     return true;
   if (counts.other.length > 0) return true;
+  if (toolRows(recipes).length > 0) return true;
   return (
     facetGroups(model, counts, {
       keep: activeFacetSlugs(model, query),
@@ -222,8 +250,9 @@ function useFocusAfter(query: string) {
  * `/search`'s left column (43s, canvas B): narrow these results by what
  * they are. Kind first (Drinks · Food, D3's `tag:drink` / `-tag:drink`),
  * then the facet groups (43f) biggest first, counted inside the results,
- * each its top four rows and "N more"; then the tags no facet places. Every
- * row toggles one `tag:` term in the field — the column holds no state of
+ * each its top four rows and "N more"; then the tools the recipes use, and
+ * the tags no facet places. Every row toggles one term in the field, `tag:`
+ * or `tool:` — the column holds no state of
  * its own but which groups are opened up.
  *
  * On a phone it is the body of the Narrow sheet; the same component.
@@ -242,6 +271,12 @@ export function NarrowColumn({
   const { ref, focusAfter } = useFocusAfter(query);
   const active = activeFacetSlugs(model, query);
   const kind = queryKind(model, query);
+  const { filter } = parsedQuery;
+  const askedTools = useMemo(() => positiveTools(filter), [filter]);
+  const tools = useMemo(
+    () => toolRows(recipes, askedTools),
+    [recipes, askedTools],
+  );
 
   const groups: GroupShape[] = [];
 
@@ -304,12 +339,21 @@ export function NarrowColumn({
     });
   }
 
+  if (tools.length > 0) {
+    groups.push({
+      id: "tools",
+      label: "Tools",
+      rows: tools.map((row) => ({ ...row, pressed: askedTools.has(row.key) })),
+      toggle: (id) => submitSearch(toggleTool(query, id)),
+    });
+  }
+
   /* The tags no facet places — every tag, on a site with no vocabulary. */
   if (counts.other.length > 0) {
     const pressedTags = new Set(positiveTagValues(parsedQuery.filter));
     groups.push({
       id: "other",
-      label: groups.some((group) => group.id !== "kind")
+      label: groups.some(({ id }) => id !== "kind" && id !== "tools")
         ? "Other tags"
         : "Tags",
       rows: counts.other.map((tag) => ({
@@ -360,7 +404,14 @@ export function NarrowColumn({
         />
       ))}
       <p className="text-xs text-muted-foreground">
-        Each adds its <span className="font-mono">tag:</span> to the search.
+        Each adds its <span className="font-mono">tag:</span>
+        {tools.length > 0 && (
+          <>
+            {" "}
+            or <span className="font-mono">tool:</span>
+          </>
+        )}{" "}
+        to the search.
       </p>
     </div>
   );

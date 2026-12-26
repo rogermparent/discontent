@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getProjectBySlug } from "@discontent/projects-collection/controller/data/read";
+import { readClips } from "@discontent/projects-collection/controller/data/readClips";
 import { ProjectView } from "@discontent/projects-collection/components/View";
+import { TryIt } from "portfolio-website-common/components/TryIt";
+import { samplesFor } from "portfolio-website-common/components/TryIt/samples";
 // The delete action lives in *this app* now, not the shared package: it needs
 // this app's auth, and the package version had none at all.
 import { deleteProject } from "../../../../../controller/actions/projects";
@@ -41,7 +44,12 @@ export default async function Project({
     <main className="flex flex-col items-center w-full h-full grow">
       <div className="flex flex-row grow w-full h-full">
         <div className="grow flex flex-col flex-nowrap items-center">
-          <ProjectView project={project} slug={slug} />
+          <ProjectView
+            project={project}
+            slug={slug}
+            clips={await readClips(project.content)}
+            embeds={{ TryIt: <TryIt samples={samplesFor(slug, project)} /> }}
+          />
         </div>
       </div>
       <hr className="w-full border-border print:hidden" />

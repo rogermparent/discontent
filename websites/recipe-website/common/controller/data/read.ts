@@ -29,6 +29,8 @@ export type MassagedRecipeEntry = {
    * rather than as a field on this one.
    */
   groups?: string[];
+  /** What it was renamed away from, or had folded into it: Saved follows these. */
+  formerSlugs?: string[];
   /** Minutes, for the search query language's `time:` filter. */
   prepTime?: number;
   cookTime?: number;
@@ -42,6 +44,8 @@ export type MassagedRecipeEntry = {
   /** For the `source:` filter (27d). Ride on `/search/all`; never tokenized. */
   sourceName?: string;
   sourceHost?: string;
+  /** For the `tool:` filter. Rides on `/search/all`; never tokenized. */
+  tools?: string[];
 };
 
 export interface ReadRecipeIndexResult {
@@ -103,6 +107,7 @@ export async function getRecipes({
         ingredients,
         image,
         tags,
+        formerSlugs,
         prepTime,
         cookTime,
         totalTime,
@@ -111,6 +116,7 @@ export async function getRecipes({
         ingredientAlternates,
         sourceName,
         sourceHost,
+        tools,
       },
     }) => ({
       date,
@@ -120,6 +126,7 @@ export async function getRecipes({
       ingredients,
       image,
       tags,
+      formerSlugs,
       prepTime,
       cookTime,
       totalTime,
@@ -128,6 +135,7 @@ export async function getRecipes({
       ingredientAlternates,
       sourceName,
       sourceHost,
+      tools,
     }),
   });
 
@@ -182,23 +190,27 @@ let inFlightSearchCorpus: Promise<VersionedSearchCorpus> | undefined;
  * throws is logged and the read goes on without one.
  */
 export function readSearchCorpus(
-  stamp?: () => string,
+  stamp?: () => Promise<string>,
 ): Promise<VersionedSearchCorpus> {
   if (inFlightSearchCorpus) return inFlightSearchCorpus;
+  const read = readStampedCorpus(stamp).finally(() => {
+    // Guarded so a later read's promise is never cleared by an earlier one.
+    if (inFlightSearchCorpus === read) inFlightSearchCorpus = undefined;
+  });
+  inFlightSearchCorpus = read;
+  return read;
+}
+
+async function readStampedCorpus(
+  stamp?: () => Promise<string>,
+): Promise<VersionedSearchCorpus> {
   let version: string | undefined;
   try {
-    version = stamp?.();
+    version = await stamp?.();
   } catch (error) {
     console.error("[search] content version unavailable:", error);
   }
-  const read = getRecipes()
-    .then((corpus) => ({ version, corpus }))
-    .finally(() => {
-      // Guarded so a later read's promise is never cleared by an earlier one.
-      if (inFlightSearchCorpus === read) inFlightSearchCorpus = undefined;
-    });
-  inFlightSearchCorpus = read;
-  return read;
+  return { version, corpus: await getRecipes() };
 }
 
 export function getSearchCorpus(): Promise<ReadRecipeIndexResult> {

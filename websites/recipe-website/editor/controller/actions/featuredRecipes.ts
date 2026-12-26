@@ -130,6 +130,9 @@ export const updateFeaturedRecipe = featuredRecipeActions.update;
 export const deleteFeaturedRecipe = featuredRecipeActions.delete;
 
 export async function rebuildFeaturedRecipeIndex() {
+  /* A server action is a public POST: the button's page is signed in, a
+   * request need not be. */
+  if (!(await authenticateUser())) return;
   const contentDirectory = getContentDirectory();
   /* Under the write lock (34d): see `lockedRebuild`. Busy: nothing moved. */
   const rebuilt = await lockedRebuild(

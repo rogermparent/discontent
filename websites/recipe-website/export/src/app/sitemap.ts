@@ -14,7 +14,15 @@ import { readReviewYears } from "recipe-website-common/controller/data/readYearR
 export const dynamic = "force-static";
 
 /** The pages with no item behind them that a reader might arrive at. */
-const SECTIONS = ["/", "/recipes", "/groups", "/holidays", "/drinks", "/tags"];
+const SECTIONS = [
+  "/",
+  "/recipes",
+  "/groups",
+  "/holidays",
+  "/drinks",
+  "/in-season",
+  "/tags",
+];
 
 /**
  * `/sitemap.xml`: every page worth finding, once. Left out are the second

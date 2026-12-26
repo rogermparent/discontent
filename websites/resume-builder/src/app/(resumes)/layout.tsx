@@ -19,6 +19,9 @@ export default async function Layout({
           <Link href="/new-resume" className="inline-block p-2 hover:underline">
             New Resume
           </Link>
+          <Link href="/history" className="inline-block p-2 hover:underline">
+            History
+          </Link>
           <Link href="/settings" className="inline-block p-2 hover:underline">
             Settings
           </Link>

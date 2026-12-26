@@ -6,13 +6,14 @@ import {
 import { oklchToHex } from "@discontent/component-library/theming/contrast";
 
 /**
- * The page a guest's phone opens: the public site's `/menu`.
+ * The page a guest's phone opens: the public site's `/menu`, and the bar at
+ * home (`docs/drinks-menu.md` › The bar), which takes the order too.
  *
  * It is written out here rather than made as a page of the app, because
  * everything the app's layout brings is something a guest shouldn't get: the
  * masthead and search (ways off the menu), the service worker (which would
  * keep the whole book on their phone), the tabs and the resuming. What they
- * get is this file, its script (`export/public/menu/menu.js`) and one small
+ * get is this file, its script (`menu.js`, beside this one) and one small
  * file for each drink on the menu. There is no link on it to anywhere.
  *
  * The policy below lets it load only from its own site and run only that
@@ -98,10 +99,21 @@ ul{margin:1.5rem 0 0;padding:0;list-style:none}
 label{display:block;margin:0 0 1.25rem;color:var(--soft)}
 input{display:block;width:100%;min-height:2.9rem;margin:.3rem 0 0;padding:.4rem .8rem;border:1px solid var(--soft);border-radius:.6rem;background:var(--card);color:var(--ink);font:inherit}
 #order .pill{width:100%;margin-top:.7rem;min-height:3.25rem;border-radius:.75rem}
+#news{margin:.9rem 0 0;padding:.7rem .9rem;border:1px solid var(--line);border-radius:.6rem;text-align:center}
+#mine li{display:flex;flex-direction:column;gap:.15rem;margin:0 0 .6rem;padding:.8rem 1rem;border:1px solid var(--line);border-radius:.75rem;background:var(--card)}
+#mine .ready{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+#mine .ready b{font-size:1.3rem}
+#mine .pill{align-self:flex-start;margin-top:.4rem;border-color:currentColor}
+#title{outline:none}
+.main:disabled{opacity:.6}
 #said{min-height:1.5rem;margin:.6rem 0 0;color:var(--soft);text-align:center}
 `;
 
-export function guestMenuPage(theme: Theme | undefined): string {
+export function guestMenuPage(
+  theme: Theme | undefined,
+  /** The bar at home: orders are sent there, and this says when they're ready. */
+  { bar = false }: { bar?: boolean } = {},
+): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -116,10 +128,10 @@ export function guestMenuPage(theme: Theme | undefined): string {
 <script src="/menu/menu.js" defer></script>
 </head>
 <body>
-<main id="menu">
-<h1 id="title">Drinks</h1>
+<main id="menu"${bar ? " data-bar" : ""}>
+<h1 id="title" tabindex="-1">Drinks</h1>
 <hr class="rule">
-<p class="lead" id="lead">One moment…</p>
+${bar ? '<p id="news" role="status" hidden></p>\n<ul id="mine" aria-label="Your orders" aria-live="polite"></ul>\n' : ""}<p class="lead" id="lead">One moment…</p>
 <noscript><p class="lead">This menu needs JavaScript. Ask your host for the list.</p></noscript>
 <button type="button" class="pill filter" id="zero" aria-pressed="false" hidden>Only zero-proof</button>
 <ul id="drinks"></ul>

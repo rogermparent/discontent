@@ -73,6 +73,8 @@ describe("what is offered", () => {
       /* Lemons at home are no bottle of lemon juice. */
       items: [{ name: "lemon juice", quantity: "1 cup" }],
       already: ["kosher salt", "lemons", "black beans"],
+      /* Bought again, as the shelf spells it; a pattern is no one thing. */
+      again: ["lemon"],
     });
   });
 });
@@ -206,6 +208,22 @@ describe("Done shopping, then the shelf", () => {
     expect(calls.map((call) => call.body)).toEqual([
       { remove: ["0110", "0111"] },
     ]);
+  });
+
+  it("says what was bought again, once the clear can't be undone", async () => {
+    open(["1 cup olive oil", "1 tsp salt"]);
+    vi.useFakeTimers();
+    finish();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    press("Undo");
+    await act(() => vi.advanceTimersByTimeAsync(CLEAR_UNDO_MS + 1_000));
+    expect(calls).toEqual([]);
+
+    finish();
+    await act(() => vi.advanceTimersByTimeAsync(CLEAR_UNDO_MS + 1_000));
+    expect(toShelf()).toEqual([{ add: ["olive oil"] }]);
+    expect(shelf).toEqual(["olive oil"]);
+    expect(onDevice()).toEqual([]);
   });
 
   it("asks nothing when all of it is at home already", async () => {

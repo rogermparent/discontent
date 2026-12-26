@@ -18,7 +18,7 @@ import {
   sharedWords,
 } from "../websites/recipe-website/editor/src/pwa/shareTarget";
 
-const { GET: shareRoute } =
+const { GET: shareRoute, POST: sharePost } =
   await import("../websites/recipe-website/editor/src/app/share/route");
 
 describe("a shopping list shared into the app", () => {
@@ -191,5 +191,51 @@ describe("GET /share (65h)", () => {
     expect(response.headers.get("location")).toBe(
       "/new-recipe?shared=no%20link",
     );
+  });
+});
+
+describe("POST /share, with no service worker to answer it", () => {
+  /** As a server hears it: the form's bytes, and how many. */
+  async function post(form: FormData) {
+    const body = new Request("http://editor/share", {
+      method: "POST",
+      body: form,
+    });
+    const bytes = await body.arrayBuffer();
+    const response = await sharePost(
+      new Request("http://editor/share", {
+        method: "POST",
+        headers: {
+          "content-type": body.headers.get("content-type")!,
+          "content-length": String(bytes.byteLength),
+        },
+        body: bytes,
+      }),
+    );
+    expect(response.status).toBe(303);
+    return response.headers.get("location");
+  }
+  const photo = (bytes: number) =>
+    new File([new Uint8Array(bytes)], "card.jpg", { type: "image/jpeg" });
+
+  it("takes a link as the GET does", async () => {
+    const form = new FormData();
+    form.set("text", "Look! https://cook.example/chili");
+    form.append("photos", photo(10));
+    expect(await post(form)).toBe(
+      `/new-recipe?import=${encodeURIComponent("https://cook.example/chili")}`,
+    );
+  });
+
+  it("says a photo was lost, small or too big to read", async () => {
+    for (const size of [10, 200_000]) {
+      const form = new FormData();
+      form.append("photos", photo(size));
+      expect(await post(form)).toBe("/new-recipe?photos=lost");
+    }
+    const bare = await sharePost(
+      new Request("http://editor/share", { method: "POST" }),
+    );
+    expect(bare.headers.get("location")).toBe("/new-recipe?photos=lost");
   });
 });

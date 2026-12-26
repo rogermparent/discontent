@@ -1,14 +1,7 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
-import { environmentExists } from "../lmdb/environmentCache";
-import {
-  getContentDatabase,
-  getIndexCount,
-  getIndexDirectory,
-  readFromIndex,
-} from "./database";
+import { LISTED, contentSpace, indexesOf } from "../store/indexes";
 import type {
-  ContentTypeConfig,
   ReadContentIndexOptions,
   ReadContentIndexResult,
 } from "./types";
@@ -44,30 +37,18 @@ export async function readContentIndex<
 
   const contentDirectory = providedContentDirectory || getContentDirectory();
 
-  // Unbuilt reads as empty and stays unbuilt: opening would create it (F30).
-  if (!environmentExists(getIndexDirectory(config, contentDirectory))) {
-    return { entries: [], total: 0, more: false };
-  }
-
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-  const entriesIterator = readFromIndex<TIndexValue, TKey>(db, {
-    limit,
-    offset,
-    reverse,
-  }).map(map as (entry: { key: TKey; value: TIndexValue }) => TResult);
-  /*
-   * Counted before the await, not after. Both reads are valid either way now
-   * that a retired environment outlives its readers (F24), but taking the count
-   * while the handle is known-current keeps this function from depending on
-   * that grace period at all — and it costs nothing, since the count cannot
-   * change under a read that has already been issued.
-   */
-  const total = getIndexCount(db);
-  const entriesPromise = entriesIterator.asArray;
-  const entries = await entriesPromise;
+  const indexes = indexesOf(contentDirectory);
+  const space = contentSpace(config);
+  /* An unbuilt index reads as empty and stays unbuilt (F30). */
+  const total = await indexes.count(space, LISTED);
+  const entries = (
+    await indexes.range<TIndexValue, TKey>(space, {
+      ...LISTED,
+      limit,
+      offset,
+      reverse,
+    })
+  ).map((entry) => (map as (entry: { key: TKey; value: TIndexValue }) => TResult)(entry));
   /*
    * How many entries this read *returned*, not how many it asked for. The old
    * form added `limit`, so an unlimited read computed `0 < total` — "there is

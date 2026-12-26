@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { contentVersion } from "./contentVersion";
 import { ContentChangedError, ContentGoneError } from "./errors";
 import { formerSlugOwner } from "./formerSlugOwner";
