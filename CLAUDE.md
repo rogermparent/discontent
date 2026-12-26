@@ -814,8 +814,7 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   captions with no model, stored nowhere yet, and what is left.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen;
-  and Print, which says the size on the paper.
+  editor's own address, or the whole recipe as text at the amounts on screen.
 - `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
   changed on its own (`saveLine`): when it is refused, what goes with the line,
   Undo, and what the recipe page still needs.
@@ -831,10 +830,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/whats-new.md` — what the app tells after an
   update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
-- `websites/recipe-website/docs/cook-screen.md` — cooking from the screen: a
-  finished step stays readable, 44px touch areas (`touch-tall`), Clear ticks and
-  a cancelled timer with Undo, and the small window that stays on top on a
-  computer.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.
@@ -848,10 +843,6 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
   it runs late (nothing is shortened), and two heats in one oven.
-- `websites/recipe-website/docs/pan-scaling.md` — "My pan" and "What I have"
-  beside the scaler: how a recipe's pan is read (and when it asks instead), how
-  much each pan holds and where that comes from. It sets the scale only; times
-  and oven heat are never rewritten.
 - `websites/recipe-website/docs/ready-by.md` — "Ready by" on a recipe: its steps
   counted back from a time, overnight waits included, and what it offers when that
   means a start at night (never a shorter wait).
