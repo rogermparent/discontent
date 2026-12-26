@@ -44,6 +44,8 @@ export type MassagedRecipeEntry = {
   /** For the `source:` filter (27d). Ride on `/search/all`; never tokenized. */
   sourceName?: string;
   sourceHost?: string;
+  /** For the `tool:` filter. Rides on `/search/all`; never tokenized. */
+  tools?: string[];
 };
 
 export interface ReadRecipeIndexResult {
@@ -114,6 +116,7 @@ export async function getRecipes({
         ingredientAlternates,
         sourceName,
         sourceHost,
+        tools,
       },
     }) => ({
       date,
@@ -132,6 +135,7 @@ export async function getRecipes({
       ingredientAlternates,
       sourceName,
       sourceHost,
+      tools,
     }),
   });
 
