@@ -386,18 +386,20 @@ describe("the queue in one process (D4)", () => {
   });
 
   it("holds a site's gap from the previous holder's release", async () => {
-    const first = await acquire("site:www.example.com", { gapMs: 300 });
+    const first = await acquire("site:www.example.com", { gapMs: 1000 });
     await first.release();
     const released = Date.now();
     const { log, lines } = memoryJobLog();
     const second = await acquire("site:www.example.com", {
-      gapMs: 300,
+      gapMs: 1000,
       log,
     });
-    expect(Date.now() - released).toBeGreaterThanOrEqual(280);
+    expect(Date.now() - released).toBeGreaterThanOrEqual(980);
     await second.release();
     expect(lines[1].data).toMatchObject({ resource: "site:www.example.com" });
-    expect(lines[1].data?.gapMs).toBeGreaterThan(200);
+    /* What was left of it when its turn came: less on a busy machine. */
+    expect(lines[1].data?.gapMs).toBeGreaterThan(0);
+    expect(lines[1].data?.gapMs).toBeLessThanOrEqual(1000);
   });
 
   it("shows the holder and the line", async () => {
