@@ -1,6 +1,7 @@
 import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
+import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
 import { contentSpace, indexesOf } from "../store/indexes";
 import { syncPaginationIndexes } from "../pagination/syncContentItem";
@@ -27,6 +28,8 @@ import type {
  * 4. Brings any declared pagination indexes back in step
  * 5. Clears the borrowed values from content that referenced this item
  * 6. Commits the changes to git (or, with `commit: false`, returns their paths)
+ *
+ * All of it or none of it, as `createContent` is.
  *
  * @example
  * ```ts
@@ -55,7 +58,9 @@ export async function deleteContent<TData, TIndexValue, TKey extends Key>(
         options.slug,
         contentDirectory,
       );
-      return deleteContentLocked({ ...options, contentDirectory });
+      return allOrNothing(contentDirectory, () =>
+        deleteContentLocked({ ...options, contentDirectory }),
+      );
     },
   );
 }

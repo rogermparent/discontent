@@ -360,7 +360,7 @@ test.describe("JSON write API", () => {
      * is the sub-group, which is also the assertion that `addItem` appends.
      */
     await expect(page.getByTestId("group-item-missing").last()).toHaveText(
-      "Group not found: ghost",
+      "Plan not found: ghost",
     );
 
     /*

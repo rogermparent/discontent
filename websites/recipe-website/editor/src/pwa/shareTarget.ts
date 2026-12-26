@@ -1,3 +1,5 @@
+import { listFromLink } from "recipe-website-common/util/listLink";
+
 /**
  * 65h: the installed app as a share target. Sharing a recipe from another
  * app (Chrome, YouTube, Instagram…) opens `/share?title=…&text=…&url=…`
@@ -17,6 +19,9 @@ export interface SharedParams {
   text?: string | null;
   url?: string | null;
 }
+
+/** Where a shared shopping list is looked over and added (`?add=`). */
+export const RECEIVE_LIST_PATH = "/shopping/receive";
 
 /** The path the share target posts to (a GET, in the manifest). */
 export const SHARE_TARGET_PATH = "/share";
@@ -135,7 +140,8 @@ export function sharedWords(params: SharedParams): string {
 }
 
 /**
- * Where a share lands: the import with its link filled in
+ * Where a share lands: a shopping list's link (`docs/list-link.md`) on the page
+ * that adds it to a list here; else the import with its link filled in
  * (`/new-recipe?import=<link>`), or — no link in it — the import page with
  * what was shared (`/new-recipe?shared=<words>`), or plain `/new-recipe`
  * when nothing came at all. `/new-recipe` sends a signed-out person through
@@ -143,6 +149,8 @@ export function sharedWords(params: SharedParams): string {
  */
 export function shareDestination(params: SharedParams): string {
   const link = sharedLink(params);
+  const list = link && listFromLink(link);
+  if (list) return `${RECEIVE_LIST_PATH}?add=${encodeURIComponent(list.hash)}`;
   if (link) return `/new-recipe?import=${encodeURIComponent(link)}`;
   const words = sharedWords(params);
   return words

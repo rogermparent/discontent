@@ -43,7 +43,7 @@ const FIELD_LABELS: Record<string, string> = {
   prepTime: "Prep time",
   cookTime: "Cook time",
   totalTime: "Total time",
-  slug: "Slug",
+  slug: "Page address",
   date: "Date",
   drink: "Drink spec",
 };

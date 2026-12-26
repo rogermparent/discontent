@@ -28,6 +28,7 @@ import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
 import { stepUses } from "../../util/stepIngredients";
 import { headsUpCandidates } from "../../util/headsUp";
+import { readAnyOrLine } from "../../util/orLines";
 import { readVariations } from "../../util/readChoices";
 import { ChoicesProvider, PathTime, PathYield } from "./Choices";
 import { drinkYieldBase, isDrinkRecipe } from "../../util/drinkCount";
@@ -38,13 +39,14 @@ import { LineExtrasProvider } from "./Swaps";
 import { swapsForLines } from "../../util/swaps";
 import { gramsTableOf, type GramsBankEntry } from "../../util/gramsBank";
 import { viewGrams } from "../../util/suggestGrams";
+import { scaleHelpOf } from "../../util/scaleHelp";
 import {
   nutritionTableOfBank,
   type NutritionBank,
 } from "../../util/nutritionBank";
 import { nutritionPanelOf } from "../../util/nutritionPanel";
 import { NutritionPanel } from "./Nutrition";
-import { SendRecipe, type PublicSite } from "./SendRecipe";
+import { PrintedSize, SendRecipe, type PublicSite } from "./SendRecipe";
 import { recipeShareText } from "../../util/shareText";
 import { ReadyBy } from "./ReadyBy";
 import { readReadyBy } from "../../util/readyByRead";
@@ -173,9 +175,9 @@ export function RecipeViewBody({
   const readyRecipes = readReadyBy(recipe);
   /* 45e (G1): the recipe's sets of alternatives, as a model the browser
      can read without the matcher. */
-  /* 65k: and its "X or Y" lines, so a plan row's `?pick=` of a side
-     opens the line on that side alone. */
-  const choices = readVariations(recipe);
+  /* 65k: and its "X or Y" lines, for the cook to pick a side of, and for a
+     plan row's `?pick=` of one. */
+  const choices = readVariations(recipe, readAnyOrLine);
   const hasOptionYield = choices.sets.some((set) =>
     set.options.some((option) => option.yield),
   );
@@ -221,9 +223,11 @@ export function RecipeViewBody({
     ? []
     : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
+  /* "My pan" and "What I have", beside a food's scaler. */
+  const scaleHelp = isDrink ? undefined : scaleHelpOf(recipe, gramsShown);
 
   return (
-    <MultiplierProvider slug={slug} drinkBase={drinkBase}>
+    <MultiplierProvider slug={slug} drinkBase={drinkBase} scaleHelp={scaleHelp}>
       {/* oz · ml · parts (27c): one mode for the list, the batching note and
           the focus view, worked out from the stored lines. */}
       <UnitProvider
@@ -242,7 +246,7 @@ export function RecipeViewBody({
             <TimersProvider recipe={name} page={`/recipe/${slug}`}>
               <ChoicesProvider slug={slug} choices={choices}>
                 {jsonLd}
-                <div className="w-full h-full p-2 print:p-0 grow flex flex-col flex-nowrap">
+                <div className="print-paper w-full h-full p-2 print:p-0 grow flex flex-col flex-nowrap">
                   <div className="container mx-auto lg:flex lg:flex-row justify-center print:w-full print:max-w-full">
                     {/* 42c1: no frame at all for a recipe with neither a photo nor
                   a video — it was an empty 16:10 (phone) or 24rem (desktop)
@@ -336,17 +340,25 @@ export function RecipeViewBody({
                             site={publicSite}
                           />
                           <BookmarkButton
+                            className="touch-tall"
                             recipe={{ slug, date, name, image }}
                           />
                         </div>
                       </div>
+                      <PrintedSize />
                       {tags && tags.length > 0 && (
                         <div
                           className="flex flex-row flex-wrap items-center gap-1.5 mb-4 print:hidden"
                           aria-label="Tags"
                         >
                           {tags.map((tag) => (
-                            <Badge key={tag} asChild variant="secondary">
+                            <Badge
+                              key={tag}
+                              asChild
+                              variant="secondary"
+                              /* The 6px between two rows of them too. */
+                              className="relative overflow-visible after:absolute after:-inset-y-[3px] after:inset-x-0"
+                            >
                               <Link href={tagSearchHref(tag)}>
                                 {tagLabel(tagLabels, tag)}
                               </Link>

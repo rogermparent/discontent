@@ -15,6 +15,7 @@ import {
   ToggleGroupItem,
 } from "@discontent/component-library/components/ui/toggle-group";
 import { cn } from "@discontent/component-library/lib/utils";
+import { usePageAddress, type PageAddress } from "../../../context/PageAddress";
 import type { Recipe } from "../../../controller/types";
 import { ScaledYield } from "../Multiplier";
 import {
@@ -102,12 +103,12 @@ const noSubscription = () => () => {};
  * snapshot must compare equal while nothing changed): the address's
  * `?pick=` and what localStorage holds for the recipe, as a JSON pair.
  */
-function devicePickSnapshot(slug: string): string {
+function devicePickSnapshot(slug: string, address: PageAddress): string {
   let linked: string | null = null;
   let stored: string | null = null;
   let filled: string[] = [];
   try {
-    const search = new URLSearchParams(window.location.search);
+    const search = address.read().searchParams;
     linked = search.get(PICK_PARAM);
     filled = search.getAll(FILL_PARAM);
   } catch {
@@ -142,15 +143,14 @@ function readSnapshot(snapshot: string, choices: Choices): Picks {
 }
 
 /** Put the pick into the address bar, or take it out when it is the default. */
-function writeAddress(choices: Choices, picks: Picks) {
+function writeAddress(address: PageAddress, choices: Choices, picks: Picks) {
   try {
-    const url = new URL(window.location.href);
+    const url = address.read();
+    const was = url.href;
     const value = formatPickParam(choices, picks);
     if (value) url.searchParams.set(PICK_PARAM, value);
     else url.searchParams.delete(PICK_PARAM);
-    if (url.href !== window.location.href) {
-      window.history.replaceState(window.history.state, "", url);
-    }
+    if (url.href !== was) address.replace(url);
   } catch {
     /* The pick holds on the page all the same. */
   }
@@ -165,6 +165,7 @@ export function ChoicesProvider({
   choices: Choices;
   children: ReactNode;
 }) {
+  const address = usePageAddress();
   /* 65k: an "X or Y" line a plan row picked a side of counts too. */
   const active = hasVariations(choices) || (choices.fills?.length ?? 0) > 0;
   /*
@@ -175,12 +176,21 @@ export function ChoicesProvider({
    */
   const external = useSyncExternalStore(
     noSubscription,
-    () => (active ? devicePickSnapshot(slug) : ""),
+    () => (active ? devicePickSnapshot(slug, address) : ""),
     () => "",
   );
-  const [chosen, setChosen] = useState<Picks | null>(null);
+  /* What was chosen here stands until the address or the device says something
+     else: the recipe is carried on from another screen, on its pick. */
+  const [chosen, setChosen] = useState<{ picks: Picks; over: string } | null>(
+    null,
+  );
   const picks = useMemo(
-    () => chosen ?? (active ? readSnapshot(external, choices) : {}),
+    () =>
+      chosen?.over === external
+        ? chosen.picks
+        : active
+          ? readSnapshot(external, choices)
+          : {},
     [active, chosen, choices, external],
   );
   const [fillsCleared, setFillsCleared] = useState(false);
@@ -191,25 +201,24 @@ export function ChoicesProvider({
   const clearFills = useCallback(() => {
     setFillsCleared(true);
     try {
-      const url = new URL(window.location.href);
+      const url = address.read();
+      const was = url.href;
       url.searchParams.delete(FILL_PARAM);
-      if (url.href !== window.location.href) {
-        window.history.replaceState(window.history.state, "", url);
-      }
+      if (url.href !== was) address.replace(url);
     } catch {
       /* The lines read as written all the same. */
     }
-  }, []);
+  }, [address]);
 
   const choose = useCallback(
     (setKey: string, option: string) => {
       const next = { ...picks, [setKey]: option };
       if (option === "") delete next[setKey];
-      setChosen(next);
       writeStoredPicks(localStore(), slug, next);
-      writeAddress(choices, next);
+      writeAddress(address, choices, next);
+      setChosen({ picks: next, over: devicePickSnapshot(slug, address) });
     },
-    [choices, picks, slug],
+    [address, choices, picks, slug],
   );
 
   const value = useMemo<ChoicesValue>(

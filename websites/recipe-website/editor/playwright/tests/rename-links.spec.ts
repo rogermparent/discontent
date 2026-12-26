@@ -29,9 +29,9 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
     await expectHydrated(
       page.getByRole("button", { name: "Save", exact: true }),
     );
-    await expect(page.getByLabel("Slug")).toBeVisible();
-    await page.getByLabel("Slug").clear();
-    await page.getByLabel("Slug").fill("milk-kefir");
+    await expect(page.getByLabel("Page address")).toBeVisible();
+    await page.getByLabel("Page address").clear();
+    await page.getByLabel("Page address").fill("milk-kefir");
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     /* The save writes several recipes and the lists; dev compiles the page too. */
@@ -100,8 +100,8 @@ test.describe("Renaming a recipe rewrites the links to it (52b)", () => {
     await expectHydrated(
       page.getByRole("button", { name: "Save", exact: true }),
     );
-    await page.getByLabel("Slug").clear();
-    await page.getByLabel("Slug").fill("milk-kefir");
+    await page.getByLabel("Page address").clear();
+    await page.getByLabel("Page address").fill("milk-kefir");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`^${baseURL}/recipe/milk-kefir`), {
       timeout: 20_000,

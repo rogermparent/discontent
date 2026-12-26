@@ -610,7 +610,12 @@ export async function rebuildRecipeIndex() {
  * (`jobs/repo.ts`: waiting there for a sync that waits for the lock would
  * be a deadlock).
  */
-export async function rebuildAllIndexes() {
+export async function rebuildAllIndexes({
+  onlyChanged,
+}: {
+  /** After a pull or a merge: read only the records it changed. */
+  onlyChanged?: boolean;
+} = {}) {
   /* Every caller has checked already; a request naming this action hasn't. */
   if (!(await authenticateUser())) throw new Error("Authentication required");
   const { runSpec } = await import("../jobs/kinds");
@@ -618,6 +623,7 @@ export async function rebuildAllIndexes() {
     kind: "reindex",
     contentDirectory: getContentDirectory(),
     trigger: "editor",
+    ...(onlyChanged ? { onlyChanged } : {}),
   });
   /* One call over the whole registry: everything moved, so everything expires. */
   revalidateDerivedState(recipeContentTypes);
@@ -777,7 +783,9 @@ export async function branchCommandAction(
       `branch ${command} ${branch}`,
       async () => {
         await commandHandler({ git, branch });
-        if (command === "checkout") await rebuildAllIndexes();
+        if (command === "checkout") {
+          await rebuildAllIndexes({ onlyChanged: true });
+        }
       },
     );
   } catch (e) {

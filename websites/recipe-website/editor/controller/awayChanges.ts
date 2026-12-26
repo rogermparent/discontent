@@ -17,6 +17,7 @@
  */
 import { z } from "zod";
 import { sharedLink } from "@/pwa/shareTarget";
+import { listFromLink } from "recipe-website-common/util/listLink";
 import {
   AWAY_CHANGES_MAX,
   SHARE_PART_MAX,
@@ -296,6 +297,12 @@ export async function makeAwayChanges(
         if (change.kind === "share") {
           const link = sharedLink(change);
           if (!link) throw new Refused("There is no link in it to import.");
+          /* Its row then has "Open it": the lines are picked by a person. */
+          if (listFromLink(link)) {
+            throw new Refused(
+              "It’s a shopping list. Open it to pick what goes on yours.",
+            );
+          }
           shares.push({ id, link });
           continue;
         }

@@ -163,20 +163,52 @@ describe("a recipe's ticks", () => {
     expect(progress()).toBe("Step 1 of 4");
   });
 
-  it("go with Reset, each list its own", () => {
+  const clear = (of: string) =>
+    screen.queryByRole("button", { name: `Clear ticks, ${of}` });
+  const undo = (of: string) =>
+    screen.queryByRole("button", { name: `Undo, ${of}` });
+
+  it("go with Clear ticks, each list its own, once there are any", () => {
     open();
+    expect(clear("ingredients")).toBeNull();
+    expect(clear("steps")).toBeNull();
     fireEvent.click(box("3 cups flour"));
     fireEvent.click(box("Mix the dough."));
-    const [ingredients, steps] = screen.getAllByRole("button", {
-      name: "Reset",
-    });
-    fireEvent.click(steps);
+    fireEvent.click(clear("steps")!);
     expect(isTicked(box("Mix the dough."))).toBe(false);
     expect(isTicked(box("3 cups flour"))).toBe(true);
-    fireEvent.click(ingredients);
+    fireEvent.click(clear("ingredients")!);
     expect(isTicked(box("3 cups flour"))).toBe(false);
     /* Nothing ticked, nothing kept. */
     expect(appState().all(cookProgress)).toEqual([]);
+  });
+
+  it("come back with Undo, the cook view's place too, until the next tick", () => {
+    open();
+    const view = openCookView();
+    fireEvent.click(view.getByTestId("cook-done"));
+    fireEvent.click(view.getByTestId("cook-done"));
+    fireEvent.click(view.getByRole("button", { name: "Back" }));
+    fireEvent.click(view.getByRole("button", { name: "Close cook view" }));
+
+    const button = clear("steps")!;
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.getByText("Ticks cleared.")).toBeTruthy();
+    /* The same button, so the focus is still on it. */
+    expect(document.activeElement).toBe(undo("steps"));
+    fireEvent.click(undo("steps")!);
+    expect(isTicked(box("Mix the dough."))).toBe(true);
+    expect(isTicked(box("Roll into balls."))).toBe(true);
+    openCookView();
+    expect(progress()).toBe("Step 2 of 4");
+    fireEvent.click(screen.getByRole("button", { name: "Close cook view" }));
+
+    fireEvent.click(clear("steps")!);
+    fireEvent.click(box("Bake."));
+    fireEvent.click(box("Bake."));
+    expect(undo("steps")).toBeNull();
+    expect(isTicked(box("Mix the dough."))).toBe(false);
   });
 
   it("last 12 hours from the last one", () => {
@@ -227,6 +259,17 @@ describe("a recipe's ticks", () => {
 });
 
 describe("the cook view", () => {
+  it("leaves a finished step readable", () => {
+    open();
+    const view = openCookView();
+    fireEvent.click(view.getByRole("checkbox", { name: "Mix the dough." }));
+    const step = view.getByRole("checkbox", {
+      name: "Mix the dough.",
+    }).parentElement!;
+    expect(step.className).toContain("text-muted-foreground");
+    expect(step.className).not.toMatch(/line-through|opacity-/);
+  });
+
   it("takes the focus and gives it back", async () => {
     open();
     const button = screen.getByRole("button", { name: "Cook view" });

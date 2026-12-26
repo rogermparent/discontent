@@ -1,8 +1,8 @@
 import { hash, genSalt } from "bcrypt";
-import { mkdir, writeFile } from "fs-extra";
-import { resolve } from "path";
-import { read } from "read";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import process from "node:process";
+import { read } from "read";
 
 async function createUser() {
   const email = await read({ prompt: "Enter an email: " });

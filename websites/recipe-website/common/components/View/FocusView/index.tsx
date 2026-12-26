@@ -9,8 +9,14 @@ import React, {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { FocusScope } from "@radix-ui/react-focus-scope";
-import { AlarmClockPlus, ArrowLeft, ArrowRight } from "lucide-react";
+import {
+  AlarmClockPlus,
+  ArrowLeft,
+  ArrowRight,
+  PictureInPicture2,
+} from "lucide-react";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
@@ -31,6 +37,11 @@ import { MultiplierInput } from "../Multiplier";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { HALF_DAY_MS, useKeptState } from "../../../context/PageKeeper";
+import {
+  usePageAddress,
+  usePane,
+  type PageAddress,
+} from "../../../context/PageAddress";
 import { appState } from "../../../state/appState";
 import {
   cookProgress,
@@ -40,10 +51,13 @@ import {
 import { useAppState } from "../../../state/useAppState";
 import { DishSwitch, useTimersOnChips } from "../../CookingNow";
 import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
+import { AlsoCooking, ElsewhereOffer } from "../../CookingNow/Elsewhere";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
+import { LineSides } from "../Choices/LineSides";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
+import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
 import {
   cookPicks,
   hasChoices,
@@ -118,7 +132,7 @@ function CookNotes({ notes }: { notes?: string[] }) {
       className="rounded-md border border-border bg-card px-4 py-2"
       data-testid="cook-notes"
     >
-      <summary className="cursor-pointer py-1 font-medium">
+      <summary className="-mx-4 -my-2 cursor-pointer px-4 py-3 font-medium">
         Notes ({notes.length})
       </summary>
       <ol className="list-decimal space-y-2 py-2 pl-6 text-lg sm:text-xl">
@@ -255,6 +269,7 @@ function KeptDish({
   uses,
   open,
 }: FocusViewProps & { open: boolean }) {
+  const address = usePageAddress();
   const { steps, about, progress } = useCook({
     slug,
     ingredients,
@@ -271,14 +286,14 @@ function KeptDish({
         slug,
         name,
         about,
-        query: dishQuery(window.location.search),
+        query: dishQuery(address.read().search),
         step: current,
         of: steps.length,
         started: current > 0 || kept.done.length + kept.gathered.length > 0,
       },
       { open, finished: done.has(steps.length - 1), now: Date.now() },
     );
-  }, [name, slug, about, steps, progress, open]);
+  }, [name, slug, about, steps, progress, open, address]);
   return null;
 }
 
@@ -298,6 +313,10 @@ function stepCheckboxName(step: FlatStep): string {
 }
 
 const markdownComponents = { Multiplyable };
+
+/* Done, and still there to read again ("was that 350 or 375?"): the quiet
+   grey beside its tick, never faded or struck through. */
+const DONE = "text-muted-foreground";
 
 /*
  * The page's checklists, sized for a counter: a box big enough to hit with a
@@ -320,8 +339,8 @@ function IngredientCheck({
   return (
     <label
       className={cn(
-        "flex cursor-pointer flex-row items-start gap-3 transition-opacity",
-        checked && "opacity-40 line-through",
+        "touch-tall flex cursor-pointer flex-row items-start gap-3 transition-colors [--touch-z:-1]",
+        checked && DONE,
         className,
       )}
     >
@@ -367,16 +386,111 @@ function IngredientChecklist({
             </StyledMarkdown>
           </li>
         ) : (
-          <li key={i}>
+          <li key={i} className="pointer-coarse:isolate">
             <IngredientCheck
               line={ingredient}
               checked={gathered.has(i)}
               onToggle={() => onToggle(i)}
             />
+            <LineSides line={i} className="mt-2 pl-10" />
           </li>
         ),
       )}
     </ul>
+  );
+}
+
+/**
+ * The step on screen, in the small window: read, and moved with the same Back
+ * and Done. The buttons stay focusable at either end, as the view's do.
+ */
+function SmallStep({
+  name,
+  step,
+  number,
+  of,
+  text,
+  lines,
+  done,
+  onBack,
+  onDone,
+}: {
+  name: string;
+  step: FlatStep;
+  number: number;
+  of: number;
+  text: string;
+  /** The ingredient lines it uses, as the view shows them. */
+  lines: string[];
+  done: boolean;
+  onBack?: () => void;
+  onDone?: () => void;
+}) {
+  return (
+    <section
+      aria-label={name}
+      data-testid="small-step"
+      /* Another window's keys: Tab there is not the cook view's focus trap's. */
+      onKeyDown={(event) => event.stopPropagation()}
+      className="flex flex-col gap-2"
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="min-w-0 truncate font-semibold">{name}</h1>
+        <p
+          aria-live="polite"
+          className="shrink-0 font-mono text-xs text-muted-foreground"
+        >
+          Step {number} of {of}
+        </p>
+      </div>
+      <div className={cn("text-lg leading-normal", done && DONE)}>
+        {step.name && <p className="font-semibold">{step.name}</p>}
+        <StepText
+          text={text}
+          step={number}
+          timerKey={step.timerKey}
+          components={markdownComponents}
+        />
+      </div>
+      {lines.length > 0 && (
+        <ul
+          aria-label="For this step"
+          className="border-t border-border pt-2 text-sm text-muted-foreground"
+        >
+          {lines.map((line, index) => (
+            <li key={index}>
+              <StyledMarkdown components={markdownComponents}>
+                {markOunces(line)}
+              </StyledMarkdown>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={!onBack || undefined}
+          onClick={onBack}
+        >
+          <ArrowLeft aria-hidden="true" />
+          Back
+        </Button>
+        <Button
+          type="button"
+          className="h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={!onDone || undefined}
+          onClick={onDone}
+        >
+          {!onDone
+            ? "Last step done"
+            : number === of
+              ? "Done, last step"
+              : "Done"}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -397,6 +511,11 @@ function FocusOverlay({
   defaultLayout: CookLayout;
   onClose: () => void;
 }) {
+  const kitchen = useTimers();
+  /* The window on top of other work, which this view has a step for. */
+  const small = kitchen?.small;
+  const holdSmall = small?.hold;
+  useEffect(() => holdSmall?.(), [holdSmall]);
   const stepRef = useRef<HTMLElement>(null);
   /* Set by Done: once the next step renders, focus moves to it. */
   const focusStep = useRef(false);
@@ -417,15 +536,20 @@ function FocusOverlay({
   );
   const lineTicks = useMemo(() => ingredientTicks(ingredients), [ingredients]);
 
-  useCloseOnBack(true, onClose);
+  /* Beside another page it covers its own side alone, and the page in front
+   * goes on: Back is that one's, and so is Escape pressed there. */
+  const frame = usePane()?.frame;
+  useCloseOnBack(!frame, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       /* Prevented: a pop-up over the view has taken it. */
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (frame && !frame.contains(event.target as Node)) return;
       event.preventDefault();
       onClose();
     };
     document.addEventListener("keydown", onKey);
+    if (frame) return () => document.removeEventListener("keydown", onKey);
     /* The page underneath should not scroll behind the overlay. */
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -433,7 +557,7 @@ function FocusOverlay({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onClose]);
+  }, [onClose, frame]);
 
   const { done, current } = cookPlace(progress, steps);
   const gathered = ticked(progress.gathered, lineTicks);
@@ -444,7 +568,6 @@ function FocusOverlay({
   const last = current === steps.length - 1;
   const next = steps[current + 1];
   /* The other dishes on the go, and the timers their row already shows. */
-  const kitchen = useTimers();
   const timers = kitchen?.timers ?? [];
   const now = kitchen?.now ?? 0;
   const onChips = useTimersOnChips(slug, timers, now);
@@ -485,6 +608,10 @@ function FocusOverlay({
   const finish = () => {
     if (!canFinish) return;
     if (!last) focusStep.current = true;
+    moveOn();
+  };
+  const moveOn = () => {
+    if (!canFinish) return;
     changeProgress(about, (kept) => ({
       ...(done.has(current) ? kept : toggled(kept, "done", step.tick)),
       step: last ? current : current + 1,
@@ -495,14 +622,32 @@ function FocusOverlay({
     (index) => ingredients[index] && ingredients[index].type !== "heading",
   );
 
+  const aloud = useReadAloud(
+    layout === "step" && step
+      ? {
+          number: current + 1,
+          of: steps.length,
+          name: step.name,
+          text: fillStep(step.text),
+          lines: stepLines.map((index) => pathLines[index].ingredient),
+        }
+      : undefined,
+    `${about} ${current}`,
+  );
+
   return (
     <div
       role="dialog"
-      aria-modal="true"
+      aria-modal={frame ? undefined : "true"}
       aria-label={`${label}: ${name}`}
       data-testid="focus-view"
       data-layout={layout}
-      className="fixed inset-0 z-50 overflow-y-auto bg-background text-foreground print:hidden"
+      className={cn(
+        "z-50 overflow-y-auto bg-background text-foreground print:hidden",
+        frame
+          ? "absolute inset-0"
+          : "fixed inset-0 top-[var(--title-bar-height,0px)]",
+      )}
     >
       <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-4 px-4 pt-6">
         <div className="flex flex-row items-start justify-between gap-4">
@@ -514,16 +659,20 @@ function FocusOverlay({
               )}
             </p>
             <h2 className="text-3xl font-bold sm:text-4xl">{name}</h2>
+            <AlsoCooking />
           </div>
           <Button
             type="button"
             variant="secondary"
+            className="h-11"
             onClick={onClose}
             aria-label={`Close ${label.toLowerCase()}`}
           >
             Close
           </Button>
         </div>
+
+        <ElsewhereOffer slug={slug} />
 
         <DishSwitch
           slug={slug}
@@ -556,7 +705,7 @@ function FocusOverlay({
           </div>
         )}
 
-        {ingredients.length > 0 && <MultiplierInput />}
+        {ingredients.length > 0 && <MultiplierInput big />}
 
         {steps.length > 0 && (
           <div className="flex flex-col gap-2">
@@ -582,12 +731,27 @@ function FocusOverlay({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="size-10 p-0"
+                  className="size-11 p-0"
                   aria-label="New timer"
                   title="New timer"
                   onClick={kitchen.newTimer}
                 >
                   <AlarmClockPlus aria-hidden="true" className="size-5" />
+                </Button>
+              )}
+              {layout === "step" && <ReadAloudToggle aloud={aloud} />}
+              {small?.supported && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  /* A phone has none, whatever its browser says. */
+                  className="size-11 p-0 aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:hidden"
+                  aria-label="Small window on top"
+                  aria-pressed={small.window !== null}
+                  title="Keep this step and your timers in a small window on top of your other work"
+                  onClick={small.window ? small.close : small.open}
+                >
+                  <PictureInPicture2 aria-hidden="true" className="size-5" />
                 </Button>
               )}
               <div
@@ -607,7 +771,7 @@ function FocusOverlay({
                     aria-pressed={layout === value}
                     onClick={() => setLayout(value)}
                     className={cn(
-                      "min-h-8 rounded-sm px-3 py-1 text-sm font-medium transition-colors",
+                      "min-h-10 rounded-sm px-3 py-1 text-sm font-medium transition-colors",
                       layout === value
                         ? "bg-card text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground",
@@ -645,6 +809,23 @@ function FocusOverlay({
           </div>
         )}
 
+        {small?.slot &&
+          step &&
+          createPortal(
+            <SmallStep
+              name={name}
+              step={step}
+              number={current + 1}
+              of={steps.length}
+              text={fillStep(step.text)}
+              lines={stepLines.map((index) => pathLines[index].ingredient)}
+              done={done.has(current)}
+              onBack={canGoBack ? back : undefined}
+              onDone={canFinish ? moveOn : undefined}
+            />,
+            small.slot,
+          )}
+
         {/* Inside the modal, where a screen reader still hears it. */}
         <TimerAnnouncer />
         <TimerTray
@@ -668,8 +849,8 @@ function FocusOverlay({
             )}
             <label
               className={cn(
-                "flex cursor-pointer flex-row items-start gap-4 text-xl leading-relaxed transition-opacity sm:text-2xl",
-                done.has(current) && "opacity-40 line-through",
+                "flex cursor-pointer flex-row items-start gap-4 text-xl leading-relaxed transition-colors sm:text-2xl",
+                done.has(current) && DONE,
               )}
             >
               <Checkbox
@@ -701,12 +882,13 @@ function FocusOverlay({
                 </p>
                 <ul className="space-y-2 text-lg sm:text-xl">
                   {stepLines.map((index) => (
-                    <li key={index}>
+                    <li key={index} className="pointer-coarse:isolate">
                       <IngredientCheck
                         line={pathLines[index].ingredient}
                         checked={gathered.has(index)}
                         onToggle={() => toggleIngredient(index)}
                       />
+                      <LineSides line={index} className="mt-2 pl-10" />
                     </li>
                   ))}
                 </ul>
@@ -714,7 +896,7 @@ function FocusOverlay({
             )}
             {ingredients.length > 0 && (
               <details className="rounded-md border border-border bg-card px-4 py-2">
-                <summary className="cursor-pointer py-1 font-medium">
+                <summary className="-mx-4 -my-2 cursor-pointer px-4 py-3 font-medium">
                   All ingredients
                 </summary>
                 <IngredientChecklist
@@ -762,8 +944,8 @@ function FocusOverlay({
                       */}
                       <label
                         className={cn(
-                          "flex w-full cursor-pointer flex-row items-start gap-4 rounded-md border border-border bg-card p-4 text-left text-xl transition-opacity sm:text-2xl",
-                          done.has(i) && "opacity-40 line-through",
+                          "flex w-full cursor-pointer flex-row items-start gap-4 rounded-md border border-border bg-card p-4 text-left text-xl transition-colors sm:text-2xl",
+                          done.has(i) && DONE,
                         )}
                       >
                         <Checkbox
@@ -803,43 +985,59 @@ function FocusOverlay({
         {layout === "step" && step && (
           <nav
             aria-label="Steps"
-            className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 border-t border-border bg-card px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
+            className="sticky bottom-0 -mx-4 mt-auto border-t border-border bg-card px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
           >
-            <Button
-              type="button"
-              variant="outline"
-              className="h-14 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={!canGoBack || undefined}
-              onClick={back}
-            >
-              <ArrowLeft aria-hidden="true" />
-              Back
-            </Button>
-            <Button
-              type="button"
-              className="h-14 min-w-0 justify-between gap-3 px-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={!canFinish || undefined}
-              onClick={finish}
-              data-testid="cook-done"
-            >
-              <span className="flex min-w-0 flex-col items-start text-left leading-tight">
-                {/* Full strength: at 85% the small line missed 4.5:1 on
-                    the primary fill (axe, 42c2). */}
-                <span className="text-xs">
-                  {next
-                    ? `Done · step ${current + 2}`
-                    : done.has(current)
-                      ? "Last step done"
-                      : "Done · last step"}
-                </span>
-                {next && (
-                  <span className="max-w-full truncate text-[0.95rem] font-semibold">
-                    {stepPreview(next)}
+            {aloud.on ? (
+              <BigTaps
+                text={fillStep(step.text)}
+                number={current + 1}
+                timerKey={step.timerKey}
+                doneLabel={
+                  next ? "Done, next" : canFinish ? "Done" : "Last step done"
+                }
+                aloud={aloud}
+                onBack={canGoBack ? back : undefined}
+                onDone={canFinish ? finish : undefined}
+              />
+            ) : (
+              <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-14 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-disabled={!canGoBack || undefined}
+                  onClick={back}
+                >
+                  <ArrowLeft aria-hidden="true" />
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  className="h-14 min-w-0 justify-between gap-3 px-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-disabled={!canFinish || undefined}
+                  onClick={finish}
+                  data-testid="cook-done"
+                >
+                  <span className="flex min-w-0 flex-col items-start text-left leading-tight">
+                    {/* Full strength: at 85% the small line missed 4.5:1 on
+                        the primary fill (axe, 42c2). */}
+                    <span className="text-xs">
+                      {next
+                        ? `Done · step ${current + 2}`
+                        : done.has(current)
+                          ? "Last step done"
+                          : "Done · last step"}
+                    </span>
+                    {next && (
+                      <span className="max-w-full truncate text-[0.95rem] font-semibold">
+                        {stepPreview(next)}
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-              <ArrowRight aria-hidden="true" className="size-5" />
-            </Button>
+                  <ArrowRight aria-hidden="true" className="size-5" />
+                </Button>
+              </div>
+            )}
           </nav>
         )}
       </div>
@@ -849,11 +1047,9 @@ function FocusOverlay({
 
 const noSubscription = () => () => {};
 
-function askedForCookView(): boolean {
+function askedForCookView(address: PageAddress): boolean {
   try {
-    return (
-      new URLSearchParams(window.location.search).get(COOK_VIEW_PARAM) === "1"
-    );
+    return address.read().searchParams.get(COOK_VIEW_PARAM) === "1";
   } catch {
     return false;
   }
@@ -873,9 +1069,11 @@ export function FocusViewButton({
   ...props
 }: FocusViewProps & { isDrink?: boolean }) {
   const [opened, setOpen] = useState<boolean | null>(null);
+  const address = usePageAddress();
+  const pane = usePane();
   const asked = useSyncExternalStore(
     noSubscription,
-    askedForCookView,
+    () => askedForCookView(address),
     () => false,
   );
   const open = opened ?? asked;
@@ -891,42 +1089,48 @@ export function FocusViewButton({
   );
   const close = useCallback(() => {
     setOpen(false);
-    if (!askedForCookView()) return;
+    if (!askedForCookView(address)) return;
     try {
-      const url = new URL(window.location.href);
+      const url = address.read();
       url.searchParams.delete(COOK_VIEW_PARAM);
-      window.history.replaceState(window.history.state, "", url);
+      address.replace(url);
     } catch {
       /* Closed all the same; the address keeps its parameter. */
     }
-  }, []);
+  }, [address]);
   const bar = Boolean(isDrink || props.drink);
   const label = bar ? "Bar view" : "Cook view";
+  const frame = pane?.frame;
+  /* Focus starts on Close, stays in the view and goes back to where it was.
+     Out of the row's flow, and `absolute`: `fixed` would hold the view's own
+     z-index in, under the page's bars. */
+  const view = open && (
+    <FocusScope
+      loop={!frame}
+      trapped={!frame}
+      className={frame ? "contents" : "absolute outline-none"}
+    >
+      <FocusOverlay
+        {...props}
+        label={label}
+        defaultLayout={bar ? "list" : "step"}
+        onClose={close}
+      />
+    </FocusScope>
+  );
   return (
     <>
       <Button
         type="button"
         size="sm"
         variant="outline"
-        className="print:hidden"
+        className="touch-tall print:hidden"
         onClick={() => setOpen(true)}
       >
         {label}
       </Button>
       {!bar && <KeptDish {...props} open={open} />}
-      {open && (
-        /* Focus starts on Close, stays in the view and goes back to where it
-           was. Out of the row's flow, and `absolute`: `fixed` would hold the
-           view's own z-index in, under the page's bars. */
-        <FocusScope loop trapped className="absolute outline-none">
-          <FocusOverlay
-            {...props}
-            label={label}
-            defaultLayout={bar ? "list" : "step"}
-            onClose={close}
-          />
-        </FocusScope>
-      )}
+      {view && (frame ? createPortal(view, frame) : view)}
     </>
   );
 }

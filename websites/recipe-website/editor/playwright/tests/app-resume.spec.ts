@@ -430,14 +430,20 @@ test("the shopping walkthrough comes back at its card", async ({ context }) => {
   });
   await expectHydrated(skip);
   await skip.click();
-  await expect(walk(page)).toContainText(/skipped/i);
+  await expect(walk(page)).toContainText("1 skipped");
   await expect(skip).toHaveCount(0);
   const card = await walk(page).getByRole("heading").allInnerTexts();
+  /* The shell keeps it, and may start after the page can be used. */
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("recipe-shell:session:v1")),
+    )
+    .toContain('"status":"skipped"');
 
   page = await reopen(page);
   await page.setViewportSize({ width: 1200, height: 700 });
   await expect(page).toHaveURL(/\/shopping$/);
-  await expect(walk(page)).toContainText(/skipped/i);
+  await expect(walk(page)).toContainText("1 skipped");
   await expect(
     walk(page).getByRole("button", { name: "Skip: all-purpose flour" }),
   ).toHaveCount(0);

@@ -151,7 +151,7 @@ export default function FeaturedRecipeDetailPage(
             <GroupItems items={items} />
           ) : (
             <p className="my-4 text-muted-foreground" data-testid="group-empty">
-              This group has nothing in it yet.
+              This plan has nothing in it yet.
             </p>
           )}
         </PageSection>
@@ -161,7 +161,7 @@ export default function FeaturedRecipeDetailPage(
             href={`/group/${groupSlug}`}
             className={buttonVariants({ variant: "secondary", size: "sm" })}
           >
-            Open group
+            Open plan
           </Link>
           <Link
             href="/featured-recipes"

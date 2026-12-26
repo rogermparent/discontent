@@ -151,8 +151,8 @@ test.describe("Recipe Index Pagination", () => {
       // aren't dropped/reset mid-hydration (dev-mode flake).
       await markdownEditorReady(page, "description");
       await page.getByLabel("Name").first().fill("Recipe 41");
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill("recipe-41");
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill("recipe-41");
       await page.getByLabel("Date (UTC)").fill("2024-02-10T12:00");
       await page
         .getByRole("button", { name: "Create recipe", exact: true })

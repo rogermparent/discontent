@@ -46,6 +46,9 @@
  *   photo of each recipe in a plan the owner asked to take, which stands in
  *   wherever a saved recipe's does.
  *
+ * All of it is brought up to date about once a day with the app closed, where
+ * the browser offers that (`sw-refresh.js`, `docs/overnight.md`).
+ *
  * What is done meanwhile is kept outside these caches, in IndexedDB
  * (`sw-outbox.js`, `docs/away-changes.md`): a purge leaves it for its owner.
  *
@@ -97,6 +100,10 @@ importScripts("/sw-outbox.js?build=" + encodeURIComponent(BUILD));
 /* Plans taken along, and what this device keeps. */
 importScripts("/sw-taken.js?build=" + encodeURIComponent(BUILD));
 const { TAKEN_CACHE } = self.swTaken;
+/* What other apps share in: a link goes on, photos wait for the import. */
+importScripts("/sw-share.js?build=" + encodeURIComponent(BUILD));
+/* The copies brought up to date with the app closed. */
+importScripts("/sw-refresh.js?build=" + encodeURIComponent(BUILD));
 
 const STATIC_CACHE = "static-v1";
 const PAGES_CACHE = "pages-v1";
@@ -696,8 +703,12 @@ function savedTask(task) {
   return run;
 }
 
-/** A task's run: its epoch, its abort signal, what it has fetched. */
-function startRun() {
+/**
+ * A task's run: its epoch, its abort signal, what it has fetched. How old a
+ * copy it asks about again, and how many at most, are a page load's unless
+ * said (overnight there is nobody to keep waiting).
+ */
+function startRun({ freshMs = SAVED_FRESH_MS, most = SAVED_FETCHES } = {}) {
   const controller = new AbortController();
   savedAbort = controller;
   return {
@@ -705,6 +716,8 @@ function startRun() {
     signal: controller.signal,
     fetches: 0,
     unreachable: false,
+    freshMs,
+    most,
   };
 }
 
@@ -963,12 +976,12 @@ async function keepSaved(path, gen, fields, run) {
   const cache = await caches.open(SAVED_CACHE);
   const meta = await readSavedMeta(cache, path);
   const page = await cache.match(path);
-  const fetchable = !run.unreachable && run.fetches < SAVED_FETCHES;
+  const fetchable = !run.unreachable && run.fetches < run.most;
   if (
     meta &&
     page &&
     meta.build === BUILD &&
-    Date.now() - meta.at < SAVED_FRESH_MS
+    Date.now() - meta.at < run.freshMs
   ) {
     const missing = [];
     for (const photo of meta.photos || []) {
@@ -1291,9 +1304,28 @@ async function documentMissing(path) {
   return now !== null && stampOf(had, follows.type) !== now;
 }
 
+/** Fetch a search document and keep it. */
+async function fetchDocument(path, gen = generation) {
+  const { response, body } = await fetchWithin(
+    path,
+    { credentials: "same-origin", cache: "no-cache" },
+    null,
+    (answer) => (keepable(answer) ? answer.text() : null),
+  );
+  if (body === null) return;
+  await keepDocument(
+    path,
+    new Response(body, { status: 200, headers: response.headers }),
+    gen,
+  );
+}
+
 let searchRun = null;
 
-/** "keep-search": what an offline search needs, fetched where it is missing. */
+/**
+ * "keep-search": what an offline search needs, fetched where it is missing.
+ * False when the editor didn't answer: the next load asks again.
+ */
 function keepSearch() {
   if (searchRun) return searchRun;
   searchRun = (async () => {
@@ -1304,19 +1336,7 @@ function keepSearch() {
     const gen = generation;
     for (const path of SEARCH_DOCUMENTS) {
       if (gen !== generation) return;
-      if (!(await documentMissing(path))) continue;
-      const { response, body } = await fetchWithin(
-        path,
-        { credentials: "same-origin", cache: "no-cache" },
-        null,
-        (answer) => (keepable(answer) ? answer.text() : null),
-      );
-      if (body === null) continue;
-      await keepDocument(
-        path,
-        new Response(body, { status: 200, headers: response.headers }),
-        gen,
-      );
+      if (await documentMissing(path)) await fetchDocument(path, gen);
     }
     const cache = await caches.open(PAGES_CACHE);
     const page = within(await cache.match("/search", { ignoreVary: true }));
@@ -1325,7 +1345,10 @@ function keepSearch() {
     /* 72a: and the recipes and plans themselves. */
     await away.keepEditorLibrary();
   })()
-    .catch(() => undefined) /* Unreachable: the next load asks again. */
+    .then(
+      () => true,
+      () => false,
+    )
     .finally(() => {
       searchRun = null;
     });
@@ -1394,6 +1417,78 @@ function queueSaved(request) {
   }).catch(() => undefined);
   return savedWaiting;
 }
+
+/**
+ * Overnight: the recipes saved here, the stalest first, as no page is open to
+ * say which they are. True when the editor answered for all of them. One that
+ * a page unsaves meanwhile stops this run, as any newer saved set does.
+ */
+function refreshSavedCopies(freshMs) {
+  return savedTask(async () => {
+    const cache = await caches.open(SAVED_CACHE);
+    const recipes = [...(await savedMetas(cache))]
+      .map(([path, meta]) => ({ slug: recipeSlug(path), ...meta }))
+      .filter(({ slug }) => slug !== "")
+      .sort((a, b) => (a.at || 0) - (b.at || 0));
+    if (recipes.length === 0) return true;
+    const run = startRun({ freshMs, most: Infinity });
+    await syncSaved({ recipes }, run);
+    return !run.unreachable && run.epoch === savedEpoch;
+  });
+}
+
+/** When the copies here were last brought up to date overnight, or null. */
+async function refreshedAt() {
+  try {
+    const cache = await caches.open(META_CACHE);
+    const hit = await cache.match(self.swRefresh.DONE_KEY);
+    return hit ? (await hit.json()).at : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The browser woke the worker to refresh what is kept (`sw-refresh.js`). */
+async function refreshKept() {
+  /* After every session word and purge sent before it. */
+  await sessionQueue;
+  const gen = generation;
+  await self.swRefresh.run({
+    sessionUntil,
+    fetchWithin,
+    keptDocument,
+    stampOf,
+    connection: () => self.navigator && self.navigator.connection,
+    isThere: away.isThere,
+    fetchDocument,
+    keepSearch,
+    keptPaths: async () => {
+      const cache = await caches.open(PAGES_CACHE);
+      return (await cache.keys()).map((request) => {
+        const url = new URL(request.url);
+        return url.pathname + url.search;
+      });
+    },
+    keepPage: keepByUrl,
+    refreshSaved: refreshSavedCopies,
+    refreshTaken: taken.refresh,
+    writeDone: async (done) => {
+      if (gen !== generation) return;
+      const cache = await caches.open(META_CACHE);
+      await cache.put(
+        self.swRefresh.DONE_KEY,
+        new Response(JSON.stringify(done), {
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    },
+  });
+}
+
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag !== self.swRefresh.TAG) return;
+  event.waitUntil(refreshKept().catch(() => undefined));
+});
 
 /**
  * "purge": every cache this worker keeps, deleted, and the session the page
@@ -1507,7 +1602,7 @@ self.addEventListener("message", (event) => {
   } else if (data.type === "kept-here") {
     event.waitUntil(
       keptHere().then(
-        (kinds) => reply({ kinds }),
+        async (kinds) => reply({ kinds, refreshed: await refreshedAt() }),
         () => reply({ kinds: null }),
       ),
     );
@@ -1576,5 +1671,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(softNavigation(event));
   } else if (kind === "library") {
     event.respondWith(away.library());
+  } else if (kind === "share") {
+    event.respondWith(self.swShare.receive(request));
   }
 });

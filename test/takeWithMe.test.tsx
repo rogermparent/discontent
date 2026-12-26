@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeptHere } from "../websites/recipe-website/editor/src/app/(editor)/(settings)/settings/this-device/KeptHere";
 import { markKeptCopy } from "../websites/recipe-website/editor/src/pwa/offlineState";
+import { OVERNIGHT_TAG } from "../websites/recipe-website/editor/src/pwa/overnight";
 import { TakeWithMe } from "../websites/recipe-website/editor/src/taken/TakeWithMe";
 import {
   photoPath,
@@ -403,6 +404,30 @@ describe("Settings › On this device", () => {
     fireEvent.click(within(row).getByRole("button", { name: /^Remove/ }));
     await waitFor(() => expect(screen.queryByTestId("taken-plan")).toBeNull());
     expect(here).toHaveTextContent("None yet.");
+  });
+
+  it("says whether the browser brings it up to date by itself", async () => {
+    storage(true);
+    const { unmount } = render(<KeptHere />);
+    const said = async () =>
+      (await screen.findByTestId("kept-overnight")).textContent;
+    expect(await said()).toContain("can’t do it with the app closed");
+    unmount();
+
+    let tags: string[] = [];
+    Object.assign(container, {
+      getRegistration: async () => ({
+        periodicSync: { getTags: async () => tags },
+      }),
+    });
+    const tab = render(<KeptHere />);
+    expect(await said()).toContain("Install it");
+    tab.unmount();
+
+    tags = [OVERNIGHT_TAG];
+    render(<KeptHere />);
+    expect(await said()).toContain("about once a day");
+    Reflect.deleteProperty(container, "getRegistration");
   });
 
   it("asks the browser to keep it only when pressed, and says a no", async () => {

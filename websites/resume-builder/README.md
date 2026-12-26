@@ -47,6 +47,15 @@ Resumes are indexed by `[date, slug]` in LMDB for fast listing.
 
 The copy function duplicates an existing resume as a starting point for a new variation. This is the intended workflow for quickly tailoring a resume to a specific job without starting from scratch.
 
+## History and a backup
+
+**History → Keep history** makes the content folder a git repository. Every
+save is then listed with what it changed, and can be put back, a deleted resume
+included. The same page sends a private copy to a place you name: a folder on
+another disk or an empty private repository. Resumes hold your phone and
+address, so an address that anyone can read is refused. See
+[the engine's notes](../../packages/cms/docs/site-history.md).
+
 ## Matching a Job Ad
 
 **Match a job ad** on a resume's page takes a pasted ad and says which of the things it names the resume says, in which words, and which it doesn't. When another of your resumes has a line for a missing one, the line is there to copy. It only points: it never adds a skill or writes a line, and years, degrees and licenses are listed for you to judge.
