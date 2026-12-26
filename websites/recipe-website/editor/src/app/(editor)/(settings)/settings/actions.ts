@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { parseTheme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { parseRegion } from "recipe-website-common/util/produceSeasons";
 import { parseTimeZone } from "recipe-website-common/util/timeZone";
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
 import { readSiteAddress } from "recipe-website-common/config/siteAddress";
@@ -51,6 +52,7 @@ export async function updateSettings(
     (formData.has("theme") ||
       formData.has("footerNote") ||
       formData.has("timeZone") ||
+      formData.has("region") ||
       CONTACT_KEYS.some((key) => formData.has(`contact.${key}`)))
   ) {
     return { message: MIRROR_REFUSAL(), success: false };
@@ -92,6 +94,14 @@ export async function updateSettings(
       };
     }
     next.timeZone = timeZone;
+  }
+
+  if (formData.has("region")) {
+    const region = parseRegion(formData.get("region"));
+    if (!region) {
+      return { message: "Pick a region from the list.", success: false };
+    }
+    next.region = region;
   }
 
   // The Site details form namespaces contact inputs as `contact.<key>`; collect

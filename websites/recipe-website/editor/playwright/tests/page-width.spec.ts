@@ -34,6 +34,7 @@ const PAGES = {
     "/tags",
     "/drinks",
     "/holidays",
+    "/in-season",
     "/make",
     "/bookmarks",
     "/featured-recipes",
