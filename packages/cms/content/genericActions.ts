@@ -41,7 +41,12 @@ function refusalMessage(error: unknown): string | undefined {
  * item whose old links would follow it, for the wording.
  */
 function formerSlugMessage(label: string, error: FormerSlugConflictError) {
-  return `"${error.slug}" used to be the address of the ${label} now at "${error.owner}", and its old links still redirect there. Pick another slug, or overwrite to take it: those links will open this ${label} instead.`;
+  return `"${error.slug}" used to be the address of the ${label} now at "${error.owner}", and its old links still redirect there. Pick another address, or overwrite to take it: those links will open this ${label} instead.`;
+}
+
+/** The form's answer to a slug another item is stored at. */
+function slugTakenMessage(label: string, slug: string) {
+  return `A ${label} already exists at "${slug}".`;
 }
 /**
  * A form's own confirm for a former slug: a `reuseFormerSlug` field of `1`
@@ -208,7 +213,9 @@ export function createGenericActions<
     TParsed
   >,
 ) {
-  const { contentConfig, successConfig, label } = editorConfig;
+  const { contentConfig, successConfig } = editorConfig;
+  /* What the messages call one; its commits keep the config's own label. */
+  const label = editorConfig.noun ?? editorConfig.label;
   const authenticateUser = editorConfig.authenticate;
   const stale = (error: unknown) =>
     staleState(label, error, { followsRenames: contentConfig.formerSlugs });
@@ -246,7 +253,7 @@ export function createGenericActions<
         data,
         contentDirectory,
         author: { name: email, email },
-        commitMessage: `Add new ${label}: ${slug}`,
+        commitMessage: `Add new ${editorConfig.label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
         alongside: editorConfig.alongside?.(parsed, { name: email, email }),
@@ -263,7 +270,7 @@ export function createGenericActions<
       }
       if (e instanceof SlugConflictError) {
         return {
-          message: `A ${label} with slug "${e.slug}" already exists.`,
+          message: slugTakenMessage(label, e.slug),
           slugConflict: e.slug,
           formData: editorConfig.extractFormData?.(parsed),
         } as TFormState;
@@ -332,7 +339,7 @@ export function createGenericActions<
             data,
             contentDirectory,
             author: { name: email, email },
-            commitMessage: `Add new ${label}: ${slug}`,
+            commitMessage: `Add new ${editorConfig.label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
             /* Overwrite is also the confirm for another item's former
@@ -445,7 +452,7 @@ export function createGenericActions<
       );
       if (hasConflict) {
         return {
-          message: `A ${label} with slug "${slug}" already exists.`,
+          message: slugTakenMessage(label, slug),
           slugConflict: slug,
           formData: editorConfig.extractFormData?.(parsed),
         } as TFormState;
@@ -468,7 +475,7 @@ export function createGenericActions<
         data,
         contentDirectory,
         author: { name: email, email },
-        commitMessage: `Update ${label}: ${slug}`,
+        commitMessage: `Update ${editorConfig.label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
         alongside: editorConfig.alongside?.(parsed, { name: email, email }),
@@ -577,7 +584,7 @@ export function createGenericActions<
             data,
             contentDirectory,
             author: { name: email, email },
-            commitMessage: `Update ${label}: ${slug}`,
+            commitMessage: `Update ${editorConfig.label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
             /* The confirm for a former slug too — see `overwriteCreate`. */
@@ -627,7 +634,7 @@ export function createGenericActions<
       indexKey,
       contentDirectory,
       author: { name: email, email },
-      commitMessage: `Delete ${label}: ${slug}`,
+      commitMessage: `Delete ${editorConfig.label}: ${slug}`,
     });
 
     const deleteConfig = editorConfig.deleteSuccessConfig || successConfig;

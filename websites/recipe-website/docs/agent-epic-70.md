@@ -1232,7 +1232,7 @@ adding to a plan or group, without cluttering the visible ui".
   (a recipe, a plan, a tag, else a page). `useRegisterItemActions` offers more
   while it is mounted, each for the kinds it names; an action runs at once
   (`run`) or asks something in the menu's place (`panel`).
-- **The editor's first: "Add to a plan or group…"** on a recipe, for a
+- **The editor's first: "Add to a plan…"** on a recipe, for a
   signed-in owner (`editor/src/pwa/OwnerItemActions.tsx`, mounted by the
   layout): the recipe page's picker rows (`GroupChoiceList`) and its action.
   The export registers nothing and can't import it.
@@ -1285,7 +1285,7 @@ adding to a plan or group, without cluttering the visible ui".
 
 1. Phone: hold a recipe card: the app's sheet, not Chrome's. Lift the finger:
    it stays, and nothing opens. Open in new tab, then Tabs.
-2. Phone, signed in: hold a recipe, Add to a plan or group…; hold another,
+2. Phone, signed in: hold a recipe, Add to a plan…; hold another,
    Add to shopping list.
 3. Phone: Share… and Copy link. Scroll with a finger that starts on a card:
    no menu. Hold a step's text: it is marked as before.

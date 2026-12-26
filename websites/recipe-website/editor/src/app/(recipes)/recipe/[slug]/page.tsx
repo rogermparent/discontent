@@ -99,7 +99,7 @@ export default async function RecipePage({
     ? await readShoppingLists(curationContextFor(email)).catch(() => undefined)
     : undefined;
 
-  /* 51: the groups the "Group" button offers; a failed read offers none. */
+  /* 51: the groups the "Add to plan" button offers; a failed read offers none. */
   const groupChoices = email
     ? await readGroupChoices(curationContextFor(email), slug).catch(
         () => undefined,
@@ -202,7 +202,7 @@ export default async function RecipePage({
       {signedIn && (
         <PageActions>
           {/* 64c: a kept copy offline changes nothing here: the actions
-              wait for the editor, and say so. Group alone can be kept. */}
+              wait for the editor, and say so. Add to plan alone can be kept. */}
           <OfflineGate
             layout="contents"
             reason="Offline: Delete, Edit, Copy and Feature need the editor."

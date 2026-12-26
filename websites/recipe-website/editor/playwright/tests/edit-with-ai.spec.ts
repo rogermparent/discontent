@@ -256,7 +256,7 @@ test.describe("Edit with AI (47i)", () => {
     await expect(page.getByTestId("recipe-form-changes")).toHaveText(
       "No changes",
     );
-    await expect(page.getByLabel("Slug")).toHaveValue(SLUG);
+    await expect(page.getByLabel("Page address")).toHaveValue(SLUG);
     /* No Claude here, so nothing to try instead. */
     await expect(
       box.getByRole("button", { name: "Try with Claude" }),

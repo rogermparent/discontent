@@ -426,7 +426,7 @@ export type GroupItemRef =
  * `items[].recipe` and `items[].group` (F32, shipped in 31d), so renaming a
  * recipe or a sub-group rewrites every item that names it, in the rename's
  * commit. A delete does not — the slug dangles, and the detail page renders
- * "Recipe not found: <slug>" / "Group not found: <slug>" rather than 404ing the
+ * "Recipe not found: <slug>" / "Plan not found: <slug>" rather than 404ing the
  * whole group (T31/T32). The edges borrow no fields (`fields: []`, epic-31 D1).
  */
 export type GroupItem = WithItemText<GroupItemRef>;

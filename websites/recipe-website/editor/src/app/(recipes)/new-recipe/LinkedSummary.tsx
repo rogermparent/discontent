@@ -18,7 +18,7 @@ import { renameLinkedAction } from "./linkedActions";
  * Ingredients section.
  *
  * A linked recipe saved under its site's suffix because another source's
- * recipe has its slug (e06) says so, with **Change the slug**: a field and
+ * recipe has its slug (e06) says so, with **Change the address**: a field and
  * Rename, which moves it (`renameLinkedAction`) and — through `onRenamed` —
  * points this recipe's lines at the new slug before it is saved.
  * `renames` maps the slug the import saved each at to where it is now.
@@ -170,14 +170,14 @@ function RenamedItem({
               setEditing(true);
             }}
           >
-            Change the slug
+            Change the address
           </Button>
         )}
       </span>
       {editing ? (
         <span className="flex flex-wrap items-center gap-2">
           <label htmlFor={`${id}-slug`} className="sr-only">
-            New slug for {name}
+            New address for {name}
           </label>
           <Input
             id={`${id}-slug`}
