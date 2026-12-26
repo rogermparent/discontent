@@ -5,6 +5,10 @@
 // (`planLinkProblem`, `withoutDanglingFrom`) and the plan page by day
 // (`planDaysView`). Pure: synthetic pools, no content, no model.
 
+import {
+  PAGE_SERVING_KCAL_MIN,
+  servingSizeIsOne,
+} from "recipe-website-common/util/servings";
 import { describe, expect, it } from "vitest";
 import {
   BATCH_DAYS_MAX,
@@ -30,13 +34,11 @@ import {
   type PoolDish,
 } from "../websites/recipe-website/common/util/planDays";
 import {
-  PAGE_SERVING_KCAL_MIN,
   UNDER_WEIGHED_SHARE,
   isStarch,
   lineUsesDish,
   planPoolDish,
   planRoles,
-  servingSizeIsOne,
 } from "../websites/recipe-website/common/util/planPool";
 import { gramsTableOf } from "../websites/recipe-website/common/util/gramsBank";
 import { nutritionTableOfBank } from "../websites/recipe-website/common/util/nutritionBank";

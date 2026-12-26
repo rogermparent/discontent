@@ -1,4 +1,5 @@
 import getResumeBySlug from "@/controller/data/read";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./EditResumeForm";
 import { notFound } from "next/navigation";
 
@@ -21,7 +22,7 @@ export default async function Resume({
   return (
     <main className="flex flex-col items-center px-2 grow max-w-xl w-full h-full mx-auto">
       <h1 className="text-2xl font-bold my-2">Editing resume: {company}</h1>
-      <EditForm resume={resume} slug={slug} />
+      <EditForm resume={resume} slug={slug} version={contentVersion(resume)} />
     </main>
   );
 }

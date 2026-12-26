@@ -29,6 +29,8 @@ export type MassagedRecipeEntry = {
    * rather than as a field on this one.
    */
   groups?: string[];
+  /** What it was renamed away from, or had folded into it: Saved follows these. */
+  formerSlugs?: string[];
   /** Minutes, for the search query language's `time:` filter. */
   prepTime?: number;
   cookTime?: number;
@@ -105,6 +107,7 @@ export async function getRecipes({
         ingredients,
         image,
         tags,
+        formerSlugs,
         prepTime,
         cookTime,
         totalTime,
@@ -123,6 +126,7 @@ export async function getRecipes({
       ingredients,
       image,
       tags,
+      formerSlugs,
       prepTime,
       cookTime,
       totalTime,

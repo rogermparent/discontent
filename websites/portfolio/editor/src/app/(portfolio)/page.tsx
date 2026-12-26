@@ -11,6 +11,13 @@ export { generateMetadata } from "portfolio-website-common/components/Index/page
  * instead of only after the next build.
  */
 export default async function Page() {
-  const { posture, statement } = await readSettings();
-  return <IndexPage posture={posture} statement={statement} />;
+  const { posture, title, statement, intro } = await readSettings();
+  return (
+    <IndexPage
+      posture={posture}
+      title={title}
+      statement={statement}
+      intro={intro}
+    />
+  );
 }

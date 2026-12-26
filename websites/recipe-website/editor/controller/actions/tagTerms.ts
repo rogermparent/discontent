@@ -139,6 +139,9 @@ export async function deleteTermFromForm(
  * `item:tag-terms`, then the featured keyspace and `item:featured-recipes`.
  */
 export async function rebuildTermIndex() {
+  /* A server action is a public POST: the button's page is signed in, a
+   * request need not be. */
+  if (!(await authenticateUser())) return;
   const contentDirectory = getContentDirectory();
   /* Under the write lock (34d): see `lockedRebuild`. Busy: nothing moved. */
   const rebuilt = await lockedRebuild(
