@@ -1,80 +1,43 @@
-import { statSync } from "fs";
-import { join } from "path";
-import { getAggregateDirectory } from "../aggregates/database";
-import { getIndexDirectory } from "../content/database";
+import { resolve } from "path";
 import type { AnyContentTypeConfig } from "../content/types";
-import { getPaginationDirectory } from "../pagination/database";
+import { getContentDirectory } from "../fs/getContentDirectory";
 import { hashValue } from "../pagination/hash";
+import {
+  aggregateSpace,
+  contentSpace,
+  indexesOf,
+  paginationSpace,
+} from "../store/indexes";
 import { aggregatesOf } from "../taxonomies/aggregates";
-import { environmentExists, openCachedEnvironment } from "./environmentCache";
 
 /**
- * Every LMDB environment one content type owns, as absolute paths: its
- * content index, its pagination indexes and its aggregates (taxonomy
- * aggregates included, through `aggregatesOf`) — what `computeIndexVersion`
- * describes, by where it lives.
+ * Every index space one content type owns: its content index, its pagination
+ * indexes and its aggregates (taxonomy aggregates included, through
+ * `aggregatesOf`) — what `computeIndexVersion` describes, by where it lives.
  */
-export function typeEnvironmentPaths(
-  config: AnyContentTypeConfig,
-  contentDirectory?: string,
-): string[] {
+export function typeSpaces(config: AnyContentTypeConfig): string[] {
   return [
-    getIndexDirectory(config, contentDirectory),
+    contentSpace(config),
     ...(config.paginationIndexes ?? []).map((index) =>
-      getPaginationDirectory(config, index, contentDirectory),
+      paginationSpace(config, index),
     ),
     ...aggregatesOf(config).map((aggregate) =>
-      getAggregateDirectory(config, aggregate, contentDirectory),
+      aggregateSpace(config, aggregate),
     ),
   ];
 }
 
-/** Every environment the registry owns (`typeEnvironmentPaths` of each type). */
+/**
+ * Where LMDB keeps every space the registry owns, as absolute paths
+ * (`typeSpaces` of each type).
+ */
 export function indexEnvironmentPaths(
   registry: readonly AnyContentTypeConfig[],
-  contentDirectory?: string,
+  contentDirectory: string = getContentDirectory(),
 ): string[] {
   return registry.flatMap((config) =>
-    typeEnvironmentPaths(config, contentDirectory),
+    typeSpaces(config).map((space) => resolve(contentDirectory, space)),
   );
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
-}
-
-/**
- * One environment's part of a stamp: which file it is (device, inode, birth
- * time, size) and the id of its last committed write transaction, or `-`
- * when it has no data file.
- *
- * LMDB numbers every write transaction, and `mdb_env_info` reads the newest
- * from the shared meta page — so a write made by **another process** (the
- * CLI, the MCP server, a sync's reindex) shows here at once, with no reopen.
- * The file's identity covers an index directory replaced wholesale (a test
- * harness's swap, an index deleted and rebuilt), whose fresh environment
- * starts counting again; the birth time guards against a reused inode.
- *
- * Only a missing file reads as `-`. Anything else (a permission, a corrupt
- * environment) is thrown, so the route answers 5xx rather than a stamp that
- * would never move.
- */
-function environmentPart(path: string): string {
-  /* F30: opening creates. A reader must never materialise an empty index. */
-  if (!environmentExists(path)) return "-";
-  try {
-    const { dev, ino, size, birthtimeMs } = statSync(
-      join(/*turbopackIgnore: true*/ path, "data.mdb"),
-    );
-    const stats = openCachedEnvironment(path).getStats() as {
-      lastTxnId?: number;
-    };
-    return `${dev}:${ino}:${birthtimeMs}:${size}:${stats.lastTxnId ?? "?"}`;
-  } catch (error) {
-    /* Removed between the check and the read: reads as absent. */
-    if (isMissing(error)) return "-";
-    throw error;
-  }
 }
 
 /**
@@ -93,20 +56,30 @@ function environmentPart(path: string): string {
  * miss a content directory that is not a repository, and would move before
  * the reindex that follows a pull has landed.
  *
- * **Cheap.** One `stat` and one `mdb_env_info` per environment — a fixed
- * count per site (about twenty here), never a read of the corpus.
+ * **Any process's write counts.** A space's stamp moves with every write,
+ * whoever made it (`IndexStore.stamp`): the CLI, the MCP server, a sync's
+ * reindex. A space nobody wrote stamps as `null` and is not created (F30); a
+ * space that can't be read throws, so the route answers 5xx rather than a
+ * stamp that would never move.
+ *
+ * **Cheap.** One stamp per space — a fixed count per site (about twenty
+ * here), never a read of the corpus. In LMDB that is one `stat` and one
+ * `mdb_env_info`.
  */
-export function readContentStamps(
+export async function readContentStamps(
   registry: readonly AnyContentTypeConfig[],
   contentDirectory?: string,
-): Record<string, string> {
+): Promise<Record<string, string>> {
+  const indexes = indexesOf(contentDirectory);
   return Object.fromEntries(
-    registry.map((config) => [
-      config.contentType,
-      hashValue(
-        typeEnvironmentPaths(config, contentDirectory).map(environmentPart),
-      ).slice(0, 12),
-    ]),
+    await Promise.all(
+      registry.map(async (config) => {
+        const stamps = await Promise.all(
+          typeSpaces(config).map((space) => indexes.stamp(space)),
+        );
+        return [config.contentType, hashValue(stamps).slice(0, 12)] as const;
+      }),
+    ),
   );
 }
 

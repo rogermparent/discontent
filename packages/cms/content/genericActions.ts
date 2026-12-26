@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { createContent, SlugConflictError } from "./createContent";
 import { deleteContent } from "./deleteContent";
 import { updateContent } from "./updateContent";

@@ -1,7 +1,8 @@
-import { RootDatabase, Key, RangeIterable } from "lmdb";
+import type { RootDatabase } from "lmdb";
 import { resolve } from "path";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { openCachedEnvironment } from "../lmdb/environmentCache";
+import type { Key } from "../store/types";
 import type { ContentTypeConfig } from "./types";
 
 /**
@@ -22,7 +23,10 @@ export function getIndexDirectory(
 }
 
 /**
- * Open a database for a specific content type configuration
+ * One content type's index as its LMDB environment, for a test or a measuring
+ * script. The engine doesn't use it: it reads and writes through `indexesOf`
+ * (`store/indexes.ts`), which may not be LMDB at all.
+ *
  * The key type is flexible to support different content types (can be string, number, array, etc.)
  *
  * Cached per process (F1), which is what makes a static export stop mapping and
@@ -68,62 +72,10 @@ export async function removeFromIndex<
 }
 
 /**
- * Read entries from the content index with pagination
- */
-export function readFromIndex<TIndexValue = unknown, TKey extends Key = Key>(
-  db: RootDatabase<TIndexValue, TKey>,
-  options: {
-    limit?: number;
-    offset?: number;
-    reverse?: boolean;
-  } = {},
-): RangeIterable<{ key: TKey; value: TIndexValue }> {
-  const { limit, offset, reverse = true } = options;
-  const range = db.getRange({ limit, offset, reverse });
-  return range;
-}
-
-/**
  * Get the total count of entries in the index
  */
 export function getIndexCount<TIndexValue = unknown, TKey extends Key = Key>(
   db: RootDatabase<TIndexValue, TKey>,
 ): number {
   return db.getCount();
-}
-
-/**
- * Replace every entry in the index with `entries`, in one write transaction.
- *
- * What a full rebuild writes through (epic 29, D2). The clear and the puts
- * commit together, so a reader — in this process or another — sees the old
- * index or the new one and never an empty or half-written one; and the
- * rebuild pays one synced commit instead of one per item, which was most of
- * its wall-clock time (`agent-epic-29.md`, "Measured").
- *
- * `clearSync` nests: inside an open write transaction lmdb-js runs it inline
- * (`transactionSync` with flags that skip the child transaction), so the drop
- * is part of this commit rather than one of its own. Nothing in the callback
- * awaits — the entries are collected before the transaction opens.
- */
-export async function replaceIndex<
-  TIndexValue = unknown,
-  TKey extends Key = Key,
->(
-  db: RootDatabase<TIndexValue, TKey>,
-  entries: readonly { key: TKey; value: TIndexValue }[],
-): Promise<void> {
-  await db.transaction(() => {
-    db.clearSync();
-    for (const { key, value } of entries) db.putSync(key, value);
-  });
-}
-
-/**
- * Drop all entries from the index (for rebuilding)
- */
-export async function dropIndex<TIndexValue = unknown, TKey extends Key = Key>(
-  db: RootDatabase<TIndexValue, TKey>,
-): Promise<void> {
-  await db.drop();
 }

@@ -10,7 +10,7 @@ The core CMS engine providing generic, reusable primitives for managing file-bac
 interface ContentTypeConfig<TData, TIndexValue, TKey extends Key> {
   contentType: string; // identifier, e.g. "recipes"
   dataDirectory: string; // subdirectory for data files
-  indexDirectory: string; // subdirectory for the LMDB index
+  indexDirectory: string; // where the content index is, LMDB by default
   dataFilename: string; // filename for each content item, e.g. "recipe.json"
   buildIndexValue(data: TData): TIndexValue;
   buildIndexKey(slug: string, data: TData): TKey;
@@ -198,10 +198,40 @@ Core CRUD operations and indexing.
 | `updateContent(options)`    | Updates an existing content item. Handles slug renames, index key changes, and optional upload processing. `expectVersion` refuses to write over any other version. |
 | `deleteContent(options)`    | Deletes a content item from the filesystem and removes its index entry.                                                                                             |
 | `readContentFile(options)`  | Reads and returns the data file for a single content item by slug.                                                                                                  |
-| `readContentIndex(options)` | Reads paginated entries from the LMDB index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                         |
-| `rebuildIndex(options)`     | Scans all data files and rebuilds the LMDB index from scratch.                                                                                                      |
+| `readContentIndex(options)` | Reads paginated entries from the content index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                      |
+| `rebuildIndex(options)`     | Scans all data files and rebuilds the content index from scratch.                                                                                                   |
 
 All mutation functions accept an optional `author` and `commitMessage` to record a git commit after the change.
+
+### `store/`
+
+Where the lists live. The engine reads and writes every index (a type's own,
+its pagination indexes, its aggregates) through an `IndexStore`: ordered keys
+in named spaces, written in batches that land whole or not at all.
+
+| Export                         | Description                                                                                                                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `indexesOf(contentDirectory?)` | The `IndexStore` of a content directory. LMDB unless `useIndexes` said otherwise.                                                         |
+| `useIndexes(open)`             | Keep this process's lists in another store, before anything reads. No argument goes back to LMDB.                                         |
+| `updateSpace(store, space, …)` | Read, work out a change, and write it only if nothing else wrote meanwhile; start over if something did.                                  |
+| `lmdbIndex(directory)`         | The default: one LMDB environment per space, at the paths `getIndexDirectory`, `getPaginationDirectory` and `getAggregateDirectory` name. |
+| `memoryIndex()`                | Lists in memory, for a test, a one-off script or a host with no disk of its own. Empty until a `rebuildIndex`.                            |
+
+An adapter can't filter or join; the engine plans every list. What each one
+promises is in `store/types.ts`, and `test/indexStores.test.ts` holds each to
+it. `test/indexesElsewhere.test.ts` runs the recipe site's types with their
+lists in memory and in LMDB and expects the same of both.
+
+A batch may name the state it was made over (`expect`, from `stamp`), and is
+refused over another. That is what replaced reading inside a write
+transaction: LMDB can't hold one open across an `await`, and a database across
+a network shouldn't. In LMDB the state is read from the reader's own snapshot,
+never `getStats().lastTxnId`, which moves a moment earlier than what a reader
+sees.
+
+`getContentDatabase`, `getPaginationDatabase` and `getAggregateDatabase` still
+open the LMDB environments themselves, for tests and measuring scripts. Engine
+and site code goes through `indexesOf`.
 
 ### `fs/`
 
