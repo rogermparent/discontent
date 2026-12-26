@@ -1,0 +1,2 @@
+A recipe you save on one device is saved on your others too, wherever you are signed in.
+/bookmarks

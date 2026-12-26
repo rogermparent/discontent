@@ -36,6 +36,7 @@ import { OutboxBar } from "@/outbox/OutboxBar";
 import { OutboxProvider } from "@/outbox/OutboxProvider";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
+import { SavedEverywhere } from "@/saved/SavedEverywhere";
 import { SavedOffline } from "@/pwa/SavedOffline";
 import { TakenPlans } from "@/taken/TakenPlans";
 import { TimerPush } from "@/pwa/TimerPush";
@@ -192,6 +193,10 @@ export default async function RootLayout({
         {isOwner ? <OwnerItemActions /> : null}
         {/* 64c: saved recipes kept for offline reading — an owner's only. */}
         {isOwner ? <SavedOffline /> : null}
+        {/* Saved recipes are the person's, on each of their devices. */}
+        {session ? (
+          <SavedEverywhere owner={sessionKeyOf(session.user.id)} />
+        ) : null}
         {/* The plans taken along, brought up to date at home. */}
         {isOwner ? <TakenPlans /> : null}
       </OutboxProvider>
