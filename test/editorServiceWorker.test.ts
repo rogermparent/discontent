@@ -46,6 +46,8 @@ const OUTBOX_JS = readFileSync(path.join(PUBLIC, "sw-outbox.js"), "utf8");
 const TAKEN_JS = readFileSync(path.join(PUBLIC, "sw-taken.js"), "utf8");
 /* What other apps share in (`sharedPhotos.test.ts`). */
 const SHARE_JS = readFileSync(path.join(PUBLIC, "sw-share.js"), "utf8");
+/* The copies brought up to date with the app closed (`overnight.test.ts`). */
+const REFRESH_JS = readFileSync(path.join(PUBLIC, "sw-refresh.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -359,6 +361,10 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       }
       if (url === "/sw-share.js?build=b1") {
         vm.runInContext(SHARE_JS, context);
+        return;
+      }
+      if (url === "/sw-refresh.js?build=b1") {
+        vm.runInContext(REFRESH_JS, context);
         return;
       }
       if (url === "/sw-away.js?build=b1") {

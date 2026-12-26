@@ -12,6 +12,8 @@ export type Launcher = {
   launch(url: string): void;
   /** "Open in app": the live page moves from a tab into the app window. */
   becomeApp(): void;
+  /** The person hides the window's title bar, or shows it again. */
+  titleBar(given: boolean): void;
 };
 
 /**
@@ -28,6 +30,8 @@ export async function asApp(context: BrowserContext) {
       style.textContent = "nextjs-portal { display: none }";
       document.documentElement.append(style);
     });
+    /* The title bar is the app's while this is so (`launcher.titleBar`). */
+    const overlay = Object.assign(new EventTarget(), { matches: false });
     /* `?tab` starts as a browser tab. */
     let app = !location.search.includes("tab");
     const browser = Object.assign(new EventTarget(), { matches: !app });
@@ -36,7 +40,9 @@ export async function asApp(context: BrowserContext) {
         ? real(app ? "all" : "not all")
         : query === "(display-mode: browser)"
           ? (browser as unknown as MediaQueryList)
-          : real(query);
+          : query === "(display-mode: window-controls-overlay)"
+            ? (overlay as unknown as MediaQueryList)
+            : real(query);
     let consumer: ((params: { targetURL: string }) => void) | undefined;
     /* A getter with no setter: assigning to it throws. */
     Object.defineProperty(window, "launchQueue", {
@@ -52,6 +58,10 @@ export async function asApp(context: BrowserContext) {
         ready: () => consumer !== undefined,
         launch(url: string) {
           consumer?.({ targetURL: new URL(url, location.href).href });
+        },
+        titleBar(given: boolean) {
+          overlay.matches = given;
+          overlay.dispatchEvent(new Event("change"));
         },
         becomeApp() {
           app = true;

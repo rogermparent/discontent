@@ -30,7 +30,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
 }));
 vi.mock("../websites/recipe-website/common/shell/appShell", () => ({
-  appShell: () => ({ say, closeMenu: vi.fn() }),
+  appShell: () => ({
+    say,
+    closeMenu: vi.fn(),
+    subscribe: () => () => undefined,
+    getSnapshot: () => null,
+  }),
 }));
 
 const RECIPES = [

@@ -1,0 +1,2 @@
+The recipes and lists kept on this device are brought up to date overnight, where the browser allows it.
+/settings/this-device

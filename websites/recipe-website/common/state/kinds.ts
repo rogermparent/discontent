@@ -482,3 +482,11 @@ export const newsSeen = defineState<NewsSeen>({
       : undefined;
   },
 });
+
+/** How much of the window the page beside another has, in per cent: this
+ * device's (`docs/side-by-side.md`). */
+export const besideShare = defineState<number>({
+  name: "beside-share",
+  read: (value) =>
+    typeof value === "number" && value >= 25 && value <= 75 ? value : undefined,
+});

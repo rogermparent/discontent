@@ -109,7 +109,10 @@
    * secondary sticky element (e.g. the detail scale bar until PR 11) offsets by
    * it via `top-[var(--header-height)]` so the two never overlap. A site that
    * pins a strip under its masthead (the recipe app's tabs, 70e) adds it to
-   * `--header-height`; `--masthead-height` is the masthead's own.
+   * `--header-height`; `--masthead-height` is the masthead's own. A site whose
+   * installed window has something above the masthead that never scrolls away
+   * (the recipe app's tabs in the title bar) says how high it is in
+   * `--title-bar-height`.
    */
   --masthead-height: 3.5rem;
   --header-height: var(--masthead-height);
@@ -145,13 +148,13 @@
 @media (max-height: 600px) {
   :root:not([data-sticky-chrome="always"]) {
     --sticky-chrome-position: static;
-    --sticky-chrome-offset: 0px;
+    --sticky-chrome-offset: var(--title-bar-height, 0px);
   }
 }
 
 :root[data-sticky-chrome="off"] {
   --sticky-chrome-position: static;
-  --sticky-chrome-offset: 0px;
+  --sticky-chrome-offset: var(--title-bar-height, 0px);
 }
 
 .dark {

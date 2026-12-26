@@ -75,6 +75,7 @@ const nextConfig = {
       { source: "/sw-away.js", headers: noCache },
       { source: "/sw-taken.js", headers: noCache },
       { source: "/sw-share.js", headers: noCache },
+      { source: "/sw-refresh.js", headers: noCache },
     ];
   },
   // lmdb is a native module read at runtime; it is not in Next's default
