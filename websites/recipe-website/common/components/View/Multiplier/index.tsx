@@ -7,6 +7,7 @@ import { TextInput } from "@discontent/component-library/components/Form/inputs/
 import { cn } from "@discontent/component-library/lib/utils";
 import { Recipe } from "../../../controller/types";
 import { useDrinkBase, useMultiplier } from "./Provider";
+import { ScaleToFit } from "./ScaleToFit";
 import { Multiplyable } from "./Multiplyable";
 import StyledMarkdown from "@discontent/component-library/components/Markdown";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
@@ -29,17 +30,19 @@ const PRESETS = [
   { value: "2", label: "2×", name: "Double batch" },
 ] as const;
 
-const presetClassName = (pressed: boolean) =>
+const presetClassName = (pressed: boolean, big = false) =>
   cn(
-    "rounded-sm px-2.5 py-1 font-mono text-sm tabular-nums transition-colors disabled:cursor-not-allowed",
+    "touch-tall rounded-sm px-2.5 py-1 font-mono text-sm tabular-nums transition-colors disabled:cursor-not-allowed",
+    big && "min-h-10",
     pressed
       ? "bg-card text-foreground shadow-xs"
       : "text-muted-foreground hover:text-foreground",
   );
 
-const fieldClassName = (parts: boolean) =>
+const fieldClassName = (parts: boolean, big = false) =>
   cn(
     "flex items-center gap-1.5 font-mono text-[0.7rem] uppercase tracking-wide text-muted-foreground [&_input]:w-16 [&_input]:text-center [&_input]:tabular-nums",
+    big && "[&_input]:h-11",
     parts && "opacity-50",
   );
 
@@ -52,7 +55,15 @@ const fieldClassName = (parts: boolean) =>
  * On a drink (42c2) the same multiplier counts drinks instead: "1 drink · 2
  * drinks · 4 drinks" and a "Drinks" field (`DrinkScaler`).
  */
-export function MultiplierInput() {
+export function MultiplierInput({
+  fit = true,
+  big = false,
+}: {
+  /** With "My pan" beside it; a host with a better place for it says no. */
+  fit?: boolean;
+  /** 44px tall, for the cook view's floury hands. */
+  big?: boolean;
+}) {
   const [{ input }, setMultiplier] = useMultiplier();
   const drinkBase = useDrinkBase();
   /*
@@ -73,7 +84,7 @@ export function MultiplierInput() {
   return (
     <div className="flex flex-row flex-wrap items-center gap-2 print:hidden">
       {drinkBase !== undefined ? (
-        <DrinkScaler base={drinkBase} parts={parts} />
+        <DrinkScaler base={drinkBase} parts={parts} big={big} />
       ) : (
         <>
           <div
@@ -99,13 +110,13 @@ export function MultiplierInput() {
                 aria-pressed={current === value}
                 disabled={parts}
                 onClick={() => setMultiplier(value)}
-                className={presetClassName(current === value)}
+                className={presetClassName(current === value, big)}
               >
                 {label}
               </button>
             ))}
           </div>
-          <label htmlFor={fieldId} className={fieldClassName(parts)}>
+          <label htmlFor={fieldId} className={fieldClassName(parts, big)}>
             Multiply
             <TextInput
               id={fieldId}
@@ -117,9 +128,10 @@ export function MultiplierInput() {
               }}
             />
           </label>
+          {fit && <ScaleToFit big={big} />}
         </>
       )}
-      <UnitToggle />
+      <UnitToggle big={big} />
       {parts && (
         <span className="font-mono text-[0.7rem] text-muted-foreground">
           parts don&apos;t scale
@@ -136,7 +148,15 @@ export function MultiplierInput() {
  * directly, as "Multiply" does; with a yield of two, "1 drink" is ½× and the
  * field holds the count while it is being typed in.
  */
-function DrinkScaler({ base, parts }: { base: number; parts: boolean }) {
+function DrinkScaler({
+  base,
+  parts,
+  big,
+}: {
+  base: number;
+  parts: boolean;
+  big: boolean;
+}) {
   const [{ input, multiplier }, setMultiplier] = useMultiplier();
   const count = drinkCount(base, multiplier);
   const [draft, setDraft] = useState<string | null>(null);
@@ -168,14 +188,14 @@ function DrinkScaler({ base, parts }: { base: number; parts: boolean }) {
               onClick={() =>
                 setMultiplier(multiplierForDrinks(base, presetCount))
               }
-              className={presetClassName(pressed)}
+              className={presetClassName(pressed, big)}
             >
               {drinkCountLabel(presetCount)}
             </button>
           );
         })}
       </div>
-      <label htmlFor={fieldId} className={fieldClassName(parts)}>
+      <label htmlFor={fieldId} className={fieldClassName(parts, big)}>
         Drinks
         <TextInput
           id={fieldId}

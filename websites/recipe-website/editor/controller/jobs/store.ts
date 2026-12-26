@@ -579,6 +579,13 @@ export async function pruneJobs(
       remaining.map((meta) => meta.spec),
       { now },
     ).catch(() => 0);
+    /* The "Save recipe" bookmark's pages, by the same rule. */
+    const { pruneClips } = await import("./clips");
+    await pruneClips(
+      dir,
+      remaining.map((meta) => meta.spec),
+      { now },
+    ).catch(() => 0);
   }
   return removed;
 }

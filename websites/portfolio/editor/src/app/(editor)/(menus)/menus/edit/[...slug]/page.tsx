@@ -1,4 +1,6 @@
 import getMenuBySlug from "@discontent/menus-collection/controller/data/read";
+import { EarlierVersions } from "@discontent/component-library/components/History/EarlierVersions";
+import { portfolioHistoryKinds } from "../../../../../../../controller/history";
 import EditForm from "./form";
 import { deleteMenu } from "../../../../../../../controller/actions/menus";
 import { getMenuDestinations } from "../../../../../../../controller/menuDestinations";
@@ -37,6 +39,10 @@ export default async function Menu({
   return (
     <main className="flex flex-col items-center px-2 grow max-w-xl w-full h-full">
       <h1 className="text-2xl font-bold my-2">Editing Menu: {slug}</h1>
+      <EarlierVersions
+        kinds={portfolioHistoryKinds}
+        item={{ kind: "menu", slug }}
+      />
       {slug === "header" && (
         <p className="mb-2 text-sm text-muted-foreground">
           Children are saved with the menu. The site’s header shows only the top

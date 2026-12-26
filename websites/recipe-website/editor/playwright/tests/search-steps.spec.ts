@@ -8,8 +8,8 @@ import { expectHydrated } from "../support/hydration";
  * index holds names, tags, ingredients and descriptions; with this on, what
  * only a step or a note says is a band under the results.
  *
- * `linked-recipes`: no field says "oven", and three recipes' steps do, one
- * of them "Dutch oven"; "jar" is in Kefir's own fields and in the steps of
+ * `linked-recipes`: no field says "oven", and three recipes' steps do; one
+ * says "wooden spoon" ("dutch oven" is a tool, `search-tools.spec.ts`); "jar" is in Kefir's own fields and in the steps of
  * two more.
  */
 
@@ -60,14 +60,14 @@ test.describe("Search: steps and notes", () => {
     expect(asked).toHaveLength(1);
 
     /* The words together: only the one that says them so. */
-    await searchFor(page, "dutch oven");
+    await searchFor(page, "wooden spoon");
     await expect(ticker(page)).toHaveText(/^1 result/i);
     const card = band(page).getByRole("listitem");
-    await expect(card.getByRole("heading")).toHaveText("Pork Carnitas");
-    await expect(card.getByTestId("card-found")).toContainText(/^Step 2 /);
+    await expect(card.getByRole("heading")).toHaveText("Cultured Butter");
+    await expect(card.getByTestId("card-found")).toContainText(/^Step 3 /);
     await expect(card.getByTestId("card-found").locator("mark")).toHaveText([
-      "Dutch",
-      "oven",
+      "wooden",
+      "spoon",
     ]);
     expect(asked).toHaveLength(1);
 

@@ -10,6 +10,7 @@ import {
   mkdtemp,
   outputFile,
   outputJson,
+  pathExists,
   readJson,
   readdir,
   rm,
@@ -383,6 +384,20 @@ describe("pages, the menu and the site's details", () => {
       "Add new page: about",
       "Add new project: alpha",
     ]);
+
+    /* The details aren't in that folder, so its history gets a copy, of what
+     * was edited by hand before too, and never in the app's own folder. */
+    vi.stubEnv("CONTENT_DIRECTORY", join(root, "elsewhere"));
+    await outputJson(join(settings, "settings.json"), { title: "By hand" });
+    await ok("site_set", { patch: { title: "By a tool" } });
+    const titles = await Promise.all(
+      ["HEAD^", "HEAD"].map(async (at) =>
+        JSON.parse(await git.show(`${at}:site/details.json`)),
+      ),
+    );
+    expect(titles).toEqual([{ title: "By hand" }, { title: "By a tool" }]);
+    expect((await git.log()).latest?.message).toBe("Update site details");
+    expect(await pathExists(join(root, "elsewhere"))).toBe(false);
   });
 });
 

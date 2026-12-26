@@ -311,3 +311,52 @@
     }
   }
 }
+
+/*
+ * A 44px tall touch area round a shorter control, where the pointer is a
+ * finger. Nothing drawn changes: a clear `::before` over the space above and
+ * below takes the tap. The components layer, so a utility at the call site
+ * wins. Inside a label, `[--touch-z:-1]` (with `isolate` on its parent) puts
+ * it under the label's own words and buttons. Say `pointer-coarse:isolate`:
+ * plain `isolate` draws the words in it greyer on a computer's screen.
+ */
+@layer components {
+  @media (pointer: coarse) {
+    .touch-tall {
+      position: relative;
+    }
+    .touch-tall::before {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      z-index: var(--touch-z, auto);
+      height: max(100%, 2.75rem);
+      transform: translateY(-50%);
+    }
+  }
+}
+
+/*
+ * A page that prints dark on white whatever the theme: a recipe, and the
+ * public site's shopping list. A browser leaves out the page's dark fill but
+ * keeps its pale hairlines, which vanish on paper, and with "Background
+ * graphics" on it prints the whole sheet dark. The theme's colours are set
+ * here on the page's own element, so a theme of the reader's is covered too.
+ */
+@media print {
+  .print-paper {
+    --background: #fff;
+    --foreground: #000;
+    --card: #fff;
+    --card-foreground: #000;
+    --muted: #eee;
+    --muted-foreground: #444;
+    --border: #bbb;
+    color: #000;
+    color-scheme: light;
+  }
+  body:has(.print-paper) {
+    background: #fff;
+  }
+}

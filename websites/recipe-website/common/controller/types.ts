@@ -219,6 +219,13 @@ export interface RecipeEntryValue {
    */
   ingredientAlternates?: number[];
   /**
+   * The kitchen tools its steps, notes, name and tags say it uses, for the
+   * `tool:` search field (`util/recipeTools.ts`): an id of `kitchenTools.ts`,
+   * with a `?` after it when the recipe can be made without. Stored, never
+   * tokenized. Absent when it names none.
+   */
+  tools?: string[];
+  /**
    * Where the recipe came from, for the `source:` search field (27d/D11):
    * `source.name` or the known-site label, and the bare hostname. Both are
    * absent on a recipe with no `source`, so one re-indexes to the bytes

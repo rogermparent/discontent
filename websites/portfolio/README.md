@@ -182,6 +182,15 @@ claude mcp add --transport http portfolio https://your-editor.example/api/mcp \
 
 A token acts as the user it was made for, and its changes carry their email in the git history. It is shown once; the user's file keeps only a hash. Send it over HTTPS, since plain HTTP shows it to the network. Pictures can't be set this way, because the tool takes a path on the editor's own machine. Tests: `test/portfolioMcpHttp.test.ts`.
 
+## History and a backup
+
+**Settings → History → Keep history** makes the content folder a git
+repository. Every save of a project, page, menu or the site details is then
+listed with what it changed, and can be put back, a deleted one included. The
+same page sends a private copy to a place you name: a folder on another disk or
+an empty private repository. See
+[the engine's notes](../../packages/cms/docs/site-history.md).
+
 ## Theming
 
 Portfolio rides the shared theming engine, where a theme is four knobs

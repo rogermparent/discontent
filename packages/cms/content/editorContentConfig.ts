@@ -7,7 +7,7 @@ import type {
   UploadFetch,
   UploadSpec,
 } from "./types";
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 
 export type ContentSuccessConfig = {
   itemBasePath: string;
