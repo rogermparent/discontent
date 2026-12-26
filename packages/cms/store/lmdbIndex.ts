@@ -6,6 +6,12 @@ import {
   openCachedEnvironment,
 } from "../lmdb/environmentCache";
 import {
+  forgetOldPages,
+  mendCounter,
+  snapshotId,
+  writeBefore,
+} from "../lmdb/writeCounter";
+import {
   IndexConflictError,
   type BatchOptions,
   type IndexEntry,
@@ -40,38 +46,6 @@ function inTurn<T>(path: string, run: () => Promise<T>): Promise<T> {
     });
   turns.set(path, settled);
   return turn;
-}
-
-/**
- * The write our own reads see from here on, by LMDB's number for it: every
- * write transaction has one, whichever process made it.
- *
- * `getStats().lastTxnId` is the obvious place to ask, and is wrong here. A
- * commit moves that number a moment before it moves the one a reader starts
- * from, so a reader in between is told of a write and reads the state before
- * it, and an update computed from that undoes the write (seen, once in a few
- * hundred updates from four processes). A reader's own snapshot can't
- * disagree with itself, so a new one is started and its number is read from
- * LMDB's table of readers.
- */
-function snapshotId(db: Environment): number {
-  /* lmdb-js keeps one snapshot for a whole turn of the event loop. */
-  db.resetReadTxn();
-  db.doesExist(false);
-  const ids = db
-    .readerList()
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter(([pid, , id]) => Number(pid) === process.pid && /^\d+$/.test(id))
-    .map(([, , id]) => Number(id));
-  if (ids.length === 0) throw new Error("LMDB lists no reader of this process");
-  /* Older ones may still be held by a read in progress. */
-  return Math.max(...ids);
-}
-
-/** In a write transaction, the write before it: nobody can add another now. */
-function writeBefore(db: Environment): number {
-  return db.getWriteTxnId() - 1;
 }
 
 /**
@@ -166,11 +140,12 @@ export function lmdbIndex(directory: string): IndexStore {
          * its callback threw. Nothing in the callback awaits: a write
          * transaction can't hold one.
          */
-        const landed = await db.childTransaction(() => {
+        const attempt = () => {
+          if (mendCounter(path, db)) return "behind";
           if (expect !== undefined) {
             const write = writeBefore(db);
             const now = isNew && write === 0 ? null : stampOf(path, write);
-            if (now !== expect) return false;
+            if (now !== expect) return "conflict";
           }
           /* `clearSync` nests: here it is part of this transaction. */
           if (clear) db.clearSync();
@@ -182,9 +157,20 @@ export function lmdbIndex(directory: string): IndexStore {
               for (const key of keys) db.removeSync(key);
             }
           }
-          return true;
-        });
-        if (!landed) throw new IndexConflictError(space);
+          return "landed";
+        };
+        let outcome = await db.childTransaction(attempt);
+        /* Each time takes another process opening it at that very moment. */
+        for (let tries = 0; outcome === "behind" && tries < 20; tries++) {
+          forgetOldPages(path, db);
+          outcome = await db.childTransaction(attempt);
+        }
+        if (outcome === "conflict") throw new IndexConflictError(space);
+        if (outcome !== "landed") {
+          throw new Error(
+            `Another program keeps reopening the index at ${path}`,
+          );
+        }
       });
     },
   };

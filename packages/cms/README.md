@@ -299,6 +299,12 @@ a network shouldn't. In LMDB the state is read from the reader's own snapshot,
 never `getStats().lastTxnId`, which moves a moment earlier than what a reader
 sees.
 
+Opening an LMDB environment can put its shared count of writes back past one
+another process has just committed, and the next write would replace it.
+`openCachedEnvironment` and every batch check for that and mend it
+(`lmdb/writeCounter.ts`). Never open and close an environment's `lock.mdb` from
+a process that has it open: closing any handle drops LMDB's own locks.
+
 `getContentDatabase`, `getPaginationDatabase` and `getAggregateDatabase` still
 open the LMDB environments themselves, for tests and measuring scripts. Engine
 and site code goes through `indexesOf`.
