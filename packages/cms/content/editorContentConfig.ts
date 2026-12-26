@@ -90,6 +90,12 @@ export interface EditorContentConfig<
   label: string;
 
   /**
+   * What the form's messages call one, where people know it by another name
+   * than its commits do (a `group` is a plan). Absent: `label`.
+   */
+  noun?: string;
+
+  /**
    * Returns the signed-in author's identity, or null when unauthenticated.
    *
    * Injected rather than imported because auth is app-specific (`@/auth` is a

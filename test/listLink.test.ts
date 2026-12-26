@@ -7,6 +7,7 @@ import {
   LIST_LINES_LIMIT,
   listHash,
   listUrl,
+  pasteListLink,
   readListHash,
   sharedListOf,
   type SharedList,
@@ -136,6 +137,31 @@ describe("the link", () => {
       "4 lemons",
     ]);
     expect(listHash(list)).not.toMatch(/secret|surprise|milk|01a/i);
+  });
+});
+
+describe("a link pasted among other words", () => {
+  const link = `https://recipes.example.com/list#${listHash(LIST)}`;
+
+  it("becomes its lines, and the words around it stay", () => {
+    expect(pasteListLink(`foil\n${link} thanks`)).toEqual({
+      text: ["foil", ...LIST.sections.flatMap((s) => s.lines), "thanks"].join(
+        "\n",
+      ),
+      title: LIST.title,
+      count: 5,
+      missing: 0,
+    });
+  });
+
+  it("is left alone when it is some other link", () => {
+    for (const text of [
+      "4 lemons",
+      "https://recipes.example.com/list",
+      "https://recipes.example.com/recipe/pie#i=4+lemons&n=1",
+    ]) {
+      expect(pasteListLink(text)).toBeUndefined();
+    }
   });
 });
 

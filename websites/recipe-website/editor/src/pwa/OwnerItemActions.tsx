@@ -108,7 +108,7 @@ function Panel({
   );
 }
 
-/** The plans and groups there are, by the editor or by this device's copy. */
+/** The plans there are, by the editor or by this device's copy. */
 async function choicesFor(
   recipe: string,
   offline: boolean,
@@ -123,7 +123,7 @@ async function choicesFor(
     : { error: UNREACHED };
 }
 
-/** The recipe page's Group picker, for a recipe that isn't open. */
+/** The recipe page's plan picker, for a recipe that isn't open. */
 function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
   const offline = useOffline();
   const adds = useAwayAdds();
@@ -150,7 +150,7 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
     if (groups && document.activeElement === box.current) list.current?.focus();
   }, [groups]);
 
-  const pick = async (group: GroupChoice) => {
+  const pick = async (group: GroupChoice, again = false) => {
     setBusy(true);
     setError("");
     const add = () => addRecipeToGroup(group.slug, slug);
@@ -161,9 +161,10 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
       recipe: slug,
       name: item.name,
     };
-    const answer = await (adds ? adds.through(change, add) : add()).catch(
-      () => ({ error: UNREACHED }),
-    );
+    /* Another batch is never kept for later: sent twice, it would be two. */
+    const answer = await (
+      adds && !again ? adds.through(change, add) : add()
+    ).catch(() => ({ error: UNREACHED }));
     setBusy(false);
     if ("error" in answer) {
       setError(answer.error);
@@ -172,7 +173,10 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
     done();
     const [said, at] = isKept(answer)
       ? [answer.kept, group.slug]
-      : [`Added to ${answer.name}`, answer.slug];
+      : [
+          `Added ${again ? "another batch " : ""}to ${answer.name}`,
+          answer.slug,
+        ];
     appShell()?.say(said, { url: `/group/${at}`, label: "Open" });
   };
 
@@ -180,22 +184,23 @@ function AddToGroup({ item, done }: { item: MenuItem; done: () => void }) {
     <Panel
       ref={box}
       onLink={done}
-      waiting={groups || error ? undefined : "Loading your plans and groups…"}
+      waiting={groups || error ? undefined : "Loading your plans…"}
       error={error}
     >
       {groups ? (
         <GroupChoiceList
           ref={list}
           groups={groups}
-          pick={pick}
+          pick={(group) => void pick(group)}
           already={(group) => group.hasRecipe}
+          again={offline ? undefined : (group) => void pick(group, true)}
           busy={busy}
           newHref={
             offline
               ? undefined
               : `/group/new?recipe=${encodeURIComponent(slug)}`
           }
-          heading="Add to a plan or group"
+          heading="Add to a plan"
           testId="link-menu-group"
         />
       ) : null}
@@ -322,7 +327,7 @@ const NONE: readonly ItemAction[] = [];
 const ACTIONS: readonly ItemAction[] = [
   {
     id: "add-to-group",
-    label: "Add to a plan or group…",
+    label: "Add to a plan…",
     icon: ListPlusIcon,
     kinds: ["recipe"],
     panel: AddToGroup,

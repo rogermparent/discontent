@@ -14,6 +14,13 @@ import {
 } from "./queryLanguage";
 
 /**
+ * On a phone, 44 px to a thumb: the chip keeps its height, and the 10 px over
+ * and under it are the button's too.
+ */
+const TOUCH =
+  "relative max-sm:min-w-11 max-sm:*:w-full max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2.5";
+
+/**
  * The chip preview line: one chip per typed term in the query, above the tag
  * rail and below the ticker.
  *
@@ -64,7 +71,7 @@ export function QueryChips() {
       role="group"
       aria-label="Active filters"
       data-testid="query-chips"
-      className="my-2 flex flex-row flex-wrap items-center gap-2"
+      className="my-2 flex flex-row flex-wrap items-center gap-2 max-sm:gap-y-5"
     >
       <span className="font-mono text-[0.65rem] uppercase tracking-widest text-muted-foreground">
         Filters
@@ -95,7 +102,10 @@ export function QueryChips() {
               type="button"
               onClick={() => cycle(term)}
               aria-label={cycleLabel}
-              className="rounded-l-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
+              className={clsx(
+                TOUCH,
+                "rounded-l-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]",
+              )}
             >
               <Badge
                 data-testid="query-chip-face"
@@ -114,7 +124,10 @@ export function QueryChips() {
               type="button"
               onClick={() => remove(term)}
               aria-label={`Remove ${label}`}
-              className="flex items-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
+              className={clsx(
+                TOUCH,
+                "flex items-center justify-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]",
+              )}
             >
               <X className="size-3" aria-hidden />
             </button>

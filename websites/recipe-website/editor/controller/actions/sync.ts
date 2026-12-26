@@ -158,7 +158,10 @@ export async function getIndexFreshness() {
 }
 
 /**
- * The banner's one button: rebuild every index, which also stamps HEAD.
+ * "Rebuild indexes", on the banner and in the Search indexes row: every index
+ * from every file, which also stamps HEAD. It is the repair for lists that are
+ * wrong while the stamp says they are right, so it never settles for the
+ * records git says changed.
  *
  * Auth-gated here because it is a form action a page renders; `/git` is
  * revalidated so the banner goes away on the next render.
@@ -303,7 +306,7 @@ async function doPull(
       }
       return { conflict: false, error: normalizeError(e) };
     }
-    await rebuildAllIndexes();
+    await rebuildAllIndexes({ onlyChanged: true });
     return { conflict: false };
   });
 }
@@ -553,7 +556,7 @@ export async function commitMerge(
       await git.commit(MERGE_COMMIT_MESSAGE, {
         "--author": `${email} <${email}>`,
       });
-      await rebuildAllIndexes();
+      await rebuildAllIndexes({ onlyChanged: true });
       return null;
     });
   } catch (e) {
@@ -582,7 +585,7 @@ export async function abortMerge(
   try {
     await locked(contentDirectory, "abort merge", async () => {
       await getGit(contentDirectory).raw(["merge", "--abort"]);
-      await rebuildAllIndexes();
+      await rebuildAllIndexes({ onlyChanged: true });
     });
   } catch (e) {
     return normalizeError(e);
@@ -619,6 +622,8 @@ export async function commitWorkingChanges(
         undefined,
         contentDirectory,
       );
+      /* Every record: these edits were made around the engine, and the commit
+       * moved the stamp past them. */
       await rebuildAllIndexes();
     });
   } catch (e) {

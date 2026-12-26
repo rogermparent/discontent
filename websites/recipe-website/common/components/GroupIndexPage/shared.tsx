@@ -103,7 +103,7 @@ async function PlanRow({
         </p>
       </div>
       <div className="flex gap-2 sm:flex-col">
-        <Button asChild variant="outline" className="flex-1">
+        <Button asChild variant="outline" className="flex-1 max-sm:h-11">
           <Link
             href={`/group/${entry.slug}?mode=plan`}
             aria-label={`Plan ${entry.name}`}
@@ -112,7 +112,7 @@ async function PlanRow({
             Plan
           </Link>
         </Button>
-        <Button asChild variant="outline" className="flex-1">
+        <Button asChild variant="outline" className="flex-1 max-sm:h-11">
           <Link
             href={`/group/${entry.slug}?mode=cook`}
             aria-label={`Cook ${entry.name}`}
@@ -166,7 +166,7 @@ export function GroupIndexPageWrapper({
               )}
             </div>
             {extras?.canCreate && (
-              <Button asChild>
+              <Button asChild className="max-sm:h-11">
                 <Link href="/group/new">
                   <Plus aria-hidden className="size-4" />
                   New plan

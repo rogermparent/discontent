@@ -1,6 +1,7 @@
 import { exists, readdir } from "fs-extra";
 import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
+import { addIndexedSince } from "../git/indexedSince";
 import { contentSpace, indexesOf } from "../store/indexes";
 import { recordPaginationChanges } from "../pagination/changes";
 import { updateAggregates } from "../aggregates/updateAggregates";
@@ -128,6 +129,10 @@ export async function rebuildIndex<TData, TIndexValue, TKey extends Key>(
 
   const contentDirectory = providedContentDirectory || getContentDirectory();
   visited.add(config.contentType);
+
+  /* One type from the files as they are now, whatever commit the stamp names;
+   * a rebuild of them all says so when it is done (`noteFullRebuild`). */
+  await addIndexedSince(contentDirectory, { all: true });
 
   /*
    * Hoisted out of the item loop, so a corpus of N items referencing the same

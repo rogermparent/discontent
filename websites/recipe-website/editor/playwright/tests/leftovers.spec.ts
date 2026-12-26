@@ -1,7 +1,10 @@
 import { test, expect, type Page } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { expectNoViolations } from "../support/a11y";
+import {
+  expectNoViolations,
+  expectNoViolationsScrolled,
+} from "../support/a11y";
 import { expectPageFits } from "../support/pageWidth";
 
 /*
@@ -120,7 +123,7 @@ test.describe("Leftovers @mobile", () => {
       name: "3 portions in the fridge",
     });
     await expect(left).toBeVisible(FAR);
-    await expectNoViolations(page);
+    await expectNoViolationsScrolled(page);
     await left.click();
     await expect(row(page, "Recipe 6")).toBeVisible(FAR);
 

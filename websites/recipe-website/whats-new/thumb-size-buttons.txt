@@ -1,0 +1,3 @@
+On a phone, the small buttons in plans, search and Saved are big enough for a thumb.
+/search
+public

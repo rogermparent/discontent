@@ -42,9 +42,9 @@ test.describe("Reference Updates", () => {
 
       await page.goto("/recipe/original-recipe-name");
       await page.getByRole("link", { name: "Edit", exact: true }).click();
-      await expect(page.getByLabel("Slug")).toBeVisible();
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill("renamed-recipe-slug");
+      await expect(page.getByLabel("Page address")).toBeVisible();
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill("renamed-recipe-slug");
       await page.getByRole("button", { name: "Save", exact: true }).click();
 
       await expect(page).toHaveURL(baseURL + "/recipe/renamed-recipe-slug");
@@ -99,15 +99,15 @@ test.describe("Reference Updates", () => {
        * An explicit slug: the default has one-second resolution, and two
        * features inside one second collide (T26) — a flake on a fast run.
        */
-      await page.getByLabel("Slug").fill("multi-featured-second");
+      await page.getByLabel("Page address").fill("multi-featured-second");
       await page.getByRole("button", { name: "Submit", exact: true }).click();
       await expect(page).toHaveURL(baseURL + "/");
 
       await page.goto("/recipe/multi-featured-recipe");
       await page.getByRole("link", { name: "Edit", exact: true }).click();
-      await expect(page.getByLabel("Slug")).toBeVisible();
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill("new-multi-featured");
+      await expect(page.getByLabel("Page address")).toBeVisible();
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill("new-multi-featured");
       await page.getByRole("button", { name: "Save", exact: true }).click();
 
       await expect(page).toHaveURL(baseURL + "/recipe/new-multi-featured");
@@ -148,9 +148,9 @@ test.describe("Reference Updates", () => {
 
       await page.goto("/recipe/recipe-a");
       await page.getByRole("link", { name: "Edit", exact: true }).click();
-      await expect(page.getByLabel("Slug")).toBeVisible();
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill("recipe-a-renamed");
+      await expect(page.getByLabel("Page address")).toBeVisible();
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill("recipe-a-renamed");
       await page.getByRole("button", { name: "Save", exact: true }).click();
 
       await expect(page).toHaveURL(baseURL + "/recipe/recipe-a-renamed");
@@ -184,9 +184,9 @@ test.describe("Reference Updates", () => {
       ).toBeVisible();
 
       await page.getByRole("link", { name: "Edit", exact: true }).click();
-      await expect(page.getByLabel("Slug")).toBeVisible();
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill("still-lonely");
+      await expect(page.getByLabel("Page address")).toBeVisible();
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill("still-lonely");
       await page.getByRole("button", { name: "Save", exact: true }).click();
 
       await expect(page).toHaveURL(baseURL + "/recipe/still-lonely");
@@ -223,9 +223,9 @@ test.describe("Reference Updates", () => {
 
       await page.goto("/recipe/recipe-with-note");
       await page.getByRole("link", { name: "Edit", exact: true }).click();
-      await expect(page.getByLabel("Slug")).toBeVisible();
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill("renamed-with-note");
+      await expect(page.getByLabel("Page address")).toBeVisible();
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill("renamed-with-note");
       await page.getByRole("button", { name: "Save", exact: true }).click();
 
       await expect(page).toHaveURL(baseURL + "/recipe/renamed-with-note");

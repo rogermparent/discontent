@@ -179,9 +179,18 @@ export function ChoicesProvider({
     () => (active ? devicePickSnapshot(slug, address) : ""),
     () => "",
   );
-  const [chosen, setChosen] = useState<Picks | null>(null);
+  /* What was chosen here stands until the address or the device says something
+     else: the recipe is carried on from another screen, on its pick. */
+  const [chosen, setChosen] = useState<{ picks: Picks; over: string } | null>(
+    null,
+  );
   const picks = useMemo(
-    () => chosen ?? (active ? readSnapshot(external, choices) : {}),
+    () =>
+      chosen?.over === external
+        ? chosen.picks
+        : active
+          ? readSnapshot(external, choices)
+          : {},
     [active, chosen, choices, external],
   );
   const [fillsCleared, setFillsCleared] = useState(false);
@@ -205,9 +214,9 @@ export function ChoicesProvider({
     (setKey: string, option: string) => {
       const next = { ...picks, [setKey]: option };
       if (option === "") delete next[setKey];
-      setChosen(next);
       writeStoredPicks(localStore(), slug, next);
       writeAddress(address, choices, next);
+      setChosen({ picks: next, over: devicePickSnapshot(slug, address) });
     },
     [address, choices, picks, slug],
   );

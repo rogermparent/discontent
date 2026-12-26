@@ -1,6 +1,7 @@
 import { posix, resolve } from "node:path";
 import type { ContentTypeConfig } from "../content/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
+import { journaled } from "../git/journal";
 import { lmdbIndex } from "./lmdbIndex";
 import type { IndexOp, IndexStore } from "./types";
 
@@ -58,7 +59,7 @@ export function indexesOf(contentDirectory?: string): IndexStore {
   const directory = resolve(contentDirectory || getContentDirectory());
   let store = registry.stores.get(directory);
   if (!store) {
-    store = registry.open(directory);
+    store = journaled(registry.open(directory), directory);
     registry.stores.set(directory, store);
   }
   return store;

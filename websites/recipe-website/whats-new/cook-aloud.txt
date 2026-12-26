@@ -1,0 +1,2 @@
+Cook view can read each step aloud, with buttons big enough for messy hands. Tap the speaker beside the step number.
+public

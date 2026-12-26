@@ -242,6 +242,49 @@ export const cookingNow = defineState<CookingDish[]>({
       : undefined,
 });
 
+/** The cook view reads each step aloud: this screen's, for as long as it is
+ * today's cooking. */
+export const readAloud = defineState<boolean>({
+  name: "read-aloud",
+  forMs: HALF_DAY_MS,
+  read: (value) => (value === true ? true : undefined),
+});
+
+/** What this screen shares of its cooking with the others
+ * (`util/kitchenLink.ts`). */
+export interface CookingScreen {
+  /** Names this screen to the editor. */
+  id: string;
+  /** The kitchen it cooks in, and whether another screen has too. */
+  kitchen?: string;
+  shared?: boolean;
+  /** What that kitchen was last known to have. */
+  keys?: string[];
+  /** Changed here and not yet sent. */
+  unsent?: string[];
+  /** Kitchens answered "Not now". */
+  notNow?: string[];
+}
+
+export const cookingScreen = defineState<CookingScreen>({
+  name: "cooking-screen",
+  personal: true,
+  read(value) {
+    const { id, kitchen, shared, keys, unsent, notNow } = (value ??
+      {}) as Partial<CookingScreen>;
+    return typeof id === "string" && id.length >= 8
+      ? {
+          id,
+          ...(typeof kitchen === "string" ? { kitchen } : {}),
+          ...(shared === true ? { shared } : {}),
+          keys: words(keys),
+          unsent: words(unsent),
+          notNow: words(notNow),
+        }
+      : undefined;
+  },
+});
+
 /** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
  * so a renamed or deleted drink is found out when it is next shown. */
 export interface DrinkMenuDraft {
