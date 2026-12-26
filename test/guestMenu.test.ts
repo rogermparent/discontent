@@ -15,7 +15,7 @@ import {
 const SCRIPT = readFileSync(
   path.resolve(
     __dirname,
-    "../websites/recipe-website/export/public/menu/menu.js",
+    "../websites/recipe-website/common/components/GuestMenu/menu.js",
   ),
   "utf8",
 );

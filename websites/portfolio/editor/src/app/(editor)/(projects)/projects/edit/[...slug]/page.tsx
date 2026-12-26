@@ -1,5 +1,6 @@
 import getProjectBySlug from "@discontent/projects-collection/controller/data/read";
 import { getProjectUploadUrl } from "@discontent/projects-collection/controller/uploadUrl";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./form";
 import { notFound } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
@@ -39,7 +40,12 @@ export default async function Project({
   return (
     <main className="flex flex-col items-center px-2 grow max-w-xl w-full h-full">
       <h1 className="text-2xl font-bold my-2">Editing Project: {name}</h1>
-      <EditForm project={project} slug={slug} defaultImage={defaultImage} />
+      <EditForm
+        project={project}
+        slug={slug}
+        version={contentVersion(project)}
+        defaultImage={defaultImage}
+      />
     </main>
   );
 }

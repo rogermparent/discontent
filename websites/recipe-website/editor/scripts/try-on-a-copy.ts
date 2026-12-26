@@ -47,6 +47,7 @@ import {
   updateRecipe,
 } from "../controller/curation/recipes";
 import { reindex } from "../controller/curation/reindex";
+import { currentIndexVersion } from "../controller/indexVersion";
 
 function git(cwd: string, ...args: string[]): string {
   const { status, stdout, stderr } = spawnSync("git", args, {
@@ -70,16 +71,60 @@ const timed = async <T>(fn: () => Promise<T>): Promise<[T, string]> => {
   return [result, `${Math.round(performance.now() - start)} ms`];
 };
 
-/** How many rows two sets of lists don't share. */
-async function rowsApart(a: string, b: string): Promise<number> {
+/**
+ * What two sets of lists don't share: how many rows, and by list, which fields
+ * of a row that both have. Never a value, so it can be passed on.
+ */
+async function rowsApart(
+  a: string,
+  b: string,
+): Promise<{ apart: number; where: string[] }> {
   const [one, two] = [await dumpEnvironments(a), await dumpEnvironments(b)];
-  if (one.sha256 === two.sha256) return 0;
+  if (one.sha256 === two.sha256) return { apart: 0, where: [] };
   const [left, right] = [new Set(one.lines), new Set(two.lines)];
-  return (
-    one.lines.filter((line) => !right.has(line)).length +
-    two.lines.filter((line) => !left.has(line)).length
-  );
+  const byRow = new Map<string, { env: string; values: unknown[] }>();
+  let apart = 0;
+  for (const [side, lines, other] of [
+    [0, one.lines, right],
+    [1, two.lines, left],
+  ] as const) {
+    for (const line of lines) {
+      if (other.has(line)) continue;
+      apart += 1;
+      const { env, key, value } = JSON.parse(line);
+      const id = JSON.stringify([env, key]);
+      const row = byRow.get(id) ?? { env, values: [] };
+      row.values[side] = value;
+      byRow.set(id, row);
+    }
+  }
+  const kinds = new Map<string, number>();
+  for (const { env, values } of byRow.values()) {
+    const [here, there] = values;
+    const what =
+      here === undefined
+        ? "only in the second"
+        : there === undefined
+          ? "only in the first"
+          : `differs in ${fieldsApart(here, there).join(", ")}`;
+    kinds.set(`${env}: ${what}`, (kinds.get(`${env}: ${what}`) ?? 0) + 1);
+  }
+  return {
+    apart,
+    where: [...kinds].map(([kind, rows]) => `${kind} (${rows} rows)`),
+  };
 }
+
+function fieldsApart(a: unknown, b: unknown): string[] {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!isRecord(a) || !isRecord(b)) return ["the whole row"];
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((name) => JSON.stringify(a[name]) !== JSON.stringify(b[name]))
+    .sort();
+}
+const explain = (where: string[]) =>
+  where.slice(0, 20).forEach((line) => console.log(`           ${line}`));
 
 /** The list files under `from`, copied to the same places under `to`. */
 async function copyLists(from: string, to: string): Promise<void> {
@@ -114,8 +159,9 @@ async function main() {
         cascadeDependents: false,
       });
     }
-    const apart = await rowsApart(before, copy);
+    const { apart, where } = await rowsApart(before, copy);
     say(apart === 0, apart === 0 ? what : `${what}: ${apart} rows differ`);
+    explain(where);
     await reindex(ctx);
   };
   const ctx = {
@@ -126,6 +172,7 @@ async function main() {
   try {
     /* 1. The lists, from the files. */
     git(root, "clone", "-q", "--no-hardlinks", real, copy);
+    git(copy, "remote", "remove", "origin");
     git(copy, "config", "user.name", "A trial");
     git(copy, "config", "user.email", "trial@localhost");
     git(copy, "config", "commit.gpgsign", "false");
@@ -133,7 +180,9 @@ async function main() {
     const slugs = (await readdir(join(copy, "recipes/data"))).sort();
     console.log(`${slugs.length} recipes, every list made in ${all}\n`);
 
-    const theirs = await readIndexFreshness(real);
+    const theirs = await readIndexFreshness(real, {
+      version: currentIndexVersion(),
+    });
     /* Without the lock a status takes to save what it learned. */
     const uncommitted = git(
       real,
@@ -151,13 +200,18 @@ async function main() {
       const aside = join(root, "theirs");
       await mkdir(aside);
       await copyLists(real, aside);
-      const apart = await rowsApart(aside, copy);
-      say(
-        apart === 0,
+      const { apart, where } = await rowsApart(aside, copy);
+      const what =
         apart === 0
           ? "the same rows as the editor's lists"
-          : `${apart} rows differ from the editor's lists`,
-      );
+          : `${apart} rows differ from the editor's lists`;
+      if (apart > 0 && theirs.versionStale) {
+        /* An editor on this code would make its lists again at its start. */
+        console.log(`look at  ${what}, which older code made`);
+      } else {
+        say(apart === 0, what);
+      }
+      explain(where);
     }
 
     /* 2. A save of each kind, on the recipe the others name most. */
@@ -187,6 +241,18 @@ async function main() {
       const [, took] = await timed(save);
       const left = git(copy, "status", "--porcelain");
       say(left === "", `${name}, in ${took}, leaves nothing uncommitted`);
+      /* The folder is enough to find it by. */
+      explain([
+        ...new Set(
+          left
+            .split("\n")
+            .filter(Boolean)
+            .map(
+              (line) =>
+                `left in ${line.trim().split(" ").at(-1)!.split("/")[0]}`,
+            ),
+        ),
+      ]);
     }
     await asRebuilt("after those saves, the lists a full rebuild makes");
 

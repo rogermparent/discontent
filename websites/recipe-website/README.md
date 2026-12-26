@@ -87,8 +87,8 @@ Playwright a literal `--`, after which flags such as `-g` and
 
 ### CI shards and flaky tests
 
-CI runs the e2e and mobile projects in six shards on main, and in four on a
-pull request (`.github/workflows/playwright.yml`; see below). The shards are
+CI runs the e2e and mobile projects in six shards on a push (a ship group, or
+main), and in four on a pull request (`.github/workflows/playwright.yml`; see below). The shards are
 cut by measured time, not by test count. `editor/scripts/playwright-shards.mjs`
 takes each spec file's time from `editor/playwright/timings.json` and cuts
 the files, in name order, into runs of about equal time. Each shard job prints its list and
@@ -110,7 +110,7 @@ without queueing): four × one 13.6 min, four × two 10.8, six × one 10.2, six
 × two 8.9 — and the fewest job-minutes (29 against 40 for four × one). A
 runner holds about 5.3 GiB of its 16 at the peak. After the suite's time
 changes a lot, refresh the timings (`node scripts/playwright-timings.mjs`)
-from main's green runs.
+from the green whole-suite runs.
 
 A pull request's whole suite runs on four shards × two workers instead
 (`PR_SHARDS` in `editor/scripts/playwright-affected.mjs`, 68t): fewer shards
@@ -128,12 +128,40 @@ jobs' sum; billed: each job rounded up to the minute, as GitHub counts):
 
 Four × two costs about 9 % fewer job-minutes (14 % billed) for about 0.7 min
 more of path. Three × two saved under a minute more and took its path past
-12 min, so a pull request takes four. Main's pushes and a PR marked to
-ship — the `ship` label, or a `Ship: ready` line in its body (68 t17, the
-ship runner's own rule) — run the whole suite on six, the shortest path.
-The label and the body are read when the run starts: adding either later,
-or editing the body, starts no run, so rerun the workflow or push.
-`full-e2e` gives a PR the whole suite on four.
+12 min, so a pull request takes four. A push — a ship group, above all — runs
+the whole suite on six, the shortest path. `full-e2e` gives a pull request the
+whole suite on four; the label is read when the run starts, so add it and
+then push or rerun the workflow.
+
+#### The runners' line
+
+GitHub runs 20 jobs at once for this account, and gives a free runner to the
+job that has waited longest. On 25 December 2026, with some 30 pull requests
+open, that line was the wait: a ship group's ten minutes of tests took 22,
+37, 34 and 60 minutes, and a pull request's 35 at the median. Every stage of
+a run (`changes`, the build, the shards, the merge) joined the end of the line
+again. Five things keep it short, and none drops a test from what merges:
+
+- **Main does not test a group's commit again.** The ship runner moves main to
+  the very commit its group was tested on. `scripts/ci-tested-in-queue.sh`
+  finds the group's green run on that commit and main's run ends there: about
+  55 job-minutes a merge, which used to start just ahead of the next group. A
+  commit that reached main another way is tested in full.
+- **A push's shards build the editor themselves**, a minute each, and so join
+  the line once instead of twice. A pull request's shards still share one
+  build.
+- **The merge job runs only when a shard failed**, for the one HTML report.
+- **Pull requests' shards run in 12 lanes** (`PR_LANES`), so 12 at once over
+  every open pull request, in order. The other eight runners are the group's
+  and the short jobs'. A shard waiting for its lane shows as pending.
+- **A package runs only the suites whose site uses it**: the filters in the
+  workflow, checked against the `package.json`s by `test/ciWorkflow.test.ts`.
+
+A replay of the 300 runs of that day's 00:50–06:10 UTC, over 20 runners with
+each job's own median time, gives the groups 9, 24, 35, 28 and 58 minutes as
+it was (measured: 10, 22, 37, 34 and 60) and 7, 12, 15, 10 and 19 with these,
+and pull requests a median of 25 to 30 for 36. With fewer lanes the groups
+gain little and pull requests wait longer (35 at ten lanes).
 
 The shards run the editor's production build, made once by the "Recipe build
 (main-checkout shape)" job in the shards' own image and handed to them as an
@@ -159,7 +187,7 @@ splitting big specs:
 
 ```sh
 cd editor/
-node scripts/playwright-timings.mjs            # median of the last 6 green main runs
+node scripts/playwright-timings.mjs            # median of the last 6 green whole-suite runs
 node scripts/playwright-timings.mjs --runs 10  # or more of them
 node scripts/playwright-shards.mjs --plan 4    # each shard's estimate
 ```
@@ -170,7 +198,7 @@ Commit the file.
 
 #### Which specs a pull request runs
 
-A push to main runs the whole suite. A pull request runs only the specs its
+A push runs the whole suite. A pull request runs only the specs its
 changes reach, on as few shards as their recorded time needs: about 10 min
 of two-worker test time per shard on average (about 5 min of a shard's run;
 a spec file is never split, so one shard can hold more), so a run of up to
@@ -202,9 +230,8 @@ run's summary page says what it picked and why:
 - docs, the static export (the `export` job's), the editor's scripts, the
   unit tests and the shard timings run no recipe spec.
 
-A seam is a guess, so main's full run after the merge is the backstop. To
-run the whole suite on a pull request, label it `full-e2e` (`ship` does the
-same) and then push or rerun the whole workflow run (`gh run rerun <id>`,
+A seam is a guess, so the ship group's full run before the merge is the
+backstop. To run the whole suite on a pull request, label it `full-e2e` and then push or rerun the whole workflow run (`gh run rerun <id>`,
 not `--failed`: the labels are read when the run's first job starts). A new
 seam goes in the script's `RULES`, with a case in
 `test/playwrightAffected.test.ts`. A seam whose files include any under
@@ -216,11 +243,12 @@ also needs its directory carved out of `FULL`'s `common/` pattern, and
 every file that carve-out lets through must fall to a guarded rule or to
 none.
 
-CI retries a failed test twice (`retries` in `playwright.config.ts`). The
-merge job lists every test that passed only on a retry, and every test that
-never passed, in the run's summary page under "Recipe Playwright: retried
-tests". It also uploads them as `flaky.json` in the `playwright-results`
-artifact, next to the merged `results.json`.
+CI retries a failed test twice (`retries` in `playwright.config.ts`). Each
+shard lists every test that passed only on a retry, and every test that
+never passed, in the run's summary page under "Recipe Playwright, shard 1/4:
+retried tests". When a shard failed, the merge job lists them together too, and
+uploads them as `flaky.json` in the `playwright-results` artifact, next to the
+merged `results.json`.
 
 A spec scans for accessibility with `expectNoViolations`
 (`editor/playwright/support/a11y.ts`), never its own `new AxeBuilder`. axe

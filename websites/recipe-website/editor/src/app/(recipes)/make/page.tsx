@@ -10,10 +10,17 @@ import {
   PageSection,
 } from "recipe-website-common/components/PageLayout";
 import { SearchSkeleton } from "recipe-website-common/components/SearchForm/SearchSkeleton";
-import { saveInventoryChanges } from "recipe-editor/controller/actions/inventory";
+import {
+  saveInventoryChanges,
+  saveInventoryDay,
+} from "recipe-editor/controller/actions/inventory";
 import { saveMakeStaples } from "recipe-editor/controller/actions/makeStaples";
 import { readSettings } from "@/settings";
-import { readInventory } from "recipe-editor/controller/curation/inventory";
+import {
+  readInventory,
+  readInventoryDays,
+} from "recipe-editor/controller/curation/inventory";
+import { cookToday } from "@/leftovers/today";
 import {
   ASK_MAX_ITEMS,
   ASK_SCOPE_PARAM,
@@ -53,7 +60,7 @@ export default async function Make({
   ).slice(0, ASK_MAX_ITEMS);
   const session = await auth();
   const signedIn = !!session?.user?.email;
-  const [saved, secondary, tags, settings] = await Promise.all([
+  const [saved, secondary, tags, settings, days] = await Promise.all([
     signedIn
       ? readInventory({ contentDirectory: getContentDirectory() }).then(
           async ({ items, path }) => ({
@@ -73,6 +80,17 @@ export default async function Make({
     readTagOptions(),
     /* 38a: the saved "Assume I always have" list — signed in only. */
     signedIn ? readSettings() : undefined,
+    /* "Use first": the day each thing went on the saved list. */
+    signedIn
+      ? Promise.all([
+          readInventoryDays({ contentDirectory: getContentDirectory() }),
+          cookToday(),
+        ]).then(([since, today]) => ({
+          since,
+          today,
+          setDay: saveInventoryDay,
+        }))
+      : undefined,
   ]);
   return (
     <PageMain>
@@ -84,7 +102,15 @@ export default async function Make({
             askScope={askScope.length > 0 ? askScope : undefined}
             tags={tags}
             secondary={secondary}
-            saved={saved ? { ...saved, save: saveInventoryChanges } : undefined}
+            saved={
+              saved
+                ? {
+                    ...saved,
+                    save: saveInventoryChanges,
+                    ...(days ? { days } : {}),
+                  }
+                : undefined
+            }
             savedStaples={
               settings
                 ? { items: settings.makeStaples, save: saveMakeStaples }

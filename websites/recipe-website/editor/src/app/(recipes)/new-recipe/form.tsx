@@ -399,6 +399,7 @@ export default function NewOrImportRecipeForm({
   aiModels,
   modelDefault,
   localVision,
+  startInPhoto,
 }: {
   slug?: string;
   /** `/new-recipe?batch=<id>&link=<n>` (62m): a batch's held link. */
@@ -440,6 +441,11 @@ export default function NewOrImportRecipeForm({
    * Photo mode's "Read with" turns Local off (it would fail as `usage`).
    */
   localVision?: boolean;
+  /**
+   * `/new-recipe?start=photo`: open on Photo, where a model reads photos
+   * (`/books`: the page of a paper cookbook a search found).
+   */
+  startInPhoto?: boolean;
 }) {
   const keeper = useDraftKeeper<RecipeDraft>();
   const parts = useDraftParts(keeper.touch);
@@ -448,7 +454,9 @@ export default function NewOrImportRecipeForm({
   /* 65h: a share with no link opens on Text, filled in, when a model can
    * read it (Import still starts the job). */
   const sharedInText = !!sharedText && !!anyReader;
-  const [mode, setMode] = useState<StartMode>(sharedInText ? "text" : "url");
+  const [mode, setMode] = useState<StartMode>(
+    sharedInText ? "text" : startInPhoto && anyVision ? "photo" : "url",
+  );
   const textMode = mode === "text";
   const photoMode = mode === "photo";
   /*
@@ -1234,6 +1242,13 @@ export default function NewOrImportRecipeForm({
                     Up to {MAX_PHOTOS}, in page order — a card&apos;s front and
                     back, a cookbook spread. {visionModel} transcribes them,
                     then {llmModel} reads the recipe.
+                  </p>
+                  <p className="mb-1 text-sm">
+                    In a paper cookbook?{" "}
+                    <Link href="/books" className="underline">
+                      Your cookbooks
+                    </Link>{" "}
+                    says which one has it, and on what page.
                   </p>
                   {photoNote ? (
                     <p role="status" className="mb-1 text-sm">

@@ -62,13 +62,14 @@ export function PaletteTrigger({ className }: { className?: string }) {
         The chip's glyphs are generated content, not text (41f): WCAG 2.5.3
         (label in name, axe `label-content-name-mismatch`) wants the button's
         visible words inside its name, and "Ctrl+K" is not in "Search works".
-        The shortcut is decoration; `aria-keyshortcuts` announces it.
+        The shortcut is decoration; `aria-keyshortcuts` announces it. A phone
+        has no such keys, and the masthead ran off its screen with the chip in.
       */}
       <kbd
         aria-hidden
         data-testid="palette-shortcut-hint"
         data-shortcut={`${modifier}K`}
-        className="rounded border border-border px-1 font-mono text-[0.7rem] leading-normal normal-case before:content-[attr(data-shortcut)]"
+        className="rounded border border-border px-1 font-mono text-[0.7rem] max-sm:hidden leading-normal normal-case before:content-[attr(data-shortcut)]"
       />
     </button>
   );

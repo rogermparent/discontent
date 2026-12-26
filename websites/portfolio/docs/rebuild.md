@@ -578,7 +578,8 @@ Also retokened in passing, since "renders on real tokens" is the goal: the
 eight editor files hardcoded `bg-slate-700`/`border-slate-700`. Both are gone.
 `/deploy` (which ran `netlify` in `resolve("..", "website")`, a directory that
 does not exist) and `/build` are deleted. The Deploy button and the `netlify-cli`
-dependency were later removed: the export has no `deploy` script.
+dependency were later removed: the export had no `deploy` script. It has one
+now, and the button is back: [deploy.md](deploy.md).
 
 _Assumption:_ keep `next build --webpack`. It may be a deliberate workaround for
 the Turbopack `DirAssetReference` symlink problem documented in

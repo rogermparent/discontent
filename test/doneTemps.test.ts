@@ -63,6 +63,28 @@ describe("readRawPiece", () => {
     ["1 (3 lb) beef tenderloin roast, trimmed", "cut", "beef tenderloin roast"],
     ["4 (6-ounce) salmon fillets", "fish", "salmon fillets"],
     ['<Multiplyable baseNumber="2" /> cod fillets', "fish", "cod fillets"],
+    /* Ground, burgers and patties, wherever the line says it. */
+    ["4 beef patties", "ground", "beef patties"],
+    ["4 beef burger patties", "ground", "beef burger patties"],
+    ["1 lb lamb burgers", "ground", "lamb burgers"],
+    ["4 frozen beef hamburgers", "ground", "beef hamburgers"],
+    ["1 lb pork, ground", "ground", "ground pork"],
+    ["1 lb beef (ground)", "ground", "ground beef"],
+    ["1 pound lamb, minced", "ground", "ground lamb"],
+    ["1 lb ground lean pork", "ground", "ground pork"],
+    ["1 lb ground wagyu beef", "ground", "ground beef"],
+    ["1 lb pork shoulder, coarsely ground", "ground", "ground pork shoulder"],
+    ["1 lb pork, ground with garlic", "ground", "ground pork"],
+    ["1 lb beef meatballs", "ground", "beef meatballs"],
+    ["2 hamburger steaks", "ground", "hamburger steaks"],
+    ["1 lb lamb, ground, for kebabs", "ground", "ground lamb"],
+    ["1 lb chicken, ground", "poultry", "ground chicken"],
+    ["4 turkey burgers", "poultry", "turkey burgers"],
+    /* The pepper is ground, the meat isn't. */
+    ["4 pork chops, with freshly ground black pepper", "cut", "pork chops"],
+    ["2 pork chops, ground white and black pepper", "cut", "pork chops"],
+    ["2 lb lamb shoulder, rubbed with ground cumin", "cut", "lamb shoulder"],
+    ["1 flank steak, 2 cloves minced garlic", "cut", "flank steak"],
     /* Either will do: the one the USDA wants hotter. */
     ["2 lb pork chops or chicken thighs", "poultry", "chicken thighs"],
   ])("reads %j", (line, kind, food) => {
@@ -87,6 +109,9 @@ describe("readRawPiece", () => {
     "2 cauliflower steaks",
     "1 lb Italian sausage",
     "4 duck eggs",
+    "1 lb pork chorizo",
+    "1 lb beef kebabs",
+    "1 lb beef chuck, finely chopped",
     "1 lb shrimp, peeled",
     "1 lb venison loin",
     "For the chicken:",
@@ -113,6 +138,79 @@ describe("doneWhen", () => {
         ],
       ),
     ).toEqual(["3: USDA says 165°F inside for chicken thighs."]);
+  });
+
+  it.each([
+    [
+      ["4 beef patties"],
+      ["Grill the patties 4 minutes per side."],
+      "beef patties",
+    ],
+    [
+      ["1 lb pork, ground", "1 egg"],
+      ["Mix and roll into meatballs.", "Bake for 20 minutes."],
+      "ground pork",
+    ],
+    /* Bought whole, ground in a step. */
+    [
+      ["2 lb beef chuck"],
+      ["Grind the beef.", "Form into patties.", "Grill for 8 minutes."],
+      "ground beef chuck",
+    ],
+    [
+      ["2 lb lamb shoulder"],
+      [
+        "Pulse the lamb in a food processor until coarse.",
+        "Shape into koftas and grill for 8 minutes.",
+      ],
+      "ground lamb shoulder",
+    ],
+    [
+      ["2 lb pork shoulder"],
+      ["Shape the meat into burgers.", "Fry the burgers for 8 minutes."],
+      "ground pork shoulder",
+    ],
+  ])("gives %j 160°F, and no rest", (lines, steps, food) => {
+    const said = notes(lines, steps);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(`USDA says 160°F inside for ${food}.`);
+  });
+
+  it("keeps 145°F for a steak when only the pepper is ground", () => {
+    expect(
+      notes(
+        ["2 ribeye steaks"],
+        ["Grind the pepper over the steaks.", "Grill for 8 minutes."],
+      ),
+    ).toEqual([
+      "2: USDA says 145°F inside for ribeye steaks, then 3 minutes’ rest.",
+    ]);
+  });
+
+  it("keeps 145°F for a cut rolled up round something ground", () => {
+    expect(
+      notes(
+        ["1 beef tenderloin", "8 oz mushrooms"],
+        [
+          "Pulse the mushrooms.",
+          "Spread them over the beef and roll into a loaf.",
+          "Bake the beef for 40 minutes.",
+        ],
+      ),
+    ).toEqual([
+      "3: USDA says 145°F inside for beef tenderloin, then 3 minutes’ rest.",
+    ]);
+  });
+
+  it("says a burger recipe's own 145°F is under the USDA's", () => {
+    expect(
+      notes(
+        ["4 lamb burgers"],
+        ["Grill the burgers until the center reads 145°F."],
+      ),
+    ).toEqual([
+      "1: This recipe says 145°F for the lamb burgers. USDA says 160°F inside.",
+    ]);
   });
 
   it("gives a whole cut its rest", () => {

@@ -567,6 +567,8 @@ describe("the registry", () => {
         "edit",
         /* 49b: the shopping list's merges asked of a model. */
         "shopping-merge",
+        /* A photo of a paper cookbook's index page. */
+        "book-index",
         /* 50e: recipes already here, read again for the recipes they link. */
         "linked-scan",
         /* 59b: the source pages' own nutrition labels. */

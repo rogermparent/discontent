@@ -122,6 +122,8 @@ export interface NutritionPanelData {
     how: string;
     /** Worked out, not the yield's own (D4): the per-serving values are ≈. */
     estimate: boolean;
+    /** Worked out from the page's own serving: the two calories are close by that. */
+    fromPage?: true;
   };
   rows: NutritionPanelRow[];
   coverage: {

@@ -558,6 +558,7 @@ export function labelForPath(target: string): string {
   }
   if (/^inventory\/[^/]+\.json$/.test(target)) return "What's on hand";
   if (/^cooked\/[^/]+\.json$/.test(target)) return "Made it log entry";
+  if (/^leftovers\/[^/]+\.json$/.test(target)) return "Leftovers";
   const termUpload = /^uploads\/tag-term\/([^/]+)\/.+$/.exec(target);
   if (termUpload) return `Tag: ${termUpload[1]}`;
   const typedUpload = /^uploads\/(recipe|group)\/([^/]+)\/.+$/.exec(target);

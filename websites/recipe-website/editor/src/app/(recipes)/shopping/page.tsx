@@ -23,9 +23,13 @@ import {
   updateShoppingList,
   updateShoppingListSettings,
 } from "recipe-editor/controller/actions/shopping";
+import { updateShoppingUsuals } from "recipe-editor/controller/actions/shoppingUsuals";
+import { readShoppingUsuals } from "recipe-editor/controller/curation/shoppingUsuals";
+import { NO_USUALS } from "recipe-website-common/util/shoppingUsuals";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
+import { groupItems } from "recipe-website-common/controller/data/readGroupItem";
 import {
   readShopping,
   readShoppingLists,
@@ -40,6 +44,7 @@ import {
   readTidyModels,
   tidyModelAsk,
 } from "recipe-editor/controller/llm/shoppingTidy";
+import { plansAhead } from "recipe-website-common/util/shoppingPlansAhead";
 import {
   TIDY_RUNS_SHOWN,
   tidyRunView,
@@ -115,6 +120,11 @@ export default async function ShoppingListPage({
     readShoppingLists(ctx),
     listGroups(ctx, { limit: 100 }).catch(() => ({ groups: [] })),
   ]);
+  const ahead = await plansAhead(
+    groups.groups,
+    async (slug) => (await groupItems.read(slug))?.items,
+    readAt(),
+  );
   const models = editModels();
   /* 61b: Tidy's model on the shared registry — Auto / Local / Claude — its
    * Local being Tidy's own default local model (`RECIPE_LLM_TIDY_MODEL`). */
@@ -136,6 +146,7 @@ export default async function ShoppingListPage({
      * Walkthrough posts this value as the run's model. */
     initial: startingChoice(taskModel, tidyRegistry),
   };
+  const usuals = await readShoppingUsuals(ctx).catch(() => NO_USUALS);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="print:p-0">
@@ -148,11 +159,16 @@ export default async function ShoppingListPage({
             slug,
             name: name || slug,
           }))}
+          plansAhead={ahead}
           listActions={{
             create: createSavedShoppingList,
             edit: editSavedShoppingList,
           }}
           owner={sessionKeyOf(session.user.id)}
+          usuals={{
+            usuals,
+            change: updateShoppingUsuals,
+          }}
           initial={{
             /* 64d: when this was read, against the copy the device kept. */
             at: readAt(),
