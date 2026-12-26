@@ -30,10 +30,10 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
  * `leftovers`, read the same way.
  */
 export const UNINDEXED_DIRECTORIES = [
-  /* The pairs a person said are not one recipe (`recipeTwins.ts`). */
-  "two-recipes",
   "shopping",
   "inventory",
+  /* The pairs a person said are not one recipe (`recipeTwins.ts`). */
+  "two-recipes",
   "conversions",
   "cooked",
   "leftovers",
