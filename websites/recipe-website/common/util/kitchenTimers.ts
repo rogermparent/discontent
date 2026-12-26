@@ -320,6 +320,22 @@ export function alertTimer(
     : timers;
 }
 
+/**
+ * Timers as another screen left them (`kitchenLink.ts`): each put in, in place
+ * of the one here, or taken out.
+ */
+export function sharedTimers(
+  timers: readonly KitchenTimer[],
+  changes: readonly { id: string; timer?: KitchenTimer }[],
+): readonly KitchenTimer[] {
+  return changes.reduce<readonly KitchenTimer[]>((list, { id, timer }) => {
+    if (!timer) return removeTimer(list, id);
+    return list.some((one) => one.id === id)
+      ? list.map((one) => (one.id === id ? timer : one))
+      : [...list, timer];
+  }, timers);
+}
+
 /** The timers counting that only the open app will ring. */
 export function lostTimers(timers: readonly KitchenTimer[]): KitchenTimer[] {
   return timers.filter(
