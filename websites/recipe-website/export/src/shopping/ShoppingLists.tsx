@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import Link from "next/link";
-import { Download, Plus, Printer, Share2 } from "lucide-react";
+import { Download, LinkIcon, Plus, Printer, Share2 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
@@ -33,14 +33,17 @@ import {
   typedItem,
   type BrowserShoppingList,
 } from "recipe-website-common/util/browserShoppingLists";
+import { listUrl, sharedListOf } from "recipe-website-common/util/listLink";
 import {
   MAIN_SHOPPING_LIST,
+  MAIN_SHOPPING_LIST_NAME,
   readCurrentShoppingList,
   saveCurrentShoppingList,
 } from "recipe-website-common/util/shoppingLists";
 import {
   formatShoppingText,
   type ShoppingRow,
+  type ShoppingView,
 } from "recipe-website-common/util/shoppingView";
 import type { ShoppingSettings } from "recipe-website-common/util/shoppingTypes";
 import { createBrowserList, useBrowserLists } from "./actions";
@@ -490,6 +493,7 @@ function ListBody({
         <ExportList
           name={list.name}
           text={text}
+          view={view}
           canPrint={view.counts.remaining > 0}
         />
       )}
@@ -730,10 +734,12 @@ function ListMenu({
 function ExportList({
   name,
   text,
+  view,
   canPrint,
 }: {
   name: string;
   text: string;
+  view: ShoppingView;
   canPrint: boolean;
 }) {
   const [said, setSaid] = useState<string>();
@@ -747,6 +753,31 @@ function ExportList({
     window.setTimeout(() => setSaid(undefined), 2500);
   };
   const body = `${name}\n\n${text}`;
+  /* This page is on the site already, so its `/list` is too. */
+  const sendLink = async () => {
+    /* "Main list" says nothing to anyone else. */
+    const title = name === MAIN_SHOPPING_LIST_NAME ? "Shopping list" : name;
+    const link = listUrl(window.location.origin, sharedListOf(view, { title }));
+    if ("problem" in link) {
+      say("This list is too long for a link. Send it as text.");
+      return;
+    }
+    if (canShare) {
+      try {
+        await navigator.share({ title, url: link.url });
+        return;
+      } catch (error) {
+        /* Dismissed: nothing to say. */
+        if ((error as Error | undefined)?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(link.url);
+      say("Link copied.");
+    } catch {
+      say("This browser wouldn't copy the link. Try Copy as text.");
+    }
+  };
   return (
     <section
       aria-labelledby="export-list-heading"
@@ -769,6 +800,17 @@ function ExportList({
           >
             <Share2 aria-hidden className="size-4" />
             Share
+          </Button>
+        )}
+        {canPrint && (
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(CONTROL, "gap-1.5")}
+            onClick={() => void sendLink()}
+          >
+            <LinkIcon aria-hidden className="size-4" />
+            {canShare ? "Send a link to tick" : "Copy a link to tick"}
           </Button>
         )}
         <Button
