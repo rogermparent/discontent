@@ -320,6 +320,31 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/content-tools:
+    dependencies:
+      '@discontent/cms':
+        specifier: ^1.0.0
+        version: link:../cms
+      '@modelcontextprotocol/server':
+        specifier: ^2.6.0
+        version: 2.6.0
+      fs-extra:
+        specifier: ^11.4.1
+        version: 11.4.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/fs-extra':
+        specifier: ^11.0.4
+        version: 11.0.4
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/menus-collection:
     dependencies:
       '@discontent/cms':
@@ -498,6 +523,19 @@ importers:
         specifier: ^26.6.12
         version: 26.6.12
 
+  packages/publish:
+    dependencies:
+      '@discontent/url-guard':
+        specifier: ^1.0.0
+        version: link:../url-guard
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/url-guard:
     dependencies:
       undici:
@@ -556,6 +594,9 @@ importers:
       '@discontent/component-library':
         specifier: ^1.0.0
         version: link:../../../packages/component-library
+      '@discontent/content-tools':
+        specifier: ^1.0.0
+        version: link:../../../packages/content-tools
       '@discontent/menus-collection':
         specifier: ^1.0.0
         version: link:../../../packages/menus-collection
@@ -568,6 +609,9 @@ importers:
       '@discontent/projects-collection':
         specifier: ^1.0.0
         version: link:../../../packages/projects-collection
+      '@discontent/publish':
+        specifier: ^1.0.0
+        version: link:../../../packages/publish
       '@discontent/url-guard':
         specifier: ^1.0.0
         version: link:../../../packages/url-guard
@@ -707,6 +751,9 @@ importers:
       '@discontent/projects-collection':
         specifier: ^1.0.0
         version: link:../../../packages/projects-collection
+      '@discontent/publish':
+        specifier: ^1.0.0
+        version: link:../../../packages/publish
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
@@ -801,6 +848,9 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      wrangler:
+        specifier: 4.176.0
+        version: 4.176.0(@types/node@26.6.12)(vitest@5.1.2)
 
   websites/recipe-website/common:
     dependencies:
@@ -816,6 +866,9 @@ importers:
       '@discontent/next-static-image':
         specifier: ^0.0.1
         version: link:../../../packages/next-static-image
+      '@discontent/publish':
+        specifier: ^1.0.0
+        version: link:../../../packages/publish
       '@discontent/url-guard':
         specifier: ^1.0.0
         version: link:../../../packages/url-guard
@@ -1100,6 +1153,9 @@ importers:
       '@discontent/menus-collection':
         specifier: ^1.0.0
         version: link:../../../packages/menus-collection
+      '@discontent/publish':
+        specifier: ^1.0.0
+        version: link:../../../packages/publish
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
@@ -1200,6 +1256,9 @@ importers:
       '@discontent/component-library':
         specifier: ^1.0.0
         version: link:../../packages/component-library
+      '@discontent/content-tools':
+        specifier: ^1.0.0
+        version: link:../../packages/content-tools
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -1225,6 +1284,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: ^2.6.0
+        version: 2.6.0
       '@playwright/test':
         specifier: ^1.66.1
         version: 1.66.1
@@ -1255,6 +1317,9 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

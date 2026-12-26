@@ -1,0 +1,7 @@
+# Read by Cloudflare Pages; `serve` ignores it.
+#
+# The search index has no extension, so a host can't tell it is JSON, and
+# doesn't compress what it can't name. Never widen this to `/search/*`: Next's
+# own `.txt` files under it must stay text.
+/search/all
+  Content-Type: application/json

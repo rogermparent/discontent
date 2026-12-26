@@ -69,24 +69,44 @@ function decode(text: string): string {
   }
 }
 
-/** What is left to buy on `view`, as a link holds it. */
+/** The rows left on `view`, an aisle at a time; `trip` before each name. */
+function sectionsOf(view: ShoppingView, trip?: string): SharedListSection[] {
+  return view.stores
+    .filter((store) => store.count > 0)
+    .flatMap((store) =>
+      store.sections.map((section) => ({
+        name: [trip, store.store?.name, section.label]
+          .filter(Boolean)
+          .join(" · "),
+        lines: section.rows.map(shoppingRowLine),
+      })),
+    );
+}
+
+/**
+ * What is left to buy on `view`, as a link holds it; with `later`, what waits
+ * for a second trip too, its aisles under the day ("Thursday · Seafood").
+ */
 export function sharedListOf(
   view: ShoppingView,
-  { title, onHand = false }: { title: string; onHand?: boolean },
+  {
+    title,
+    onHand = false,
+    later,
+  }: {
+    title: string;
+    onHand?: boolean;
+    later?: { name: string; view: ShoppingView };
+  },
 ): SharedList {
-  const stores = view.stores.filter((store) => store.count > 0);
-  const sections = stores.flatMap((store) =>
-    store.sections.map((section) => ({
-      name: [store.store?.name, section.label].filter(Boolean).join(" · "),
-      lines: section.rows.map(shoppingRowLine),
-    })),
-  );
+  const sections = sectionsOf(view);
   if (onHand) {
     sections.push({
       name: "Probably at home already",
       lines: view.onHand.map(shoppingRowLine),
     });
   }
+  if (later) sections.push(...sectionsOf(later.view, later.name));
   return {
     title,
     sections: sections.filter((section) => section.lines.length > 0),

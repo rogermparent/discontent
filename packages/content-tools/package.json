@@ -1,0 +1,26 @@
+{
+  "name": "@discontent/content-tools",
+  "version": "1.0.0",
+  "description": "What a site's command line and MCP server are made of: read, create, copy and update for a content type, with one set of errors and field rules.",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rogermparent/discontent.git",
+    "directory": "packages/content-tools"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@discontent/cms": "^1.0.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "fs-extra": "^11.4.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3"
+  }
+}
