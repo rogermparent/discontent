@@ -32,7 +32,7 @@ import {
 import { keptText } from "./words";
 
 /** How long a press waits to hear whether the editor is there. */
-const REACH_MS = 3_000;
+export const REACH_MS = 3_000;
 /** While something waits and the app is looked at, the editor is asked again. */
 const EVERY_MS = 45_000;
 
@@ -42,6 +42,8 @@ export interface Outbox extends OutboxState {
   /** `sending`, or how the last send went. */
   status?: SendOutcome | "sending";
   signedIn: boolean;
+  /** Keep a change to send later, in place of the waiting `instead`. */
+  keep(change: AwayChange, id: string, instead?: string): Promise<void>;
   remove(id: string): Promise<void>;
   /** Send one the editor couldn't make, again. */
   retry(id: string): Promise<void>;
@@ -189,6 +191,11 @@ export function OutboxProvider({
           /* Told again on the next page. */
         }
       },
+      keep: async (change, id, instead) => {
+        if (!owner) throw new Error("Nobody is signed in to keep it for");
+        await keepChange(owner, change, id, instead);
+        await refresh();
+      },
       remove: async (id) => {
         await updateOutbox(() => ({ drop: [id] }));
         await refresh();
@@ -197,7 +204,7 @@ export function OutboxProvider({
         await updateOutbox(({ waiting }) => ({
           keep: waiting
             .filter((kept) => kept.id === id)
-            .map(({ why: _why, ...kept }) => kept),
+            .map(({ why: _why, open: _open, ...kept }) => kept),
         }));
         await refresh();
         await attempt();

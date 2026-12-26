@@ -31,6 +31,7 @@ import { join } from "node:path";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import {
+  CHANGE_ID_FIELD,
   SAVE_AS_FIELD,
   type RecipeFormData,
   type RecipeFormState,
@@ -52,6 +53,7 @@ import {
   ImportError,
   UrlRefusedError,
 } from "../curation/errors";
+import { changeNote } from "../curation/committedBefore";
 import { labelForWrite, othersCiting } from "../curation/pageLabel";
 import { followRecipeRename } from "../curation/recipeRenamed";
 import { fetchImageFilePaced } from "../imageImport";
@@ -383,6 +385,8 @@ const recipeEditorConfig: EditorContentConfig<
   /* 52b, 71f: a rename repoints the shopping lists' items and the cooked
    * log in its own commit. */
   onRename: followRecipeRename,
+
+  commitNote: (formData) => changeNote(formData.get(CHANGE_ID_FIELD)),
 
   /* Slug refs: a tag no term has yet gets its record in the same commit. */
   alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),

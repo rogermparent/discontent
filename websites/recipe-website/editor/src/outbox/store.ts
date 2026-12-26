@@ -145,14 +145,19 @@ export function newChangeId(): string {
   return ulid().toLowerCase();
 }
 
-/** Keep a change; it is on the device once this resolves. */
+/**
+ * Keep a change; it is on the device once this resolves. `instead` is one it
+ * holds already: an edit saved again before it was sent.
+ */
 export async function keepChange(
   owner: string,
   change: AwayChange,
   id = newChangeId(),
+  instead?: string,
 ): Promise<void> {
   await updateOutbox(() => ({
     keep: [{ id, at: Date.now(), owner, change }],
+    ...(instead ? { drop: [instead] } : {}),
   }));
   announceOutbox();
   await requestOutboxSync();
@@ -181,7 +186,11 @@ export function settle(
         ...(answer.href ? { href: answer.href } : {}),
       });
     } else if (answer?.state === "refused") {
-      keep.push({ ...kept, why: answer.why });
+      keep.push({
+        ...kept,
+        why: answer.why,
+        ...(answer.open ? { open: answer.open } : {}),
+      });
     }
   }
   const forget = state.sent

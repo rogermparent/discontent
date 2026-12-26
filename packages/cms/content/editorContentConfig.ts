@@ -134,6 +134,12 @@ export interface EditorContentConfig<
   onRename?: UpdateContentOptions["onRename"];
 
   /**
+   * More for an update's commit message, under its subject: what the app
+   * finds the save by later.
+   */
+  commitNote?: (formData: FormData) => string | undefined;
+
+  /**
    * The engine's `alongside` for a create or update from the form (slug
    * refs): records the write implies — the recipe site's term record for a
    * tag no term has yet — written in the same lock and commit. Given the

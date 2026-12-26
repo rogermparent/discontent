@@ -7,7 +7,7 @@
 import type { Recipe } from "../../controller/types";
 import { sameEditValue, type EditField } from "../../util/editRequest";
 import type { ImportedRecipe } from "../../util/importRecipeData";
-import type { RecipeFormValues } from "./formContext";
+import type { RecipeFormValues } from "./formValues";
 import type { FillMarks } from "./fillMarks";
 import type { PictureInputs } from "./pictureCarry";
 import { changedFields } from "./sections";
@@ -22,6 +22,8 @@ export interface RecipeDraft {
   pictures?: PictureInputs;
   /** The marks held outside the form, by who holds them (`draftParts.tsx`). */
   parts?: Record<string, unknown>;
+  /** The edit kept away from home that it goes on from (`outbox/`). */
+  away?: string;
   /** The new-recipe page's Start from. */
   start?: Record<string, string>;
 }

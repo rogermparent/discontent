@@ -211,4 +211,78 @@ test.describe("Changes made away from home", () => {
       "Nothing is waiting",
     );
   });
+
+  test("an edit saved away is joined with what changed at home, and asks about the same line", async ({
+    page,
+    context,
+    baseURL,
+    createApiToken,
+    request,
+    getContentGitLog,
+  }) => {
+    test.slow();
+    const headers = { authorization: `Bearer ${await createApiToken()}` };
+    const stored = async () =>
+      (await request.get("/api/recipe/lemonade", { headers })).json();
+    await atHome(page);
+
+    const name = page.locator('#recipe-form input[name="name"]');
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    /** Opened at home, saved away; at home meanwhile, `patch`. */
+    const editAway = async (text: string, patch: object) => {
+      await page.goto("/recipe/lemonade/edit");
+      await expectHydrated(save);
+      const back = await leave(context, baseURL!);
+      await name.fill(text);
+      await save.click();
+      await expect(page.getByTestId("recipe-form-kept")).toContainText(
+        "Kept on this device.",
+      );
+      await expect(name).toHaveValue(text);
+      await expect(bar(page)).toContainText("1 change waiting.");
+      const patched = await request.put("/api/recipe/lemonade", {
+        headers,
+        data: patch,
+      });
+      expect(patched.ok()).toBe(true);
+      return back;
+    };
+
+    const before = (await getContentGitLog()).length;
+    let back = await editAway("Pink Lemonade", { recipeYield: "9 glasses" });
+    await back();
+    await page.goto("/outbox");
+    await expect(sent(page)).toContainText(
+      "Your edit to Pink Lemonade is saved, with what was changed at home since.",
+      { timeout: 30_000 },
+    );
+    expect(await stored()).toMatchObject({
+      name: "Pink Lemonade",
+      recipeYield: "9 glasses",
+    });
+    expect((await getContentGitLog()).length).toBe(before + 2);
+
+    back = await editAway("Rose Lemonade", { name: "Sour Lemonade" });
+    await back();
+    await page.goto("/outbox");
+    await expect(waiting(page)).toContainText(
+      "The name changed at home too. Choose which to keep.",
+      { timeout: 30_000 },
+    );
+    expect((await stored()).name).toBe("Sour Lemonade");
+    await expectNoViolations(page, {
+      include: ['[data-testid="outbox-view"]'],
+    });
+    await waiting(page).getByRole("link", { name: "Open the edit" }).click();
+
+    const panel = page.getByTestId("changed-since-opened");
+    await expect(panel).toBeVisible();
+    await expect(name).toHaveValue("Rose Lemonade");
+    await panel.getByLabel("Yours").check();
+    await panel.getByRole("button", { name: "Keep both changes" }).click();
+    await save.click();
+    await expect(page).toHaveURL(/\/recipe\/lemonade$/);
+    expect((await stored()).name).toBe("Rose Lemonade");
+    await expect(bar(page)).toHaveCount(0);
+  });
 });
