@@ -1,7 +1,7 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { readdir } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
-import { getContentDatabase } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import {
   getContentFilePath,
   getDataDirectory,
@@ -122,7 +122,7 @@ async function updateReferencesViaFileScan<
     return result;
   }
 
-  /* Written in one transaction after the loop (29a), not one commit each. */
+  /* Written in one batch after the loop (29a), not one commit each. */
   const indexWrites: { key: TReferencingKey; value: TReferencingIndexValue }[] =
     [];
 
@@ -176,13 +176,10 @@ async function updateReferencesViaFileScan<
   }
 
   if (indexWrites.length > 0) {
-    const db = getContentDatabase<TReferencingIndexValue, TReferencingKey>(
-      config as ContentTypeConfig,
-      contentDirectory,
+    await indexesOf(contentDirectory).batch(
+      contentSpace(config),
+      indexWrites.map(({ key, value }) => ({ put: key, value })),
     );
-    await db.transaction(() => {
-      for (const { key, value } of indexWrites) db.putSync(key, value);
-    });
   }
 
   return result;

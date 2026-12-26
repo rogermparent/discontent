@@ -32,7 +32,7 @@ export async function renameLinkedAction(
     return { message: "No recipe to rename." };
   }
   const wanted = to.trim();
-  if (!wanted) return { message: "Type the new slug first." };
+  if (!wanted) return { message: "Type the new address first." };
   if (wanted === from) return { slug: from };
   try {
     const ctx = curationContextFor(email, getContentDirectory());

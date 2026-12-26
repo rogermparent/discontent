@@ -219,6 +219,13 @@ export interface RecipeEntryValue {
    */
   ingredientAlternates?: number[];
   /**
+   * The kitchen tools its steps, notes, name and tags say it uses, for the
+   * `tool:` search field (`util/recipeTools.ts`): an id of `kitchenTools.ts`,
+   * with a `?` after it when the recipe can be made without. Stored, never
+   * tokenized. Absent when it names none.
+   */
+  tools?: string[];
+  /**
    * Where the recipe came from, for the `source:` search field (27d/D11):
    * `source.name` or the known-site label, and the bare hostname. Both are
    * absent on a recipe with no `source`, so one re-indexes to the bytes
@@ -419,7 +426,7 @@ export type GroupItemRef =
  * `items[].recipe` and `items[].group` (F32, shipped in 31d), so renaming a
  * recipe or a sub-group rewrites every item that names it, in the rename's
  * commit. A delete does not — the slug dangles, and the detail page renders
- * "Recipe not found: <slug>" / "Group not found: <slug>" rather than 404ing the
+ * "Recipe not found: <slug>" / "Plan not found: <slug>" rather than 404ing the
  * whole group (T31/T32). The edges borrow no fields (`fields: []`, epic-31 D1).
  */
 export type GroupItem = WithItemText<GroupItemRef>;

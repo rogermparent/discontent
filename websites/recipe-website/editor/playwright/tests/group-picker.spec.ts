@@ -3,8 +3,8 @@ import { signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 
 /*
- * 51: the recipe page's "Group" opens a picker of the existing groups plus
- * "New group…", and the group form offers the holidays coming up as tag chips.
+ * 51: the recipe page's "Add to plan" opens a picker of the existing plans plus
+ * "New plan…", and the group form offers the holidays coming up as tag chips.
  *
  * `three-recipes-groups`: "Week of May 4" (a meal plan: first, second and a
  * missing recipe) is newer than "Weeknight Favourites" (first, third).
@@ -71,10 +71,36 @@ test.describe("Recipe page — the Group picker", () => {
     await expect(page.getByTestId("group-item")).toHaveCount(2);
   });
 
-  test("New group… lands on the prefilled form", async ({
+  test("a plan that has the recipe takes another batch of it (R41)", async ({
     page,
     resetData,
+    initializeContentGit,
   }) => {
+    await resetData("three-recipes-groups");
+    await initializeContentGit();
+    const trigger = await openPicker(page, "third-recipe");
+    await trigger.click();
+    /* Only the plan that has it offers one. */
+    const again = page.getByTestId("group-picker-again");
+    await expect(again).toHaveCount(1);
+    await expect(again).toHaveAccessibleName(
+      "Add another batch to Weeknight Favourites",
+    );
+    await again.click();
+    const result = page.getByTestId("group-picker-result");
+    await expect(result).toContainText(
+      "Added another batch to Weeknight Favourites",
+    );
+    await result.getByRole("link", { name: "Open" }).click();
+    await expect(page).toHaveURL(/\/group\/weeknight-favourites$/, {
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByTestId("group-item").filter({ hasText: "Third Recipe" }),
+    ).toHaveCount(2);
+  });
+
+  test("New plan… lands on the prefilled form", async ({ page, resetData }) => {
     await resetData("three-recipes-groups");
     const trigger = await openPicker(page, "second-recipe");
     await trigger.click();
@@ -103,15 +129,19 @@ test.describe("Recipe page — the Group picker", () => {
     await expect(page.getByTestId("group-picker")).toHaveCount(0);
     await expect(trigger).toBeFocused();
 
-    /* Arrow down past the group already holding the recipe to Weeknight. */
+    /* Arrow down past the plan already holding the recipe, and its another
+     * batch, to Weeknight. */
     await page.keyboard.press("Enter");
     await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("group-picker-again")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(rows.nth(1)).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByTestId("group-picker-new")).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("group-picker-result")).toContainText(

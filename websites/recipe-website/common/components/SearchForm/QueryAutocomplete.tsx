@@ -23,6 +23,7 @@ import type { GroupSearchEntry } from "../../controller/data/readGroupSearchCorp
 import type { SearchTerm } from "../../controller/data/readTermPage";
 import type { MassagedRecipeEntry } from "../../controller/data/read";
 import { prepareCorpus, suggestNames } from "../../util/makeable";
+import { KITCHEN_TOOLS, toolWords, usesTool } from "../../util/kitchenTools";
 import { ANY_BEAN_VALUE, ANY_FORM_PREFIX } from "../../util/ingredientQuery";
 import {
   FILTER_FIELDS,
@@ -57,6 +58,7 @@ const FIELD_HINTS: Record<FilterField, string> = {
   description: "match the description",
   group: "recipes in a meal plan or collection — group:<slug>",
   source: "where a recipe came from — source:imbibe",
+  tool: "what it's made with — tool:blender, or just “no mixer”",
   time: "total minutes — time:<30",
   before: "added before a date — before:2026-01-01",
   after: "added on or after a date",
@@ -80,14 +82,17 @@ export interface CompletionOption {
 
 function fieldOptions(prefix: string): CompletionOption[] {
   const folded = fold(prefix);
-  return FILTER_FIELDS.filter((field) => field.startsWith(folded)).map(
-    (field) => ({
-      key: `field:${field}`,
-      label: `${field}:`,
-      hint: FIELD_HINTS[field],
-      replacement: `${field}:`,
-    }),
-  );
+  /* Plain words name a tool as well ("no mixer"), so `tool:` keeps out of the
+     way of `tag:` and `time:` until it is what's being typed. */
+  return FILTER_FIELDS.filter(
+    (field) =>
+      field.startsWith(folded) && !(field === "tool" && folded.length < 2),
+  ).map((field) => ({
+    key: `field:${field}`,
+    label: `${field}:`,
+    hint: FIELD_HINTS[field],
+    replacement: `${field}:`,
+  }));
 }
 
 /** One alias, and the label of the term it reaches (32i). */
@@ -189,6 +194,34 @@ function groupOptions(
       hint: `${group.name} · ${group.kind === "meal-plan" ? "meal plan" : "collection"}`,
       replacement: `group:${group.slug}`,
     }));
+}
+
+/**
+ * Tools matching what has been typed after `tool:`, by any of their names
+ * ("crock" offers "Slow cooker"), with how many recipes use each. One nothing
+ * here uses is left out: accepting it would find nothing.
+ */
+export function toolOptions(
+  prefix: string,
+  recipes: readonly { tools?: string[] }[],
+): CompletionOption[] {
+  const typed = toolWords(prefix);
+  return KITCHEN_TOOLS.flatMap((tool) => {
+    const names = [toolWords(tool.label), ...tool.names];
+    if (names.includes(typed)) return [];
+    if (!names.some((name) => ` ${name}`.includes(` ${typed}`))) return [];
+    const value = tool.label.toLowerCase();
+    const count = recipes.filter((r) => usesTool(r.tools, value)).length;
+    if (count === 0) return [];
+    return {
+      key: `tool:${tool.id}`,
+      label: tool.label,
+      replacement: `tool:${quoteQueryValue(value)}`,
+      count,
+    };
+  })
+    .sort((a, b) => b.count - a.count)
+    .slice(0, MAX_OPTIONS);
 }
 
 /** What `ingredientOptions` completes from: names, and a check against the lines. */
@@ -404,12 +437,13 @@ function optionsFor(
   allGroups: GroupSearchEntry[],
   ingredients: IngredientSuggestions | undefined,
   tagCount: (label: string) => number | undefined,
+  recipes: readonly MassagedRecipeEntry[],
 ): CompletionOption[] {
   if (!completion) return [];
   if (completion.kind === "field") return fieldOptions(completion.prefix);
   /*
-   * `tag:`, `group:` and `ingredient:` have values to offer. `allTags` and
-   * `allGroups` are on the context already (both fetched unconditionally), so
+   * `tag:`, `group:`, `tool:` and `ingredient:` have values to offer. The
+   * tools come with the recipes (`/search/all`); `allTags` and `allGroups` are on the context already (both fetched unconditionally), so
    * they cost nothing. Ingredients are a *conditional* fetch (F4a) that is
    * often not in memory, so the hook enables it only once the caret is in an
    * `ingredient:` value, and the list says "Loading ingredients…" until it
@@ -426,6 +460,8 @@ function optionsFor(
     );
   if (completion.field === "group")
     return groupOptions(completion.prefix, allGroups);
+  if (completion.field === "tool")
+    return toolOptions(completion.prefix, recipes);
   if (completion.field === "ingredient" && ingredients)
     return ingredientOptions(completion.prefix, ingredients);
   return [];
@@ -567,8 +603,17 @@ export function useQueryAutocomplete({
         allGroups,
         ingredients,
         tagCount,
+        allRecipes,
       ),
-    [completion, allTags, tagAliases, allGroups, ingredients, tagCount],
+    [
+      completion,
+      allTags,
+      tagAliases,
+      allGroups,
+      ingredients,
+      tagCount,
+      allRecipes,
+    ],
   );
 
   const open =

@@ -1,0 +1,2 @@
+Print a recipe at the size you’re making: the paper says “Made at 2×”. It’s under Send, beside the bookmark.
+public

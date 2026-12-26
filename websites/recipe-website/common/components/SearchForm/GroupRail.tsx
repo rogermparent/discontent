@@ -32,11 +32,11 @@ export function GroupRail() {
   return (
     <div
       className="my-2 flex flex-col gap-2"
-      aria-label="Groups"
+      aria-label="Plans"
       data-testid="group-rail"
     >
       <span className="font-mono text-[0.65rem] uppercase tracking-widest text-muted-foreground">
-        Groups
+        Plans
       </span>
       <div className="flex flex-row flex-wrap items-center gap-1.5">
         {shown.map((group) => (

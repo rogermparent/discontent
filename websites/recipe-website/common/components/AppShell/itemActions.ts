@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore, type ComponentType } from "react";
  * on. `LinkMenu.tsx` has what any link can do. What only some items can do,
  * or only some people, an app registers while that holds: cooking and saving a
  * recipe is `RecipeItemActions.tsx`, on both sites, and the editor's "Add to a
- * plan or group" is `src/pwa/OwnerItemActions.tsx`, for a signed-in owner.
+ * plan" is `src/pwa/OwnerItemActions.tsx`, for a signed-in owner.
  */
 
 export type ItemKind = "recipe" | "plan" | "tag" | "page";

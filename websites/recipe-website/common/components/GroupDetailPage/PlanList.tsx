@@ -433,7 +433,7 @@ function ScaleSelect({
         size="sm"
         aria-label={`Scale for ${name}: ${badge}`}
         data-testid={scaleBadge(value) ? "group-item-scale" : undefined}
-        className="min-w-16 font-mono tabular-nums"
+        className="min-w-16 font-mono tabular-nums max-sm:data-[size=sm]:h-11"
       >
         {/* The badge's own words, for the read-only row's text (32-D4). */}
         <span className="sr-only">Scale </span>
@@ -441,7 +441,11 @@ function ScaleSelect({
       </SelectTrigger>
       <SelectContent>
         {scaleOptions(value).map((option) => (
-          <SelectItem key={option.value} value={option.value}>
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            className="max-sm:min-h-11"
+          >
             {option.label}
           </SelectItem>
         ))}
@@ -466,7 +470,7 @@ function RowMenu({
 }) {
   const [open, setOpen] = useState(false);
   const item = cn(
-    "flex min-h-9 w-full items-center rounded-md px-2.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50 disabled:hover:bg-transparent",
+    "flex min-h-9 w-full items-center rounded-md px-2.5 max-sm:min-h-11 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50 disabled:hover:bg-transparent",
     FOCUS,
   );
   const act = (run: () => void) => () => {
@@ -479,6 +483,7 @@ function RowMenu({
         <Button
           variant="ghost"
           size="icon-sm"
+          className="max-sm:size-11"
           aria-label={`Move or remove ${name}`}
         >
           <Ellipsis aria-hidden className="size-4" />
@@ -643,14 +648,18 @@ function AddField({
             placeholder="Add a recipe or a plan by name"
             autoComplete="off"
             aria-describedby={`${id}-hint`}
-            className="h-10 pl-9"
+            className="h-10 pl-9 max-sm:h-11"
             onChange={(event) => {
               setText(event.target.value);
               setMessage(undefined);
             }}
           />
         </div>
-        <Button type="submit" disabled={blocked || busy} className="h-10">
+        <Button
+          type="submit"
+          disabled={blocked || busy}
+          className="h-10 max-sm:h-11"
+        >
           Add
         </Button>
       </form>
@@ -674,6 +683,7 @@ function AddField({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="max-sm:h-11"
                 disabled={busy}
                 onClick={() => void add(candidate)}
               >
@@ -848,6 +858,7 @@ export function PlanList({
               type="button"
               variant="outline"
               size="sm"
+              className="max-sm:h-11"
               disabled={busy}
               onClick={() => {
                 setDraft(initialDraft(rows.length));
@@ -859,6 +870,7 @@ export function PlanList({
             <Button
               type="button"
               size="sm"
+              className="max-sm:h-11"
               disabled={busy}
               onClick={() => void save()}
             >

@@ -1,6 +1,7 @@
 import { rewriteAt } from "@discontent/cms/content/referencePath";
 import type { ContentTypeConfig } from "@discontent/cms/content/types";
 import { rewriteRecipeLinksDeep } from "../util/recipeLinkRewrite";
+import { recipeTools } from "../util/recipeTools";
 import buildRecipeIndexValue from "./buildIndexValue";
 import createDefaultSlug from "./createSlug";
 import { featuredRecipeContentConfig } from "./featuredRecipeContentConfig";
@@ -9,6 +10,20 @@ import { recipesByDate } from "./paginationConfigs";
 import { recipeTagTaxonomy } from "./recipeTagTaxonomy";
 import { tagTermContentConfig } from "./tagTermContentConfig";
 import { Recipe, RecipeEntryKey, RecipeEntryValue } from "./types";
+
+/**
+ * What the index keeps of a recipe: `buildRecipeIndexValue`'s fields, and the
+ * tools it uses, only when there are some (T16). The tools are read here and
+ * not there because that module's `flattenMarkdown` ships to the browser, and
+ * the reading of a recipe's steps for tools has no business in it.
+ */
+export function recipeIndexValue(recipe: Recipe): RecipeEntryValue {
+  const tools = recipeTools(recipe);
+  return {
+    ...buildRecipeIndexValue(recipe),
+    ...(tools.length ? { tools } : {}),
+  };
+}
 
 /**
  * Content type configuration for recipes
@@ -23,7 +38,7 @@ export const recipeContentConfig: ContentTypeConfig<
   indexDirectory: "recipes/index",
   dataFilename: "recipe.json",
   uploadsDirectory: "uploads/recipe",
-  buildIndexValue: buildRecipeIndexValue,
+  buildIndexValue: recipeIndexValue,
   /*
    * "2" since 45e: the value gained `ingredientAlternates` (a recipe with
    * alternatives only). Bumping it rebuilds every instance's indexes once at
@@ -35,8 +50,11 @@ export const recipeContentConfig: ContentTypeConfig<
    *
    * "4" since the former-slug redirects: the value carries `formerSlugs`
    * (a renamed recipe only), which the `former-slugs` aggregate folds.
+   *
+   * "5" since the search by tool: the value carries `tools`, read from the
+   * steps, for `tool:` and "no mixer".
    */
-  indexVersion: "4",
+  indexVersion: "5",
   buildIndexKey: (slug: string, data: Recipe): RecipeEntryKey => [
     data.date,
     slug,

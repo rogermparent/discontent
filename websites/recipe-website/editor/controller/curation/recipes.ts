@@ -69,6 +69,7 @@ import { seatTags } from "../tagWrite";
 import { sameJson } from "../sync/conflictMerge";
 import { relinkedOf, type Relinked } from "../renameFollow";
 import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
+import { copiedSlug, copySlugs } from "recipe-website-common/util/copySlugs";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { isDrinkRecipe } from "recipe-website-common/util/drinkCount";
 import { NotFoundError, SlugConflictError, ValidationError } from "./errors";
@@ -549,23 +550,16 @@ export function resolveCreateSlug(input: RecipeInput): string {
 
 /**
  * The slug a copy is saved at (43e1, "Keep importing — save as a copy"):
- * the first of `<slug>-2`, `<slug>-3`, … that `isTaken` says is free. A
- * slug that ends in a small `-<n>` (≤ 99) whose `<base>` exists is a
- * copy already and is counted on from (`cookies-2` → `cookies-3`, never
- * `cookies-2-2`); any other trailing number is part of the name
- * (`best-of-2024` → `best-of-2024-2`).
+ * the first of its `copySlugs` that `isTaken` says is free.
  */
 export async function nextCopySlug(
   slug: string,
   isTaken: (candidate: string) => boolean | Promise<boolean>,
   limit = 100,
 ): Promise<string> {
-  const match = /^(.*\D)-(\d{1,2})$/.exec(slug);
-  const counted = match && (await isTaken(match[1])) ? match : null;
-  const base = counted ? counted[1] : slug;
-  const from = counted ? Number(counted[2]) + 1 : 2;
-  for (let n = from; n < from + limit; n += 1) {
-    const candidate = `${base}-${n}`;
+  const copied = copiedSlug(slug);
+  const counted = copied !== undefined && (await isTaken(copied.base));
+  for (const candidate of copySlugs(slug, counted, limit)) {
     if (!(await isTaken(candidate))) return candidate;
   }
   throw new ValidationError(

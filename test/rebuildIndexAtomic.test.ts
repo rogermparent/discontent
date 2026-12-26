@@ -137,41 +137,15 @@ describe("rebuildIndex (29a)", () => {
     await rebuildIndex({ config: noteConfig, contentDirectory });
 
     const db = contentDb();
-    /*
-     * Writes inside a transaction callback are part of its commit (lmdb-js's
-     * `putSync` goes through `put` there), so only the ones made outside it
-     * count as commits of their own.
-     */
-    let inside = 0;
-    let transactions = 0;
-    let standalone = 0;
-    const originalTransaction = db.transaction.bind(db);
-    vi.spyOn(db, "transaction").mockImplementation(((
-      callback: () => unknown,
-    ) => {
-      transactions += 1;
-      return originalTransaction(() => {
-        inside += 1;
-        try {
-          return callback();
-        } finally {
-          inside -= 1;
-        }
-      });
-    }) as typeof db.transaction);
-    for (const method of ["put", "remove", "drop"] as const) {
-      const original = (db[method] as (...args: unknown[]) => unknown).bind(db);
-      vi.spyOn(db, method).mockImplementation(((...args: unknown[]) => {
-        if (inside === 0) standalone += 1;
-        return original(...args);
-      }) as never);
-    }
+    /* LMDB numbers every commit, so the number says how many there were. */
+    const commits = () =>
+      (db.getStats() as unknown as { lastTxnId: number }).lastTxnId;
+    const before = commits();
 
     await writeNotes(50, 60);
     await rebuildIndex({ config: noteConfig, contentDirectory });
 
-    expect(transactions).toBe(1);
-    expect(standalone).toBe(0);
+    expect(commits() - before).toBe(1);
     expect(db.getCount()).toBe(60);
   });
 

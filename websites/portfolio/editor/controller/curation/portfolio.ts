@@ -40,7 +40,7 @@ import type {
   ProjectEntryValue,
 } from "@discontent/projects-collection/controller/types";
 import { readJson } from "fs-extra";
-import type { Settings } from "../../src/settings";
+import { recordSettings, type Settings } from "../../src/settings";
 import {
   MenuItemsSchema,
   PAGE_FIELDS,
@@ -270,7 +270,11 @@ export async function setSite(target: PortfolioTarget, changes: unknown) {
     throw new ToolError("validation", "There is nothing to change.");
   }
   pointAtSettings(target);
+  const { contentDirectory, author } = target;
   return siteDetails(
-    await updateSettings<Settings>((current) => merge(current, patch)),
+    await recordSettings(
+      () => updateSettings<Settings>((current) => merge(current, patch)),
+      { contentDirectory, author },
+    ),
   );
 }

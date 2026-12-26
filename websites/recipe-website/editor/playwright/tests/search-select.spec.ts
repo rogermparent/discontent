@@ -4,8 +4,8 @@ import { searchFor, signIn } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 
 /*
- * 65j: `/search`'s Select mode — pick results, then "Make a group" of them
- * (the group form's own action) or "Add to a group" (the plan page's write).
+ * 65j: `/search`'s Select mode — pick results, then "Make a plan" of them
+ * (the group form's own action) or "Add to a plan" (the plan page's write).
  *
  * `christmas-cookies` has three Linzers (Roger's ask: "making a group of
  * linzers"); `three-recipes-groups` has "Weeknight Favourites" (first,
@@ -31,7 +31,7 @@ async function openSearch(page: Page, query: string, count: RegExp) {
 }
 
 test.describe("Search — Select to a group", () => {
-  test("search linzer, select three, Make a group: the group holds them in order", async ({
+  test("search linzer, select three, Make a plan: the plan holds them in order", async ({
     page,
     resetData,
     initializeContentGit,
@@ -76,6 +76,8 @@ test.describe("Search — Select to a group", () => {
     await expect(dialog.getByTestId("make-group-slug-hint")).toContainText(
       "/group/linzer",
     );
+    /* A name nothing has asks for no address. */
+    await expect(dialog.getByLabel("Page address")).toHaveCount(0);
     await expect(dialog.getByRole("listitem")).toHaveText(names);
     await dialog.getByTestId("make-group-create").click();
 
@@ -89,7 +91,7 @@ test.describe("Search — Select to a group", () => {
     }
   });
 
-  test("a taken slug is said before Create, and a new slug makes the group", async ({
+  test("a name another plan has is given a free address before Create, or one typed", async ({
     page,
     resetData,
     initializeContentGit,
@@ -105,11 +107,26 @@ test.describe("Search — Select to a group", () => {
     await page.getByTestId("search-select-make").click();
     const dialog = page.getByTestId("make-group-dialog");
     await dialog.getByLabel("Name", { exact: true }).fill("Week of May 4");
-    await expect(dialog.getByTestId("make-group-slug-hint")).toContainText(
-      'A group with slug "week-of-may-4" already exists',
+    const address = dialog.getByLabel("Page address", { exact: true });
+    const hint = dialog.getByTestId("make-group-slug-hint");
+    await expect(address).toHaveValue("week-of-may-4-2");
+    await expect(hint).toHaveText(
+      "You already have a plan at /group/week-of-may-4, so this one goes to /group/week-of-may-4-2.",
+    );
+    await expect(dialog.getByTestId("make-group-create")).toBeEnabled();
+
+    /* One typed that is taken too is refused here, with a free one. */
+    await address.fill("weeknight-favourites");
+    await expect(hint).toHaveText(
+      "You already have a plan at /group/weeknight-favourites.",
     );
     await expect(dialog.getByTestId("make-group-create")).toBeDisabled();
-    await dialog.getByLabel("Slug", { exact: true }).fill("week-of-may-11");
+    await dialog
+      .getByRole("button", { name: "Use weeknight-favourites-2" })
+      .click();
+    await expect(address).toHaveValue("weeknight-favourites-2");
+    await expectNoViolations(page);
+    await address.fill("week-of-may-11");
     await dialog.getByTestId("make-group-create").click();
     await expect(page).toHaveURL(baseURL + "/group/week-of-may-11", {
       timeout: 30_000,
@@ -117,7 +134,7 @@ test.describe("Search — Select to a group", () => {
     await expect(page.getByTestId("group-item")).toHaveCount(3);
   });
 
-  test("Add to a group appends and skips what is already in it", async ({
+  test("Add to a plan appends and skips what is already in it", async ({
     page,
     resetData,
     initializeContentGit,

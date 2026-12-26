@@ -12,6 +12,7 @@ import { CuratorAdvanced } from "./CuratorAdvanced";
 import { LocalModelStatus } from "./LocalModelStatus";
 import { NoteSelectors } from "./NoteSelectors";
 import { PreferredSources } from "./PreferredSources";
+import { SaveBookmark } from "./SaveBookmark";
 import {
   readPreferredSources,
   readPreferredSourcesAutoImport,
@@ -116,6 +117,12 @@ export default async function ToolsPage() {
               initial={preferredSources}
               initialAutoImport={autoImport}
             />
+          </SettingsCard>
+          <SettingsCard
+            title="Save recipe bookmark"
+            description="Saves the recipe page you have open, as you see it: for a site the editor can't read by itself, like one you're signed in to. Menus, forms, comments and scripts are left out, and the rest goes to this editor only."
+          >
+            <SaveBookmark />
           </SettingsCard>
           <SettingsCard
             title="Import jobs"

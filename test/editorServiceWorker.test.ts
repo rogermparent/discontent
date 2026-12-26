@@ -44,11 +44,20 @@ const AWAY_JS = readFileSync(path.join(PUBLIC, "sw-away.js"), "utf8");
 const OUTBOX_JS = readFileSync(path.join(PUBLIC, "sw-outbox.js"), "utf8");
 /* Plans taken along (`takenPlans.test.ts`). */
 const TAKEN_JS = readFileSync(path.join(PUBLIC, "sw-taken.js"), "utf8");
+/* What other apps share in (`sharedPhotos.test.ts`). */
+const SHARE_JS = readFileSync(path.join(PUBLIC, "sw-share.js"), "utf8");
 const ORIGIN = "https://recipes.example";
 const DAY = 24 * 60 * 60 * 1000;
 
 type Kind =
-  "none" | "static" | "page" | "navigate" | "search" | "soft" | "library";
+  | "none"
+  | "static"
+  | "page"
+  | "navigate"
+  | "search"
+  | "soft"
+  | "library"
+  | "share";
 type Routes = {
   route: (
     request: {
@@ -163,6 +172,16 @@ describe("the routing table (sw-routes.js)", () => {
       ),
     ).toBe("soft");
     expect(get("/__library__")).toBe("library");
+  });
+
+  it("answers a share posted to it, and no other POST there", () => {
+    const post = (path: string, mode = "navigate", origin = ORIGIN) =>
+      route({ method: "POST", url: origin + path, mode }, ORIGIN);
+    expect(post("/share")).toBe("share");
+    expect(post("/share", "cors")).toBe("none");
+    expect(post("/shares")).toBe("none");
+    expect(post("/share", "navigate", "https://cdn.example")).toBe("none");
+    expect(nav("/share?url=x")).toBe("navigate");
   });
 
   it("never handles a non-GET, a Range request or another origin", () => {
@@ -336,6 +355,10 @@ function loadWorker({ timeScale = 0.001 }: { timeScale?: number } = {}) {
       }
       if (url === "/sw-taken.js?build=b1") {
         vm.runInContext(TAKEN_JS, context);
+        return;
+      }
+      if (url === "/sw-share.js?build=b1") {
+        vm.runInContext(SHARE_JS, context);
         return;
       }
       if (url === "/sw-away.js?build=b1") {

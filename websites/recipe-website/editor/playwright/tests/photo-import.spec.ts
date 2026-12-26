@@ -1,8 +1,9 @@
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm, markdownEditorReady } from "../support/helpers";
+import { expectNoViolations } from "../support/a11y";
 import { fixturePath } from "../support/tasks";
 import { photoTranscripts, standInChat } from "../fixtures/llm/standInModel";
 
@@ -245,5 +246,91 @@ test.describe("Photo import (38e)", () => {
     /* Back to a link: the URL field again. */
     await page.getByRole("radio", { name: "A link", exact: true }).check();
     await expect(page.getByLabel("Import from URL")).toBeVisible();
+  });
+});
+
+/** What the phone does when the app is picked in its share sheet. */
+async function sharePhoto(page: Page) {
+  await page.evaluate(() => {
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = "/share";
+    form.enctype = "multipart/form-data";
+    form.innerHTML = '<input type="file" name="photos" id="test-share">';
+    document.body.append(form);
+  });
+  await page.locator("#test-share").setInputFiles(CARD);
+  await page.evaluate(() =>
+    document
+      .querySelector<HTMLInputElement>("#test-share")!
+      .form!.requestSubmit(),
+  );
+}
+
+test.describe("A photo shared into the app", () => {
+  test.beforeEach(async ({ page, request, resetData }) => {
+    await resetData("importable-uploads");
+    await useModels(request, { url: modelUrl, vision: "qwen2.5vl:7b" });
+    await page.goto("/new-recipe");
+    await fillSignInForm(page);
+    await markdownEditorReady(page, "description");
+  });
+  test.afterEach(async ({ request }) => {
+    await useModels(request);
+  });
+
+  test("with no worker to keep it, the import opens on Photo and says so", async ({
+    page,
+  }) => {
+    await sharePhoto(page);
+    await expect(page).toHaveURL(/\/new-recipe\?photos=lost$/);
+    await expect(page.getByTestId("shared-photos")).toContainText(
+      "didn’t get here",
+    );
+    await expect(
+      page.getByRole("radio", { name: PHOTO, exact: true }),
+    ).toBeChecked();
+  });
+
+  test.describe("under the service worker", () => {
+    test.use({ serviceWorkers: "allow" });
+    test.skip(
+      !process.env.PLAYWRIGHT_BUILD,
+      "The service worker registers in a production build only (64b).",
+    );
+
+    test("goes straight into Photo, and waits there for Import", async ({
+      page,
+    }) => {
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+        if (navigator.serviceWorker.controller) return;
+        await new Promise<void>((resolve) =>
+          navigator.serviceWorker.addEventListener("controllerchange", () =>
+            resolve(),
+          ),
+        );
+      });
+      await sharePhoto(page);
+      const note = page.getByTestId("shared-photos");
+      await expect(note).toContainText("The photo you shared is in Photo");
+      await expect(page.getByTestId("import-photo-list")).toContainText(
+        "oat-cookie-card.jpg",
+      );
+      await expectNoViolations(page);
+
+      /* Left unread, it is offered the next time. */
+      await page.goto("/new-recipe");
+      await expect(note).toContainText("waiting on this device");
+      await note.getByRole("button", { name: "Use it" }).click();
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      await expect(page.locator('#recipe-form [name="name"]')).toHaveValue(
+        "Grandma's Oat Cookies",
+        { timeout: 15_000 },
+      );
+      await page.goto("/new-recipe");
+      await markdownEditorReady(page, "description");
+      await expect(note).toHaveCount(0);
+    });
   });
 });

@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "@discontent/cms/store/types";
 
 /**
  * A work in the portfolio.

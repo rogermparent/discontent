@@ -152,7 +152,7 @@ export default function TermFields({
       />
       {slug === undefined ? (
         <TextInput
-          label="Slug"
+          label="Page address"
           name="slug"
           id="term-form-slug"
           defaultValue={values.slug}
@@ -197,8 +197,8 @@ export default function TermFields({
       />
       <FieldWrapper label="Pinned recipes" id="term-form-pinned">
         <p className="text-sm text-muted-foreground">
-          Recipe slugs shown first on the term&apos;s page, in this order. Each
-          must already carry the term or a narrower one.
+          The page addresses of recipes shown first on the tag&apos;s page, in
+          this order. Each must already carry the tag or a narrower one.
         </p>
         <Errors id="term-form-pinned" errors={state?.errors?.pinned} />
         <ChipsInput

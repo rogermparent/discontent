@@ -12,6 +12,7 @@ import { useDraftKeeper } from "recipe-website-common/state/useDraft";
 import type { FormFields } from "@discontent/cms/forms/readFormFields";
 import { useActionState, useRef } from "react";
 import { FormerSlugConfirm } from "recipe-website-common/components/Form/Group/FormerSlugConfirm";
+import { FreeAddress } from "recipe-website-common/components/Form/Group/FreeAddress";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import type { GroupFormState } from "recipe-website-common/controller/groupFormState";
 import type { GroupPrefill } from "recipe-website-common/controller/groupPrefill";
@@ -55,7 +56,7 @@ export default function NewGroupForm({
       onSubmit={drafts.onSubmit}
       {...draftAttributes(drafts.view)}
     >
-      <h2 className="mb-2 text-2xl font-bold">New Group</h2>
+      <h2 className="mb-2 text-2xl font-bold">New plan</h2>
       <DraftBar keeper={keeper} view={drafts.view} noun="plan" several />
       <div className="flex flex-col flex-nowrap">
         <CreateGroupFields
@@ -81,8 +82,9 @@ export default function NewGroupForm({
           slug={state.slugConflict}
           owner={state.formerSlugOf}
         />
+        <FreeAddress slug={state.freeSlug} />
         <div className="my-1">
-          <SubmitButton>Submit</SubmitButton>
+          <SubmitButton className="max-sm:h-11">Submit</SubmitButton>
         </div>
       </div>
     </form>

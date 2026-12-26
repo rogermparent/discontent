@@ -86,7 +86,7 @@ export function GroupCard({
             name ? "line-clamp-2" : "line-clamp-2 text-muted-foreground"
           }
         >
-          {name ?? "Group not found"}
+          {name ?? "Plan not found"}
         </RecipeCardName>
         {meta !== undefined ? (
           <RecipeCardMeta>{meta}</RecipeCardMeta>

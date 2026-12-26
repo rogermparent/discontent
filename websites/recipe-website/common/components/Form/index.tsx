@@ -677,7 +677,7 @@ export default function RecipeFields({
               return (
                 <div>
                   <TextInput
-                    label="Slug"
+                    label="Page address"
                     name="slug"
                     id="recipe-form-slug"
                     value={field.state.value}
@@ -700,8 +700,8 @@ export default function RecipeFields({
                       className="text-sm text-muted-foreground"
                       data-testid="slug-hint"
                     >
-                      Leave blank to keep the current address; type a new slug
-                      to rename.
+                      Leave blank to keep the current address; type a new one to
+                      move the page.
                     </p>
                   ) : null}
                 </div>

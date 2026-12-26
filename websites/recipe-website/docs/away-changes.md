@@ -100,6 +100,8 @@ A new kind of change needs a shape, words (`words.ts`), a case in
 
 - A new shopping list, or a new plan, made away. `/shopping` keeps its own
   changes ([agent-epic-64.md](agent-epic-64.md)).
+- "Add another batch" of a recipe a plan has already: a plan's row has no id to
+  tell a second sending by, so it would be two.
 - Changing or removing a Made it entry away.
 - Adding from a card's button in search results (Select), or from What goes
   with this.

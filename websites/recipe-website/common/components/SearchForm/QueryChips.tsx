@@ -8,9 +8,17 @@ import {
   cycleTermAt,
   filterTerms,
   removeTermAt,
+  saysNo,
   termText,
   type FilterTerm,
 } from "./queryLanguage";
+
+/**
+ * On a phone, 44 px to a thumb: the chip keeps its height, and the 10 px over
+ * and under it are the button's too.
+ */
+const TOUCH =
+  "relative max-sm:min-w-11 max-sm:*:w-full max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2.5";
 
 /**
  * The chip preview line: one chip per typed term in the query, above the tag
@@ -63,20 +71,25 @@ export function QueryChips() {
       role="group"
       aria-label="Active filters"
       data-testid="query-chips"
-      className="my-2 flex flex-row flex-wrap items-center gap-2"
+      className="my-2 flex flex-row flex-wrap items-center gap-2 max-sm:gap-y-5"
     >
       <span className="font-mono text-[0.65rem] uppercase tracking-widest text-muted-foreground">
         Filters
       </span>
       {terms.map((term) => {
         const label = termText(query, term);
+        /* "no mixer" already says it excludes: no strike through it, and
+           the button doesn't say "Include no mixer". */
+        const plainNo = saysNo(query, term);
         // Naming the *destination* where that costs nothing — negation has two
         // states and `term.negated` is one of them. For `time:` and the dates it
         // would mean restating the cycle table here, so those say what the
         // button does instead of duplicating the rule it follows.
         const cycleLabel =
           term.node.type === "text"
-            ? `${term.negated ? "Include" : "Exclude"} ${label}`
+            ? plainNo
+              ? `${label}: include it instead`
+              : `${term.negated ? "Include" : "Exclude"} ${label}`
             : `Cycle the operator on ${label}`;
         return (
           <span
@@ -89,14 +102,17 @@ export function QueryChips() {
               type="button"
               onClick={() => cycle(term)}
               aria-label={cycleLabel}
-              className="rounded-l-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
+              className={clsx(
+                TOUCH,
+                "rounded-l-md focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]",
+              )}
             >
               <Badge
                 data-testid="query-chip-face"
                 variant={term.negated ? "outline" : "secondary"}
                 className={clsx(
                   "h-full cursor-pointer rounded-r-none border-r-0 font-mono",
-                  term.negated
+                  term.negated && !plainNo
                     ? "border-primary/50 text-muted-foreground line-through decoration-1"
                     : "hover:bg-accent hover:text-accent-foreground",
                 )}
@@ -108,7 +124,10 @@ export function QueryChips() {
               type="button"
               onClick={() => remove(term)}
               aria-label={`Remove ${label}`}
-              className="flex items-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]"
+              className={clsx(
+                TOUCH,
+                "flex items-center justify-center rounded-r-md border border-primary/50 px-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-ring focus-visible:ring-[3px]",
+              )}
             >
               <X className="size-3" aria-hidden />
             </button>

@@ -332,15 +332,15 @@ test.describe("Term tools", () => {
     await fillSignInForm(page);
     await markdownEditorReady(page, "description");
     const tools = page.getByTestId("term-tools");
-    await expect(tools).toContainText("“Cookies” is on 8 recipes and 0 groups");
+    await expect(tools).toContainText("“Cookies” is on 8 recipes and 0 plans");
 
     await tools
-      .getByLabel("New slug or label", { exact: true })
+      .getByLabel("New address or label", { exact: true })
       .fill("Biscuits");
     await tools.getByRole("button", { name: "Rename…", exact: true }).click();
     const confirm = tools.getByRole("group", { name: "Confirm: Rename" });
     await expect(confirm).toContainText(
-      "Rename “cookies” to “biscuits”? Its 8 recipes and 0 groups are re-tagged",
+      "Rename “cookies” to “biscuits”? Its 8 recipes and 0 plans are re-tagged",
     );
     /* Cancel writes nothing and keeps what was typed. */
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -349,7 +349,7 @@ test.describe("Term tools", () => {
       200,
     );
     await expect(
-      tools.getByLabel("New slug or label", { exact: true }),
+      tools.getByLabel("New address or label", { exact: true }),
     ).toHaveValue("Biscuits");
 
     await tools.getByRole("button", { name: "Rename…", exact: true }).click();
@@ -359,7 +359,7 @@ test.describe("Term tools", () => {
 
     await page.waitForURL((url) => url.pathname === "/tags/biscuits/edit");
     await expect(page.getByTestId("term-tool-notice")).toContainText(
-      "Renamed from “cookies”: 8 recipes and 0 groups re-tagged. /tags/cookies now leads here.",
+      "Renamed from “cookies”: 8 recipes and 0 plans re-tagged. /tags/cookies now leads here.",
     );
     await expect(page.getByLabel("Label", { exact: true })).toHaveValue(
       "Biscuits",
@@ -399,7 +399,7 @@ test.describe("Term tools", () => {
 
     await page.waitForURL((url) => url.pathname === "/tags/holiday/edit");
     await expect(page.getByTestId("term-tool-notice")).toContainText(
-      "Merged “christmas” into this term: 4 recipes and 0 groups re-tagged.",
+      "Merged “christmas” into this term: 4 recipes and 0 plans re-tagged.",
     );
 
     const holiday = await (
@@ -433,14 +433,14 @@ test.describe("Term tools", () => {
       .getByRole("button", { name: "Confirm delete", exact: true })
       .click();
     await expect(tools.getByRole("alert")).toContainText(
-      "“cookies” is still on 8 recipes and 0 groups. Tick “Also remove the tag”",
+      "“cookies” is still on 8 recipes and 0 plans. Tick “Also remove the tag”",
     );
     expect((await request.get("/api/taxonomies/tag/cookies")).status()).toBe(
       200,
     );
 
     await tools
-      .getByLabel("Also remove the tag from its 8 recipes and 0 groups", {
+      .getByLabel("Also remove the tag from its 8 recipes and 0 plans", {
         exact: true,
       })
       .check();
@@ -453,7 +453,7 @@ test.describe("Term tools", () => {
       page.getByRole("heading", { name: "Deleted Term: cookies" }),
     ).toBeVisible();
     await expect(page.getByTestId("term-tool-notice")).toContainText(
-      "Deleted. Untagged 8 recipes and 0 groups.",
+      "Deleted. Untagged 8 recipes and 0 plans.",
     );
     expect((await request.get("/api/taxonomies/tag/cookies")).status()).toBe(
       404,

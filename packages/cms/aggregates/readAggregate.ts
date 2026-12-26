@@ -1,14 +1,38 @@
-import type { Key } from "lmdb";
-import { environmentExists } from "../lmdb/environmentCache";
+import type { IndexStore, Key } from "../store/types";
+import { aggregateSpace, indexesOf } from "../store/indexes";
 import {
+  KEYED_ENTRIES,
+  RECORD_KEY,
   computeAggregateSpecHash,
-  getAggregateDatabase,
-  getAggregateDirectory,
-  readAggregateRecord,
-  readKeyedEntries,
-  readKeyedEntry,
+  keyedEntryKey,
 } from "./database";
-import type { AggregateConfig, AggregateOptions, KeyedEntryOf } from "./types";
+import type {
+  AggregateConfig,
+  AggregateOptions,
+  AggregateRecord,
+  KeyedEntryOf,
+} from "./types";
+
+/**
+ * The stored record, when there is one and this config made it. An unbuilt
+ * aggregate has none, and stays unbuilt (F30).
+ */
+async function currentRecord<
+  TIndexValue,
+  TKey extends Key,
+  TAccumulator,
+  TValue,
+>(
+  indexes: IndexStore,
+  space: string,
+  aggregateConfig: AggregateConfig<TIndexValue, TKey, TAccumulator, TValue>,
+): Promise<AggregateRecord<TValue> | undefined> {
+  const record = await indexes.get<AggregateRecord<TValue>>(space, RECORD_KEY);
+  const specHash = computeAggregateSpecHash(
+    aggregateConfig as unknown as AggregateConfig<never, Key, never, never>,
+  );
+  return record?.specHash === specHash ? record : undefined;
+}
 
 /**
  * The stored value, in O(1) — one key read, no corpus load.
@@ -47,28 +71,20 @@ export async function readAggregate<
   options: AggregateOptions<TIndexValue, TKey, TAccumulator, TValue>,
 ): Promise<TValue | null> {
   const { config, aggregateConfig, contentDirectory } = options;
-  if (
-    !environmentExists(
-      getAggregateDirectory(config, aggregateConfig, contentDirectory),
-    )
-  ) {
-    return null;
-  }
-  const db = getAggregateDatabase(config, aggregateConfig, contentDirectory);
-  const record = readAggregateRecord<TValue>(db);
+  const indexes = indexesOf(contentDirectory);
+  const space = aggregateSpace(config, aggregateConfig);
+  const record = await currentRecord(indexes, space, aggregateConfig);
   if (!record) return null;
-  const specHash = computeAggregateSpecHash(
-    aggregateConfig as unknown as AggregateConfig<never, Key, never, never>,
-  );
-  if (record.specHash !== specHash) return null;
   /*
    * A keyed aggregate's record is only its header (32e); the value is the
    * keys beside it, put back together. Every whole-value caller keeps working,
    * and pays for every key, which is what `readAggregateKey` is for.
    */
-  return aggregateConfig.keyed
-    ? (readKeyedEntries(db) as TValue)
-    : record.value;
+  if (!aggregateConfig.keyed) return record.value;
+  const entries = await indexes.range<unknown, Key[]>(space, KEYED_ENTRIES);
+  return Object.fromEntries(
+    entries.map(({ key, value }) => [String(key[1]), value]),
+  ) as TValue;
 }
 
 /**
@@ -105,21 +121,12 @@ export async function readAggregateKey<
       `readAggregateKey: aggregate "${aggregateConfig.name}" is not keyed`,
     );
   }
-  if (
-    !environmentExists(
-      getAggregateDirectory(config, aggregateConfig, contentDirectory),
-    )
-  ) {
-    return null;
-  }
-  const db = getAggregateDatabase(config, aggregateConfig, contentDirectory);
-  const record = readAggregateRecord(db);
-  if (!record) return null;
-  const specHash = computeAggregateSpecHash(
-    aggregateConfig as unknown as AggregateConfig<never, Key, never, never>,
+  const indexes = indexesOf(contentDirectory);
+  const space = aggregateSpace(config, aggregateConfig);
+  if (!(await currentRecord(indexes, space, aggregateConfig))) return null;
+  return (
+    (await indexes.get<KeyedEntryOf<TValue>>(space, keyedEntryKey(key))) ?? null
   );
-  if (record.specHash !== specHash) return null;
-  return readKeyedEntry<KeyedEntryOf<TValue>>(db, key) ?? null;
 }
 
 export default readAggregate;

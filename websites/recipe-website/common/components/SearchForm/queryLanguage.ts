@@ -14,6 +14,10 @@
  * family, and `ingredient:~"black beans"`, black beans in any form (canned,
  * dried, cooked). Every other `ingredient:` value matches the text as typed.
  *
+ * `tool:` finds recipes by what they are made with, and a tool's name in plain
+ * words is read as one: "slow cooker chili", "cookies no mixer". Quotes keep
+ * the words as words (`"slow cooker"`). The names are `util/kitchenTools.ts`'s.
+ *
  * Two rules shape everything below:
  *
  *  1. **An unknown prefix is not an error.** `foo:bar` is free text, so a colon
@@ -32,6 +36,14 @@ import {
   lineMatchesIngredient,
   type IngredientMatchMode,
 } from "../../util/ingredientQuery";
+import {
+  isToolName,
+  kitchenTool,
+  toolIds,
+  toolPhraseAt,
+  toolWords,
+  usesTool,
+} from "../../util/kitchenTools";
 import type { TermResolver } from "../../controller/tagExpansion";
 
 /** Fields an operator may bind. Anything else is free text (rule 1). */
@@ -43,6 +55,8 @@ export const FILTER_FIELDS = [
   "group",
   /* Where a recipe came from (27d): its site's label or its hostname. */
   "source",
+  /* What it is made with: "slow cooker", "mixer" (`kitchenTools.ts`). */
+  "tool",
   "time",
   "before",
   "after",
@@ -170,7 +184,76 @@ function plusJoinsFilter(raw: string, at: number): boolean {
  * `tag:"slow cooker"` is one term; an unterminated quote simply runs to the end
  * of the input rather than failing (rule 2 — this is what half-typed looks like).
  */
-function tokenize(raw: string): Token[] {
+function tokenize(raw: string, plainTools = true): Token[] {
+  const tokens = tokenizeAtoms(raw);
+  return plainTools ? readPlainTools(raw, tokens) : tokens;
+}
+
+/** The longest tool phrase, "that do not need a hand held mixer or …". */
+const MAX_TOOL_PHRASE_WORDS = 16;
+
+/**
+ * Tools named in plain words become `tool:` terms: "slow cooker" and "no
+ * mixer or blender" are one term each, spanning the words as typed. Only
+ * neighbouring, unquoted bare words count, so `"slow cooker"` in quotes is
+ * still a search for the words.
+ */
+function readPlainTools(raw: string, tokens: Token[]): Token[] {
+  const bare = (token: Token | undefined) =>
+    token?.kind === "text" &&
+    raw.slice(token.start, token.end) ===
+      `${token.negated ? "-" : ""}${token.value}`;
+  if (!tokens.some(bare)) return tokens;
+  const read: Token[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (!bare(token)) {
+      read.push(token);
+      continue;
+    }
+    if (token.negated) {
+      /* `-blender`, as `-tool:blender`. */
+      read.push(
+        isToolName(token.value)
+          ? { ...token, kind: "term", field: "tool" }
+          : token,
+      );
+      continue;
+    }
+    /* The words from here on, and where each token ends among them. */
+    let words = "";
+    const ends: number[] = [];
+    for (
+      let j = i;
+      j < tokens.length && ends.length < MAX_TOOL_PHRASE_WORDS;
+      j += 1
+    ) {
+      /* "no mixer or blender": the "or" is the list's, not the query's. */
+      const or = j > i && tokens[j].kind === "or";
+      if (!or && (!bare(tokens[j]) || tokens[j].negated)) break;
+      words = toolWords(`${words} ${tokens[j].value}`);
+      ends.push(words.length);
+    }
+    const phrase = toolPhraseAt(words);
+    const last = phrase ? ends.indexOf(phrase.length) : -1;
+    if (!phrase || last === -1) {
+      read.push(token);
+      continue;
+    }
+    read.push({
+      kind: "term",
+      field: "tool",
+      start: token.start,
+      end: tokens[i + last].end,
+      negated: phrase.negated,
+      value: phrase.value,
+    });
+    i += last;
+  }
+  return read;
+}
+
+function tokenizeAtoms(raw: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
 
@@ -429,9 +512,16 @@ function parseOr(state: ParserState): FilterNode | undefined {
 /**
  * Split a raw query into the free text FlexSearch should run and the filter
  * evaluated over its results.
+ *
+ * `plainTools: false` leaves a tool's name in plain words as words: the
+ * curator's search scores them over the steps themselves
+ * (`controller/curation/search.ts`), and only a typed `tool:` narrows there.
  */
-export function parseQuery(raw: string): ParsedQuery {
-  const tokens = tokenize(raw ?? "");
+export function parseQuery(
+  raw: string,
+  { plainTools = true }: { plainTools?: boolean } = {},
+): ParsedQuery {
+  const tokens = tokenize(raw ?? "", plainTools);
   const state: ParserState = { tokens, pos: 0 };
 
   let filter = parseOr(state);
@@ -481,6 +571,8 @@ export interface FilterableRecipe {
   /** `source.name` (or the known-site label) and the bare hostname (27d). */
   sourceName?: string;
   sourceHost?: string;
+  /** The tools it uses, for `tool:` (`util/recipeTools.ts`). */
+  tools?: string[];
 }
 
 /**
@@ -584,25 +676,30 @@ function nextDay(timestamp: number): number {
  * folded spelling or its slug (`St Patricks Day` is `st-patricks-day`).
  * Without a resolver, or for a value that names no term (`tag:sid`, still
  * being typed), `tag:` is the word-start prefix match it has always been.
+ *
+ * `excluded` is true under an odd number of negations. Only `tool:` reads it:
+ * "no mixer" leaves out what can't be made without one, so a recipe that says
+ * "with a mixer or by hand" is found by `tool:mixer` and by `-tool:mixer`.
  */
 export function matchesFilter(
   recipe: FilterableRecipe,
   filter?: FilterNode,
   resolver?: TermResolver,
+  excluded = false,
 ): boolean {
   if (!filter) return true;
 
   switch (filter.type) {
     case "and":
       return filter.children.every((child) =>
-        matchesFilter(recipe, child, resolver),
+        matchesFilter(recipe, child, resolver, excluded),
       );
     case "or":
       return filter.children.some((child) =>
-        matchesFilter(recipe, child, resolver),
+        matchesFilter(recipe, child, resolver, excluded),
       );
     case "not":
-      return !matchesFilter(recipe, filter.child, resolver);
+      return !matchesFilter(recipe, filter.child, resolver, !excluded);
     case "time": {
       const minutes = recipeMinutes(recipe);
       if (minutes === undefined) return false;
@@ -662,6 +759,8 @@ export function matchesFilter(
            * words, not its provenance.
            */
           return anyMatches([recipe.sourceName, recipe.sourceHost], value);
+        case "tool":
+          return usesTool(recipe.tools, value, excluded);
         case "any":
           /*
            * Groups are deliberately absent here. `"any"` is what a *negated
@@ -747,6 +846,23 @@ export function filterUsesField(
   }
 }
 
+/** The one tool a leaf names, or none for a list, a prefix or another field. */
+function toolOfLeaf(node: FilterLeafNode): string | undefined {
+  if (node.type !== "text" || node.field !== "tool") return undefined;
+  const ids = toolIds(node.value);
+  return ids.length === 1 ? ids[0] : undefined;
+}
+
+/** The tools the query asks for by name, typed as `tool:` or in words. */
+export function positiveTools(filter?: FilterNode): Set<string> {
+  const found = new Set<string>();
+  for (const { node, negated } of filterTerms(filter)) {
+    const id = negated ? undefined : toolOfLeaf(node);
+    if (id) found.add(id);
+  }
+  return found;
+}
+
 /** How many leaf terms the filter carries — the ticker's "2 FILTERS" count. */
 export function countFilterTerms(filter?: FilterNode): number {
   if (!filter) return 0;
@@ -820,6 +936,19 @@ export function filterTerms(filter?: FilterNode): FilterTerm[] {
 /** The atom exactly as typed — what a chip must display. */
 export function termText(raw: string, term: QuerySpan): string {
   return raw.slice(term.start, term.end);
+}
+
+/**
+ * An excluding term whose own words already say so: "no mixer", "without a
+ * blender". A chip that strikes it out as well would say the opposite.
+ */
+export function saysNo(raw: string, term: FilterTerm): boolean {
+  return (
+    term.negated &&
+    term.node.type === "text" &&
+    term.node.field === "tool" &&
+    /\b(?:no|not|without|dont|doesnt)\b/.test(toolWords(termText(raw, term)))
+  );
 }
 
 // --- rewriting -------------------------------------------------------------
@@ -982,6 +1111,27 @@ export function toggleTagTerm(
   const term = `tag:${quoteQueryValue(tag)}`;
   const base = raw.trimEnd();
   return base ? `${base} ${term}` : term;
+}
+
+/**
+ * Add or remove a tool, as the Narrow column's row does. Off takes away every
+ * term that asks for it, the plain words "slow cooker" too; on adds
+ * `tool:<name>`, in place of a "no slow cooker" that would contradict it.
+ */
+export function toggleTool(raw: string, id: string): string {
+  const on = !positiveTools(parseQuery(raw).filter).has(id);
+  let next = raw;
+  for (;;) {
+    const term = filterTerms(parseQuery(next).filter).find(
+      ({ node, negated }) => negated === on && toolOfLeaf(node) === id,
+    );
+    if (!term) break;
+    const without = removeTermAt(next, term);
+    if (without === next) break;
+    next = without;
+  }
+  const label = kitchenTool(id)?.label.toLowerCase();
+  return on && label ? appendFilterTerm(next, "tool", label) : next;
 }
 
 /**
