@@ -46,6 +46,10 @@ import { SHARE_TARGET_PATH } from "@/pwa/shareTarget";
  *   `navigate-existing`: it loads over the live page. `auto` is for a
  *   browser that has the member but not the mode.
  *
+ * - `display_override`: on a computer the browser offers the window's title
+ *   bar to the app, for its tabs (`docs/title-bar.md`). A phone, and a browser
+ *   without it, use `display`.
+ *
  * Changing `id` would make installed copies a different app: never change it.
  * `start_url` stays `/`: installed copies keep the one they were installed
  * with, so the shortcuts, not it, are the way to open on the curator.
@@ -113,6 +117,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     start_url: "/",
     scope: "/",
     display: "standalone",
+    display_override: ["window-controls-overlay"],
     launch_handler: { client_mode: ["focus-existing", "auto"] },
     theme_color: mode.chrome,
     background_color: mode.background,

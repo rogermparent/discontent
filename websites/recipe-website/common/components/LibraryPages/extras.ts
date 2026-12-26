@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import type { PlanCooked } from "../GroupDetailPage/types";
 import type { PublicSite } from "../View/SendRecipe";
 
 type ForPage = (slug: string, name: string) => ReactNode;
@@ -24,6 +25,12 @@ export interface LibraryPagesExtras {
   planShopping?: ForPage;
   /** Under a plan's head: what this device keeps of it. */
   planTakeAway?: ForPage;
+  /** Around a meal plan: draws it with the cook's log, where there is one, so
+   * a tick there is a Made it entry as on the plan's own page (72a). */
+  planLog?: (
+    slug: string,
+    draw: (cooked?: PlanCooked) => ReactNode,
+  ) => ReactNode;
   /** Where a link sent to someone opens. */
   publicSite?: PublicSite;
 }

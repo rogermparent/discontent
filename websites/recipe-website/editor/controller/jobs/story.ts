@@ -339,6 +339,8 @@ function plainWords(node: StepNode): { title: string; detail?: string } {
       };
     case "agent.tool":
       return { title: stepTitle(node) };
+    case "reindex.changed":
+      return { title: "Read the records that changed" };
     default:
       if (step.startsWith("reindex.")) {
         return { title: `Rebuilt the ${step.slice("reindex.".length)} index` };
@@ -977,6 +979,9 @@ export function whyWaiting(
   if (step === "write") return { lead: "Saving." };
   if (step === "sync") {
     return { lead: `Syncing with ${str(data.remote) ?? "the upstream"}.` };
+  }
+  if (step === "reindex.changed") {
+    return { lead: "Reading the records that changed." };
   }
   if (step.startsWith("reindex.")) {
     return { lead: `Rebuilding the ${step.slice("reindex.".length)} index.` };

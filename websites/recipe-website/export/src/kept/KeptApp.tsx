@@ -8,10 +8,8 @@ import {
   type LibraryPagesExtras,
 } from "recipe-website-common/components/LibraryPages/extras";
 import { awayPageOf } from "recipe-website-common/components/LibraryPages/pages";
-import {
-  AwayView,
-  Drawing,
-} from "recipe-website-common/components/LibraryPages/views";
+import { Drawing } from "recipe-website-common/components/LibraryPages/recipeAndPlan";
+import { AwayView } from "recipe-website-common/components/LibraryPages/views";
 import { TagLabelsProvider } from "recipe-website-common/context/TagLabelsContext";
 import {
   parseLibrary,
@@ -26,6 +24,26 @@ import {
 const LIBRARY_URL = "/__library__";
 
 const never = () => () => undefined;
+
+/** What the public site adds to a page it draws from the book. */
+export function siteExtras(
+  library: Library | undefined,
+  { address, notHere }: { address?: string; notHere: string },
+): LibraryPagesExtras {
+  /* What an add reads is all in the book, linked recipes too. */
+  const sources = {
+    recipes: library?.recipes ?? {},
+    groups: library?.groups ?? {},
+  };
+  return {
+    notHere,
+    publicSite: { address, here: true },
+    recipeActions: (slug) => (
+      <AddRecipeToBrowserList slug={slug} sources={sources} />
+    ),
+    planShopping: (slug) => <PlanShoppingPanel slug={slug} sources={sources} />,
+  };
+}
 
 /**
  * A page this device never opened, drawn from the book the worker keeps
@@ -69,23 +87,14 @@ export function KeptApp({ address }: { address?: string }) {
         : undefined,
     [library],
   );
-  const extras = useMemo<LibraryPagesExtras>(() => {
-    /* What an add reads is all in the book, linked recipes too. */
-    const sources = {
-      recipes: library?.recipes ?? {},
-      groups: library?.groups ?? {},
-    };
-    return {
-      notHere: "It may be newer than the copy. It opens with a signal.",
-      publicSite: { address, here: true },
-      recipeActions: (slug) => (
-        <AddRecipeToBrowserList slug={slug} sources={sources} />
-      ),
-      planShopping: (slug) => (
-        <PlanShoppingPanel slug={slug} sources={sources} />
-      ),
-    };
-  }, [library, address]);
+  const extras = useMemo(
+    () =>
+      siteExtras(library ?? undefined, {
+        address,
+        notHere: "It may be newer than the copy. It opens with a signal.",
+      }),
+    [library, address],
+  );
 
   const page = here ? awayPageOf(pathname) : undefined;
   if (!here || (page && library === undefined)) return <Drawing />;

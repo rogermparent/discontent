@@ -1,0 +1,3 @@
+On a computer, the Side by side button on a meal plan or a recipe opens the other next to it.
+/groups
+public

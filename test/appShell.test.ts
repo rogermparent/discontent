@@ -22,6 +22,11 @@ import {
   writeSession,
   type SessionRecord,
 } from "../websites/recipe-website/common/shell/session";
+import {
+  APP_WINDOW,
+  TITLE_BAR,
+  appWindowPrePaintScript,
+} from "../websites/recipe-website/common/shell/capture";
 import { tabKey } from "../websites/recipe-website/common/shell/keys";
 import { isOwnLaunch } from "../websites/recipe-website/common/shell/launch";
 import { mayHoldWork } from "../websites/recipe-website/editor/src/pwa/heldPages";
@@ -512,6 +517,46 @@ describe("the saved session (70c)", () => {
     const local = store();
     local.setItem("app:session:v1", "{");
     expect(readSession(local, "app", 0)).toBeNull();
+  });
+});
+
+describe("before the page paints", () => {
+  /** The script as the layout runs it, in a window of these modes. */
+  function paint(modes: string[]) {
+    const overlay = Object.assign(new EventTarget(), {
+      matches: modes.includes("window-controls-overlay"),
+    });
+    const set = new Set<string>();
+    const html = {
+      setAttribute: (name: string) => void set.add(name),
+      toggleAttribute: (name: string, on: boolean) =>
+        void (on ? set.add(name) : set.delete(name)),
+    };
+    const matchMedia = (query: string) =>
+      query === "(display-mode: window-controls-overlay)"
+        ? overlay
+        : { matches: modes.some((m) => query === `(display-mode: ${m})`) };
+    new Function("document", "matchMedia", appWindowPrePaintScript())(
+      { documentElement: html },
+      matchMedia,
+    );
+    return { set, overlay };
+  }
+
+  it("marks the app's own window, and no browser tab", () => {
+    expect([...paint(["standalone"]).set]).toEqual([APP_WINDOW]);
+    expect([...paint(["browser"]).set]).toEqual([]);
+  });
+
+  it("follows the title bar as it is given and taken back", () => {
+    const { set, overlay } = paint(["window-controls-overlay"]);
+    expect([...set]).toEqual([APP_WINDOW, TITLE_BAR]);
+    overlay.matches = false;
+    overlay.dispatchEvent(new Event("change"));
+    expect([...set]).toEqual([APP_WINDOW]);
+    overlay.matches = true;
+    overlay.dispatchEvent(new Event("change"));
+    expect(set.has(TITLE_BAR)).toBe(true);
   });
 });
 

@@ -82,8 +82,6 @@ export interface PlanEditor {
   makeShoppingList?: () => Promise<
     { ok: true; list: string } | { error: string }
   >;
-  /** 72a: the cooked log. Absent when it could not be read. */
-  cooked?: PlanCooked;
   /** 72b: "How did it go?" in the More menu: its address, once it can be asked. */
   lookBackHref?: string;
 }
@@ -113,6 +111,9 @@ export interface PlanSlots {
 export interface PlanPageProps extends PlanSlots {
   data: PlanPageData;
   editor?: PlanEditor;
+  /** 72a: the signed-in cook's log. Absent when it could not be read. Apart
+   * from `editor`: a plan opened beside a recipe has no writes but this. */
+  cooked?: PlanCooked;
   /** The page's second list for From your shelf, as /make's and /drinks'. */
   second?: SecondList;
   /** `?mode=` as the server read it (the editor's dynamic page only). */

@@ -14,10 +14,8 @@ import {
   awayPageOf,
   drawsHere,
 } from "recipe-website-common/components/LibraryPages/pages";
-import {
-  AwayView,
-  Drawing,
-} from "recipe-website-common/components/LibraryPages/views";
+import { Drawing } from "recipe-website-common/components/LibraryPages/recipeAndPlan";
+import { AwayView } from "recipe-website-common/components/LibraryPages/views";
 import { TagLabelsProvider } from "recipe-website-common/context/TagLabelsContext";
 import type { LibrarySource } from "recipe-website-common/library/library";
 import { useEditorBack } from "../pwa/editorBack";

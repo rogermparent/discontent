@@ -58,7 +58,7 @@ import {
   type PlanRowView,
 } from "../../util/planPage";
 import { useAllGroups, useAllRecipes } from "../SearchForm/searchCorpus";
-import type { PlanEditor } from "./types";
+import type { PlanCooked, PlanEditor } from "./types";
 import { PlanMerge } from "./PlanMerge";
 
 const FOCUS =
@@ -726,11 +726,14 @@ export function PlanList({
   rows,
   images,
   editor,
+  before,
 }: {
   slug: string;
   rows: PlanRowView[];
   images: Record<string, ReactNode>;
   editor?: PlanEditor;
+  /** Each dish made before, for the note left on it (72a). */
+  before?: PlanCooked["before"];
 }) {
   const router = useRouter();
   const items = useMemo(() => rows.map((row) => row.item), [rows]);
@@ -1010,7 +1013,7 @@ export function PlanList({
                       <RowBody
                         row={row}
                         scale={scale}
-                        before={editor?.cooked?.before}
+                        before={before}
                         expanded={isOpen}
                         onToggle={row.group ? () => toggle(index) : undefined}
                       />

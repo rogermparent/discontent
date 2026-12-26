@@ -1,6 +1,7 @@
 "use client";
 
 import { ask } from "../pwa/offlineSession";
+import { overnightHere } from "../pwa/overnight";
 
 /*
  * What this device keeps, for Settings › On this device: counted by the worker
@@ -27,16 +28,32 @@ export interface Room {
   promised?: boolean;
 }
 
+export interface Kept {
+  kinds: KeptKinds;
+  /** When the browser last had it all brought up to date by itself. */
+  refreshed: number | null;
+  /** Whether it will (`pwa/overnight.ts`). */
+  overnight: "on" | "tab" | "never";
+}
+
 /** Undefined where no worker of this build answers. */
-export async function readKept(): Promise<KeptKinds | undefined> {
+export async function readKept(): Promise<Kept | undefined> {
   const worker = navigator.serviceWorker?.controller;
   if (!worker) return undefined;
-  const answer = await ask<{ kinds: KeptKinds | null }>(
-    worker,
-    { type: "kept-here" },
-    60_000,
-  );
-  return answer?.kinds ?? undefined;
+  const [answer, overnight] = await Promise.all([
+    ask<{ kinds: KeptKinds | null; refreshed?: number | null }>(
+      worker,
+      { type: "kept-here" },
+      60_000,
+    ),
+    overnightHere(),
+  ]);
+  if (!answer?.kinds) return undefined;
+  return {
+    kinds: answer.kinds,
+    refreshed: answer.refreshed ?? null,
+    overnight,
+  };
 }
 
 export async function readRoom(): Promise<Room> {

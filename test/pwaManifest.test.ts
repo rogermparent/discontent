@@ -110,6 +110,8 @@ describe("manifest", () => {
       start_url: "/",
       scope: "/",
       display: "standalone",
+      /* On a computer the tabs may have the title bar. */
+      display_override: ["window-controls-overlay"],
       /* 70b (Da1): never `navigate-existing`, which loads over the page. */
       launch_handler: { client_mode: ["focus-existing", "auto"] },
       name: "Recipe Editor",

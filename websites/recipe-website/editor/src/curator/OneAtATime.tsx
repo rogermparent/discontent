@@ -197,7 +197,7 @@ export function OneAtATime({
         className={cn(
           "flex max-h-[92dvh] w-[calc(100%-1rem)] max-w-3xl flex-col gap-4 overflow-y-auto p-4 sm:p-6",
           /* A phone: the whole screen, the list behind it. */
-          "max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
+          "max-sm:top-[var(--title-bar-height,0px)] max-sm:left-0 max-sm:h-[calc(100dvh-var(--title-bar-height,0px))] max-sm:max-h-none max-sm:w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0",
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 pr-0">

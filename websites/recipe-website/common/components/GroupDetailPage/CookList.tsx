@@ -448,6 +448,7 @@ export function CookList({
   rows,
   images,
   editor,
+  cooked,
   shelf,
   makeAhead,
   prep,
@@ -456,11 +457,11 @@ export function CookList({
   rows: PlanRowView[];
   images: Record<string, ReactNode>;
   editor?: PlanEditor;
+  cooked?: PlanCooked;
   shelf: Makeable;
   makeAhead: MakeAhead;
   prep: PlanPrep;
 }) {
-  const cooked = editor?.cooked;
   const { made, toggle, clear, notice } = usePlanTicks(slug, rows, cooked);
   const keys = tickKeys(rows.map((row) => row.item));
   const countable = rows
