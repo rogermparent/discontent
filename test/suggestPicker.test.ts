@@ -121,6 +121,19 @@ describe("67b: the picker", () => {
     expect(seededDraw(7, "a")).not.toBe(seededDraw(8, "a"));
   });
 
+  it("leaves out what was had lately while others fit (72a)", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const first = slugs(week({ seed, count: 3 }));
+      const recent = new Map(first.map((slug) => [slug, 0.4]));
+      const next = slugs(week({ seed, count: 3, recent }));
+      expect(next).toHaveLength(3);
+      expect(next.filter((slug) => recent.has(slug))).toEqual([]);
+    }
+    /* Everything had lately: a full week all the same. */
+    const all = new Map(BOOK.map((entry) => [entry.recipe.slug, 1]));
+    expect(slugs(week({ count: 7, recent: all }))).toHaveLength(7);
+  });
+
   it("never picks one recipe twice, and says when fewer fit", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const picks = slugs(week({ count: 7, seed }));

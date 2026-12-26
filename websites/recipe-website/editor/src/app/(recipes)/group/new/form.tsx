@@ -16,6 +16,7 @@ import { FreeAddress } from "recipe-website-common/components/Form/Group/FreeAdd
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
 import type { GroupFormState } from "recipe-website-common/controller/groupFormState";
 import type { GroupPrefill } from "recipe-website-common/controller/groupPrefill";
+import type { Group } from "recipe-website-common/controller/types";
 import { createGroup } from "recipe-editor/controller/actions/groups";
 import type { HolidayChoice } from "recipe-website-common/util/upcomingHolidays";
 import type { TagPickerData } from "recipe-website-common/components/Form/Tags/tagPicker";
@@ -25,7 +26,8 @@ export default function NewGroupForm({
   tagPicker,
   holidays,
 }: {
-  prefill?: GroupPrefill;
+  /** From a link: a menu's first dishes, or a plan to make again (72b). */
+  prefill?: GroupPrefill | Partial<Group>;
   tagPicker?: TagPickerData;
   holidays?: HolidayChoice[];
 }) {

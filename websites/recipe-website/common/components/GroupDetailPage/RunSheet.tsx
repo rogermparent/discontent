@@ -17,11 +17,11 @@ import {
   type SheetRow,
 } from "../../util/planSheet";
 import type { Makeable } from "../MakePage/useMakeable";
-import { Tick } from "./CookList";
+import { Tick, TickSaid } from "./CookList";
 import { Mosaic, Thumb, recipeHref } from "./PlanList";
 import { ShoppingPanel, planMakeHref, shelfSummary } from "./PlanRail";
-import { useMadeTicks, useMixedTicks, type PlanMode } from "./planState";
-import type { PlanEditor, PlanShoppingSummary } from "./types";
+import { useMixedTicks, usePlanTicks, type PlanMode } from "./planState";
+import type { PlanCooked, PlanEditor, PlanShoppingSummary } from "./types";
 
 /*
  * The run sheet (43p2, canvas C "The run sheet", on 43p1's page): a baking
@@ -782,17 +782,19 @@ export function RunSheet({
   data,
   images,
   editor,
+  cooked,
   shelf,
   onMode,
 }: {
   data: PlanPageData;
   images: Record<string, ReactNode>;
   editor?: PlanEditor;
+  cooked?: PlanCooked;
   shelf: Makeable;
   onMode: (mode: PlanMode) => void;
 }) {
   const sheet = useMemo(() => buildPlanSheet(data.rows), [data.rows]);
-  const made = useMadeTicks(data.slug);
+  const made = usePlanTicks(data.slug, data.rows, cooked);
   const mixed = useMixedTicks(data.slug);
   const go = (mode: PlanMode) => {
     onMode(mode);
@@ -835,6 +837,8 @@ export function RunSheet({
           )}
         </div>
       </div>
+
+      <TickSaid notice={made.notice} />
 
       <div className="hidden flex-col gap-3 lg:flex">
         <SheetTable

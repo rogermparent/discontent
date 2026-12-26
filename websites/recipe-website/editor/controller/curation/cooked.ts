@@ -18,8 +18,13 @@
  * own commit (`repointCooked`); a delete leaves them, since the dish was
  * still cooked.
  *
- * `readCookedLog` is the whole log, newest first: what a planner that skips
- * what was just eaten would read.
+ * An entry may name the plan row it was ticked off (72a: `plan`, `row`); it
+ * is that row's tick then, on every device. `ticked` says the tick alone made
+ * it; the cook's own hand on it (logged, or changed) takes that off, so an
+ * untick only ever deletes what a tick wrote.
+ *
+ * `readCookedLog` is the whole log, newest first: what the planner reads to
+ * leave out what was just eaten (`recentDishes.ts`).
  */
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -40,6 +45,7 @@ import type {
 } from "recipe-website-common/controller/types";
 import {
   COOKED_NOTE_MAX,
+  COOKED_ROW_MAX,
   isCookedDay,
   newestCookedFirst,
   type CookedEntry,
@@ -64,7 +70,7 @@ const DAY_MS = 24 * 60 * 60_000;
  * Not in the future. The day is the cook's own calendar's, which may be a day
  * ahead of the server's UTC one.
  */
-const CookedDaySchema = z
+export const CookedDaySchema = z
   .string()
   .refine(isCookedDay, "A date is YYYY-MM-DD")
   .refine(
@@ -72,7 +78,7 @@ const CookedDaySchema = z
     "The date is in the future",
   );
 
-const CookedNoteSchema = z
+export const CookedNoteSchema = z
   .string()
   .trim()
   .max(COOKED_NOTE_MAX, `A note is at most ${COOKED_NOTE_MAX} characters`);
@@ -91,15 +97,32 @@ export const CookedUpdateSchema = z.strictObject({
   note: CookedNoteSchema.optional(),
 });
 
+const PlanRowSchema = z.strictObject({
+  /** The plan's slug. */
+  plan: z.string().min(1),
+  /** The row's tick key (`tickKeys`). */
+  row: z.string().min(1).max(COOKED_ROW_MAX),
+});
+
+/** A plan's row ticked made (72a). */
+export const CookedTickSchema = PlanRowSchema.extend({
+  recipe: z.string().min(1),
+  date: CookedDaySchema,
+});
+
 /** What a file holds, read strictly: anything else is no entry. */
 const StoredEntrySchema = z.object({
   recipe: z.string().min(1),
   name: z.string(),
   date: z.string().refine(isCookedDay),
   note: z.string().optional(),
+  plan: z.string().optional(),
+  row: z.string().optional(),
+  ticked: z.literal(true).optional().catch(undefined),
 });
 
-function entryFile(id: string): string {
+/** An entry's file, relative to the content directory. */
+export function cookedFile(id: string): string {
   return path.join(COOKED_DIRECTORY, `${id}.json`);
 }
 
@@ -107,8 +130,24 @@ function absolute(contentDirectory: string, relative: string): string {
   return path.join(contentDirectory, relative);
 }
 
-function serialize({ recipe, name, date, note }: CookedEntry): string {
-  return `${JSON.stringify({ recipe, name, date, ...(note ? { note } : {}) }, null, 2)}\n`;
+/** An entry's file as it is written. */
+export function serializeCooked({
+  recipe,
+  name,
+  date,
+  note,
+  plan,
+  row,
+  ticked,
+}: CookedEntry): string {
+  const stored = {
+    recipe,
+    name,
+    date,
+    ...(note ? { note } : {}),
+    ...(plan && row ? { plan, row, ...(ticked ? { ticked } : {}) } : {}),
+  };
+  return `${JSON.stringify(stored, null, 2)}\n`;
 }
 
 function isMissing(error: unknown): boolean {
@@ -127,7 +166,7 @@ async function readEntry(
     const parsed = StoredEntrySchema.safeParse(
       JSON.parse(
         await readFile(
-          /*turbopackIgnore: true*/ absolute(contentDirectory, entryFile(id)),
+          /*turbopackIgnore: true*/ absolute(contentDirectory, cookedFile(id)),
           "utf8",
         ),
       ),
@@ -182,35 +221,89 @@ export async function readCooked(
   return (await readCookedLog(ctx)).filter(({ recipe }) => slugs.has(recipe));
 }
 
+/** One file under `cooked/`, before and after; `null` is no file. */
+export interface CookedFileChange {
+  /** Relative to the content directory. */
+  file: string;
+  before: string | null;
+  after: string | null;
+}
+
 /**
- * Write one entry's file (`null` deletes it) and commit it. A commit that
- * fails puts the file back as it was, so nothing is left uncommitted.
+ * Write files under `cooked/` (`null` deletes one) as one commit, inside the
+ * caller's write lock. A commit that fails puts every file back as it was, so
+ * nothing is left uncommitted.
  */
-async function commitEntry(
+export async function commitCookedFiles(
   ctx: CurationContext,
-  id: string,
-  { before, after }: { before: string | null; after: string | null },
+  changes: readonly CookedFileChange[],
   message: string,
 ): Promise<void> {
-  const relative = entryFile(id);
-  const file = absolute(ctx.contentDirectory, relative);
-  const put = (bytes: string | null) =>
-    bytes === null ? rm(file, { force: true }) : writeFileAtomic(file, bytes);
-  await put(after);
+  const put = (relative: string, bytes: string | null) => {
+    const file = absolute(ctx.contentDirectory, relative);
+    return bytes === null
+      ? rm(file, { force: true })
+      : writeFileAtomic(file, bytes);
+  };
   try {
+    for (const { file, after } of changes) await put(file, after);
     await commitContentChanges(
       message,
       ctx.author,
-      [relative],
+      changes.map(({ file }) => file),
       ctx.contentDirectory,
     );
   } catch (error) {
-    await put(before);
+    for (const { file, before } of changes) await put(file, before);
     throw error;
   }
 }
 
-/** Log one cooking of a recipe that exists. */
+async function commitEntry(
+  ctx: CurationContext,
+  id: string,
+  { before, after }: Omit<CookedFileChange, "file">,
+  message: string,
+): Promise<void> {
+  await commitCookedFiles(
+    ctx,
+    [{ file: cookedFile(id), before, after }],
+    message,
+  );
+}
+
+/** The recipe as stored, for an entry's name; one that is gone is refused. */
+export async function cookedRecipe(
+  ctx: CurationContext,
+  slug: string,
+): Promise<Recipe> {
+  const recipe = await readContentFileOrNull<
+    Recipe,
+    RecipeEntryValue,
+    RecipeEntryKey
+  >({
+    config: recipeContentConfig,
+    slug,
+    contentDirectory: ctx.contentDirectory,
+  });
+  if (!recipe) throw new UnknownRecipeError([slug], { forceHint: false });
+  return recipe;
+}
+
+/** The entry once the cook has a hand in it: no longer the tick's alone. */
+export function byHand({
+  ticked: _ticked,
+  ...entry
+}: CookedEntry): CookedEntry {
+  void _ticked;
+  return entry;
+}
+
+/**
+ * Log one cooking of a recipe that exists. A dish ticked off a plan and then
+ * logged from its own page the same day is one cooking (72a): the plan's
+ * entry takes the note, and is the cook's own from then on.
+ */
 export async function addCooked(
   ctx: CurationContext,
   raw: unknown,
@@ -218,17 +311,23 @@ export async function addCooked(
   const input = parseInput(CookedAddSchema, raw);
   return withWriteLock(ctx.contentDirectory, "cooked: add", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
-    const recipe = await readContentFileOrNull<
-      Recipe,
-      RecipeEntryValue,
-      RecipeEntryKey
-    >({
-      config: recipeContentConfig,
-      slug: input.recipe,
-      contentDirectory: ctx.contentDirectory,
-    });
-    if (!recipe) {
-      throw new UnknownRecipeError([input.recipe], { forceHint: false });
+    const recipe = await cookedRecipe(ctx, input.recipe);
+    const ticked = (await readCooked(ctx, input.recipe)).find(
+      ({ date, plan, note }) => date === input.date && plan && !note,
+    );
+    if (ticked) {
+      if (!input.note && !ticked.ticked) return ticked;
+      const noted = {
+        ...byHand(ticked),
+        ...(input.note ? { note: input.note } : {}),
+      };
+      await commitEntry(
+        ctx,
+        ticked.id,
+        { before: serializeCooked(ticked), after: serializeCooked(noted) },
+        `Update made it: ${noted.name} (${noted.date})`,
+      );
+      return noted;
     }
     const entry: CookedEntry = {
       id: input.id ?? ulid().toLowerCase(),
@@ -240,11 +339,132 @@ export async function addCooked(
     await commitEntry(
       ctx,
       entry.id,
-      { before: null, after: serialize(entry) },
+      { before: null, after: serializeCooked(entry) },
       `Made it: ${entry.name} (${entry.date})`,
     );
     return entry;
   });
+}
+
+/**
+ * Tick a plan's row made (72a): the log's entry is the tick. A row already
+ * ticked stays as it is; a cooking logged that day from the recipe's own page
+ * becomes the row's, so one dinner is never two entries.
+ */
+export async function tickCooked(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<CookedEntry> {
+  const input = parseInput(CookedTickSchema, raw);
+  const { plan, row } = input;
+  return withWriteLock(ctx.contentDirectory, "cooked: tick", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    const recipe = await cookedRecipe(ctx, input.recipe);
+    const mine = await readCooked(ctx, input.recipe);
+    const already = mine.find((each) => each.plan === plan && each.row === row);
+    if (already) return already;
+    const loose = mine.find(({ date, plan }) => date === input.date && !plan);
+    const entry: CookedEntry = loose
+      ? { ...loose, plan, row }
+      : {
+          id: ulid().toLowerCase(),
+          recipe: input.recipe,
+          name: recipe.name,
+          date: input.date,
+          plan,
+          row,
+          ticked: true,
+        };
+    await commitEntry(
+      ctx,
+      entry.id,
+      {
+        before: loose ? serializeCooked(loose) : null,
+        after: serializeCooked(entry),
+      },
+      `Made it: ${entry.name} (${entry.date}), off a plan`,
+    );
+    return entry;
+  });
+}
+
+const PlanRowsSchema = z.strictObject({
+  /** The plan's slug and the ones it was renamed from. */
+  plans: z.array(z.string().min(1)).min(1),
+  /**
+   * One tick: the row and the recipe it holds. A cook row keeps its key when
+   * its dish is swapped, so the row alone may name two cookings. Absent, all
+   * of them ("Start over").
+   */
+  tick: z
+    .strictObject({
+      recipe: z.string().min(1),
+      row: z.string().min(1).max(COOKED_ROW_MAX),
+    })
+    .optional(),
+});
+
+/**
+ * Take a plan's tick back, or all of them. One row unticked was ticked by
+ * mistake, so the entry it made goes — unless the cook logged it by hand,
+ * changed it or left a note: that entry stays in the log and only leaves the
+ * plan. "Start over" is the plan cooked again, so every entry stays and
+ * leaves the plan. One commit.
+ */
+export async function untickCooked(
+  ctx: CurationContext,
+  raw: unknown,
+  /** All of them: the commit's words. */
+  allMessage = "Start a plan over: its cookings stay in the log",
+): Promise<{ removed: number; kept: number }> {
+  const { plans, tick } = parseInput(PlanRowsSchema, raw);
+  return withWriteLock(ctx.contentDirectory, "cooked: untick", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    const ticks = (await readCookedLog(ctx)).filter(
+      (entry) =>
+        entry.plan !== undefined &&
+        plans.includes(entry.plan) &&
+        (tick === undefined ||
+          (entry.row === tick.row && entry.recipe === tick.recipe)),
+    );
+    const changes = ticks.map((entry) => {
+      const { plan: _plan, row: _row, ...loose } = byHand(entry);
+      void _plan;
+      void _row;
+      const goes = tick !== undefined && entry.ticked && !entry.note;
+      return {
+        file: cookedFile(entry.id),
+        before: serializeCooked(entry),
+        after: goes ? null : serializeCooked(loose),
+      };
+    });
+    const removed = changes.filter(({ after }) => after === null).length;
+    if (changes.length > 0) {
+      await commitCookedFiles(
+        ctx,
+        changes,
+        tick === undefined
+          ? allMessage
+          : `Untick made it: ${ticks[0].name} (${ticks[0].date})`,
+      );
+    }
+    return { removed, kept: changes.length - removed };
+  });
+}
+
+/**
+ * A deleted plan's cookings leave it and stay in the log: a new plan at its
+ * slug must not open with them ticked. `plans` as `untickCooked`'s.
+ */
+export async function releaseDeletedPlan(
+  ctx: CurationContext,
+  plans: readonly string[],
+): Promise<void> {
+  await untickCooked(
+    ctx,
+    { plans },
+    `Delete group: ${plans[0]}: its cookings stay in the log`,
+  );
 }
 
 async function existing(
@@ -273,13 +493,16 @@ export async function updateCooked(
     const { note: _note, ...rest } = current;
     void _note;
     const note = input.note === undefined ? current.note : input.note;
+    const changed =
+      (input.date ?? current.date) !== current.date ||
+      (note || undefined) !== current.note;
     const next: CookedEntry = {
-      ...rest,
+      ...(changed ? byHand(rest) : rest),
       date: input.date ?? current.date,
       ...(note ? { note } : {}),
     };
-    const before = serialize(current);
-    const after = serialize(next);
+    const before = serializeCooked(current);
+    const after = serializeCooked(next);
     if (before !== after) {
       await commitEntry(
         ctx,
@@ -303,11 +526,23 @@ export async function removeCooked(
     await commitEntry(
       ctx,
       id,
-      { before: serialize(entry), after: null },
+      { before: serializeCooked(entry), after: null },
       `Remove made it: ${entry.name} (${entry.date})`,
     );
     return entry;
   });
+}
+
+/** A plan row's tick key names its recipe (`recipe:pie~crust:oat#1`). */
+export function repointRow(
+  row: string,
+  previousSlug: string,
+  slug: string,
+): string {
+  const head = `recipe:${previousSlug}`;
+  return row.startsWith(head) && !/^[a-z0-9-]/.test(row.slice(head.length))
+    ? `recipe:${slug}${row.slice(head.length)}`
+    : row;
 }
 
 /**
@@ -328,16 +563,50 @@ export async function repointCooked(
   try {
     for (const entry of await readCookedLog({ contentDirectory })) {
       if (entry.recipe !== previousSlug) continue;
-      const relative = entryFile(entry.id);
+      const relative = cookedFile(entry.id);
       await writeFileAtomic(
         absolute(contentDirectory, relative),
-        serialize({ ...entry, recipe: slug }),
+        serializeCooked({
+          ...entry,
+          recipe: slug,
+          ...(entry.row
+            ? { row: repointRow(entry.row, previousSlug, slug) }
+            : {}),
+        }),
       );
       written.push(relative);
     }
   } catch (error) {
     warn(
       `Could not rewrite all of the cooked log, so some of it still names ${previousSlug}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return written;
+}
+
+/** A plan rename's follow-through, as `repointCooked` is a recipe's: every
+ * entry ticked off `previousSlug` is `slug`'s. */
+export async function repointCookedPlan(
+  contentDirectory: string,
+  previousSlug: string,
+  slug: string,
+  warn: (message: string) => void = () => {},
+): Promise<string[]> {
+  if (previousSlug === slug) return [];
+  const written: string[] = [];
+  try {
+    for (const entry of await readCookedLog({ contentDirectory })) {
+      if (entry.plan !== previousSlug) continue;
+      const relative = cookedFile(entry.id);
+      await writeFileAtomic(
+        absolute(contentDirectory, relative),
+        serializeCooked({ ...entry, plan: slug }),
+      );
+      written.push(relative);
+    }
+  } catch (error) {
+    warn(
+      `Could not rewrite all of the cooked log, so some of it still names the plan ${previousSlug}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   return written;

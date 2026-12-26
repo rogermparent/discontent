@@ -86,6 +86,12 @@
  * lifts every cap, and a servings count guessed from calories
  * (`PoolDish.servingsEstimate`) is not held to.
  *
+ * **What was had lately** (72a): a dish cooked or planned in the last three
+ * weeks (`PoolDish.recent`, weighed by how long ago) costs up to
+ * `RECENT_COST` cooked as a lunch or a dinner and `RECENT_SIDE_COST` as a
+ * side, so a week is new while the pool has other dishes. Never a dish the
+ * ask named or a kept meal, nor a breakfast or a snack, which people repeat.
+ *
  * **Shortfalls** come back as words, never hidden (D9): a day under or
  * over a target, a slot with too few recipes (so some repeat), a dish
  * that uses the component missing, a slot nothing fills.
@@ -312,6 +318,15 @@ export interface DaysInput {
 /** The roles a pool dish can fill. */
 export type PlanRole = "breakfast" | "lunch" | "dinner" | "side" | "snack";
 
+/** 72a: when a dish was last cooked, or planned. */
+export interface RecentDish {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  how: "made" | "planned";
+  /** 1, just cooked, fading toward 0. */
+  weight: number;
+}
+
 export interface PoolDish {
   slug: string;
   name: string;
@@ -383,6 +398,8 @@ export interface PoolDish {
    * label. Said in the plan's notes.
    */
   pageLabel?: { weighed: number; page: number };
+  /** 72a: had lately: cooked again only when little else fits. */
+  recent?: RecentDish;
 }
 
 export interface DaysDish {
@@ -552,6 +569,16 @@ export const KIND_NICE_SHORT_COST = 1;
 export const KIND_WEIGHT_COST = 0.5;
 /** 63f: how many dishes of a wished kind the greedy start and the polish try past their first. */
 export const KIND_CANDIDATES = 40;
+/**
+ * 72a: a lunch or dinner cooked from a dish had lately (`PoolDish.recent`),
+ * times its weight — more than a cook, a wish weighed or a day a little off
+ * a nice target, so a week is new while the pool has other dishes; under a
+ * must target well missed or `KIND_SHORT_COST`, so "fish twice" is still
+ * met with two fish recipes.
+ */
+export const RECENT_COST = 3;
+/** 72a: a side had lately, times its weight: rice may come round again. */
+export const RECENT_SIDE_COST = 1;
 /** A batch breakfast or snack covers at most this many days (De14). */
 export const BATCH_DAYS_MAX = 4;
 /** The default slots (D8). */
@@ -1095,6 +1122,8 @@ function score(ctx: Ctx): number {
     return { v, uncounted };
   };
   const keyOf = (slug: string) => ctx.keys.get(slug) ?? slug;
+  const recentWeight = (slug: string) =>
+    ctx.pool.get(slug)?.recent?.weight ?? 0;
   for (const indexes of ctx.byDay) {
     const day = new Array<number>(width).fill(0);
     const eaten = new Set<string>();
@@ -1159,8 +1188,14 @@ function score(ctx: Ctx): number {
       cooked(slot.main.slug, slot.day);
       cooks++;
       total += COOK_COST;
+      if (!slot.fixed && !slot.pinned && isMainMeal(slot)) {
+        total += RECENT_COST * recentWeight(slot.main.slug);
+      }
     }
-    for (const slug of sidesOf(slot)) cooked(slug, slot.day);
+    for (const slug of sidesOf(slot)) {
+      cooked(slug, slot.day);
+      if (!slot.pinned) total += RECENT_SIDE_COST * recentWeight(slug);
+    }
   }
   /* A cook feeding more meals than it keeps for; (59c) a lunch or dinner
    * cook's third meal and on. */

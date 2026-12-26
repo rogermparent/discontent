@@ -8,6 +8,7 @@ import {
   ClipboardList,
   CookingPot,
   Ellipsis,
+  History,
   Pencil,
   Star,
   Trash2,
@@ -156,8 +157,8 @@ export function PlanModeSwitch({
 }
 
 /**
- * The More menu (signed in only): Edit, Feature and Delete, which asks
- * first. Delete's confirm sits outside the popover, so closing the menu
+ * The More menu (signed in only): Edit, Feature, "How did it go?" and Delete,
+ * which asks first. Delete's confirm sits outside the popover, so closing the menu
  * never takes the question away with it.
  */
 function MoreMenu({ slug, editor }: { slug: string; editor: PlanEditor }) {
@@ -194,6 +195,18 @@ function MoreMenu({ slug, editor }: { slug: string; editor: PlanEditor }) {
                 Feature
               </Link>
             </li>
+            {editor.lookBackHref && (
+              <li>
+                <Link
+                  href={editor.lookBackHref}
+                  className={item}
+                  onClick={() => setOpen(false)}
+                >
+                  <History aria-hidden className="size-4" />
+                  How did it go?
+                </Link>
+              </li>
+            )}
             <li>
               <button
                 type="button"

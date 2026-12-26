@@ -6,6 +6,7 @@ import Markdown from "@discontent/component-library/components/Markdown";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { EmptyState } from "../EmptyState";
 import { PlanPage } from "../GroupDetailPage/PlanPage";
+import type { PlanCooked } from "../GroupDetailPage/types";
 import { Monogram } from "../Homepage/Monogram";
 import { RecipeCardPlaceholder } from "../List/shared";
 import {
@@ -147,7 +148,7 @@ export function PlanAway({
 }) {
   const found = findGroup(library, slug);
   const at = found?.slug;
-  const { planShopping, planTakeAway } = useLibraryPagesExtras();
+  const { planLog, planShopping, planTakeAway } = useLibraryPagesExtras();
   useMoved(at && `/group/${at}`);
   useTitle(found?.group.name ?? "Plan");
   const [plan, setPlan] = useState<{ of: Library; data: PlanPageData }>();
@@ -195,7 +196,7 @@ export function PlanAway({
   if (!found) return <NotHere what="plan" />;
   if (!plan || plan.data.slug !== at) return <Drawing />;
   const { group } = found;
-  return (
+  const draw = (cooked?: PlanCooked) => (
     <PageMain>
       <PageSection
         maxWidth="none"
@@ -205,6 +206,7 @@ export function PlanAway({
         <PlanPage
           key={at}
           data={plan.data}
+          cooked={cooked}
           serverDay={today()}
           images={images}
           takeAway={planTakeAway?.(found.slug, group.name)}
@@ -239,6 +241,9 @@ export function PlanAway({
       </PageSection>
     </PageMain>
   );
+  return planLog && group.kind === "meal-plan"
+    ? planLog(found.slug, draw)
+    : draw();
 }
 
 export function PlanRows({ plans }: { plans: readonly GroupListEntry[] }) {

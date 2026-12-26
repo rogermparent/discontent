@@ -41,9 +41,11 @@ export function PlanPage({
   data,
   description,
   media,
+  lookBack,
   appearsIn,
   images,
   editor,
+  cooked,
   second,
   serverMode,
   serverDay,
@@ -82,6 +84,7 @@ export function PlanPage({
       />
       {takeAway}
       <StartToday tasks={prep.due} className="max-w-xl" />
+      {lookBack}
       {mode === "plan" ? (
         <div className="flex flex-wrap items-start gap-8">
           {/* 58e1: a plan by day leads with its days, a whole line. */}
@@ -95,6 +98,7 @@ export function PlanPage({
             rows={data.rows}
             images={images}
             editor={editor}
+            before={cooked?.before}
           />
           <aside
             aria-label="What this plan needs"
@@ -130,6 +134,7 @@ export function PlanPage({
           data={cooking}
           images={images}
           editor={editor}
+          cooked={cooked}
           shelf={shelf}
           onMode={setMode}
         />
@@ -141,6 +146,7 @@ export function PlanPage({
             rows={cooking.rows}
             images={images}
             editor={editor}
+            cooked={cooked}
             shelf={shelf}
             makeAhead={makeAhead}
             prep={prep}

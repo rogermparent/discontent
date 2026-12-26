@@ -34,6 +34,10 @@ it. Holding a link down has "Open side by side".
   (`LibraryPages/recipeAndPlan.tsx`). No iframe and
   no second copy of the app (D4b). So it has what a kept page has: no Edit, and
   an owner's adds as away from home. "Swap sides" opens the real one.
+- **A tick on a plan beside is a Made it entry**, as on the plan's own page
+  (`editor/src/cooked/PlanLog.tsx`): the log on that plan is asked for when it
+  opens, and again when the window is come back to. With the editor out of
+  reach, or signed out, ticks stay on the device and the page says so.
 - The library is read when a first page is opened beside, and again when the
   content changes (`contentFreshness.ts`). Offline it is the kept copy.
 - A page beside that breaks says so in its half, and takes nothing with it.

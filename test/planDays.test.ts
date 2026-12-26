@@ -1854,3 +1854,81 @@ describe("68s: a pool dish's counted pieces", () => {
     expect(drink?.pieces).toBeUndefined();
   });
 });
+
+describe("planDays: what was had lately (72a)", () => {
+  const dinners = (over: Partial<DaysInput> = {}): DaysInput => ({
+    ...WEEK,
+    days: 5,
+    slots: ["dinner"],
+    noRepeatDays: 5,
+    ...over,
+  });
+  const lately = (dishes: PoolDish[], slugs: readonly string[]) =>
+    dishes.map((each) =>
+      slugs.includes(each.slug)
+        ? {
+            ...each,
+            recent: { date: "2026-12-01", how: "made" as const, weight: 0.8 },
+          }
+        : each,
+    );
+  const cooked = (plan: ReturnType<typeof planDays>) =>
+    plan.cooks.map((cook) => cook.slug);
+  const RECENT = ["main-0", "main-1", "main-2", "main-3", "main-4"];
+
+  it("cooks other dishes while it has them, whatever the seed", () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const mains = cooked(
+        planDays(dinners({ seed }), lately(widePool(), RECENT)),
+      );
+      expect(mains.filter((slug) => RECENT.includes(slug))).toEqual([]);
+    }
+  });
+
+  it("fills a week all the same when little else is left", () => {
+    const pool = lately(
+      widePool().filter((each) => /^main-[0-5]$/.test(each.slug)),
+      RECENT,
+    );
+    const plan = planDays(dinners(), pool);
+    expect(new Set(cooked(plan)).size).toBe(5);
+    expect(cooked(plan)).toContain("main-5");
+  });
+
+  it("still meets a must, and leaves a named dish and a kept meal alone", () => {
+    const pool = lately(
+      widePool().map((each) =>
+        each.slug === "main-0" ? { ...each, kinds: ["seafood"] } : each,
+      ),
+      RECENT,
+    );
+    const fish = planDays(
+      dinners({
+        kinds: [
+          {
+            id: "fish",
+            text: "fish once",
+            kinds: ["seafood"],
+            count: 1,
+            meals: ["dinner"],
+          },
+        ],
+      }),
+      pool,
+    );
+    expect(cooked(fish)).toContain("main-0");
+
+    const named = planDays(
+      dinners({ fixed: [{ slug: "main-1", day: 2, meal: "dinner" }] }),
+      pool,
+    );
+    expect(cooked(named)).toContain("main-1");
+    const kept = planDays(
+      dinners({
+        pinned: [{ day: 3, meal: "dinner", main: { cook: "main-2" } }],
+      }),
+      pool,
+    );
+    expect(cooked(kept)).toContain("main-2");
+  });
+});

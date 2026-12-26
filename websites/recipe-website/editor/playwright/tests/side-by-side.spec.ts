@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectNoViolations } from "../support/a11y";
+import { signIn } from "../support/helpers";
 import {
   asApp,
   linkMenu,
@@ -197,4 +198,40 @@ test("printing prints the half it was asked from, and that alone", async ({
   await expectPageFits(page, "the page beside, on paper");
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   await expect(plan).toBeVisible();
+});
+
+test("a tick on the plan beside is in Made it, and on the plan's own page", async ({
+  page,
+  context,
+  initializeContentGit,
+}) => {
+  await initializeContentGit();
+  await page.goto("/");
+  await signIn(page);
+  await open(context, page, "/recipe/first-recipe");
+  await toggle(page).click();
+  await beside(page)
+    .getByRole("link", { name: "Week of May 4" })
+    .first()
+    .click();
+  await expect(heading(page, "Week of May 4")).toBeVisible();
+  await beside(page).getByRole("button", { name: "Cook", exact: true }).click();
+  await expect(beside(page)).toContainText("ticks go in your Made it log");
+  await beside(page)
+    .getByRole("button", { name: "Mark First Recipe made" })
+    .click();
+  const unmark = { name: "Unmark First Recipe" };
+  await expect(beside(page).getByRole("button", unmark)).toBeVisible();
+  await expect(beside(page).getByTestId("plan-tick-said")).toBeEmpty();
+
+  /* On no device alone: a browser that never saw it has it from the log. */
+  await expect
+    .poll(async () => {
+      await page.evaluate(() =>
+        localStorage.removeItem("plan-made:week-of-may-4"),
+      );
+      await page.goto(`${PLAN}?mode=cook`);
+      return page.getByRole("main").getByRole("button", unmark).count();
+    })
+    .toBeGreaterThan(0);
 });
