@@ -81,6 +81,7 @@ import {
 } from "./listing";
 import { jobsDirectory } from "./location";
 import { redactUrlText } from "./log";
+import type { StoredClip } from "./clips";
 import type { StoredPhoto } from "./photos";
 import { repoResource } from "./queue";
 import type { ReadingCache } from "./readingCache";
@@ -177,6 +178,20 @@ export type JobSpec =
   | { kind: "form-text"; text: string; source?: string; model?: ModelChoice }
   /** The form's Photo mode (38e): fills the form, writes nothing. */
   | { kind: "form-photo"; photos: StoredPhoto[]; model?: ModelChoice }
+  /**
+   * The "Save recipe" bookmark (`/new-recipe/clip`): `form-url` over the page
+   * as the person had it open, stored in the job store when it arrived. The
+   * page is never fetched; fills the form, writes nothing.
+   */
+  | (CorpusSpec & {
+      kind: "form-clip";
+      /** The address it is credited to (`clipAddress`). */
+      url: string;
+      clip: StoredClip;
+      /** `auto` only when the person asked a model to read it. */
+      llm: LlmMode;
+      model?: ModelChoice;
+    })
   /**
    * The form's "Import N selected" (36e's picker; a job since 37c): the
    * readings already in hand, written one commit each by
@@ -469,6 +484,7 @@ export interface JobResults {
   "form-url": RecipeActionState;
   "form-text": RecipeActionState;
   "form-photo": RecipeActionState;
+  "form-clip": RecipeActionState;
   "form-batch": FormBatchResult;
   reindex: ReindexResult;
   "git-sync": SyncResult;
@@ -630,6 +646,17 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
     return reducePhotoImport(null, spec.photos, job, {
       ...(dir ? { dir } : {}),
     });
+  },
+  async "form-clip"(spec, { ctx, job, dir }) {
+    const { reduceClipImport } = await import("../formImport");
+    const { readClipFile } = await import("./clips");
+    return reduceClipImport(
+      spec.url,
+      await readClipFile(dir ?? jobsDirectory(), spec.clip),
+      spec.llm,
+      job,
+      { ctx: contextFor(spec, ctx), linked: "pick" },
+    );
   },
   async "form-batch"(spec, { ctx, job, dir }) {
     const { importBatchPicks } = await import("../curation/importRecipe");
@@ -947,6 +974,7 @@ const JOB_FAILURES: {
   "form-url": formFailure,
   "form-text": formFailure,
   "form-photo": formFailure,
+  "form-clip": formFailure,
   "git-sync": syncFailure,
   /* 44c: a run the model's failure ended (a budget's end is `done`). */
   agent: (result) =>
@@ -1032,6 +1060,8 @@ export function jobLabel(spec: JobSpec): string {
     case "import-photo":
     case "form-photo":
       return photoLabel(spec.photos);
+    case "form-clip":
+      return `${shortUrl(spec.url)} (from your browser)`;
     case "form-batch": {
       const picks = `${spec.picks.length} of ${spec.total} recipes`;
       return spec.url ? `${picks} from ${shortUrl(spec.url)}` : picks;
@@ -1156,6 +1186,8 @@ export function jobResources(spec: JobSpec): string[] {
     /* The vision model, then the text model; the photo is no download. */
     case "import-photo":
     case "form-photo":
+    /* The page came with it: nothing is fetched. */
+    case "form-clip":
       return ["gpu"];
     /* An index photo: a local model takes the GPU's line, Claude none. */
     case "book-index":
@@ -1232,6 +1264,7 @@ export function importModelAsk(spec: JobSpec):
         vision: false,
       };
     case "form-url":
+    case "form-clip":
       return { choice: spec.model, reads: spec.llm !== "off", vision: false };
     case "form-text":
       return { choice: spec.model, reads: true, vision: false };
