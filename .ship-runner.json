@@ -45,6 +45,7 @@
       "auto",
       "--repeat",
       "3",
+      "--repeat-misses",
       "--jobs-dir",
       "{scratch}/jobs",
       "--out",
