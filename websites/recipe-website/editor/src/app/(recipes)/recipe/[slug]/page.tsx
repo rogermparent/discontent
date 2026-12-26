@@ -202,7 +202,7 @@ export default async function RecipePage({
       {signedIn && (
         <PageActions>
           {/* 64c: a kept copy offline changes nothing here: the actions
-              wait for the editor, and say so. Group alone can be kept. */}
+              wait for the editor, and say so. Add to plan alone can be kept. */}
           <OfflineGate
             layout="contents"
             reason="Offline: Delete, Edit, Copy and Feature need the editor."
