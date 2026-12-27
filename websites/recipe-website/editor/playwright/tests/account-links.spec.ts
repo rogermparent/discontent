@@ -140,7 +140,7 @@ test.describe("Account links", () => {
     const url = await makeInvite(page);
     await page.getByRole("button", { name: "Done" }).click();
     await page
-      .getByRole("button", { name: `Cancel the link for ${GUEST}` })
+      .getByRole("button", { name: `Cancel link for ${GUEST}` })
       .click();
     await expect(page.getByTestId("link-list")).toHaveCount(0);
     const phone = await elsewhere(browser);

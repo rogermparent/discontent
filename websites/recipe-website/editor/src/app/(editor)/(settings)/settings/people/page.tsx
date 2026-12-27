@@ -128,7 +128,7 @@ export default async function PeoplePage() {
                     <SubmitButton
                       size="sm"
                       variant="outline"
-                      aria-label={`Cancel the link for ${link.email}`}
+                      aria-label={`Cancel link for ${link.email}`}
                       pendingChildren="Cancelling…"
                     >
                       Cancel link
