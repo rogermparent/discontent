@@ -20,6 +20,10 @@ little more than its pages, its colours and whose copy it is.
 - **A todo's life.** Tap its words: every change to it, by whom, and a way back
   to each.
 
+- **Out of reach.** Adding, ticking, editing and deleting todos wait on the
+  device (`controller/changes.ts`), show at once, and are sent in order when the
+  app answers, with the time they were made.
+
 - **A list from another app.** `BringScreen` takes in a list sent as a link
   (`listLink.ts`): it says what it will do, and does it as one save. Sent again,
   the list is brought up to date. The recipe editor's shopping list sends this
@@ -32,11 +36,15 @@ little more than its pages, its colours and whose copy it is.
 2. Make the buttons with `createTodoActions({ place, revalidate })`, and export
    a thin wrapper for each from a `"use server"` file. `place` answers null for
    someone who may not, so sign-in stays the site's.
-3. Answer `POST /api/sync` with `answerSync(request, place)`.
+3. Answer `POST /api/sync` with `answerSync(request, place)`, and
+   `POST /api/change` with `answerChange(request, buttonsAt)`.
 4. Draw `HomeScreen` and `TodoScreen` with `readTodoData(contentDirectory)`.
    They link to `/list/<id>` and `/together/<id>`. Put `BringScreen` at
    `/bring` if other apps should send lists here.
-5. Have Tailwind look in this package's `components` and the component
+5. For a page that opens out of reach, draw `KeptScreen` at an address a service
+   worker keeps, and have it answer for the others
+   (`websites/todo/public/sw.js`).
+6. Have Tailwind look in this package's `components` and the component
    library's (`@source`). The colours are the kit's own tokens.
 
 ## How it is kept

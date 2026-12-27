@@ -6,6 +6,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Todo",
   description: "Todo lists that remember everything that happened to them.",
+  /* The iPhone's home screen; Android reads the manifest. */
+  appleWebApp: { capable: true, title: "Todo" },
 };
 
 export const viewport: Viewport = {

@@ -12,6 +12,7 @@
     "e2e-start": "PLAYWRIGHT_BUILD=1 playwright test"
   },
   "dependencies": {
+    "@discontent/auth": "^1.0.0",
     "@discontent/cms": "^1.0.0",
     "@discontent/component-library": "^1.0.0",
     "@discontent/todo-collection": "^1.0.0",

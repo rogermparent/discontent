@@ -9,7 +9,8 @@ next-env.d.ts
 # The lists: each copy is a repository of its own.
 /content
 /copies
-/test-copies
+/test-copies*
+/settings
 
 /playwright-report
 /test-results

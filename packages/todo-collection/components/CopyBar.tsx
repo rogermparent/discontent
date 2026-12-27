@@ -21,22 +21,29 @@ export function CopyBar({
   pending: boolean;
   setOffline: (offline: boolean) => void;
 }) {
-  if (!copy.shared) return null;
+  if (!copy.shared && !sync.away && sync.waiting === 0) return null;
   const unsent = sync.answer?.unsent ?? copy.unsent;
   const waiting = `${unsent} ${unsent === 1 ? "change" : "changes"} waiting`;
-  const state = copy.offline
-    ? copy.unsent > 0
-      ? `Offline, ${waiting}`
-      : "Offline"
-    : sync.answer?.state === "clash"
-      ? "One to settle"
-      : sync.answer?.state === "unreachable"
-        ? `Can’t reach the other copy, ${waiting}`
-        : sync.answer?.state === "refused"
-          ? sync.answer.message
-          : unsent > 0
-            ? "Syncing"
-            : "In sync";
+  const here = `${sync.waiting} ${sync.waiting === 1 ? "change waits" : "changes wait"} on this device`;
+  const state = sync.away
+    ? sync.waiting > 0
+      ? `Out of reach, ${here}`
+      : "Out of reach, so these are the lists as last seen"
+    : sync.waiting > 0
+      ? `Sending, ${here}`
+      : copy.offline
+        ? copy.unsent > 0
+          ? `Offline, ${waiting}`
+          : "Offline"
+        : sync.answer?.state === "clash"
+          ? "One to settle"
+          : sync.answer?.state === "unreachable"
+            ? `Can’t reach the other copy, ${waiting}`
+            : sync.answer?.state === "refused"
+              ? sync.answer.message
+              : unsent > 0
+                ? "Syncing"
+                : "In sync";
   return (
     <div className="flex items-center gap-2 text-sm" data-testid="copy-bar">
       <p role="status" className="min-w-0 flex-1">
@@ -44,16 +51,18 @@ export function CopyBar({
         <span aria-hidden> · </span>
         {state}
       </p>
-      <Button
-        type="button"
-        variant="outline"
-        className="h-11"
-        disabled={pending}
-        onClick={() => setOffline(!copy.offline)}
-      >
-        {copy.offline ? <RefreshCw aria-hidden /> : <CloudOff aria-hidden />}
-        {copy.offline ? "Go online" : "Go offline"}
-      </Button>
+      {copy.shared && !sync.away && (
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11"
+          disabled={pending}
+          onClick={() => setOffline(!copy.offline)}
+        >
+          {copy.offline ? <RefreshCw aria-hidden /> : <CloudOff aria-hidden />}
+          {copy.offline ? "Go online" : "Go offline"}
+        </Button>
+      )}
     </div>
   );
 }

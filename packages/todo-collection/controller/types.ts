@@ -44,11 +44,15 @@ export const NAME_LIMIT = 80;
 export const MOVES = ["top", "up", "down"] as const;
 export type Move = (typeof MOVES)[number];
 
-export type TodoOutcome = { ok: true; id?: string } | { error: string };
+export type TodoOutcome =
+  | { ok: true; id?: string }
+  /** `busy`: nothing is wrong with it, and it may be asked again. */
+  | { error: string; busy?: boolean };
 
 /** What the page can ask for (`createTodoActions`, or a site's wrappers). */
 export interface TodoButtons {
-  addTodo(list: string, title: string): Promise<TodoOutcome>;
+  /** With an `id` made where it was typed, asking twice adds it once. */
+  addTodo(list: string, title: string, id?: string): Promise<TodoOutcome>;
   setDone(todo: string, done: boolean): Promise<TodoOutcome>;
   editTodo(
     todo: string,

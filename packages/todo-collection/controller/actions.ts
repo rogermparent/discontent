@@ -31,12 +31,12 @@ export function createTodoActions({
       const id = await run(where);
       return { ok: true, ...(id ? { id } : {}) };
     } catch (error) {
+      if (error instanceof write.TodoRefusal) return { error: error.message };
       if (
-        error instanceof write.TodoRefusal ||
         error instanceof RepositoryBusyError ||
         error instanceof MergeInProgressError
       ) {
-        return { error: error.message };
+        return { error: error.message, busy: true };
       }
       console.error("[todo]", error);
       return { error: "Something went wrong, so nothing was saved." };
@@ -46,7 +46,8 @@ export function createTodoActions({
   }
 
   return {
-    addTodo: (list, title) => act((at) => write.addTodo(at, list, title)),
+    addTodo: (list, title, id) =>
+      act((at) => write.addTodo(at, list, title, id)),
     setDone: (todo, done) => act((at) => write.setDone(at, todo, done)),
     editTodo: (todo, edit) => act((at) => write.editTodo(at, todo, edit)),
     moveTodo: (todo, move) => act((at) => write.moveTodo(at, todo, move)),

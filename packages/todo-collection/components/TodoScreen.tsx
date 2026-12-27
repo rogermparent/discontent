@@ -11,6 +11,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { TimelineSave } from "@discontent/cms/git/timelineView";
+import { applyChanges } from "../controller/changes";
 import type { TodoData } from "../controller/read";
 import {
   TITLE_LIMIT,
@@ -25,16 +26,17 @@ import { ListSheet } from "./ListSheets";
 import { TodoRow } from "./TodoRow";
 import { useButtons } from "./useButtons";
 import { useSync } from "./useSync";
+import { newTodoId } from "./waiting";
 import { useWhen } from "./when";
 
 type Sooner =
-  { id: string; done: boolean } | { add: { title: string; list: string } };
+  | { id: string; done: boolean }
+  | { add: { id: string; title: string; list: string } };
 
 /** Before the server answers: what was just ticked, or added. */
 function sooner(todos: WithId<Todo>[], change: Sooner): WithId<Todo>[] {
   if ("add" in change) {
-    const id = `new-${todos.length}`;
-    return [...todos, { ...change.add, id, done: false, position: 0 }];
+    return [...todos, { ...change.add, done: false, position: 0 }];
   }
   return todos.map((todo) =>
     todo.id === change.id ? { ...todo, done: change.done } : todo,
@@ -46,17 +48,23 @@ function sooner(todos: WithId<Todo>[], change: Sooner): WithId<Todo>[] {
  * Both are the same screen: a list is a view of one.
  */
 export function TodoScreen({
-  data: { now, timeline, copy },
+  data: { now: read, timeline, copy },
   owner,
   show,
   buttons,
+  kept,
 }: {
   data: TodoData;
   owner: string;
   show: { list: string } | { together: string };
   buttons: TodoButtons;
+  /** The device kept this page, and the app is out of reach (`KeptScreen`). */
+  kept?: boolean;
 }) {
   const router = useRouter();
+  const sync = useSync(copy, { kept });
+  const { changes } = sync;
+  const now = useMemo(() => applyChanges(read, changes), [read, changes]);
   const { together, wanted, lists, history } = useMemo(() => {
     const together =
       "together" in show
@@ -76,7 +84,6 @@ export function TodoScreen({
   const colour = useMemo(() => personColours(timeline.saves), [timeline]);
   const rewind = useRewind(history.lines);
   const when = useWhen(timeline.saves.at(-1)?.at ?? 0);
-  const sync = useSync(copy);
   const act = useButtons(sync);
   const { press, pending, problem } = act;
   const [current, change] = useOptimistic(now.todos, sooner);
@@ -106,14 +113,18 @@ export function TodoScreen({
   const add = () => {
     const title = text.trim();
     if (!title || !addTo) return;
+    const id = newTodoId();
     setText("");
     press(
       () => {
-        change({ add: { title, list: addTo } });
-        return buttons.addTodo(addTo, title);
+        change({ add: { id, title, list: addTo } });
+        return buttons.addTodo(addTo, title, id);
       },
       undefined,
-      () => setText((typed) => typed || title),
+      {
+        failed: () => setText((typed) => typed || title),
+        later: { name: "addTodo", args: [addTo, title, id] },
+      },
     );
   };
 
@@ -202,10 +213,19 @@ export function TodoScreen({
                       onTick={
                         isNow && known
                           ? (checked) =>
-                              press(() => {
-                                change({ id: todo.id, done: checked });
-                                return buttons.setDone(todo.id, checked);
-                              })
+                              press(
+                                () => {
+                                  change({ id: todo.id, done: checked });
+                                  return buttons.setDone(todo.id, checked);
+                                },
+                                undefined,
+                                {
+                                  later: {
+                                    name: "setDone",
+                                    args: [todo.id, checked],
+                                  },
+                                },
+                              )
                           : undefined
                       }
                       onOpen={known ? () => setOpen(todo.id) : undefined}

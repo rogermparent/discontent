@@ -24,7 +24,8 @@ import { todoTypes } from "./config";
 /** Where a change is made, and in whose name. */
 export interface TodoPlace {
   contentDirectory: string;
-  author: { name: string; email: string };
+  /** `at` is when they changed it, for a change that waited to be sent. */
+  author: { name: string; email: string; at?: number };
 }
 
 /** The first save makes the folder a repository, so no save is ever left out. */

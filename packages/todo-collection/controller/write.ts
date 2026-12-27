@@ -161,6 +161,7 @@ async function change<T extends object>(
     const now = await stored(config, directory, slug);
     if (!now) throw new TodoRefusal("It was deleted meanwhile.");
     const data = patch(now);
+    if (JSON.stringify(data) === JSON.stringify(now)) return;
     const written = await updateContent({
       config,
       slug,
@@ -206,8 +207,10 @@ export async function addTodo(
   place: TodoPlace,
   listId: string,
   text: string,
+  slug = newId(),
 ): Promise<string> {
   const data = { list: checked(id, listId), title: checked(title, text) };
+  checked(id, slug);
   const directory = await ensureCopy(place);
   /* One hold, so two added at once don't land in one place. */
   return withWriteLock(directory, "add a todo", async () => {
@@ -215,6 +218,8 @@ export async function addTodo(
     if (!lists.some((list) => list.id === listId)) {
       throw new TodoRefusal("That list was deleted meanwhile.");
     }
+    /* Sent before, and the answer never got back. */
+    if (todos.some((todo) => todo.id === slug)) return slug;
     const last = todos.filter(({ list }) => list === listId).at(-1);
     return add(
       place,
@@ -225,6 +230,7 @@ export async function addTodo(
         position: (last?.position ?? 0) + 1,
       },
       `Add ${quoted(data.title)}`,
+      slug,
     );
   });
 }

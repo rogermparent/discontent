@@ -2,6 +2,7 @@ import { JoinRefusal } from "@discontent/cms/git/joinCopies";
 import { RepositoryBusyError } from "@discontent/cms/git/writeLock";
 import { z } from "zod";
 import { readCopyState, syncCopy, type TodoPlace } from "./copy";
+import { isFromHere } from "./fromHere";
 import type { SyncAnswer } from "./syncAnswer";
 
 const Side = z.enum(["ours", "theirs"]);
@@ -19,8 +20,7 @@ export async function answerSync(
   request: Request,
   place: TodoPlace,
 ): Promise<Response> {
-  /* Another site's page must not be able to ask for it. */
-  if (request.headers.get("sec-fetch-site") !== "same-origin") {
+  if (!isFromHere(request)) {
     return Response.json({ error: "Not from here." }, { status: 403 });
   }
   const body = Body.safeParse(await request.json().catch(() => ({})));

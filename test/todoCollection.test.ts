@@ -15,6 +15,8 @@ import {
   deletedLists,
   todoHistory,
 } from "@discontent/todo-collection/components/history";
+import { applyChanges } from "@discontent/todo-collection/controller/changes";
+import { answerChange } from "@discontent/todo-collection/controller/changeRoute";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
 import {
   setCopyOffline,
@@ -301,6 +303,90 @@ describe("a list from another app", () => {
     const { missing, ...read } = readListHash(`#${listHash(list)}`);
     expect(read).toEqual(list);
     expect(missing).toBe(0);
+  });
+});
+
+describe("a change that waited on a device", () => {
+  const send = async (change: object, at: number) => {
+    const response = await answerChange(
+      new Request("http://localhost/api/change", {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ at, change }),
+      }),
+      (then) =>
+        createTodoActions({
+          place: async () => ({
+            ...week.maya,
+            author: { ...week.maya.author, at: then },
+          }),
+          revalidate: () => {},
+        }),
+    );
+    return { status: response.status, ...(await response.json()) };
+  };
+
+  it("is made once however often it is sent, and says when it was made", async () => {
+    const { list, now } = await listed(week.maya, "Farm stand");
+    const id = "01kdays0000000000000000001";
+    const hour = 60 * 60 * 1000;
+    const at = Math.floor(Date.now() / 1000) * 1000 - 3 * hour;
+    const add = { name: "addTodo", args: [list.id, "Honey", id] };
+    expect(await send(add, at)).toMatchObject({ ok: true, id });
+    const after = await read(week.maya);
+    expect(after.timeline.saves.at(-1)).toMatchObject({ by: "Maya", at });
+    expect(await send(add, at)).toMatchObject({ ok: true, id });
+    const tick = { name: "setDone", args: [id, true] };
+    await send(tick, at + hour);
+    await send(tick, at + hour);
+    const last = await read(week.maya);
+    expect(last.now.todos).toHaveLength(now.todos.length + 1);
+    expect(last.timeline.saves).toHaveLength(after.timeline.saves.length + 1);
+  });
+
+  it("is refused when it isn't one of the few that can wait", async () => {
+    const { copy } = await read(week.maya);
+    expect(
+      await send({ name: "deleteList", args: ["cabin"] }, Date.now()),
+    ).toMatchObject({ status: 400 });
+    expect(
+      await send({ name: "setDone", args: ["../x", true] }, Date.now()),
+    ).toHaveProperty("error");
+    expect((await read(week.maya)).copy.head).toBe(copy.head);
+  });
+
+  it("is asked for again when the lists are busy", async () => {
+    const response = await answerChange(
+      new Request("http://localhost/api/change", {
+        method: "POST",
+        headers: { origin: "http://localhost", host: "localhost" },
+        body: JSON.stringify({
+          at: Date.now(),
+          change: { name: "deleteTodo", args: ["x"] },
+        }),
+      }),
+      () =>
+        ({
+          deleteTodo: async () => ({ error: "Busy", busy: true }),
+        }) as unknown as TodoButtons,
+    );
+    expect(response.status).toBe(503);
+  });
+
+  it("shows on the lists as it will be", async () => {
+    const { now } = await read(week.maya);
+    const [first, second] = now.todos;
+    const id = "01kdays0000000000000000002";
+    const { todos } = applyChanges(now, [
+      { name: "addTodo", args: [first.list, "Ice", id] },
+      { name: "setDone", args: [id, true] },
+      { name: "editTodo", args: [first.id, { title: " New ", note: "" }] },
+      { name: "deleteTodo", args: [second.id] },
+    ]);
+    expect(todos).toHaveLength(now.todos.length);
+    expect(todos.at(-1)).toMatchObject({ id, title: "Ice", done: true });
+    expect(todos[0].title).toBe("New");
+    expect(todos.some((todo) => todo.id === second.id)).toBe(false);
   });
 });
 
