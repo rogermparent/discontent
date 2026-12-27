@@ -326,6 +326,12 @@ export function createGenericActions<
         contentDirectory,
         `overwrite ${contentConfig.contentType}/${slug}`,
         async () => {
+          const toStore =
+            (await editorConfig.keepFromOverwritten?.(
+              data,
+              slug,
+              contentDirectory,
+            )) ?? data;
           if (editorConfig.deleteConflictingContent) {
             await editorConfig.deleteConflictingContent(
               slug,
@@ -336,7 +342,7 @@ export function createGenericActions<
           return createContent({
             config: contentConfig,
             slug,
-            data,
+            data: toStore,
             contentDirectory,
             author: { name: email, email },
             commitMessage: `Add new ${editorConfig.label}: ${slug}`,

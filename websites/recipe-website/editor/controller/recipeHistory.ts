@@ -36,6 +36,7 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import path from "node:path";
 import { RECIPE_MERGE_FIELDS } from "recipe-website-common/components/Form/recipeMerge";
+import { isPageLabel } from "recipe-website-common/util/keptDetails";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import {
   tagLabelMap,
@@ -361,9 +362,16 @@ const filePart = (key: FileField, label: string): Part => ({
 
 /** What the page's label and its video came from: they go with the source. */
 function sourceLines(recipe: Recipe): string[] {
+  const { nutrition } = recipe;
   return [
     ...fieldLines("source", editValuesOfRecipe(recipe).source),
-    ...(recipe.nutrition ? ["with its page's nutrition label"] : []),
+    ...(nutrition
+      ? [
+          isPageLabel(nutrition)
+            ? "with its page's nutrition label"
+            : `nutrition: ${JSON.stringify(nutrition)}`,
+        ]
+      : []),
     ...(recipe.pageVideo ? ["its page has a video"] : []),
   ];
 }

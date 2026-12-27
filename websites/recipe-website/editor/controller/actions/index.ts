@@ -37,6 +37,7 @@ import {
   type RecipeFormState,
 } from "recipe-website-common/controller/formState";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
+import { keptDetails } from "recipe-website-common/util/keptDetails";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
   Recipe,
@@ -275,7 +276,11 @@ async function buildRecipeData(
       currentRecipeData.source?.url === source?.url
     : parsed.pageVideo;
 
+  /* What the form has no field for stays as it is stored. */
+  const kept = keptDetails(currentRecipeData);
+
   const data: Recipe = {
+    ...kept,
     name,
     description,
     ingredients,
@@ -295,7 +300,8 @@ async function buildRecipeData(
     notes,
     /* 58c: the page's label — a create's from the import, an update's
      * kept; 59b: either checked against the source page (`savedLabel`). */
-    nutrition: await savedLabel(parsed, currentRecipeData, where),
+    nutrition:
+      (await savedLabel(parsed, currentRecipeData, where)) ?? kept.nutrition,
   };
 
   /* A textarea submits `\r\n`; store `\n` (28d). */
@@ -398,6 +404,14 @@ const recipeEditorConfig: EditorContentConfig<
     } catch {
       return false;
     }
+  },
+
+  async keepFromOverwritten(data, slug, contentDirectory) {
+    const replaced = await getRecipeBySlug({ slug, contentDirectory }).catch(
+      () => undefined,
+    );
+    const kept = keptDetails(replaced);
+    return { ...kept, ...data, nutrition: data.nutrition ?? kept.nutrition };
   },
 
   async deleteConflictingContent(slug, contentDirectory, email) {

@@ -21,6 +21,7 @@ import {
   type RecipeFormValues,
 } from "recipe-website-common/components/Form/formValues";
 import { RECIPE_MERGE_FIELDS } from "recipe-website-common/components/Form/recipeMerge";
+import { isPageLabel } from "recipe-website-common/util/keptDetails";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { tagsForWrite } from "recipe-website-common/controller/tagRefs";
 import type {
@@ -239,7 +240,7 @@ async function saveLocked(
     sourceUrlKey(data.source?.url ?? "") !==
     sourceUrlKey(current.source?.url ?? "")
   ) {
-    delete data.nutrition;
+    if (isPageLabel(data.nutrition)) delete data.nutrition;
     delete data.pageVideo;
   }
   if (data.video) delete data.pageVideo;
