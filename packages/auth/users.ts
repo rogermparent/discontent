@@ -75,6 +75,8 @@ export interface UserRecord {
   password: string;
   createdAt?: string;
   tokens?: ApiToken[];
+  /** ISO: sign-ins from before this don't count (`userFiles.ts`). */
+  signedOutBefore?: string;
 }
 
 /** Which editor a token is for. A token still only works where its hash is. */
@@ -173,7 +175,7 @@ export function parseToken(
 }
 
 /** Constant-time over two hex digests of equal length. */
-function digestsMatch(a: string, b: string): boolean {
+export function digestsMatch(a: string, b: string): boolean {
   const left = Buffer.from(a, "hex");
   const right = Buffer.from(b, "hex");
   /*

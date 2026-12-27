@@ -1,9 +1,9 @@
 /**
- * A change to the owner's own user file, committed (48d Dd6): the API tokens'
- * (`tokens.ts`) and, since 71h, the password's (`password.ts`). Plain Node,
- * no Next.
+ * A change to a user file, committed (48d Dd6): the API tokens' (`tokens.ts`),
+ * since 71h the password's (`password.ts`), and a new account's
+ * (`accounts.ts`). Plain Node, no Next.
  */
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { relative } from "node:path";
 import { contentGit } from "@discontent/cms/git/client";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
@@ -48,10 +48,10 @@ async function commitUserFile(
 }
 
 /**
- * Change the owner's user file and commit it, or neither: a commit that
- * fails (no git identity, a held `index.lock`) puts the file back as it
- * was, so no token (or password, 71h) lives on unseen and no uncommitted user
- * file stops the syncs (Dd6). Call it holding the content's write lock.
+ * Change a user file and commit it, or neither: a commit that fails (no git
+ * identity, a held `index.lock`) puts the file back as it was, or takes a new
+ * one away, so no token (or password, 71h) lives on unseen and no uncommitted
+ * user file stops the syncs (Dd6). Call it holding the content's write lock.
  */
 export async function changeAndCommit<T>(
   contentDirectory: string,
@@ -67,7 +67,8 @@ export async function changeAndCommit<T>(
   try {
     await commitUserFile(contentDirectory, email, subject);
   } catch (error) {
-    if (before !== null) await writeFileAtomic(path, before);
+    if (before === null) await rm(path, { force: true });
+    else await writeFileAtomic(path, before);
     throw error;
   }
   return result;

@@ -13,3 +13,6 @@ export const liveSessionIds = vi.fn(async () => []);
 export const signOutOtherSessions = vi.fn(async () => 0);
 export const currentPasswordRefusal = vi.fn(async () => null);
 export const currentPasswordAccepted = vi.fn(async () => {});
+/* Invites and password resets by link (`controller/actions/accountLinks.ts`). */
+export const accountLinkStore = vi.fn();
+export const endSignIns = vi.fn(async () => {});

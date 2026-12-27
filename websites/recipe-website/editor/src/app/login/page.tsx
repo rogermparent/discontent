@@ -34,7 +34,9 @@ export default async function LoginPage({
   const notice =
     first(params.signedOut) === "everywhere"
       ? "Signed out everywhere. Sign in again to keep working on this device."
-      : undefined;
+      : first(params.account) === "ready"
+        ? "Your password is saved. Sign in with it."
+        : undefined;
   return (
     <PageMain>
       <PageSection maxWidth="xl" grow>
@@ -45,6 +47,10 @@ export default async function LoginPage({
           notice={notice}
           rememberDays={REMEMBER_DAYS}
         />
+        <p className="mt-6 text-sm text-muted-foreground">
+          Forgot your password? Anyone else with an account here can make you a
+          reset link, under Settings › People.
+        </p>
       </PageSection>
     </PageMain>
   );

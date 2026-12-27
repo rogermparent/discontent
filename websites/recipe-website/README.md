@@ -28,6 +28,10 @@ Create a first user with the `create-user` script:
 pnpm run create-user
 ```
 
+Once you can sign in, **Settings › People** makes a link that invites someone
+else, or resets a forgotten password
+([docs/account-links.md](docs/account-links.md)).
+
 Generate a secret for signing session cookies, and put it in `editor/.env.local`
 as `AUTH_SECRET=…` (both editors read `AUTH_SECRET`, or `BETTER_AUTH_SECRET`):
 
