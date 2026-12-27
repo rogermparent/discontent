@@ -6,6 +6,7 @@ import { RepositoryBusyError } from "@discontent/cms/git/writeLock";
 import {
   listConfig,
   planConfig,
+  templateConfig,
   todoConfig,
   todoTypes,
   togetherConfig,
@@ -26,13 +27,14 @@ async function all<T>(
 }
 
 export async function readNow(contentDirectory: string): Promise<Now> {
-  const [lists, todos, together, plans] = await Promise.all([
+  const [lists, todos, together, plans, templates] = await Promise.all([
     all(listConfig, contentDirectory),
     all(todoConfig, contentDirectory),
     all(togetherConfig, contentDirectory),
     all(planConfig, contentDirectory),
+    all(templateConfig, contentDirectory),
   ]);
-  return { lists, todos, together, plans };
+  return { lists, todos, together, plans, templates };
 }
 
 /** Everything a page draws: the lists now, all they ever were, and the copy. */

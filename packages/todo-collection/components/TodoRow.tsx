@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import type { PersonColour } from "@discontent/component-library/components/Rewind/people";
@@ -16,6 +17,7 @@ export function TodoRow({
   colour,
   says,
   marked,
+  timer,
   onTick,
   onOpen,
   onPutBack,
@@ -27,6 +29,8 @@ export function TodoRow({
   says?: string;
   /** Stand out from the ones around it. */
   marked?: boolean;
+  /** Its timer, or a way to start it. */
+  timer?: ReactNode;
   /** Left out back in time. */
   onTick?: (done: boolean) => void;
   /** Left out for one that is still being added. */
@@ -81,6 +85,7 @@ export function TodoRow({
           </span>
         )}
       </button>
+      {timer}
       {todo.done && tickedBy && (
         <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 px-1 text-sm">
           <span

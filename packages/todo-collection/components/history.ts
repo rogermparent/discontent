@@ -11,6 +11,7 @@ import {
   type TimelineLines,
   type TimelineSave,
 } from "@discontent/cms/git/timelineView";
+import { durationWords } from "@discontent/timers/time";
 import type { Plan, Todo, TodoList, WithId } from "../controller/types";
 
 /** One thing a save did to one todo or list. */
@@ -194,6 +195,13 @@ function todoWords(before?: Todo, after?: Todo, back = false): string {
         : `took the note off ${name}`,
     );
   }
+  if (before.minutes !== after.minutes) {
+    said.push(
+      after.minutes
+        ? `set the timer of ${name} to ${durationWords(after.minutes * 60)}`
+        : `took the timer off ${name}`,
+    );
+  }
   if (before.position !== after.position) said.push(`moved ${name}`);
   return said.join(", ") || `saved ${name}`;
 }
@@ -213,6 +221,7 @@ export function sameTodo(a?: Todo, b?: Todo): boolean {
     !!b &&
     a.title === b.title &&
     (a.note ?? "") === (b.note ?? "") &&
+    a.minutes === b.minutes &&
     a.done === b.done
   );
 }

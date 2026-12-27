@@ -12,6 +12,7 @@ packages:
   - packages/projects-collection
   - packages/pages-collection
   - packages/menus-collection
+  - packages/timers
   - packages/todo-collection
   - packages/publish
   - packages/url-guard

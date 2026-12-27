@@ -46,8 +46,8 @@ export function createTodoActions({
   }
 
   return {
-    addTodo: (list, title, id) =>
-      act((at) => write.addTodo(at, list, title, id)),
+    addTodo: (list, title, id, minutes) =>
+      act((at) => write.addTodo(at, list, title, id, minutes)),
     setDone: (todo, done) => act((at) => write.setDone(at, todo, done)),
     editTodo: (todo, edit) => act((at) => write.editTodo(at, todo, edit)),
     moveTodo: (todo, move) => act((at) => write.moveTodo(at, todo, move)),
@@ -70,6 +70,10 @@ export function createTodoActions({
       act((at) => write.changePlan(at, plan, change)),
     takePlan: (plan, todos) => act((at) => write.takePlan(at, plan, todos)),
     dropPlan: (plan) => act((at) => write.dropPlan(at, plan)),
+    saveTemplate: (template, id) =>
+      act((at) => write.saveTemplate(at, template, id)),
+    deleteTemplate: (template) =>
+      act((at) => write.deleteTemplate(at, template)),
     setOffline: (offline) => act((at) => setCopyOffline(at, offline === true)),
   };
 }

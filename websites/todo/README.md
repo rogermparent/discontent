@@ -39,6 +39,34 @@ reword and take things off, while the list stays as it is. **Use this plan**
 puts the changes you pick on the list, as one save that Rewind can show. The
 example's cabin list has one, "If it rains".
 
+### Templates and timers
+
+A template is what comes round again, and how long it takes: the washer, 1 hour
+15 minutes. One tap puts it on its list, not done, and starts its timer. It is
+the same todo each time, so tapping its words shows every time it was done.
+Make one under **Templates** on the front page, or from a todo you have.
+
+Any todo can have a timer: tap its words and say how long. The app has one set
+of timers for everyone who uses it, so the washer started on the computer rings
+on the phone, and stopping it on one stops it on the others. They are not in
+the lists' history, and stay with the app that runs them (`TODO_SETTINGS`).
+
+To ring on a phone that is locked, or has the app closed, tap **Turn on alerts**
+there once. **Try it**, under Timer alerts on the front page, rings in 15
+seconds.
+
+- The app has to be up when the timer ends, and to reach the internet: the
+  browser's own push service (Google's for Chrome) is what wakes the phone. It
+  is told again every 30 seconds for ten minutes, or until somebody stops it.
+- The sound, how loud it is and whether it pops up are the phone's notification
+  settings for the app. On a phone set to silent, or in Do Not Disturb, it is
+  silent too.
+- A timer started while the app is out of reach rings only on that phone, and
+  only while the app is open there. It says so, and puts itself right when the
+  app is back in reach.
+- It needs the `https` address (below), and on an iPhone the app on the Home
+  Screen.
+
 ### Shopping lists from the recipe editor
 
 On the editor's shopping list, **Export › To my todo app** opens the list here.
@@ -74,7 +102,7 @@ By hand, or somewhere else, it is these:
 | `CONTENT_DIRECTORY` | The lists.                                                                      |
 | `TODO_USERS`        | A folder of the people who may sign in, a file each: a recipe editor's `users`. |
 | `AUTH_SECRET`       | What sign-ins are signed with: `openssl rand -base64 32`, once.                 |
-| `TODO_SETTINGS`     | Where sign-ins are kept (`settings` here).                                      |
+| `TODO_SETTINGS`     | Where sign-ins, timers and the phones to alert are kept (`settings` here).      |
 | `TODO_NAME`         | The name saves carry. Without it, the start of the email signed in with.        |
 
 With no recipe editor, its script makes the file:
@@ -86,4 +114,4 @@ With no recipe editor, its script makes the file:
 `pnpm --filter todo e2e-start` builds the app and drives both copies on a phone's
 screen, and a third that people sign in to, with the phone out of reach and
 back. The parts are tested in `test/todoCollection.test.ts`,
-`test/todoScreen.test.tsx` and `test/joinCopies.test.ts` at the root.
+`test/todoScreen.test.tsx`, `test/homeTimers.test.ts` and `test/joinCopies.test.ts` at the root.

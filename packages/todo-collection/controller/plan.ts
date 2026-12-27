@@ -16,7 +16,9 @@ export type PlanChange =
   /** Leave a todo as it is on the list. */
   | { name: "leaveTodo"; args: [todo: string] };
 
-const FIELDS = ["title", "note", "done", "position"] as const;
+const FIELDS = ["title", "note", "minutes", "done", "position"] as const;
+/* What a plan says of a field it empties. */
+const EMPTY = { title: "", note: "", minutes: 0, done: false, position: 0 };
 
 /** The lists a plan is about, by where it was started: one, or some together. */
 export function planLists(now: Now, { of }: Pick<Plan, "of">) {
@@ -30,13 +32,14 @@ export function planLists(now: Now, { of }: Pick<Plan, "of">) {
   );
 }
 
-/** A todo with what a plan changes about it. An empty note takes it off. */
+/** A todo with what a plan changes about it. An empty note or timer goes. */
 export function planned(todo: Todo, patch: PlannedTodo): Todo {
   const { gone: _gone, ...fields } = patch;
-  const { note, sent, ...next } = { ...todo, ...fields };
+  const { note, minutes, sent, ...next } = { ...todo, ...fields };
   return {
     ...next,
     ...(note ? { note } : {}),
+    ...(minutes ? { minutes } : {}),
     /* Reworded here, it isn't the other app's to take off again. */
     ...(sent && next.title === todo.title ? { sent } : {}),
   };
@@ -106,9 +109,13 @@ function whatDiffers(
       continue;
     }
     const patch = Object.fromEntries(
-      FIELDS.filter((field) => (todo[field] ?? "") !== (was[field] ?? "")).map(
-        (field) => [field, todo[field] ?? ""],
-      ),
+      FIELDS.map((field) => [
+        field,
+        todo[field] ?? EMPTY[field],
+        was[field] ?? EMPTY[field],
+      ])
+        .filter(([, now, before]) => now !== before)
+        .map(([field, now]) => [field, now]),
     );
     if (Object.keys(patch).length > 0) plan[id] = patch;
   }

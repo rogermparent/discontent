@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 /* The todo lists and the kit they are built of; Tailwind doesn't look there. */
 @source "../../node_modules/@discontent/todo-collection/components";
+@source "../../node_modules/@discontent/timers/components";
 @source "../../node_modules/@discontent/component-library/components";
 
 /* Light or dark as the device is. */

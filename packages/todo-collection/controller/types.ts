@@ -8,6 +8,8 @@ export interface Todo {
   note?: string;
   /** The list it is on. */
   list: string;
+  /** How long it takes: the length of its timer. */
+  minutes?: number;
   /** Where on it, lowest first. Moving one todo changes only its own file. */
   position: number;
   /** It came from another app, which may take it off again (`bringList`). */
@@ -28,6 +30,26 @@ export interface Together {
   name: string;
   lists: string[];
   date: number;
+}
+
+/**
+ * A task that comes round again, and how long it takes: the washer, an hour and
+ * a quarter. One tap puts it on its list, not done, and starts its timer
+ * (`components/useTemplates.ts`).
+ */
+export interface Template {
+  title: string;
+  list: string;
+  minutes?: number;
+  date: number;
+}
+
+/** A todo's words, note and timer, as they are typed. */
+export interface TodoEdit {
+  title: string;
+  note: string;
+  /** 0 for none; left out, it stays as it is. */
+  minutes?: number;
 }
 
 /** What a plan changes about a todo; one it adds has a list. */
@@ -51,11 +73,13 @@ export interface Now {
   todos: WithId<Todo>[];
   together: WithId<Together>[];
   plans: WithId<Plan>[];
+  templates: WithId<Template>[];
 }
 
 export const TITLE_LIMIT = 200;
 export const NOTE_LIMIT = 2000;
 export const NAME_LIMIT = 80;
+export const MINUTES_LIMIT = 24 * 60;
 
 export const MOVES = ["top", "up", "down"] as const;
 export type Move = (typeof MOVES)[number];
@@ -68,12 +92,14 @@ export type TodoOutcome =
 /** What the page can ask for (`createTodoActions`, or a site's wrappers). */
 export interface TodoButtons {
   /** With an `id` made where it was typed, asking twice adds it once. */
-  addTodo(list: string, title: string, id?: string): Promise<TodoOutcome>;
-  setDone(todo: string, done: boolean): Promise<TodoOutcome>;
-  editTodo(
-    todo: string,
-    edit: { title: string; note: string },
+  addTodo(
+    list: string,
+    title: string,
+    id?: string,
+    minutes?: number,
   ): Promise<TodoOutcome>;
+  setDone(todo: string, done: boolean): Promise<TodoOutcome>;
+  editTodo(todo: string, edit: TodoEdit): Promise<TodoOutcome>;
   moveTodo(todo: string, move: Move): Promise<TodoOutcome>;
   deleteTodo(todo: string): Promise<TodoOutcome>;
   /** Make a todo what it was after a save. */
@@ -98,5 +124,11 @@ export interface TodoButtons {
   /** Make these of its changes on the lists, and be done with the plan. */
   takePlan(plan: string, todos: string[]): Promise<TodoOutcome>;
   dropPlan(plan: string): Promise<TodoOutcome>;
+  /** Save a template: a new one, or with an `id` that one. */
+  saveTemplate(
+    template: Omit<Template, "date">,
+    id?: string,
+  ): Promise<TodoOutcome>;
+  deleteTemplate(template: string): Promise<TodoOutcome>;
   setOffline(offline: boolean): Promise<TodoOutcome>;
 }

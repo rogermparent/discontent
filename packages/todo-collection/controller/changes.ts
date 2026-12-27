@@ -4,15 +4,15 @@
  * them says what it should be and not what to do to it, so sending one twice
  * does no harm. Pure, and safe in the browser.
  */
-import type { Now, Todo, WithId } from "./types";
+import type { Now, Todo, TodoEdit, WithId } from "./types";
 
 export type TodoChange =
-  | { name: "addTodo"; args: [list: string, title: string, id: string] }
-  | { name: "setDone"; args: [todo: string, done: boolean] }
   | {
-      name: "editTodo";
-      args: [todo: string, edit: { title: string; note: string }];
+      name: "addTodo";
+      args: [list: string, title: string, id: string, minutes?: number];
     }
+  | { name: "setDone"; args: [todo: string, done: boolean] }
+  | { name: "editTodo"; args: [todo: string, edit: TodoEdit] }
   | { name: "deleteTodo"; args: [todo: string] };
 
 export type WaitingChange = TodoChange & {
@@ -32,19 +32,21 @@ export function applyChanges(now: Now, changes: readonly TodoChange[]): Now {
   let todos = now.todos;
   for (const change of changes) {
     if (change.name === "addTodo") {
-      const [list, title, id] = change.args;
+      const [list, title, id, minutes] = change.args;
       if (todos.some((todo) => todo.id === id)) continue;
       const position = Math.max(0, ...todos.map((todo) => todo.position)) + 1;
-      todos = [...todos, { id, title, list, done: false, position }];
+      const length = minutes ? { minutes } : {};
+      todos = [...todos, { id, title, list, done: false, position, ...length }];
     } else if (change.name === "setDone") {
       const [id, done] = change.args;
       patch(id, (todo) => ({ ...todo, done }));
     } else if (change.name === "editTodo") {
-      const [id, { title, note }] = change.args;
-      patch(id, ({ note: _note, ...todo }) => ({
+      const [id, { title, note, minutes }] = change.args;
+      patch(id, ({ note: _note, minutes: was, ...todo }) => ({
         ...todo,
         title: title.trim(),
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...((minutes ?? was) ? { minutes: minutes ?? was } : {}),
       }));
     } else {
       const [id] = change.args;

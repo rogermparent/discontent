@@ -17,7 +17,7 @@ const nextConfig = {
   /* A service worker the browser holds on to can't be put right by an update. */
   headers: async () => [
     {
-      source: "/sw.js",
+      source: "/:worker(sw|sw-timers).js",
       headers: [{ key: "Cache-Control", value: "no-cache" }],
     },
   ],

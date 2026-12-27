@@ -19,7 +19,8 @@
 # `install` when absent:
 #   CONTENT_DIRECTORY  the lists, a git repository of their own
 #   TODO_USERS         who may sign in: the recipe editor's users folder
-#   TODO_SETTINGS      where the sign-ins are kept
+#   TODO_SETTINGS      where the sign-ins are kept, the timers and the phones
+#                      they ring (their push keys are made there by itself)
 #   AUTH_SECRET        made here
 #   PORT               3005
 set -euo pipefail
@@ -32,7 +33,7 @@ env_file="$config_dir/todo.env"
 unit_dir="$HOME/.config/systemd/user"
 unit_file="$unit_dir/$UNIT"
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; }
 note() { printf '   %s\n' "$*"; }
 die() { printf 'todo-app: %s\n' "$*" >&2; exit 1; }
 port() { (. "$env_file"; echo "${PORT:-3005}"); }

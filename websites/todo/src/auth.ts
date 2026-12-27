@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createEditorAuth, type EditorAuth } from "@discontent/auth/config";
 import { createNextAuthHelpers } from "@discontent/auth/next";
+import { readStoredUser, sessionStands } from "@discontent/auth/userFiles";
 
 /**
  * The same sign-in as the recipe editor's (`@discontent/auth`): `TODO_USERS` is
@@ -14,6 +15,13 @@ export const usersFolder = () => {
 
 const COOKIE_PREFIX = "todo";
 
+/** What this app keeps for itself, beside the lists and never in them. */
+export const settingsFolder = (name: string) =>
+  path.resolve(
+    /*turbopackIgnore: true*/ process.env.TODO_SETTINGS || "settings",
+    name,
+  );
+
 let made: EditorAuth | undefined;
 /* On first use: a build imports this and has no settings to open. */
 const getAuth = () =>
@@ -21,10 +29,7 @@ const getAuth = () =>
     appName: "Todo",
     cookiePrefix: COOKIE_PREFIX,
     usersDirectory: () => usersFolder()!,
-    storageDirectory: path.resolve(
-      /*turbopackIgnore: true*/ process.env.TODO_SETTINGS || "settings",
-      "auth",
-    ),
+    storageDirectory: settingsFolder("auth"),
   }));
 
 export const { auth, signInWithPassword, signOut } = createNextAuthHelpers({
@@ -32,3 +37,19 @@ export const { auth, signInWithPassword, signOut } = createNextAuthHelpers({
   usersDirectory: () => usersFolder()!,
   cookiePrefix: COOKIE_PREFIX,
 });
+
+/** Whether a sign-in still stands: not signed out, over, or the person gone. */
+export async function stillSignedIn({
+  user,
+  session,
+}: {
+  user: string;
+  session: string;
+}): Promise<boolean> {
+  const folder = usersFolder();
+  const stored = folder && (await readStoredUser(folder, user));
+  if (!stored) return false;
+  return (await getAuth().storage.listUserSessions(user)).some(
+    ({ id, createdAt }) => id === session && sessionStands(stored, createdAt),
+  );
+}

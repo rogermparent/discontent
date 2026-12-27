@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
 import type { PlanChange } from "@discontent/todo-collection/controller/plan";
-import type { Move } from "@discontent/todo-collection/controller/types";
+import type {
+  Move,
+  Template,
+  TodoEdit,
+} from "@discontent/todo-collection/controller/types";
 import type { SharedList } from "@discontent/todo-collection/listLink";
 import { visitorPlace } from "./place";
 
@@ -12,16 +16,18 @@ const todo = createTodoActions({
   revalidate: () => revalidatePath("/", "layout"),
 });
 
-export async function addTodo(list: string, title: string, id?: string) {
-  return todo.addTodo(list, title, id);
+export async function addTodo(
+  list: string,
+  title: string,
+  id?: string,
+  minutes?: number,
+) {
+  return todo.addTodo(list, title, id, minutes);
 }
 export async function setDone(id: string, done: boolean) {
   return todo.setDone(id, done);
 }
-export async function editTodo(
-  id: string,
-  edit: { title: string; note: string },
-) {
+export async function editTodo(id: string, edit: TodoEdit) {
   return todo.editTodo(id, edit);
 }
 export async function moveTodo(id: string, move: Move) {
@@ -71,6 +77,15 @@ export async function takePlan(id: string, todos: string[]) {
 }
 export async function dropPlan(id: string) {
   return todo.dropPlan(id);
+}
+export async function saveTemplate(
+  template: Omit<Template, "date">,
+  id?: string,
+) {
+  return todo.saveTemplate(template, id);
+}
+export async function deleteTemplate(id: string) {
+  return todo.deleteTemplate(id);
 }
 export async function setOffline(offline: boolean) {
   return todo.setOffline(offline);

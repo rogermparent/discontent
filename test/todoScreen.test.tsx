@@ -14,6 +14,12 @@ import { BringScreen } from "@discontent/todo-collection/components/BringScreen"
 import { HomeScreen } from "@discontent/todo-collection/components/HomeScreen";
 import { PlanScreen } from "@discontent/todo-collection/components/PlanScreen";
 import { TodoScreen } from "@discontent/todo-collection/components/TodoScreen";
+import { forgetTimers, startTimer } from "@discontent/timers/client/store";
+import {
+  withChange,
+  type Timer,
+  type TimerChange,
+} from "@discontent/timers/timer";
 import type { TodoData } from "@discontent/todo-collection/controller/read";
 import type {
   Todo,
@@ -87,6 +93,7 @@ function example(): TodoData {
         { id: "both", name: "Saturday", lists: ["home", "shop"], date: 3 },
       ],
       plans: [],
+      templates: [],
     },
     timeline: { saves, versions, starts: {}, more: false },
     copy: { shared: false, offline: false, unsent: 0, head: "j" },
@@ -97,12 +104,23 @@ function example(): TodoData {
 let reach: (address: string) => Response;
 const asked = vi.fn();
 
+/** The home's, as the app has them. */
+let timers: readonly Timer[];
 let buttons: TodoButtons;
 beforeEach(() => {
+  timers = [];
   localStorage.clear();
   asked.mockClear();
   reach = () => Response.json({ state: "synced", head: "j", unsent: 0 });
+  forgetTimers();
   vi.stubGlobal("fetch", async (address: string, init: RequestInit) => {
+    if (address === "/api/timers" && reach(address).ok) {
+      const { changes } = JSON.parse(String(init.body)) as {
+        changes: TimerChange[];
+      };
+      timers = changes.reduce<readonly Timer[]>(withChange, timers);
+      return Response.json({ now: Date.now(), timers, key: "key" });
+    }
     asked(address, JSON.parse(String(init.body)));
     return reach(address);
   });
@@ -124,6 +142,135 @@ const titles = () =>
 const strip = () => screen.getByRole("slider", { name: "Go back in time" });
 const goTo = (place: number) =>
   fireEvent.change(strip(), { target: { value: String(place) } });
+
+describe("templates and timers", () => {
+  const laundry = (): TodoData => {
+    const data = example();
+    const template = { list: "home", date: 1 };
+    return {
+      ...data,
+      now: {
+        ...data.now,
+        todos: [
+          ...data.now.todos,
+          {
+            id: "dryer",
+            title: "Dryer",
+            done: true,
+            list: "home",
+            minutes: 55,
+            position: 2,
+          },
+        ],
+        templates: [
+          { ...template, id: "t1", title: "Washer", minutes: 75 },
+          { ...template, id: "t2", title: "Dryer", minutes: 55 },
+        ],
+      },
+    };
+  };
+  const home = () =>
+    render(
+      <HomeScreen
+        data={laundry()}
+        owner="Maya"
+        heading="Todo"
+        buttons={buttons}
+      />,
+    );
+  const press = (name: string | RegExp) =>
+    act(async () => fireEvent.click(screen.getByRole("button", { name })));
+
+  it("one tap puts it on its list and starts its timer", async () => {
+    home();
+    await press(/^Start Washer/);
+    expect(buttons.addTodo).toHaveBeenCalledWith(
+      "home",
+      "Washer",
+      expect.stringMatching(/^[0-9a-z]{26}$/),
+      75,
+    );
+    expect(screen.getByRole("link", { name: /^Washer/ })).toHaveTextContent(
+      /^Washer1:1[45]:\d\d$/,
+    );
+  });
+
+  it("the same todo is done again, not added twice", async () => {
+    home();
+    await press(/^Start Dryer/);
+    expect(buttons.addTodo).not.toHaveBeenCalled();
+    expect(buttons.setDone).toHaveBeenCalledWith("dryer", false);
+    /* It runs, so there is nothing more to start. */
+    expect(screen.queryByRole("button", { name: /^Start Dryer/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /^Dryer/ })).toHaveAttribute(
+      "href",
+      "/list/home",
+    );
+  });
+
+  it("offers a washer and a dryer to whoever has none", async () => {
+    render(
+      <HomeScreen
+        data={example()}
+        owner="Maya"
+        heading="Todo"
+        buttons={buttons}
+      />,
+    );
+    await press("Washer, 1h 15m");
+    expect(screen.getByLabelText("What to do")).toHaveValue("Washer");
+    fireEvent.change(screen.getByLabelText("minutes"), {
+      target: { value: "20" },
+    });
+    await press("Save");
+    expect(buttons.saveTemplate).toHaveBeenCalledWith(
+      { title: "Washer", list: "shop", minutes: 80 },
+      undefined,
+    );
+  });
+
+  it("rings until it is stopped, and ticking the todo ends it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(
+        <TodoScreen
+          data={laundry()}
+          owner="Maya"
+          show={{ list: "home" }}
+          buttons={buttons}
+        />,
+      );
+      const lamp = { id: "lamp", label: "Fix the lamp", url: "/list/home" };
+      act(() => startTimer(lamp, 60));
+      expect(screen.getByRole("timer")).toHaveTextContent(/^(1:00|0:59)$/);
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      const ringing = screen.getByTestId("ringing");
+      expect(ringing).toHaveTextContent("Fix the lamp");
+      await press("+5 min, Fix the lamp");
+      expect(screen.queryByTestId("ringing")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000));
+      await press("Stop, Fix the lamp");
+      expect(screen.queryByTestId("ringing")).toBeNull();
+      expect(screen.getByRole("timer")).toHaveTextContent(/^Rang /);
+      await act(async () =>
+        fireEvent.click(screen.getByRole("checkbox", { name: "Fix the lamp" })),
+      );
+      expect(buttons.setDone).toHaveBeenCalledWith("lamp", true);
+      expect(screen.queryByRole("timer")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when only this page will ring", async () => {
+    reach = () => Response.error();
+    home();
+    await press(/^Start Washer/);
+    expect(
+      await screen.findByText(/“Washer” rings only while the app is open here/),
+    ).toBeVisible();
+  });
+});
 
 describe("one list", () => {
   it("shows what is on it now, and ticks at once", async () => {

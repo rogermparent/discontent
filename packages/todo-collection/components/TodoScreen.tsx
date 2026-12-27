@@ -8,6 +8,8 @@ import { personColours } from "@discontent/component-library/components/Rewind/p
 import { RewindBar } from "@discontent/component-library/components/Rewind/RewindBar";
 import { useRewind } from "@discontent/component-library/components/Rewind/useRewind";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { dropTimer } from "@discontent/timers/client/store";
+import { TimerTray } from "@discontent/timers/components/TimerTray";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { TimelineSave } from "@discontent/cms/git/timelineView";
 import { applyChanges } from "../controller/changes";
@@ -18,15 +20,18 @@ import { ClashCard, CopyBar } from "./CopyBar";
 import { sameTodo, todoHistory } from "./history";
 import { LifeSheet } from "./LifeSheet";
 import { ListSheet } from "./ListSheets";
+import { RowTimer } from "./RowTimer";
+import { TemplateButton } from "./Templates";
 import { TodoRow } from "./TodoRow";
 import { useButtons } from "./useButtons";
 import { useSync } from "./useSync";
+import { todoOf, useTemplates } from "./useTemplates";
 import { newTodoId } from "./waiting";
 import { useWhen } from "./when";
 
 type Sooner =
   | { id: string; done: boolean }
-  | { add: { id: string; title: string; list: string } };
+  | { add: { id: string; title: string; list: string; minutes?: number } };
 
 /** Before the server answers: what was just ticked, or added. */
 function sooner(todos: WithId<Todo>[], change: Sooner): WithId<Todo>[] {
@@ -84,6 +89,7 @@ export function TodoScreen({
   const [current, change] = useOptimistic(now.todos, sooner);
   const [open, setOpen] = useState<string>();
   const [editing, setEditing] = useState(false);
+  const startTemplate = useTemplates(now, act, buttons, change);
 
   const name = "list" in show ? lists[0]?.name : together?.name;
   if (name === undefined) return null;
@@ -117,6 +123,25 @@ export function TodoScreen({
       { failed, later: { name: "addTodo", args: [list, title, id] } },
     );
   };
+
+  const tick = (id: string, checked: boolean) => {
+    dropTimer(id);
+    press(
+      () => {
+        change({ id, done: checked });
+        return buttons.setDone(id, checked);
+      },
+      undefined,
+      { later: { name: "setDone", args: [id, checked] } },
+    );
+  };
+  const showing = isNow ? todos.filter((todo) => !todo.done) : [];
+  /* One that is on its list to do has its own row to start it from. */
+  const templates = now.templates.filter(
+    (one) =>
+      lists.some(({ id }) => id === one.list) &&
+      todoOf({ todos: current }, one)?.done !== false,
+  );
 
   return (
     <>
@@ -176,6 +201,22 @@ export function TodoScreen({
         </nav>
       )}
 
+      {isNow && templates.length > 0 && (
+        <section
+          aria-label="Templates"
+          className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2"
+        >
+          {templates.map((template) => (
+            <TemplateButton
+              key={template.id}
+              template={template}
+              now={now}
+              onStart={startTemplate}
+            />
+          ))}
+        </section>
+      )}
+
       <main className="flex-1" data-testid="todos">
         {todos.length === 0 && (
           <p className="text-muted-foreground py-6 text-lg">
@@ -217,22 +258,18 @@ export function TodoScreen({
                           ? undefined
                           : "Deleted since"
                       }
+                      timer={
+                        isNow &&
+                        !todo.done && (
+                          <RowTimer
+                            todo={todo}
+                            onOpen={() => setOpen(todo.id)}
+                          />
+                        )
+                      }
                       onTick={
                         isNow && known
-                          ? (checked) =>
-                              press(
-                                () => {
-                                  change({ id: todo.id, done: checked });
-                                  return buttons.setDone(todo.id, checked);
-                                },
-                                undefined,
-                                {
-                                  later: {
-                                    name: "setDone",
-                                    args: [todo.id, checked],
-                                  },
-                                },
-                              )
+                          ? (checked) => tick(todo.id, checked)
                           : undefined
                       }
                       onOpen={known ? () => setOpen(todo.id) : undefined}
@@ -255,6 +292,14 @@ export function TodoScreen({
       </main>
 
       <footer className="bg-background sticky bottom-0 -mx-4 space-y-3 border-t px-4 pt-3 pb-4">
+        <TimerTray
+          shown={new Set(showing.map(({ id }) => id))}
+          onDone={(id) =>
+            now.todos.some((todo) => todo.id === id)
+              ? tick(id, true)
+              : dropTimer(id)
+          }
+        />
         {point && (
           <p
             className="flex min-h-12 items-center gap-2 text-sm"
@@ -327,6 +372,7 @@ export function TodoScreen({
           when={when}
           buttons={buttons}
           act={act}
+          template={now.templates.some((one) => todoOf(now, one)?.id === open)}
           close={() => setOpen(undefined)}
         />
       )}
