@@ -1,0 +1,259 @@
+// The todo page as a person uses it: tick, go back in time, put something
+// back. A made-up history, and no server.
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Timeline, TimelineSave } from "@discontent/cms/git/timelineView";
+import { HomeScreen } from "@discontent/todo-collection/components/HomeScreen";
+import { TodoScreen } from "@discontent/todo-collection/components/TodoScreen";
+import type { TodoData } from "@discontent/todo-collection/controller/read";
+import type {
+  Todo,
+  TodoButtons,
+} from "@discontent/todo-collection/controller/types";
+
+const router = { push: vi.fn(), refresh: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+/* jsdom has none, and a checkbox in a form asks for one. */
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
+
+const START = Date.UTC(2026, 11, 20, 15);
+
+/** Two lists, and two people who were apart for a while. */
+function example(): TodoData {
+  const versions: Timeline["versions"] = {};
+  const saves: TimelineSave[] = [];
+  const save = (
+    id: string,
+    by: string,
+    parents: string[],
+    ...changes: [string, object | null][]
+  ) =>
+    saves.push({
+      id,
+      by,
+      parents,
+      at: START + saves.length * 3_600_000,
+      changes: changes.map(([key, record]) => {
+        if (!record) return [key, null];
+        const version = JSON.stringify(record);
+        versions[version] = record as Record<string, unknown>;
+        return [key, version];
+      }),
+    });
+  const milk: Todo = { title: "Milk", done: false, list: "shop", position: 1 };
+  const jam: Todo = { title: "Jam", done: false, list: "shop", position: 2 };
+  const lamp: Todo = {
+    title: "Fix the lamp",
+    done: false,
+    list: "home",
+    position: 1,
+  };
+  save("s0", "Maya", [], ["list/shop", { name: "Shop", date: 1 }]);
+  save("s1", "Maya", ["s0"], ["todo/milk", milk]);
+  save("s2", "Maya", ["s1"], ["todo/jam", jam]);
+  save("s3", "Leo", ["s2"], ["list/home", { name: "Home", date: 2 }]);
+  save("s4", "Leo", ["s3"], ["todo/lamp", lamp]);
+  save("m1", "Maya", ["s4"], ["todo/milk", { ...milk, done: true }]);
+  save("l1", "Leo", ["s4"], ["todo/jam", null]);
+  save("j", "Leo", ["l1", "m1"], ["todo/milk", { ...milk, done: true }]);
+  return {
+    now: {
+      lists: [
+        { id: "shop", name: "Shop", date: 1 },
+        { id: "home", name: "Home", date: 2 },
+      ],
+      todos: [
+        { ...milk, done: true, id: "milk" },
+        { ...lamp, id: "lamp" },
+      ],
+      together: [
+        { id: "both", name: "Saturday", lists: ["home", "shop"], date: 3 },
+      ],
+    },
+    timeline: { saves, versions, starts: {}, more: false },
+    copy: { shared: false, offline: false, unsent: 0, head: "j" },
+  };
+}
+
+let buttons: TodoButtons;
+beforeEach(() => {
+  router.push.mockClear();
+  buttons = new Proxy({} as TodoButtons, {
+    get: (made: Record<string, unknown>, name: string) =>
+      (made[name] ??= vi.fn(async () => ({ ok: true, id: "new" }))),
+  });
+});
+afterEach(cleanup);
+
+const show = (what: { list: string } | { together: string }) =>
+  render(
+    <TodoScreen data={example()} owner="Maya" show={what} buttons={buttons} />,
+  );
+const titles = () =>
+  screen.queryAllByTestId("todo").map((row) => row.textContent);
+const strip = () => screen.getByRole("slider", { name: "Go back in time" });
+const goTo = (place: number) =>
+  fireEvent.change(strip(), { target: { value: String(place) } });
+
+describe("one list", () => {
+  it("shows what is on it now, and ticks at once", async () => {
+    show({ list: "shop" });
+    expect(titles()).toEqual(["MilkMaya"]);
+    const box = screen.getByRole("checkbox", { name: "Milk" });
+    expect(box).toBeChecked();
+    await act(async () => fireEvent.click(box));
+    expect(buttons.setDone).toHaveBeenCalledWith("milk", false);
+  });
+
+  it("goes back in time, where nothing can be ticked", () => {
+    show({ list: "shop" });
+    /* Only its own saves: the list, two todos, two apart, and the join. */
+    expect(strip()).toHaveAttribute("max", "5");
+    goTo(2);
+    expect(titles()).toEqual(["MilkPut back", "JamDeleted sincePut back"]);
+    expect(screen.getByRole("checkbox", { name: "Milk" })).toBeDisabled();
+    expect(screen.getByTestId("moment")).toHaveTextContent("Maya added “Jam”");
+    expect(screen.queryByLabelText("Add a todo")).toBeNull();
+    goTo(0);
+    expect(screen.getByText("Nothing on it then.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Back to now" }));
+    expect(titles()).toEqual(["MilkMaya"]);
+  });
+
+  it("puts a deleted todo back as it was then", async () => {
+    show({ list: "shop" });
+    goTo(2);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Put back “Jam”" })),
+    );
+    expect(buttons.putBackTodo).toHaveBeenCalledWith("jam", "s2");
+    expect(strip()).toHaveValue("5");
+  });
+
+  it("shows either copy while they were apart", () => {
+    show({ list: "shop" });
+    goTo(4);
+    const pick = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByRole("button", { name: "Leo’s copy" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(titles()).toEqual(["MilkPut back"]);
+    pick("Maya’s copy");
+    expect(titles()).toEqual([
+      expect.stringContaining("MilkMaya"),
+      expect.stringContaining("Jam"),
+    ]);
+  });
+
+  it("plays it all, and stops at now", () => {
+    vi.useFakeTimers();
+    try {
+      show({ list: "shop" });
+      fireEvent.click(screen.getByRole("button", { name: "Play it all" }));
+      expect(strip()).toHaveValue("0");
+      for (let step = 0; step < 6; step++) {
+        act(() => void vi.advanceTimersByTime(700));
+      }
+      expect(strip()).toHaveValue("5");
+      expect(screen.getByRole("button", { name: "Play it all" })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens a todo's whole life", async () => {
+    show({ list: "shop" });
+    fireEvent.click(screen.getByRole("button", { name: "Milk" }));
+    const sheet = within(screen.getByRole("dialog", { name: "Milk" }));
+    const life = within(sheet.getByTestId("life")).getAllByRole("listitem");
+    expect(life[0]).toHaveTextContent("Maya ticked “Milk”");
+    expect(life[1]).toHaveTextContent("Maya added “Milk”");
+    await act(async () =>
+      fireEvent.click(
+        within(life[1]).getByRole("button", { name: "Put back" }),
+      ),
+    );
+    expect(buttons.putBackTodo).toHaveBeenCalledWith("milk", "s1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("adds a todo, and gives the words back when that fails", async () => {
+    show({ list: "shop" });
+    vi.mocked(buttons.addTodo).mockResolvedValueOnce({ error: "Not now." });
+    const field = screen.getByLabelText("Add a todo");
+    fireEvent.change(field, { target: { value: "Bread" } });
+    await act(async () => fireEvent.submit(field.closest("form")!));
+    expect(buttons.addTodo).toHaveBeenCalledWith("shop", "Bread");
+    expect(screen.getByRole("alert")).toHaveTextContent("Not now.");
+    expect(field).toHaveValue("Bread");
+  });
+});
+
+describe("several lists together", () => {
+  it("keeps each todo on its own list, with one history of both", async () => {
+    show({ together: "both" });
+    expect(
+      within(screen.getByRole("region", { name: "Home" })).getByRole(
+        "checkbox",
+        { name: "Fix the lamp" },
+      ),
+    ).toBeVisible();
+    expect(titles()).toHaveLength(2);
+    expect(strip()).toHaveAttribute("max", "7");
+    fireEvent.change(screen.getByLabelText("Which list to add to"), {
+      target: { value: "shop" },
+    });
+    const field = screen.getByLabelText("Add a todo");
+    fireEvent.change(field, { target: { value: "Bread" } });
+    await act(async () => fireEvent.submit(field.closest("form")!));
+    expect(buttons.addTodo).toHaveBeenCalledWith("shop", "Bread");
+  });
+});
+
+describe("the front page", () => {
+  it("sees two lists together, once two are picked", async () => {
+    render(
+      <HomeScreen
+        data={example()}
+        owner="Maya"
+        heading="Todo"
+        buttons={buttons}
+      />,
+    );
+    expect(screen.getByRole("link", { name: /^Shop/ })).toHaveTextContent(
+      "1 of 1 done",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "See lists together" }));
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText("Name"), {
+      target: { value: "Catch up" },
+    });
+    const go = sheet.getByRole("button", { name: "See them together" });
+    fireEvent.click(sheet.getByRole("checkbox", { name: "Home" }));
+    expect(go).toBeDisabled();
+    fireEvent.click(sheet.getByRole("checkbox", { name: "Shop" }));
+    await act(async () => fireEvent.click(go));
+    expect(buttons.createTogether).toHaveBeenCalledWith("Catch up", [
+      "home",
+      "shop",
+    ]);
+    expect(router.push).toHaveBeenCalledWith("/together/new");
+  });
+});

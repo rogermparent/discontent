@@ -1,0 +1,195 @@
+/**
+ * The todo lists' history as a page shows it: what each save did, in words,
+ * and what was on the lists right after it. Pure.
+ */
+import {
+  focusLines,
+  recordsAtSave,
+  timelineLines,
+  type RecordVersions,
+  type Timeline,
+  type TimelineLines,
+  type TimelineSave,
+} from "@discontent/cms/git/timelineView";
+import type { Todo, TodoList, WithId } from "../controller/types";
+
+/** One thing a save did to one todo or list. */
+export interface TodoChange {
+  key: string;
+  before?: Todo;
+  after?: Todo;
+}
+
+export interface TodoHistory {
+  /** The saves that touched these lists, on the lines they were on. */
+  lines: TimelineLines;
+  /** What was on these lists right after a save, in order. */
+  todosAt(save: string): WithId<Todo>[];
+  /** "ticked “Buy firewood”", without who. */
+  words(save: TimelineSave): string;
+  /** A todo's own saves, newest first. */
+  lifeOf(todo: string): { save: TimelineSave; after?: Todo }[];
+  /** Who ticked it, as it was right after a save. */
+  tickedBy(todo: string, save: string): string | undefined;
+}
+
+const TODO = "todo/";
+const LIST = "list/";
+
+export function todoHistory(
+  timeline: Timeline,
+  lists: readonly string[],
+): TodoHistory {
+  const at = recordsAtSave(timeline);
+  const scope = new Set(lists);
+  const record = <T>(version: string | null | undefined) =>
+    version ? (timeline.versions[version] as T | undefined) : undefined;
+  const before = (save: TimelineSave): RecordVersions =>
+    at(save.parents[0] ?? "");
+
+  const inScope = (save: TimelineSave) => {
+    const old = before(save);
+    return save.changes.filter(([key, version]) =>
+      key.startsWith(TODO)
+        ? [record<Todo>(version), record<Todo>(old.get(key))].some(
+            (todo) => todo && scope.has(todo.list),
+          )
+        : key.startsWith(LIST) && scope.has(key.slice(LIST.length)),
+    );
+  };
+  const all = timelineLines(timeline);
+  const lines = focusLines(all, (save) => inScope(save).length > 0);
+
+  /* Who ticked each version, and what was there before, oldest first. */
+  const tickers = new Map<string, string>();
+  const seen = new Set<string>();
+  const returned = new Set<string>();
+  for (const { save } of all.points) {
+    const old = before(save);
+    for (const [key, version] of save.changes) {
+      if (!version) continue;
+      if (!old.has(key) && seen.has(key)) returned.add(`${save.id} ${key}`);
+      seen.add(key);
+      if (!record<Todo>(version)?.done) continue;
+      const from = [old, ...save.parents.slice(1).map((id) => at(id))]
+        .map((records) => records.get(key))
+        .find((one) => record<Todo>(one)?.done);
+      const by = from ? tickers.get(`${key} ${from}`) : save.by;
+      if (!tickers.has(`${key} ${version}`)) {
+        tickers.set(`${key} ${version}`, by ?? save.by);
+      }
+    }
+  }
+
+  const words = (save: TimelineSave): string => {
+    if (save.parents.length > 1) {
+      const place = lines.points.findIndex((one) => one.save.id === save.id);
+      const branch = lines.branches.find(({ to }) => to === place);
+      const count = branch ? place - branch.from - 1 : 0;
+      return `Both copies joined: ${count} changes`;
+    }
+    const old = before(save);
+    return inScope(save)
+      .map(([key, version]) => {
+        const back = returned.has(`${save.id} ${key}`);
+        return key.startsWith(TODO)
+          ? todoWords(record(old.get(key)), record(version), back)
+          : listWords(record(old.get(key)), record(version), back);
+      })
+      .join(", ");
+  };
+
+  return {
+    lines,
+    words,
+    todosAt: (save) =>
+      [...at(save)]
+        .flatMap(([key, version]) => {
+          const todo = key.startsWith(TODO) && record<Todo>(version);
+          return todo && scope.has(todo.list)
+            ? [{ ...todo, id: key.slice(TODO.length) }]
+            : [];
+        })
+        .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1)),
+    lifeOf: (todo) =>
+      lines.points
+        .flatMap(({ save }) => {
+          if (save.parents.length > 1) return [];
+          const change = save.changes.find(([key]) => key === TODO + todo);
+          return change ? [{ save, after: record<Todo>(change[1]) }] : [];
+        })
+        .reverse(),
+    tickedBy: (todo, save) =>
+      tickers.get(`${TODO}${todo} ${at(save).get(TODO + todo)}`),
+  };
+}
+
+const quoted = (text: string) => `“${text}”`;
+
+function todoWords(before?: Todo, after?: Todo, back = false): string {
+  if (!after) return before ? `deleted ${quoted(before.title)}` : "deleted it";
+  if (!before) {
+    return back
+      ? `put ${quoted(after.title)} back`
+      : `added ${quoted(after.title)}`;
+  }
+  const name = quoted(before.title);
+  const said: string[] = [];
+  if (before.done !== after.done) {
+    said.push(`${after.done ? "ticked" : "unticked"} ${name}`);
+  }
+  if (before.title !== after.title) {
+    said.push(`renamed ${name} to ${quoted(after.title)}`);
+  }
+  if ((before.note ?? "") !== (after.note ?? "")) {
+    said.push(
+      after.note
+        ? `noted on ${name}: ${after.note}`
+        : `took the note off ${name}`,
+    );
+  }
+  if (before.position !== after.position) said.push(`moved ${name}`);
+  return said.join(", ") || `saved ${name}`;
+}
+
+function listWords(before?: TodoList, after?: TodoList, back = false): string {
+  if (!after) return `deleted the list ${quoted(before?.name ?? "")}`;
+  if (!before) {
+    return `${back ? "brought back" : "started"} the list ${quoted(after.name)}`;
+  }
+  return `renamed the list to ${quoted(after.name)}`;
+}
+
+/** Whether putting one back would change nothing a person sees. */
+export function sameTodo(a?: Todo, b?: Todo): boolean {
+  return (
+    !!a &&
+    !!b &&
+    a.title === b.title &&
+    (a.note ?? "") === (b.note ?? "") &&
+    a.done === b.done
+  );
+}
+
+/** Lists that were deleted, newest first, and a save each was still there at. */
+export function deletedLists(
+  timeline: Timeline,
+  now: readonly { id: string }[],
+): { id: string; name: string; save: string }[] {
+  const at = recordsAtSave(timeline);
+  const here = new Set(now.map(({ id }) => id));
+  const found = new Map<string, { id: string; name: string; save: string }>();
+  for (const save of [...timeline.saves].reverse()) {
+    for (const [key, version] of save.changes) {
+      const id = key.slice(LIST.length);
+      if (version || !key.startsWith(LIST) || here.has(id) || found.has(id)) {
+        continue;
+      }
+      const parent = save.parents[0];
+      const last = at(parent).get(key);
+      const list = last && (timeline.versions[last] as unknown as TodoList);
+      if (list) found.set(id, { id, name: list.name, save: parent });
+    }
+  }
+  return [...found.values()];
+}

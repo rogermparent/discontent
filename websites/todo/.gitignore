@@ -1,0 +1,15 @@
+/node_modules
+/.next*/
+/out/
+*.tsbuildinfo
+next-env.d.ts
+.env*.local
+.env
+
+# The lists: each copy is a repository of its own.
+/content
+/copies
+/test-copies
+
+/playwright-report
+/test-results
