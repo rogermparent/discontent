@@ -14,7 +14,8 @@ export function TodoRow({
   todo,
   tickedBy,
   colour,
-  deletedSince,
+  says,
+  marked,
   onTick,
   onOpen,
   onPutBack,
@@ -22,17 +23,25 @@ export function TodoRow({
   todo: WithId<Todo>;
   tickedBy?: string;
   colour: (name: string) => PersonColour;
-  /** Back in time, and it isn't on the list any more. */
-  deletedSince?: boolean;
+  /** What is different about it here, in a few words. */
+  says?: string;
+  /** Stand out from the ones around it. */
+  marked?: boolean;
   /** Left out back in time. */
   onTick?: (done: boolean) => void;
   /** Left out for one that is still being added. */
   onOpen?: () => void;
-  /** Back in time, and it isn't the same now. */
+  /** It isn't the same now, on the list. */
   onPutBack?: () => void;
 }) {
   return (
-    <li className="flex min-h-14 items-center gap-1" data-testid="todo">
+    <li
+      className={cn(
+        "flex min-h-14 items-center gap-1",
+        marked && "bg-accent text-accent-foreground pr-1",
+      )}
+      data-testid="todo"
+    >
       <label className="flex size-12 shrink-0 cursor-pointer items-center justify-center has-disabled:cursor-default">
         <Checkbox
           className="size-6 rounded-md disabled:opacity-100 [&_svg]:size-5"
@@ -61,9 +70,14 @@ export function TodoRow({
             {todo.note}
           </span>
         )}
-        {deletedSince && (
-          <span className="text-muted-foreground block text-sm">
-            Deleted since
+        {says && (
+          <span
+            className={cn(
+              "block text-sm break-words",
+              marked ? "font-semibold" : "text-muted-foreground",
+            )}
+          >
+            {says}
           </span>
         )}
       </button>

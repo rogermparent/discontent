@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
+import type { PlanChange } from "@discontent/todo-collection/controller/plan";
 import type { Move } from "@discontent/todo-collection/controller/types";
 import type { SharedList } from "@discontent/todo-collection/listLink";
 import { visitorPlace } from "./place";
@@ -55,6 +56,21 @@ export async function editTogether(id: string, name: string, lists: string[]) {
 }
 export async function deleteTogether(id: string) {
   return todo.deleteTogether(id);
+}
+export async function startPlan(of: string) {
+  return todo.startPlan(of);
+}
+export async function renamePlan(id: string, name: string) {
+  return todo.renamePlan(id, name);
+}
+export async function changePlan(id: string, change: PlanChange) {
+  return todo.changePlan(id, change);
+}
+export async function takePlan(id: string, todos: string[]) {
+  return todo.takePlan(id, todos);
+}
+export async function dropPlan(id: string) {
+  return todo.dropPlan(id);
 }
 export async function setOffline(offline: boolean) {
   return todo.setOffline(offline);

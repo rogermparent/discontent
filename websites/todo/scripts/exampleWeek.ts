@@ -10,8 +10,10 @@ import {
   syncCopy,
   type TodoPlace,
 } from "@discontent/todo-collection/controller/copy";
+import type { PlanChange } from "@discontent/todo-collection/controller/plan";
 import * as todo from "@discontent/todo-collection/controller/write";
 import { runGit } from "@discontent/cms/git/run";
+import { ulid } from "@discontent/cms/util/ulid";
 
 export interface TwoCopies {
   /** The repository between them, which nobody works in. */
@@ -196,6 +198,30 @@ export async function makeExampleWeek(
     await both();
     time.to(1, 18, 30);
     await tick(leo, "Tap washer", "Picture hooks", "Peaches");
+    await both();
+
+    /* A plan to try, which the list knows nothing of. */
+    time.tick();
+    const rain = await todo.startPlan(maya, `list/${cabin}`);
+    await todo.renamePlan(maya, rain, "If it rains");
+    for (const change of [
+      { name: "moveTodo", args: [ids.get("Rain jackets")!, "top"] },
+      {
+        name: "editTodo",
+        args: [
+          ids.get("Buy firewood")!,
+          { title: "Buy firewood for the stove", note: "Two bundles, dry." },
+        ],
+      },
+      { name: "deleteTodo", args: [ids.get("Marshmallows")!] },
+      {
+        name: "addTodo",
+        args: [cabin, "Bring a jigsaw", ulid().toLowerCase()],
+      },
+    ] satisfies PlanChange[]) {
+      time.tick();
+      await todo.changePlan(maya, rain, change);
+    }
     await both();
   } finally {
     for (const [name, value] of [

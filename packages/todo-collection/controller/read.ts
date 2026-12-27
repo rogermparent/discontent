@@ -3,7 +3,13 @@ import { readContentIndex } from "@discontent/cms/content/readContentIndex";
 import type { ContentTypeConfig } from "@discontent/cms/content/types";
 import { readTimeline, type Timeline } from "@discontent/cms/git/timeline";
 import { RepositoryBusyError } from "@discontent/cms/git/writeLock";
-import { listConfig, todoConfig, todoTypes, togetherConfig } from "./config";
+import {
+  listConfig,
+  planConfig,
+  todoConfig,
+  todoTypes,
+  togetherConfig,
+} from "./config";
 import { readCopyState, type CopyState } from "./copy";
 import type { Now, WithId } from "./types";
 
@@ -20,12 +26,13 @@ async function all<T>(
 }
 
 export async function readNow(contentDirectory: string): Promise<Now> {
-  const [lists, todos, together] = await Promise.all([
+  const [lists, todos, together, plans] = await Promise.all([
     all(listConfig, contentDirectory),
     all(todoConfig, contentDirectory),
     all(togetherConfig, contentDirectory),
+    all(planConfig, contentDirectory),
   ]);
-  return { lists, todos, together };
+  return { lists, todos, together, plans };
 }
 
 /** Everything a page draws: the lists now, all they ever were, and the copy. */

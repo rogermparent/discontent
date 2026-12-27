@@ -74,6 +74,7 @@ const FIELDS: Record<string, string> = {
   done: "tick",
   list: "list",
   lists: "lists",
+  todos: "changes",
   position: "place on the list",
 };
 
@@ -81,7 +82,10 @@ function valueWords(field: string, value: unknown): string {
   if (field === "done") return value ? "Done" : "Not done";
   if (value === undefined || value === "") return "Nothing";
   if (field === "position") return "Its place here";
-  return Array.isArray(value) ? `${value.length} lists` : String(value);
+  if (Array.isArray(value)) return `${value.length} lists`;
+  return typeof value === "object"
+    ? `${Object.keys(value ?? {}).length} changes`
+    : String(value);
 }
 
 /** What both copies changed differently, with a side to pick for each. */

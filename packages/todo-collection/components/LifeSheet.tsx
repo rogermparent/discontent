@@ -1,7 +1,5 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpToLine, Trash2 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   DialogContent,
@@ -10,30 +8,16 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@discontent/component-library/components/ui/dialog";
-import { Input } from "@discontent/component-library/components/ui/input";
-import { Label } from "@discontent/component-library/components/ui/label";
-import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import type { PersonColour } from "@discontent/component-library/components/Rewind/people";
 import { cn } from "@discontent/component-library/lib/utils";
-import {
-  NOTE_LIMIT,
-  TITLE_LIMIT,
-  type Todo,
-  type TodoButtons,
-  type WithId,
-} from "../controller/types";
+import type { Todo, TodoButtons, WithId } from "../controller/types";
 import { sameTodo, type TodoHistory } from "./history";
+import { TodoForm } from "./TodoForm";
 import type { useButtons } from "./useButtons";
 
 /** The sheets of a phone-sized app: near the top, and scrolling inside. */
 export const SHEET =
   "max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto p-4";
-
-const MOVE_BUTTONS = [
-  { move: "top", label: "To the top", Icon: ArrowUpToLine },
-  { move: "up", label: "Up", Icon: ArrowUp },
-  { move: "down", label: "Down", Icon: ArrowDown },
-] as const;
 
 /** One todo's whole life: every change to it, and a way back to each. */
 export function LifeSheet({
@@ -58,8 +42,6 @@ export function LifeSheet({
 }) {
   const life = history.lifeOf(id);
   const latest = todo ?? life.find(({ after }) => after)?.after;
-  const [title, setTitle] = useState(todo?.title ?? "");
-  const [note, setNote] = useState(todo?.note ?? "");
   const { press, pending, problem } = act;
   return (
     <DialogRoot open onOpenChange={(open) => !open && close()}>
@@ -85,70 +67,21 @@ export function LifeSheet({
           </p>
         )}
         {todo && (
-          <form
-            className="space-y-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const edit = { title, note };
+          <TodoForm
+            todo={todo}
+            pending={pending}
+            onSave={(edit) =>
               press(() => buttons.editTodo(id, edit), close, {
                 later: { name: "editTodo", args: [id, edit] },
-              });
-            }}
-          >
-            <div className="space-y-1">
-              <Label htmlFor="todo-title">What to do</Label>
-              <Input
-                id="todo-title"
-                className="h-11 text-base"
-                required
-                maxLength={TITLE_LIMIT}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="todo-note">Note</Label>
-              <Textarea
-                id="todo-note"
-                className="text-base"
-                maxLength={NOTE_LIMIT}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </div>
-            <Button className="h-11 w-full text-base" disabled={pending}>
-              Save
-            </Button>
-            <div className="grid grid-cols-3 gap-2">
-              {MOVE_BUTTONS.map(({ move, label, Icon }) => (
-                <Button
-                  key={move}
-                  type="button"
-                  variant="outline"
-                  className="h-11"
-                  disabled={pending}
-                  onClick={() => press(() => buttons.moveTodo(id, move))}
-                >
-                  <Icon aria-hidden />
-                  {label}
-                </Button>
-              ))}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 w-full"
-              disabled={pending}
-              onClick={() =>
-                press(() => buttons.deleteTodo(id), close, {
-                  later: { name: "deleteTodo", args: [id] },
-                })
-              }
-            >
-              <Trash2 aria-hidden />
-              Delete
-            </Button>
-          </form>
+              })
+            }
+            onMove={(move) => press(() => buttons.moveTodo(id, move))}
+            onDelete={() =>
+              press(() => buttons.deleteTodo(id), close, {
+                later: { name: "deleteTodo", args: [id] },
+              })
+            }
+          />
         )}
         <section aria-labelledby="life-heading" className="space-y-1">
           <h3 id="life-heading" className="font-bold">

@@ -64,6 +64,12 @@ export function createTodoActions({
       act((at) => write.editTogether(at, together, name, lists)),
     deleteTogether: (together) =>
       act((at) => write.deleteTogether(at, together)),
+    startPlan: (of) => act((at) => write.startPlan(at, of)),
+    renamePlan: (plan, name) => act((at) => write.renamePlan(at, plan, name)),
+    changePlan: (plan, change) =>
+      act((at) => write.changePlan(at, plan, change)),
+    takePlan: (plan, todos) => act((at) => write.takePlan(at, plan, todos)),
+    dropPlan: (plan) => act((at) => write.dropPlan(at, plan)),
     setOffline: (offline) => act((at) => setCopyOffline(at, offline === true)),
   };
 }

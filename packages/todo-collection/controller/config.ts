@@ -2,7 +2,7 @@ import type {
   AnyContentTypeConfig,
   ContentTypeConfig,
 } from "@discontent/cms/content/types";
-import type { Todo, TodoList, Together } from "./types";
+import type { Plan, Todo, TodoList, Together } from "./types";
 
 /*
  * Every record is a file of its own, named by an id and not by its words: two
@@ -38,8 +38,18 @@ export const togetherConfig: ContentTypeConfig<Together, Together, Key> = {
   buildIndexKey: (slug, data) => [data.date, slug],
 };
 
+export const planConfig: ContentTypeConfig<Plan, Plan, Key> = {
+  contentType: "plan",
+  dataDirectory: "plans/data",
+  indexDirectory: "plans/index",
+  dataFilename: "plan.json",
+  buildIndexValue: (data) => data,
+  buildIndexKey: (slug, data) => [data.date, slug],
+};
+
 export const todoTypes = [
   listConfig,
   todoConfig,
   togetherConfig,
+  planConfig,
 ] as unknown as readonly AnyContentTypeConfig[];

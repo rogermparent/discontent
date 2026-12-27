@@ -11,7 +11,7 @@ import {
   type TimelineLines,
   type TimelineSave,
 } from "@discontent/cms/git/timelineView";
-import type { Todo, TodoList, WithId } from "../controller/types";
+import type { Plan, Todo, TodoList, WithId } from "../controller/types";
 
 /** One thing a save did to one todo or list. */
 export interface TodoChange {
@@ -35,6 +35,7 @@ export interface TodoHistory {
 
 const TODO = "todo/";
 const LIST = "list/";
+const PLAN = "plan/";
 
 export function todoHistory(
   timeline: Timeline,
@@ -123,9 +124,16 @@ export function todoHistory(
       return `Both copies joined: ${count} changes`;
     }
     const changes = inScope(save);
-    return changes.length > 2
-      ? manyWords(save, changes)
-      : changes.map((change) => changeWords(save, change)).join(", ");
+    const did =
+      changes.length > 2
+        ? manyWords(save, changes)
+        : changes.map((change) => changeWords(save, change)).join(", ");
+    /* A plan goes in the save that used it. */
+    const used = save.changes.find(
+      ([key, version]) => key.startsWith(PLAN) && !version,
+    );
+    const plan = used && record<Plan>(before(save).get(used[0]));
+    return plan ? `used ${quoted(plan.name)}: ${did}` : did;
   };
 
   return {
@@ -207,6 +215,18 @@ export function sameTodo(a?: Todo, b?: Todo): boolean {
     (a.note ?? "") === (b.note ?? "") &&
     a.done === b.done
   );
+}
+
+/** Where a plan that is gone was started, for whoever still has it open. */
+export function planCameFrom(
+  timeline: Timeline,
+  id: string,
+): string | undefined {
+  for (const { changes } of [...timeline.saves].reverse()) {
+    const version = changes.find(([key]) => key === PLAN + id)?.[1];
+    if (version) return (timeline.versions[version] as unknown as Plan)?.of;
+  }
+  return undefined;
 }
 
 /** Lists that were deleted, newest first, and a save each was still there at. */

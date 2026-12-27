@@ -13,8 +13,15 @@ import { runGit } from "@discontent/cms/git/run";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import {
   deletedLists,
+  planCameFrom,
   todoHistory,
 } from "@discontent/todo-collection/components/history";
+import { placeAfterMove } from "@discontent/todo-collection/controller/order";
+import {
+  planLines,
+  withPlan,
+  type PlanChange,
+} from "@discontent/todo-collection/controller/plan";
 import { applyChanges } from "@discontent/todo-collection/controller/changes";
 import { answerChange } from "@discontent/todo-collection/controller/changeRoute";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
@@ -27,11 +34,14 @@ import { answerSync } from "@discontent/todo-collection/controller/syncRoute";
 import {
   addTodo,
   bringList,
+  changePlan,
   createList,
   deleteList,
-  placeAfterMove,
+  editTodo,
   putBackList,
   setDone,
+  startPlan,
+  takePlan,
 } from "@discontent/todo-collection/controller/write";
 import {
   listHash,
@@ -387,6 +397,108 @@ describe("a change that waited on a device", () => {
     expect(todos.at(-1)).toMatchObject({ id, title: "Ice", done: true });
     expect(todos[0].title).toBe("New");
     expect(todos.some((todo) => todo.id === second.id)).toBe(false);
+  });
+});
+
+describe("what if", () => {
+  const farmPlan = async () => {
+    const list = await createList(week.maya, "Market");
+    const ids = new Map<string, string>();
+    for (const title of ["Sweet corn", "Peaches", "Eggs"]) {
+      ids.set(title, await addTodo(week.maya, list, title));
+    }
+    const id = (title: string) => ids.get(title)!;
+    const plan = await startPlan(week.maya, `list/${list}`);
+    const change = (next: PlanChange) => changePlan(week.maya, plan, next);
+    const see = async () => {
+      const { now } = await read(week.maya);
+      const found = now.plans.find(({ id }) => id === plan)!;
+      return {
+        now,
+        found,
+        lines: found && planLines(now, found),
+        titles: withPlan(now, found ?? { todos: {} })
+          .todos.filter((one) => one.list === list)
+          .map(({ title }) => title),
+      };
+    };
+    return { list, plan, change, see, id };
+  };
+  const pie = "01kdays0000000000000000005";
+
+  it("leaves the list alone until it is used, then is one save", async () => {
+    const { list, plan, change, see, id } = await farmPlan();
+    const { todos } = (await read(week.maya)).now;
+    await change({ name: "addTodo", args: [list, " A  pie ", pie] });
+    await change({ name: "deleteTodo", args: [id("Eggs")] });
+    await change({
+      name: "editTodo",
+      args: [id("Peaches"), { title: "Plums", note: "Two" }],
+    });
+    await change({ name: "moveTodo", args: [pie, "top"] });
+    expect((await read(week.maya)).now.todos).toEqual(todos);
+    expect((await see()).titles).toEqual(["A pie", "Sweet corn", "Plums"]);
+
+    const saves = (await read(week.maya)).timeline.saves.length;
+    expect(await takePlan(week.maya, plan, [pie, id("Peaches")])).toBe(
+      `/list/${list}`,
+    );
+    const { timeline, now } = await read(week.maya);
+    expect(now.plans.map(({ id }) => id)).not.toContain(plan);
+    expect((await see()).titles).toEqual([
+      "A pie",
+      "Sweet corn",
+      "Plums",
+      "Eggs",
+    ]);
+    expect(timeline.saves).toHaveLength(saves + 1);
+    expect(planCameFrom(timeline, plan)).toBe(`list/${list}`);
+    const said = todoHistory(timeline, [list]);
+    expect(said.words(timeline.saves.at(-1)!)).toMatch(
+      /^used “What if”: .*added “A pie”/,
+    );
+  });
+
+  it("follows the list, and lets go of what it has already", async () => {
+    const { change, see, id, plan } = await farmPlan();
+    await change({ name: "setDone", args: [id("Eggs"), true] });
+    await change({
+      name: "editTodo",
+      args: [id("Sweet corn"), { title: "Corn on the cob", note: "" }],
+    });
+    await setDone(week.maya, id("Eggs"), true);
+    await editTodo(week.maya, id("Sweet corn"), {
+      title: "Sweet corn",
+      note: "Six",
+    });
+    const { lines } = await see();
+    expect(lines).toEqual([
+      {
+        id: id("Sweet corn"),
+        before: expect.objectContaining({ title: "Sweet corn", note: "Six" }),
+        after: expect.objectContaining({
+          title: "Corn on the cob",
+          note: "Six",
+        }),
+      },
+    ]);
+    await change({ name: "leaveTodo", args: [id("Sweet corn")] });
+    expect((await see()).lines).toEqual([]);
+    await expect(takePlan(week.maya, plan, [id("Eggs")])).rejects.toThrow(
+      "already",
+    );
+    expect((await see()).found).toBeDefined();
+  });
+
+  it("goes with the lists to the other copy", async () => {
+    const { plan, change, id } = await farmPlan();
+    await change({ name: "deleteTodo", args: [id("Eggs")] });
+    await sync(week.maya);
+    await sync(week.leo);
+    const { now } = await read(week.leo);
+    expect(now.plans.find((one) => one.id === plan)).toMatchObject({
+      todos: { [id("Eggs")]: { gone: true } },
+    });
   });
 });
 
