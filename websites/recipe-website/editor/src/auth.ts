@@ -7,6 +7,8 @@ import {
   type EditorAuth,
 } from "@discontent/auth/config";
 import { createNextAuthHelpers } from "@discontent/auth/next";
+import type { AuthStorage } from "@discontent/auth/storage";
+import { readStoredUser, sessionStands } from "@discontent/auth/userFiles";
 import { usersDirectory } from "./users";
 
 /**
@@ -82,7 +84,25 @@ export const {
  */
 export async function liveSessionIds(userId: string): Promise<string[]> {
   const now = Date.now();
+  const user = await readStoredUser(
+    usersDirectory(getContentDirectory()),
+    userId,
+  );
   return (await getAuth().storage.listUserSessions(userId))
-    .filter((session) => session.expiresAt > now)
+    .filter(
+      (session) =>
+        session.expiresAt > now &&
+        (!user || sessionStands(user, session.createdAt)),
+    )
     .map((session) => session.id);
+}
+
+/** The store account links are kept in, beside this editor's sessions. */
+export function accountLinkStore(): AuthStorage {
+  return getAuth().storage;
+}
+
+/** End every sign-in of an account on this editor: what a reset link does. */
+export async function endSignIns(userId: string): Promise<void> {
+  await getAuth().storage.sweepUserSessions(userId);
 }

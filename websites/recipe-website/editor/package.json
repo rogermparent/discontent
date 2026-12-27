@@ -11,6 +11,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "create-user": "tsx ./scripts/create-user.ts",
+    "account-link": "tsx ./scripts/account-link.ts",
     "create-token": "tsx ./scripts/create-token.ts",
     "revoke-token": "tsx ./scripts/revoke-token.ts",
     "recipes": "tsx ./cli/index.ts",

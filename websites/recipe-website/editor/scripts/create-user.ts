@@ -1,9 +1,14 @@
-import { hash, genSalt } from "bcrypt";
 import { read } from "read";
 import process from "node:process";
 import { parseArgs, ParseArgsOptionsConfig } from "node:util";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
-import { readUser, writeUser, type UserRecord } from "../src/users";
+import { hashPassword } from "@discontent/auth/password";
+import {
+  NEW_ACCOUNT_ROUNDS,
+  accountEmail,
+  createAccount,
+  findAccount,
+} from "../controller/account/accounts";
 import { passwordProblems } from "../src/users/passwordRules";
 
 interface UserInput {
@@ -25,20 +30,6 @@ const options: ParseArgsOptionsConfig = {
     short: "h",
   },
 } as const;
-
-function validateEmail(email: string): boolean {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return emailRegex.test(email);
-}
-
-/*
- * `src/users` owns the path, and it is a bare email with no extension (D10).
- * This wrote `<email>.json` while `src/auth.ts` read `<email>`, so every user
- * this script created was invisible to sign-in.
- */
-async function userExists(email: string): Promise<boolean> {
-  return (await readUser(getContentDirectory(), email)) !== null;
-}
 
 async function getInput(): Promise<UserInput> {
   const { values } = parseArgs({ options });
@@ -76,18 +67,10 @@ Examples:
     email = await read<string>({ prompt: "Enter an email: " });
   }
 
-  if (!email?.trim()) {
-    throw new Error("Email is required");
-  }
+  email = accountEmail(email);
 
-  email = email.trim().toLowerCase();
-
-  if (!validateEmail(email)) {
-    throw new Error("Please enter a valid email address");
-  }
-
-  // Check if user already exists
-  if (await userExists(email)) {
+  // Asked before the password is typed; `createAccount` asks again.
+  if (await findAccount(getContentDirectory(), email)) {
     throw new Error(`User with email ${email} already exists`);
   }
 
@@ -119,16 +102,13 @@ export async function createUser(): Promise<void> {
     const { email, password } = await getInput();
 
     console.log("Generating secure password hash...");
-    const salt = await genSalt(12); // Increased rounds for better security
-    const hashedPassword = await hash(password, salt);
+    const passwordHash = await hashPassword(password, NEW_ACCOUNT_ROUNDS);
 
-    const userData: UserRecord = {
+    /* Written and committed: an uncommitted account would stop every sync. */
+    const filepath = await createAccount(getContentDirectory(), {
       email,
-      password: hashedPassword,
-      createdAt: new Date().toISOString(),
-    };
-
-    const filepath = await writeUser(getContentDirectory(), userData);
+      passwordHash,
+    });
 
     console.log(`✅ User created successfully!`);
     console.log(`📧 Email: ${email}`);

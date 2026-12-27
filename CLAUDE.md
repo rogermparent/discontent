@@ -851,6 +851,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (Settings › Tools): the page you have open, signed in or not, into the
   new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
   `form-clip` job).
+- `websites/recipe-website/docs/account-links.md` — Settings › People: a one-time
+  link that invites someone or resets a password, why it works only on the editor
+  that made it (`packages/auth/links.ts`), what a reset ends on both editors
+  (`signedOutBefore`), and `pnpm account-link` when nobody can sign in.
 - `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
   changed on its own (`saveLine`): when it is refused, what goes with the line,
   Undo, and what the recipe page still needs.

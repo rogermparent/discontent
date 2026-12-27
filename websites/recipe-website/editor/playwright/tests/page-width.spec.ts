@@ -71,6 +71,7 @@ const PAGES = {
     "/settings/maintenance",
     "/settings/my-days",
     "/settings/notifications",
+    "/settings/people",
     "/settings/theme",
     "/settings/tools",
     "/settings/whats-new",
