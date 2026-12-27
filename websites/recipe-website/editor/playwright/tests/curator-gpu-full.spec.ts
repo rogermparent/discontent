@@ -99,8 +99,10 @@ async function useModels(request: APIRequestContext, on: boolean) {
   expect(response.ok()).toBe(true);
 }
 
-test.afterEach(async ({ request }) => {
+test.afterEach(async ({ request, resetData }) => {
   await useModels(request, false);
+  /* Who answers was saved: the next spec starts from nothing saved. */
+  await resetData();
   await rm(DRM, { recursive: true, force: true });
 });
 
@@ -125,20 +127,23 @@ test("a local run the GPU had no room for goes on with Claude (62i)", async ({
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
-  await page.goto("/curator", { timeout: FIRST_VISIT });
-
-  /* The local model answers by default; Claude is offered beside it, both
-   * behind the line that says who answers. */
-  const who = page.getByTestId("curator-who");
-  await expectHydrated(who);
-  await who.click();
+  /* Claude answers where it is set up; the local model once Settings says. */
+  await page.goto("/settings/tools", { timeout: FIRST_VISIT });
   const models = page.getByTestId("curator-models");
   await expect(
-    models.getByRole("radio", { name: /qwen3:8b on this machine/ }),
-  ).toBeChecked();
-  await expect(
     models.getByRole("radio", { name: /Claude Sonnet 5 through the API/ }),
-  ).not.toBeChecked();
+  ).toBeChecked();
+  const local = models.getByRole("radio", { name: /qwen3:8b on this machine/ });
+  await expectHydrated(local);
+  await local.check();
+  await page
+    .getByTestId("curator-model-setting")
+    .getByRole("button", { name: "Save" })
+    .click();
+  await expect(page.getByTestId("curator-model-status")).toHaveText(
+    "Saved: qwen3:8b answers the curator from now on.",
+  );
+  await page.goto("/curator?job=ask", { timeout: FIRST_VISIT });
 
   await expectHydrated(askBox(page));
   await askBox(page).fill(ASK);

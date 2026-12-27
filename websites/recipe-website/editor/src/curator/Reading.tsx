@@ -28,6 +28,7 @@ import type {
   IntentChoice,
 } from "recipe-editor/controller/agent/intents/guess";
 import { IntentRow, KIND_TILES, settledLine } from "./IntentRow";
+import { OTHER_PLACE } from "./readAsk";
 import { COUNT_MAX, COUNT_MIN } from "./recount";
 
 /**
@@ -483,6 +484,17 @@ export function Reading({
 
   /* 57a: an ask of several lines took no one kind: none is pressed. */
   const lines = kind?.choice?.asks !== undefined && kind.choice.by === "rules";
+  /* 2026-12-26 (Roger): online taken for mine, or the other way round, is the
+   * misreading that costs most, so the other is one tap, not two. */
+  const otherPlace =
+    kind?.onPick && !kind.live && kind.choice && !kind.choice.asks
+      ? OTHER_PLACE[kind.choice.id]
+      : undefined;
+  const kindError = kind?.error && (
+    <p role="alert" className="border-l-2 border-destructive pl-2 text-sm">
+      {kind.error}
+    </p>
+  );
   const panel =
     open === "kind" && kind ? (
       <>
@@ -517,14 +529,7 @@ export function Reading({
           disabled={!kind.onPick || kind.live || kind.busy}
           testId="curator-run-intents"
         />
-        {kind.error && (
-          <p
-            role="alert"
-            className="border-l-2 border-destructive pl-2 text-sm"
-          >
-            {kind.error}
-          </p>
-        )}
+        {kindError}
       </>
     ) : open === "count" && many !== undefined ? (
       <Stepper
@@ -707,6 +712,28 @@ export function Reading({
           </li>
         )}
       </ul>
+      {kind?.choice?.fellBack && (
+        <p
+          data-testid="curator-reading-fell-back"
+          className="border-l-2 border-warning pl-2 text-sm"
+        >
+          There was no web search here for it, so this did not look online for
+          new recipes.
+        </p>
+      )}
+      {otherPlace && (
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 self-start"
+          data-testid="curator-other-place"
+          disabled={kind?.busy}
+          onClick={() => kind?.onPick?.(otherPlace.intent)}
+        >
+          {kind?.busy ? "Starting…" : otherPlace.words}
+        </Button>
+      )}
+      {open !== "kind" && kindError}
       {panel && open !== undefined && (
         <div
           id={panelId}

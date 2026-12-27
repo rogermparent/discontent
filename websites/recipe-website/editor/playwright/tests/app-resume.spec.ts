@@ -333,7 +333,7 @@ async function withCurator(
   const set = await context.request.get(`/settings/test-llm?url=${url}`);
   expect(set.ok()).toBe(true);
   try {
-    await page.goto("/curator", { timeout: 30_000 });
+    await page.goto("/curator?job=ask", { timeout: 30_000 });
     await expectHydrated(ask(page));
     await run(page);
   } finally {
@@ -347,7 +347,19 @@ test("the curator's typed ask comes back", async ({ context }) => {
     await ask(page).fill("A plan of my own words");
 
     page = await reopen(page);
-    await expect(page).toHaveURL(/\/curator$/);
+    await expect(page).toHaveURL(/\/curator\?job=ask$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
+
+    /* Carried to another job, unchanged, they are kept there too. */
+    await page.getByRole("link", { name: "All jobs" }).click();
+    await page
+      .getByTestId("curator-jobs")
+      .getByRole("link", { name: "Plan dinners" })
+      .click();
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
+    page = await reopen(page);
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
     await expect(ask(page)).toHaveValue("A plan of my own words");
   });
 });
@@ -378,6 +390,11 @@ test("two asks open at once are never each other's", async ({ context }) => {
     await expect(page).toHaveURL(/\/drinks$/);
     await follow(page, "/curator");
     await expect(page).toHaveURL(/\/curator$/);
+    await page
+      .getByTestId("curator-jobs")
+      .getByRole("link", { name: "Something else" })
+      .click();
+    await expect(page).toHaveURL(/\/curator\?job=ask$/);
     await ask(page).fill("The third ask");
     await goTo(1);
     await expect(ask(page)).toHaveValue("The first ask");

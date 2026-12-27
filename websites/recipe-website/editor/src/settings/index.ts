@@ -64,6 +64,14 @@ export interface Settings extends ThemedSettings {
    */
   curatorClaudeSearch?: boolean;
   /**
+   * Settings › Tools › "Who answers the curator": the model `/curator`'s own
+   * asks run on (`claude`, `local` or `import`), and Claude's newer web tools
+   * unless exactly `false`. Absent: Claude where it is set up, else the
+   * editor's own model. Per instance (`curatorModelSetting.ts`).
+   */
+  curatorModel?: string;
+  curatorNewerWebTools?: boolean;
+  /**
    * 61a: Settings › Tools › "AI model for imports" — `auto` (the GPU when
    * it is free, Claude when it is busy), `local` or `claude`: what an
    * import reads with when the request doesn't say. Absent: `auto`.

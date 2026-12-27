@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type {
@@ -12,6 +12,7 @@ import {
   type AgentIntent,
   type AgentIntentChoice,
 } from "recipe-editor/controller/agent/intents/guess";
+import type { CuratorModelSetting } from "recipe-editor/controller/llm/curatorModelSetting";
 import {
   choicesFrom,
   composeAsk,
@@ -21,18 +22,22 @@ import {
   type BuildChoices,
 } from "recipe-editor/controller/agent/askComposer";
 import { useKeptState } from "recipe-website-common/context/PageKeeper";
+import { jobAsk, jobFor, jobFromParams, jobOf } from "./jobs";
 import { readKeptAsk, type KeptAsk } from "./keptAsk";
+import { JOB_HEADING_ID, JobHead, JobSwitch, PickJob } from "./PickJob";
 import { PickerAsk } from "./PickerAsk";
 import type { CuratorShopping } from "./ResultCards";
 import { PromptForm } from "./PromptForm";
 import { CURATOR_TITLE_ID, CuratorBar } from "./CuratorBar";
 import type { WishToSend } from "./Reading";
-import { ReadyAsks, readyAsks, type ReadyAsk } from "./ReadyAsks";
+import { OTHER_PLACE, readAsk, readingLine, type AskReading } from "./readAsk";
+import { READY_PAGES, ReadyAsks, readyAsks, type ReadyAsk } from "./ReadyAsks";
 import { RunView } from "./RunView";
 import { useAgentRun } from "./useAgentRun";
 import { WaitingView } from "./WaitingView";
 import { WhichPlace } from "./WhichPlace";
 import { WhoAnswers } from "./WhoAnswers";
+import { whoAnswers } from "./whoIsSet";
 
 /**
  * `POST /api/agent` (44c): the new run's id, or why it was refused (no
@@ -99,12 +104,16 @@ export async function startRun(
  * Three views, one at a time, under one bar (the title, New ask, "Waiting on
  * you (N)" and History):
  *
- * - **Ask** (`/curator`): one empty box, who answers in a line under it, and
- *   a few ready asks that a tap runs. There is no kind to pick and no
- *   builder: Roger found builder against prompt confusing, and a pick that
- *   writes the box "not a good idea", so nothing here ever types for the
- *   person. When the words don't say which kind of ask it is, one question
- *   comes back (`WhichPlace`).
+ * - **The jobs** (`/curator`, 2026-12-26, Roger: "the first screen be that
+ *   "pick a job" variant and then go into the ask screen"): what do you need?
+ *   Each job opens the ask (`PickJob`, `jobs.ts`).
+ * - **Ask** (`?job=<id>`): the job that is on and where it looks, one empty
+ *   box, and a few of its ready asks that a tap runs. The job decides what
+ *   kind of ask it is, never the words. With no job ("Something else", and an
+ *   ask handed over by ⌘K or the home page), the words are read, said under
+ *   the box before anything runs, and one question comes back when they could
+ *   mean either place (`readAsk`, `WhichPlace`). Nothing here ever types for
+ *   the person: a pick that writes the box is "not a good idea".
  * - **The run** (`?run=<id>`): how the ask was read, as parts to tap and
  *   change, then what it suggests, then one box to change it or ask for more
  *   (RunView).
@@ -129,10 +138,13 @@ export function CuratorApp({
   shopping,
   people = 1,
   ideas,
+  whoSetting,
 }: {
   /** 66e: My days' people: a ready plan's "for N", and the picker's. */
   people?: number;
-  /** 66e: Tonight's ideas (server-drawn), under the ask. */
+  /** Settings › Tools › "Who answers the curator", when it was saved. */
+  whoSetting?: CuratorModelSetting;
+  /** 66e: Tonight's ideas (server-drawn), under the jobs. */
   ideas?: ReactNode;
   /**
    * The curator's models; absent with no model set up (68s, f02): the Ask
@@ -158,12 +170,14 @@ export function CuratorApp({
   const [draft, setDraft] = useState(prompt ?? "");
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string>();
-  /* 46d: Claude's newer web tools, off by default (Ea3), per run. */
-  const [newerWebTools, setNewerWebTools] = useState(false);
-  /* 48b (Db5): who answers this ask: the editor's own model by default. */
-  const [model, setModel] = useState<CuratorModelOption["id"] | undefined>(
-    setup?.models?.[0]?.id,
-  );
+  /* Which screen: the address says, as it changes in place (`ScreenLink`). */
+  const params = useSearchParams();
+  const jobId = setup && !run && !view ? jobFromParams(params) : undefined;
+  const job = jobId && jobOf(jobId);
+  /* Who answers is a setting (2026-12-26), not a step of the ask. */
+  const who = setup && whoAnswers(setup, whoSetting);
+  const chosen = who?.option;
+  const canSearch = chosen ? chosen.search : setup?.search === true;
   /* 66a review: the hand-off's guess (`?intent=`) holds only while the ask
    * is the one handed off; edited, its words decide again. */
   const [handed, setHanded] = useState(
@@ -198,22 +212,14 @@ export function CuratorApp({
     router.push("/curator");
   };
 
-  /* 70c: the installed app comes back to the ask as it was: what was typed
-   * and who answers it. */
-  useKeptState(
-    "ask",
-    { draft, handed, model, newerWebTools } satisfies KeptAsk,
-    (kept) => {
-      const back = readKeptAsk(kept);
-      if (!back) return;
-      setDraft(back.draft.slice(0, maxPrompt));
-      setHanded(back.handed);
-      setNewerWebTools(back.newerWebTools);
-      if (setup?.models?.some((option) => option.id === back.model)) {
-        setModel(back.model);
-      }
-    },
-  );
+  /* 70c: the installed app comes back to the ask as it was typed. */
+  const keptAsk = { draft, handed, job: jobId } satisfies KeptAsk;
+  useKeptState("ask", keptAsk, (kept) => {
+    const back = readKeptAsk(kept);
+    if (!back) return;
+    setDraft(back.draft.slice(0, maxPrompt));
+    setHanded(back.handed);
+  });
 
   /* ⌘K's hand-off on this very page: a new `?prompt=` fills the box. */
   const [seenPrompt, setSeenPrompt] = useState(prompt);
@@ -226,39 +232,61 @@ export function CuratorApp({
     }
   }
 
+  /* Another job is another ask: what the last one was asking is over. What
+   * is typed stays, whichever job it is for. */
+  const [seenJob, setSeenJob] = useState(jobId);
+  if (jobId !== seenJob) {
+    setSeenJob(jobId);
+    setUnsure(undefined);
+    setStartError(undefined);
+    setTapped(undefined);
+  }
+
   const poll = useAgentRun(run, { carryFrom });
 
   /* 66c review: a change of view in the page (New ask, a run opened from
-   * the waiting list, Waiting on you) moves focus to it — the ask box on
-   * the ask, else the bar's title — unless a run started here takes it
-   * (`focusFor`). Not on the first view: the page's own load. The runs
+   * the waiting list, Waiting on you, a job) moves focus to it — the ask box
+   * where the ask is all there is, a job's heading or the list's (its ready
+   * asks are read first, and a phone's keyboard would cover them), else the
+   * bar's title — unless a run started here takes it (`focusFor`). Not on the first view: the page's own load. The runs
    * list is History's now, so a run's end reads nothing again here. */
-  const shownView = run ? `run:${run}` : (view ?? "ask");
+  const shownView = run
+    ? `run:${run}`
+    : (view ?? (setup ? `job:${jobId ?? ""}` : "ask"));
   const lastView = useRef(shownView);
   useEffect(() => {
     if (lastView.current === shownView) return;
     lastView.current = shownView;
     if (run && focusFor?.id === run) return;
-    if (!run && view !== "waiting") inputRef.current?.focus();
-    else document.getElementById(CURATOR_TITLE_ID)?.focus();
-  }, [shownView, run, view, focusFor]);
+    if (!run && view !== "waiting" && (jobId === "ask" || !setup)) {
+      inputRef.current?.focus();
+      return;
+    }
+    const heading = !run && view !== "waiting" ? JOB_HEADING_ID : undefined;
+    document
+      .getElementById(heading ?? CURATOR_TITLE_ID)
+      ?.focus({ preventScroll: heading !== undefined });
+  }, [shownView, run, view, focusFor, jobId, setup]);
 
-  const chosen =
-    setup?.models?.find((option) => option.id === model) ?? setup?.models?.[0];
   /* 62i: this editor's Claude, for "Continue with Claude"'s line. */
   const claudeOption = setup?.models?.find((option) => option.id === "claude");
   const begin = async (
     text: string,
     options: { intent: AgentIntentChoice; built?: AskSpec },
   ) => {
+    /* The model set isn't here (said under the box): no other is asked. */
+    if (who?.problem) {
+      setStartError("Pick who answers in Settings first.");
+      return;
+    }
     setStarting(true);
     setStartError(undefined);
     const answer = await startRun(text, {
-      newerWebTools:
-        (chosen ? chosen.newerWebTools : setup?.newerWebTools === true) &&
-        newerWebTools,
+      newerWebTools: who?.newerWebTools === true,
       /* Only where there is a choice: else the editor's own model. */
-      ...((setup?.models?.length ?? 0) > 1 && model ? { model } : {}),
+      ...((setup?.models?.length ?? 0) > 1 && chosen
+        ? { model: chosen.id }
+        : {}),
       ...options,
     });
     setStarting(false);
@@ -273,29 +301,58 @@ export function CuratorApp({
     return true;
   };
 
-  /** Ask: the box's words, or one question back when they don't say which. */
+  /**
+   * How the box's words are read with no job picked, said before they run. A
+   * hand-off's kind stands while they are the ones handed over, but one that
+   * is only the rules' guess is read again here, as anyone's words are.
+   */
+  const reading = ((): AskReading | undefined => {
+    const text = draft.trim();
+    if (!text) return undefined;
+    if (
+      handed &&
+      draft === handed.prompt &&
+      handed.intent !== guessAsk(text)?.id
+    ) {
+      return { intent: handed.intent };
+    }
+    return readAsk(text);
+  })();
+
+  /** Ask: the job's, or the words', or one question back. */
   const start = async () => {
     const text = draft.trim();
-    const intent =
-      handed && draft === handed.prompt ? handed.intent : undefined;
     setTapped(undefined);
-    if (!intent && !guessAsk(text)) {
+    if (job?.intent) {
+      const { prompt: asked, intent } = jobAsk(
+        { ...job, intent: job.intent },
+        text,
+      );
+      if (await begin(asked, { intent })) setDraft("");
+      return;
+    }
+    if (!reading) {
       setStartError(undefined);
       setUnsure(text);
       return;
     }
-    /* 51d: `auto`, so the server's rules (the same `guess.ts`) decide,
-     * never a second copy here. */
-    if (await begin(text, { intent: intent ?? "auto" })) setDraft("");
+    /* 51d: `auto` where the server's own rules read it the same, so the run
+     * says the words that decided it. */
+    const same = reading.intent === guessAsk(text)?.id;
+    if (await begin(text, { intent: same ? "auto" : reading.intent })) {
+      setDraft("");
+    }
   };
   const place = async (intent: AgentIntent) => {
     if (unsure && (await begin(unsure, { intent }))) setDraft("");
   };
   /** A ready ask runs as it is; what's typed in the box is left alone. */
   const tap = (ask: ReadyAsk) => {
-    const { prompt: text, intent } = composeAsk(ask.spec);
     setTapped(ask.words);
-    void begin(text, { intent, built: ask.spec });
+    void begin(ask.prompt, {
+      intent: ask.intent,
+      ...(ask.spec ? { built: ask.spec } : {}),
+    });
   };
 
   /**
@@ -499,6 +556,20 @@ export function CuratorApp({
             />
             {ideas}
           </>
+        ) : !job ? (
+          <>
+            <PickJob
+              {...(draft.trim()
+                ? {
+                    kept:
+                      draft.trim().length > 80
+                        ? `${draft.trim().slice(0, 79)}…`
+                        : draft.trim(),
+                  }
+                : {})}
+            />
+            {ideas}
+          </>
         ) : unsure !== undefined ? (
           <WhichPlace
             ask={unsure}
@@ -513,6 +584,7 @@ export function CuratorApp({
           />
         ) : (
           <>
+            <JobHead job={job} />
             <section
               aria-label="Your ask"
               data-testid="curator-ask-panel"
@@ -532,25 +604,46 @@ export function CuratorApp({
                 inputRef={inputRef}
                 rows={3}
                 placeholder="Say it your way"
-                linesHint
+                linesHint={!job.intent}
                 {...(startError ? { error: startError } : {})}
               >
-                <WhoAnswers
-                  setup={setup}
-                  model={model}
-                  setModel={setModel}
-                  newerWebTools={newerWebTools}
-                  setNewerWebTools={setNewerWebTools}
-                />
+                {!job.intent && reading && (
+                  <div
+                    className="flex flex-wrap items-center gap-x-4"
+                    data-testid="curator-ask-reading"
+                  >
+                    <p role="status" className="py-1 text-sm">
+                      {readingLine(reading)}
+                    </p>
+                    {!reading.asks && OTHER_PLACE[reading.intent] && (
+                      <JobSwitch
+                        to={jobFor(OTHER_PLACE[reading.intent]!.intent)}
+                        words={OTHER_PLACE[reading.intent]!.words}
+                      />
+                    )}
+                  </div>
+                )}
+                {!canSearch &&
+                  !who?.problem &&
+                  (job.intent ?? reading?.intent) === "online" && (
+                    <p
+                      data-testid="curator-no-search"
+                      className="border-l-2 border-warning pl-2 text-sm"
+                    >
+                      {chosen?.name ?? setup.model} can&apos;t search the web on
+                      this editor, so it can only read pages you give it.
+                    </p>
+                  )}
+                <WhoAnswers setup={setup} who={who!} />
               </PromptForm>
             </section>
             <ReadyAsks
-              asks={readyAsks(people, chosen ? chosen.search : setup.search)}
+              asks={readyAsks(job.id, people, canSearch)}
+              pages={READY_PAGES[job.id] ?? []}
               onStart={tap}
-              busy={starting}
+              busy={starting || who?.problem !== undefined}
               {...(starting && tapped ? { starting: tapped } : {})}
             />
-            {ideas}
           </>
         )}
       </div>

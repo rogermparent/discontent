@@ -91,7 +91,7 @@ async function ask(page: Page) {
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
-  await page.goto("/curator", { timeout: FIRST_VISIT });
+  await page.goto("/curator?job=ask", { timeout: FIRST_VISIT });
   const box = page.getByLabel("What are you after?", { exact: true });
   await expectHydrated(box);
   await box.fill(ASK);
