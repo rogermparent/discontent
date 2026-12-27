@@ -183,6 +183,32 @@ test("lists seen together share a page, and stay lists of their own", async ({
   await expect(box(page, "Lamp oil")).toBeChecked();
 });
 
+test("a list sent from another app is taken in, then brought up to date", async ({
+  page,
+}) => {
+  const send = async (hash: string) => {
+    await page.goto("about:blank");
+    await page.goto(`${MAYA}/bring#t=Cabin+shop&${hash}`);
+  };
+  await send("l=Co-op&a=Produce&i=4+lemons&i=Kale&l=Bakery&i=Rye+bread&n=3");
+  await expect(page.getByText("Nothing is added until you say")).toBeVisible();
+  await page.getByRole("button", { name: "Add to my lists" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Cabin shop" }),
+  ).toBeVisible();
+  await expect(moment(page)).toContainText("added 3 todos");
+  await box(page, "4 lemons").click();
+  await expect(box(page, "4 lemons")).toBeChecked();
+
+  await send("l=Co-op&a=Produce&i=4+lemons&i=Limes&l=Bakery&i=Rye+bread&n=3");
+  await expect(page.getByText("Comes off, not on it any more")).toBeVisible();
+  await page.getByRole("button", { name: "Bring it up to date" }).click();
+  await expect(box(page, "Limes")).toBeVisible();
+  await expect(row(page, "Kale")).toHaveCount(0);
+  await expect(box(page, "4 lemons")).toBeChecked();
+  await expect(page.getByTestId("todo")).toHaveCount(3);
+});
+
 test("a deleted list comes back with everything on it", async ({ page }) => {
   await openList(page, MAYA, "Around the house");
   const count = await page.getByTestId("todo").count();
@@ -239,5 +265,12 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: /^Change/ }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await check("change");
+    await page.goto(
+      `${MAYA}/bring#t=Farm+stand&a=Produce&i=Eggs&i=Peaches&i=Plums&n=3`,
+    );
+    await expect(
+      page.getByRole("button", { name: /up to date/ }),
+    ).toBeVisible();
+    await check("bring");
   });
 }

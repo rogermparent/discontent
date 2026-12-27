@@ -9,14 +9,27 @@ import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
 import { readContentFromFilesystem } from "@discontent/cms/content/filesystem";
 import { isContentSlug } from "@discontent/cms/content/slugShape";
-import type { ContentTypeConfig } from "@discontent/cms/content/types";
+import type {
+  ContentTypeConfig,
+  ContentWriteResult,
+} from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
+import { commitContentChanges } from "@discontent/cms/git/commit";
+import { allOrNothing } from "@discontent/cms/git/journal";
 import { readObjects } from "@discontent/cms/git/objects";
 import { runGit } from "@discontent/cms/git/run";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import { z } from "zod";
 import { listConfig, todoConfig, togetherConfig } from "./config";
+import {
+  LIST_AISLE_LIMIT,
+  LIST_LINE_LIMIT,
+  LIST_LINES_LIMIT,
+  LIST_TITLE_LIMIT,
+  type SharedList,
+} from "../listLink";
+import { planBring } from "./bringPlan";
 import { ensureCopy, type TodoPlace } from "./copy";
 import { readNow } from "./read";
 import {
@@ -61,23 +74,62 @@ function checked<T>(schema: z.ZodType<T, unknown>, value: unknown): T {
 const newId = () => ulid().toLowerCase();
 const quoted = (text: string) => `“${text}”`;
 
+/**
+ * Several changes as one save. Each is still a whole write of its own through
+ * the engine, and only the commit waits (`commit: false`): they are kept
+ * together or not at all.
+ */
+interface Batch extends TodoPlace {
+  paths?: string[];
+}
+
+async function asOneSave<T>(
+  place: TodoPlace,
+  message: string,
+  run: (batch: Batch) => Promise<T>,
+): Promise<T> {
+  const directory = await ensureCopy(place);
+  return withWriteLock(directory, message, () =>
+    allOrNothing(directory, async () => {
+      const paths: string[] = [];
+      const result = await run({ ...place, paths });
+      if (paths.length > 0) {
+        await commitContentChanges(
+          message,
+          place.author,
+          [...new Set(paths)],
+          directory,
+        );
+      }
+      return result;
+    }),
+  );
+}
+
+/** What a write in a batch passes on, and leaves behind for it. */
+const held = ({ paths }: Batch) => (paths ? { commit: false } : {});
+const keep = ({ paths }: Batch, { touchedPaths }: ContentWriteResult) =>
+  void paths?.push(...(touchedPaths ?? []));
+
 /* --- one record ------------------------------------------------------------- */
 
 async function add<T extends object>(
-  place: TodoPlace,
+  place: Batch,
   config: Config<T>,
   data: T,
   commitMessage: string,
   slug = newId(),
 ): Promise<string> {
-  await createContent({
+  const written = await createContent({
     config,
     slug,
     data,
     contentDirectory: await ensureCopy(place),
     author: place.author,
     commitMessage,
+    ...held(place),
   });
+  keep(place, written);
   return slug;
 }
 
@@ -97,7 +149,7 @@ async function stored<T>(
 }
 
 async function change<T extends object>(
-  place: TodoPlace,
+  place: Batch,
   config: Config<T>,
   slug: string,
   patch: (now: T) => T,
@@ -109,7 +161,7 @@ async function change<T extends object>(
     const now = await stored(config, directory, slug);
     if (!now) throw new TodoRefusal("It was deleted meanwhile.");
     const data = patch(now);
-    await updateContent({
+    const written = await updateContent({
       config,
       slug,
       currentSlug: slug,
@@ -118,12 +170,14 @@ async function change<T extends object>(
       contentDirectory: directory,
       author: place.author,
       commitMessage: message(now, data),
+      ...held(place),
     });
+    keep(place, written);
   });
 }
 
 async function remove<T extends object>(
-  place: TodoPlace,
+  place: Batch,
   config: Config<T>,
   slug: string,
   message: (now: T) => string,
@@ -133,14 +187,16 @@ async function remove<T extends object>(
   await withWriteLock(directory, `delete ${slug}`, async () => {
     const now = await stored(config, directory, slug);
     if (!now) return;
-    await deleteContent({
+    const written = await deleteContent({
       config,
       slug,
       indexKey: config.buildIndexKey(slug, now),
       contentDirectory: directory,
       author: place.author,
       commitMessage: message(now),
+      ...held(place),
     });
+    keep(place, written);
   });
 }
 
@@ -200,8 +256,10 @@ export function editTodo(
     place,
     todoConfig,
     todo,
-    ({ note: _note, ...now }) => ({
+    ({ note: _note, sent, ...now }) => ({
       ...now,
+      /* Reworded here, it is theirs, and isn't taken off again. */
+      ...(sent && now.title === next.title ? { sent } : {}),
       title: next.title,
       ...(next.note ? { note: next.note } : {}),
     }),
@@ -360,6 +418,90 @@ export function deleteTogether(
   );
 }
 
+/* --- a list from another app ------------------------------------------------- */
+
+const sentList = z.object({
+  title: z.string().max(LIST_TITLE_LIMIT),
+  sections: z
+    .array(
+      z.object({
+        name: z.string().max(LIST_AISLE_LIMIT),
+        list: z.string().max(LIST_TITLE_LIMIT).optional(),
+        lines: z.array(z.string().trim().min(1).max(LIST_LINE_LIMIT)),
+      }),
+    )
+    .max(LIST_LINES_LIMIT),
+});
+
+/**
+ * Take in a list as it was sent: a new list, or the one of that name brought up
+ * to date. A line that is gone from it comes off, unless it is ticked, and what
+ * was added here stays. Where it holds several lists, a list a store say, they
+ * are seen together under its title. One save; answers the page to show.
+ */
+export async function bringList(
+  place: TodoPlace,
+  sent: SharedList,
+  untick: boolean,
+): Promise<string> {
+  const list = checked(sentList, sent);
+  const what = list.title || "a list";
+  return asOneSave(place, `Take in ${quoted(what)}`, async (batch) => {
+    const now = await readNow(place.contentDirectory);
+    const plan = planBring(list, now);
+    if (plan.length === 0) throw new TodoRefusal("There is nothing on it.");
+    const ids: string[] = [];
+    for (const { name, here, add: lines, ticked, gone } of plan) {
+      const id =
+        here?.id ??
+        (await add(batch, listConfig, { name, date: Date.now() }, ""));
+      ids.push(id);
+      for (const todo of gone)
+        await remove(batch, todoConfig, todo.id, () => "");
+      for (const todo of untick === true ? ticked : []) {
+        await change(
+          batch,
+          todoConfig,
+          todo.id,
+          (one) => ({ ...one, done: false }),
+          () => "",
+        );
+      }
+      const last = now.todos.filter((todo) => todo.list === id).at(-1);
+      let position = last?.position ?? 0;
+      for (const line of lines) {
+        position += 1;
+        const todo: Todo = {
+          ...line,
+          done: false,
+          list: id,
+          position,
+          sent: true,
+        };
+        await add(batch, todoConfig, todo, "");
+      }
+    }
+    if (ids.length === 1) return `/list/${ids[0]}`;
+    const name = list.title || "Shopping";
+    const seen = now.together.findLast((one) => one.name === name);
+    const lists = [...new Set([...(seen?.lists ?? []), ...ids])];
+    if (!seen) {
+      const view = { name, lists, date: Date.now() };
+      return `/together/${await add(batch, togetherConfig, view, "")}`;
+    }
+    if (lists.length > seen.lists.length) {
+      await change(
+        batch,
+        togetherConfig,
+        seen.id,
+        (one) => ({ ...one, lists }),
+        () => "",
+      );
+    }
+    return `/together/${seen.id}`;
+  });
+}
+
 /* --- putting back ------------------------------------------------------------ */
 
 const storedTodo = z.object({
@@ -368,6 +510,7 @@ const storedTodo = z.object({
   note: z.string().optional(),
   list: z.string(),
   position: z.number(),
+  sent: z.literal(true).optional(),
 });
 const storedList = z.object({ name: z.string(), date: z.number() });
 

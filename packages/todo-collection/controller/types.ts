@@ -1,3 +1,5 @@
+import type { SharedList } from "../listLink";
+
 /** One thing to do. Who did what, and when, is in the history, not in here. */
 export interface Todo {
   title: string;
@@ -7,6 +9,8 @@ export interface Todo {
   list: string;
   /** Where on it, lowest first. Moving one todo changes only its own file. */
   position: number;
+  /** It came from another app, which may take it off again (`bringList`). */
+  sent?: true;
 }
 
 export interface TodoList {
@@ -58,6 +62,8 @@ export interface TodoButtons {
   renameList(list: string, name: string): Promise<TodoOutcome>;
   deleteList(list: string): Promise<TodoOutcome>;
   putBackList(list: string, save: string): Promise<TodoOutcome>;
+  /** Take in a list another app sent; it answers with the page to show. */
+  bringList(sent: SharedList, untick: boolean): Promise<TodoOutcome>;
   createTogether(name: string, lists: string[]): Promise<TodoOutcome>;
   editTogether(
     together: string,

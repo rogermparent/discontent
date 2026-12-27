@@ -20,6 +20,11 @@ little more than its pages, its colours and whose copy it is.
 - **A todo's life.** Tap its words: every change to it, by whom, and a way back
   to each.
 
+- **A list from another app.** `BringScreen` takes in a list sent as a link
+  (`listLink.ts`): it says what it will do, and does it as one save. Sent again,
+  the list is brought up to date. The recipe editor's shopping list sends this
+  way.
+
 ## Putting it in a site
 
 1. Say whose lists they are, and where (`TodoPlace`): a folder of their own,
@@ -29,7 +34,8 @@ little more than its pages, its colours and whose copy it is.
    someone who may not, so sign-in stays the site's.
 3. Answer `POST /api/sync` with `answerSync(request, place)`.
 4. Draw `HomeScreen` and `TodoScreen` with `readTodoData(contentDirectory)`.
-   They link to `/list/<id>` and `/together/<id>`.
+   They link to `/list/<id>` and `/together/<id>`. Put `BringScreen` at
+   `/bring` if other apps should send lists here.
 5. Have Tailwind look in this package's `components` and the component
    library's (`@source`). The colours are the kit's own tokens.
 

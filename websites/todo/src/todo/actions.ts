@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
 import type { Move } from "@discontent/todo-collection/controller/types";
+import type { SharedList } from "@discontent/todo-collection/listLink";
 import { place } from "./place";
 
 /* There is no sign-in: the app answers only on the computer it runs on. */
@@ -43,6 +44,9 @@ export async function deleteList(id: string) {
 }
 export async function putBackList(id: string, save: string) {
   return todo.putBackList(id, save);
+}
+export async function bringList(sent: SharedList, untick: boolean) {
+  return todo.bringList(sent, untick);
 }
 export async function createTogether(name: string, lists: string[]) {
   return todo.createTogether(name, lists);

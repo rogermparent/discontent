@@ -29,9 +29,10 @@ import {
 } from "../View/SendRecipe/useLinkState";
 import { lineCount } from "./parts";
 import { useShareSite } from "./ShareSite";
+import { SendToTodo } from "./SendToTodo";
 import type { LaterTrip } from "./Trips";
 
-type Format = ShoppingExportFormat | "link";
+type Format = ShoppingExportFormat | "link" | "todo";
 
 /** What the link's choice says of itself, by what the public site answered. */
 const LINK_NOTES: Record<LinkState, ReactNode> = {
@@ -66,7 +67,7 @@ const FORMATS: { id: ShoppingExportFormat; name: string; about: string }[] = [
 
 /**
  * "Export": the list as plain text, in the format its reader needs
- * (`shoppingExport.ts`), or as a link that opens it to tick (`listLink.ts`),
+ * (`shoppingExport.ts`), or as a link that opens it to tick (`listLink.ts`), or into the todo app,
  * shown before it goes anywhere. Copy puts it on the
  * clipboard; Share, where the device has one, opens its share sheet. It
  * starts at the store the page shows, and says so, since on a phone Plan
@@ -184,18 +185,21 @@ function ExportBody({
   const linkReady = state === "live" && url !== undefined;
   /* Off again (another store's list is too long): the text of it is sent. */
   const what = format === "link" && !linkReady ? "share" : format;
+  const toTodo = what === "todo";
   const text = useMemo(
     () =>
       what === "link"
         ? (url ?? "")
-        : [
-            exportShoppingText(view, { format: what, title, onHand }),
-            added
-              ? exportShoppingText(added, { format: what, title: laterName })
-              : "",
-          ]
-            .filter(Boolean)
-            .join(what === "lines" ? "\n" : "\n\n"),
+        : what === "todo"
+          ? ""
+          : [
+              exportShoppingText(view, { format: what, title, onHand }),
+              added
+                ? exportShoppingText(added, { format: what, title: laterName })
+                : "",
+            ]
+              .filter(Boolean)
+              .join(what === "lines" ? "\n" : "\n\n"),
     [view, added, laterName, what, url, title, onHand],
   );
   const count =
@@ -301,6 +305,26 @@ function ExportBody({
             </span>
           </label>
         )}
+        {site?.owner && (
+          <label className="flex min-h-11 items-start gap-3 py-1 text-sm">
+            <input
+              type="radio"
+              name={ids.format}
+              className="mt-0.5 size-5 shrink-0 accent-primary"
+              checked={toTodo}
+              onChange={() => {
+                setFormat("todo");
+                setSaid("");
+              }}
+            />
+            <span>
+              <span className="block font-medium">To my todo app</span>
+              <span className="block text-xs text-muted-foreground">
+                On a list there, to tick in that app.
+              </span>
+            </span>
+          </label>
+        )}
       </fieldset>
 
       {stores.length > 1 && (
@@ -359,68 +383,85 @@ function ExportBody({
         </label>
       )}
 
-      {text ? (
-        <div ref={textRef}>
-          <label htmlFor={ids.text} className="sr-only">
-            {what === "link" ? "The link" : "The list as text"}
-          </label>
-          <Textarea
-            id={ids.text}
-            data-testid="shopping-export-text"
-            readOnly
-            value={text}
-            className={cn(
-              "max-h-[28dvh] resize-none overflow-y-auto font-mono text-xs",
-              what === "link" && "break-all",
-            )}
-          />
-          {what === "link" && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              The link holds {lineCount(count)} and the name “{title}”, nothing
-              else. Their ticks stay on their phone, and what you change here
-              later doesn’t reach it.
+      {toTodo ? (
+        <SendToTodo
+          stores={view.stores.some((each) => each.store && each.count > 0)}
+          count={count}
+          listFor={(perStore) =>
+            sharedListOf(view, {
+              title,
+              onHand,
+              later: added && { name: laterName, view: added },
+              perStore,
+            })
+          }
+        />
+      ) : (
+        <>
+          {text ? (
+            <div ref={textRef}>
+              <label htmlFor={ids.text} className="sr-only">
+                {what === "link" ? "The link" : "The list as text"}
+              </label>
+              <Textarea
+                id={ids.text}
+                data-testid="shopping-export-text"
+                readOnly
+                value={text}
+                className={cn(
+                  "max-h-[28dvh] resize-none overflow-y-auto font-mono text-xs",
+                  what === "link" && "break-all",
+                )}
+              />
+              {what === "link" && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The link holds {lineCount(count)} and the name “{title}”,
+                  nothing else. Their ticks stay on their phone, and what you
+                  change here later doesn’t reach it.
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              {view.counts.items === 0
+                ? "The list is empty."
+                : "Nothing left to buy."}
             </p>
           )}
-        </div>
-      ) : (
-        <p className="py-4 text-center text-sm text-muted-foreground">
-          {view.counts.items === 0
-            ? "The list is empty."
-            : "Nothing left to buy."}
-        </p>
+
+          <p role="status" className="min-h-5 text-sm text-muted-foreground">
+            {said}
+          </p>
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" className="h-11">
+                Close
+              </Button>
+            </DialogClose>
+            {canShare && (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11"
+                disabled={!text}
+                onClick={() => void share()}
+              >
+                <Share2 aria-hidden className="size-4" />
+                Share
+              </Button>
+            )}
+            <Button
+              type="button"
+              className="h-11"
+              disabled={!text}
+              onClick={() => void copy()}
+            >
+              Copy
+            </Button>
+          </div>
+        </>
       )}
-
-      <p role="status" className="min-h-5 text-sm text-muted-foreground">
-        {said}
-      </p>
-
-      <div className="flex flex-wrap justify-end gap-2">
-        <DialogClose asChild>
-          <Button type="button" variant="ghost" className="h-11">
-            Close
-          </Button>
-        </DialogClose>
-        {canShare && (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11"
-            disabled={!text}
-            onClick={() => void share()}
-          >
-            <Share2 aria-hidden className="size-4" />
-            Share
-          </Button>
-        )}
-        <Button
-          type="button"
-          className="h-11"
-          disabled={!text}
-          onClick={() => void copy()}
-        >
-          Copy
-        </Button>
-      </div>
     </>
   );
 }

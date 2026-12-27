@@ -94,7 +94,6 @@ jobs:
               - *shared
               - 'websites/recipe-website/**'
               - '!packages/projects-collection/**'
-              - '!packages/todo-collection/**'
               - '!packages/cms/demo/**'
             portfolio:
               - *shared

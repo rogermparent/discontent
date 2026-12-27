@@ -1,0 +1,2 @@
+Send a shopping list to your todo app, with a list for each store, from Export on the list.
+/shopping

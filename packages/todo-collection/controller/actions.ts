@@ -56,6 +56,7 @@ export function createTodoActions({
     renameList: (list, name) => act((at) => write.renameList(at, list, name)),
     deleteList: (list) => act((at) => write.deleteList(at, list)),
     putBackList: (list, save) => act((at) => write.putBackList(at, list, save)),
+    bringList: (sent, untick) => act((at) => write.bringList(at, sent, untick)),
     createTogether: (name, lists) =>
       act((at) => write.createTogether(at, name, lists)),
     editTogether: (together, name, lists) =>

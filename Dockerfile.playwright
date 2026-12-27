@@ -76,6 +76,7 @@ COPY packages/auth/package.json /app/packages/auth/package.json
 COPY packages/cms/demo/package.json /app/packages/cms/demo/package.json
 COPY packages/menus-collection/package.json /app/packages/menus-collection/package.json
 COPY packages/pages-collection/package.json /app/packages/pages-collection/package.json
+COPY packages/todo-collection/package.json /app/packages/todo-collection/package.json
 COPY packages/component-library/package.json /app/packages/component-library/package.json
 COPY packages/next-static-image/package.json /app/packages/next-static-image/package.json
 COPY packages/projects-collection/package.json /app/packages/projects-collection/package.json

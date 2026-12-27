@@ -48,6 +48,24 @@ Any site's list link is read, since nothing is added before the lines have been
 looked over. They go on as typed lines, so they merge and find their aisles as
 those do.
 
+## Into the todo app
+
+**To my todo app**, on the same dialog, opens the list in the
+[todo app](../../todo): its `/bring` page says what it will add, and adds it on
+a tap, as one save.
+
+- With stores on, each store's lines go on that store's own list there, and the
+  lists are seen together under this list's name. Untick it for one list.
+- Sent again, it brings the lists of those names up to date. New lines go on,
+  lines gone from here come off, and nothing doubles. What was ticked, added or
+  reworded there stays.
+- One way: ticks there stay there.
+- The todo app's address is asked for once and kept on the device
+  (`todo-address`). Only whoever runs the editor is offered it.
+
+It is the same link with one more mark: `l=Co-op`, the list that the aisles after
+it go on. The page for others (`/list`) skips it.
+
 ## When it is offered
 
 The editor asks the public site for `/list/list.js` first, from the browser, as
@@ -57,7 +75,9 @@ site address is set. The public site's own `/shopping` always has the button.
 
 ## Code
 
-- `common/util/listLink.ts`: the format, writer and reader.
+- `packages/todo-collection/listLink.ts`: the format, writer and reader, which
+  the todo app reads too. `common/util/listLink.ts` makes a list from the page.
+- `common/components/ShoppingPage/SendToTodo.tsx`: "To my todo app".
 - `common/components/SharedList/page.ts`: the page, written out as HTML and
   served by `export/src/app/list.html/route.ts`. A content page with the slug
   `list` would be written to the same file: don't make one.

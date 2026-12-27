@@ -1,5 +1,23 @@
 import { shoppingRowLine } from "./shoppingExport";
 import type { ShoppingView } from "./shoppingView";
+import {
+  LIST_LINES_LIMIT,
+  listHash,
+  readListHash,
+  type SharedList,
+  type SharedListSection,
+} from "@discontent/todo-collection/listLink";
+
+export {
+  LIST_AISLE_LIMIT,
+  LIST_LINE_LIMIT,
+  LIST_LINES_LIMIT,
+  LIST_TITLE_LIMIT,
+  listHash,
+  readListHash,
+  type SharedList,
+  type SharedListSection,
+} from "@discontent/todo-collection/listLink";
 
 /**
  * A shopping list as a link: whoever gets it opens the lines on their own
@@ -13,71 +31,35 @@ import type { ShoppingView } from "./shoppingView";
  * page words it, and nothing else: no recipe or plan it came from, no ids, no
  * address of the editor.
  *
- * `t` is its title; `a` an aisle, for the `i` lines after it; `n`, last, how
- * many lines there are, which tells a link cut short on its way.
+ * The format itself is the todo lists' (`@discontent/todo-collection/listLink`),
+ * which the todo app reads too.
  *
  * `export/public/list/list.js` reads this on the other phone, on its own (that
  * page loads nothing of the app). `test/listLink.test.ts` holds the two to
  * each other.
  */
 
-export interface SharedListSection {
-  /** The aisle, or the store, or both; "" where the list has neither. */
-  name: string;
-  lines: string[];
-}
-
-export interface SharedList {
-  title: string;
-  sections: SharedListSection[];
-}
+/** Longer than this, some apps cut a link or refuse the message. */
+export const LIST_URL_LIMIT = 8000;
 
 /** Where the page is on the public site. */
 export const LIST_PATH = "/list";
 /** Its script, which says whether the site has the page yet. */
 export const LIST_SCRIPT = "/list/list.js";
 
-export const LIST_TITLE_LIMIT = 80;
-export const LIST_AISLE_LIMIT = 80;
-export const LIST_LINE_LIMIT = 200;
-/** As many as the editor adds at once. */
-export const LIST_LINES_LIMIT = 200;
-/** Longer than this, some apps cut a link or refuse the message. */
-export const LIST_URL_LIMIT = 8000;
-
-const tidy = (text: string, limit: number) =>
-  text.replace(/\s+/g, " ").trim().slice(0, limit).trim();
-
-/**
- * `encodeURIComponent`, and the marks it leaves that an app may take for the
- * end of a link: "(diced)", "Mom's", "ripe!".
- */
-function encode(text: string): string {
-  return encodeURIComponent(text)
-    .replace(
-      /[!'()*]/g,
-      (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`,
-    )
-    .replace(/%20/g, "+");
-}
-
-function decode(text: string): string {
-  try {
-    return decodeURIComponent(text.replace(/\+/g, " "));
-  } catch {
-    return "";
-  }
-}
-
 /** The rows left on `view`, an aisle at a time; `trip` before each name. */
-function sectionsOf(view: ShoppingView, trip?: string): SharedListSection[] {
+function sectionsOf(
+  view: ShoppingView,
+  { trip, perStore = false }: { trip?: string; perStore?: boolean },
+): SharedListSection[] {
   return view.stores
     .filter((store) => store.count > 0)
     .flatMap((store) =>
       store.sections.map((section) => ({
-        name: [trip, store.store?.name, section.label]
+        name: [trip, perStore ? undefined : store.store?.name, section.label]
           .filter(Boolean)
           .join(" · "),
+        ...(perStore && store.store ? { list: store.store.name } : {}),
         lines: section.rows.map(shoppingRowLine),
       })),
     );
@@ -93,80 +75,28 @@ export function sharedListOf(
     title,
     onHand = false,
     later,
+    perStore = false,
   }: {
     title: string;
     onHand?: boolean;
     later?: { name: string; view: ShoppingView };
+    /** For the todo app: each store's lines on a list of its own. */
+    perStore?: boolean;
   },
 ): SharedList {
-  const sections = sectionsOf(view);
+  const sections = sectionsOf(view, { perStore });
   if (onHand) {
     sections.push({
       name: "Probably at home already",
       lines: view.onHand.map(shoppingRowLine),
     });
   }
-  if (later) sections.push(...sectionsOf(later.view, later.name));
+  if (later) {
+    sections.push(...sectionsOf(later.view, { trip: later.name, perStore }));
+  }
   return {
     title,
     sections: sections.filter((section) => section.lines.length > 0),
-  };
-}
-
-/** The part after the `#`; "" for a list with nothing on it. */
-export function listHash({ title, sections }: SharedList): string {
-  const parts: string[] = [];
-  const shownTitle = tidy(title, LIST_TITLE_LIMIT);
-  if (shownTitle) parts.push(`t=${encode(shownTitle)}`);
-  let count = 0;
-  let aisle = "";
-  for (const section of sections) {
-    const lines = section.lines.flatMap((line) => {
-      const text = tidy(line, LIST_LINE_LIMIT);
-      return text ? [text] : [];
-    });
-    if (lines.length === 0) continue;
-    const name = tidy(section.name, LIST_AISLE_LIMIT);
-    if (name !== aisle) parts.push(`a=${encode(name)}`);
-    aisle = name;
-    for (const line of lines) parts.push(`i=${encode(line)}`);
-    count += lines.length;
-  }
-  if (count === 0) return "";
-  return [...parts, `n=${count}`].join("&");
-}
-
-/** A list from a link's part after the `#`, and how many lines never came. */
-export function readListHash(hash: string): SharedList & { missing: number } {
-  const list: SharedList = { title: "", sections: [] };
-  let section: SharedListSection | undefined;
-  let said: number | undefined;
-  let count = 0;
-  for (const part of hash.replace(/^#/, "").split("&")) {
-    const at = part.indexOf("=");
-    const key = part.slice(0, Math.max(at, 0));
-    const value = part.slice(at + 1);
-    if (key === "t") list.title = tidy(decode(value), LIST_TITLE_LIMIT);
-    else if (key === "n") said = Number(value) || 0;
-    else if (key === "a") {
-      section = { name: tidy(decode(value), LIST_AISLE_LIMIT), lines: [] };
-      list.sections.push(section);
-    } else if (key === "i") {
-      const line = tidy(decode(value), LIST_LINE_LIMIT);
-      if (!line || count >= LIST_LINES_LIMIT) continue;
-      if (!section) {
-        section = { name: "", lines: [] };
-        list.sections.push(section);
-      }
-      section.lines.push(line);
-      count += 1;
-    }
-  }
-  return {
-    title: list.title,
-    sections: list.sections.filter((each) => each.lines.length > 0),
-    /* No count at all: the end of the link is gone, one line at least. */
-    missing: Math.max(0, (said ?? count + 1) - count),
   };
 }
 
@@ -182,6 +112,20 @@ export function listUrl(
   return url.length > LIST_URL_LIMIT || lines > LIST_LINES_LIMIT
     ? { problem: "long" }
     : { url };
+}
+
+/** Where the todo app takes a list in (`websites/todo`). */
+export const TODO_PATH = "/bring";
+
+/**
+ * The link that opens `list` in the todo app at `address`. No limit on its
+ * length: a browser opens it here, and no other app passes it on.
+ */
+export function todoUrl(address: string, list: SharedList): string | undefined {
+  const hash = listHash(list);
+  return hash
+    ? `${address.replace(/\/+$/, "")}${TODO_PATH}#${hash}`
+    : undefined;
 }
 
 /** A list's link in a text: any site's, since a reader sees the lines first. */

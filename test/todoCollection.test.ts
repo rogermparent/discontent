@@ -24,12 +24,18 @@ import { readTodoData } from "@discontent/todo-collection/controller/read";
 import { answerSync } from "@discontent/todo-collection/controller/syncRoute";
 import {
   addTodo,
+  bringList,
   createList,
   deleteList,
   placeAfterMove,
   putBackList,
   setDone,
 } from "@discontent/todo-collection/controller/write";
+import {
+  listHash,
+  readListHash,
+  type SharedList,
+} from "@discontent/todo-collection/listLink";
 import {
   makeExampleWeek,
   type TwoCopies,
@@ -225,6 +231,76 @@ describe("changing the lists", () => {
     expect(placeAfterMove(list, "t1", "up")).toBeUndefined();
     expect(placeAfterMove(list, "t1", "top")).toBeUndefined();
     expect(placeAfterMove(list, "gone", "up")).toBeUndefined();
+  });
+});
+
+describe("a list from another app", () => {
+  const sent = (lines: string[], more: string[] = []): SharedList => ({
+    title: "Cabin shop",
+    sections: [
+      { list: "Co-op", name: "Produce", lines },
+      { list: "Farm stand", name: "", lines: ["Honey", ...more] },
+    ],
+  });
+
+  it("goes on a list for each store, seen together, as one save", async () => {
+    const before = await read(week.maya);
+    const page = await bringList(week.maya, sent(["4 lemons", "Kale"]), false);
+    const { now, timeline } = await read(week.maya);
+    expect(timeline.saves).toHaveLength(before.timeline.saves.length + 1);
+    const view = now.together.find(({ name }) => name === "Cabin shop")!;
+    expect(page).toBe(`/together/${view.id}`);
+    expect(
+      view.lists.map((id) => now.lists.find((list) => list.id === id)?.name),
+    ).toEqual(["Co-op", "Farm stand"]);
+    /* The farm stand was here already, with things of its own on it. */
+    expect(now.lists).toHaveLength(before.now.lists.length + 1);
+    const history = todoHistory(timeline, view.lists);
+    expect(history.words(history.lines.points.at(-1)!.save)).toBe(
+      "started the list “Co-op”, added 3 todos",
+    );
+    const lemons = now.todos.find(({ title }) => title === "4 lemons")!;
+    expect(lemons).toMatchObject({ note: "Produce", sent: true });
+    expect(history.lifeOf(lemons.id)[0].words).toBe("added “4 lemons”");
+  });
+
+  it("is brought up to date when it is sent again, and never doubled", async () => {
+    const titled = async (name: string) => {
+      const { now, list } = await listed(week.maya, name);
+      return now.todos.filter((todo) => todo.list === list.id);
+    };
+    const [lemons] = await titled("Co-op");
+    await setDone(week.maya, lemons.id, true);
+    await addTodo(week.maya, lemons.list, "Ice, two bags");
+    const farm = await titled("Farm stand");
+
+    /* Kale is off it, limes are on it, and the lemons were bought. */
+    await bringList(week.maya, sent(["4 Lemons", "Limes"]), false);
+    expect((await titled("Co-op")).map(({ title }) => title)).toEqual([
+      "4 lemons",
+      "Ice, two bags",
+      "Limes",
+    ]);
+    expect((await titled("Co-op"))[0].done).toBe(true);
+    expect(await titled("Farm stand")).toEqual(farm);
+
+    /* The very same again saves nothing, and unticks only when asked. */
+    const { copy } = await read(week.maya);
+    await bringList(week.maya, sent(["4 lemons", "Limes"]), false);
+    expect((await read(week.maya)).copy.head).toBe(copy.head);
+    await bringList(week.maya, sent(["4 lemons", "Limes"]), true);
+    expect((await titled("Co-op"))[0].done).toBe(false);
+    expect(
+      (await runGit(week.maya.contentDirectory, ["status", "--short"])).trim(),
+    ).toBe("");
+  });
+
+  it("comes through a link whole, each store's lines on their list", () => {
+    const list = sent(["½ lb jalapeños (or serranos)"], ["Eggs"]);
+    list.sections.push({ name: "", lines: ["Foil"] });
+    const { missing, ...read } = readListHash(`#${listHash(list)}`);
+    expect(read).toEqual(list);
+    expect(missing).toBe(0);
   });
 });
 

@@ -148,7 +148,7 @@ export function LifeSheet({
             Its history
           </h3>
           <ol className="divide-y" data-testid="life">
-            {life.map(({ save, after }) => (
+            {life.map(({ save, words, after }) => (
               <li key={save.id} className="flex items-center gap-3 py-2">
                 <span
                   aria-hidden
@@ -158,8 +158,7 @@ export function LifeSheet({
                   )}
                 />
                 <p className="min-w-0 flex-1 break-words">
-                  <span className="font-semibold">{save.by}</span>{" "}
-                  {history.words(save)}
+                  <span className="font-semibold">{save.by}</span> {words}
                   <span className="text-muted-foreground block text-sm">
                     {when(save.at)}
                   </span>

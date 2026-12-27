@@ -27,8 +27,8 @@ export interface TodoHistory {
   todosAt(save: string): WithId<Todo>[];
   /** "ticked “Buy firewood”", without who. */
   words(save: TimelineSave): string;
-  /** A todo's own saves, newest first. */
-  lifeOf(todo: string): { save: TimelineSave; after?: Todo }[];
+  /** A todo's own saves, newest first, and what each did to it. */
+  lifeOf(todo: string): { save: TimelineSave; words: string; after?: Todo }[];
   /** Who ticked it, as it was right after a save. */
   tickedBy(todo: string, save: string): string | undefined;
 }
@@ -81,6 +81,40 @@ export function todoHistory(
     }
   }
 
+  const changeWords = (
+    save: TimelineSave,
+    [key, version]: TimelineSave["changes"][number],
+  ): string => {
+    const old = before(save).get(key);
+    const back = returned.has(`${save.id} ${key}`);
+    return key.startsWith(TODO)
+      ? todoWords(record(old), record(version), back)
+      : listWords(record(old), record(version), back);
+  };
+
+  /** A save that did a lot at once, as a list from another app does. */
+  const manyWords = (
+    save: TimelineSave,
+    changes: TimelineSave["changes"],
+  ): string => {
+    const old = before(save);
+    const lists = changes
+      .filter(([key]) => key.startsWith(LIST))
+      .map((change) => changeWords(save, change));
+    const todos = changes.filter(([key]) => key.startsWith(TODO));
+    const added = todos.filter(([key, now]) => now && !old.has(key)).length;
+    const deleted = todos.filter(([, now]) => !now).length;
+    const others = todos.length - added - deleted;
+    return [
+      ...lists,
+      added > 0 && `added ${many(added)}`,
+      others > 0 && `changed ${many(others)}`,
+      deleted > 0 && `took ${many(deleted)} off`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  };
+
   const words = (save: TimelineSave): string => {
     if (save.parents.length > 1) {
       const place = lines.points.findIndex((one) => one.save.id === save.id);
@@ -88,15 +122,10 @@ export function todoHistory(
       const count = branch ? place - branch.from - 1 : 0;
       return `Both copies joined: ${count} changes`;
     }
-    const old = before(save);
-    return inScope(save)
-      .map(([key, version]) => {
-        const back = returned.has(`${save.id} ${key}`);
-        return key.startsWith(TODO)
-          ? todoWords(record(old.get(key)), record(version), back)
-          : listWords(record(old.get(key)), record(version), back);
-      })
-      .join(", ");
+    const changes = inScope(save);
+    return changes.length > 2
+      ? manyWords(save, changes)
+      : changes.map((change) => changeWords(save, change)).join(", ");
   };
 
   return {
@@ -116,7 +145,15 @@ export function todoHistory(
         .flatMap(({ save }) => {
           if (save.parents.length > 1) return [];
           const change = save.changes.find(([key]) => key === TODO + todo);
-          return change ? [{ save, after: record<Todo>(change[1]) }] : [];
+          return change
+            ? [
+                {
+                  save,
+                  words: changeWords(save, change),
+                  after: record<Todo>(change[1]),
+                },
+              ]
+            : [];
         })
         .reverse(),
     tickedBy: (todo, save) =>
@@ -125,6 +162,7 @@ export function todoHistory(
 }
 
 const quoted = (text: string) => `“${text}”`;
+const many = (count: number) => `${count} ${count === 1 ? "todo" : "todos"}`;
 
 function todoWords(before?: Todo, after?: Todo, back = false): string {
   if (!after) return before ? `deleted ${quoted(before.title)}` : "deleted it";

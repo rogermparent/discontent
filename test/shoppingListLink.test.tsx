@@ -152,3 +152,78 @@ describe("Export › A link they can tick", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(2);
   });
 });
+
+describe("Export › To my todo app", () => {
+  const choose = () =>
+    fireEvent.click(screen.getByRole("radio", { name: /To my todo app/ }));
+
+  it("opens the list there, and remembers where that is", () => {
+    localStorage.clear();
+    open({ owner: true });
+    choose();
+    expect(screen.getByRole("button", { name: "Send 1 line" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Your todo app’s address"), {
+      target: { value: "localhost:3005" },
+    });
+    const send = screen.getByRole("link", { name: "Send 1 line" });
+    const url = "http://localhost:3005/bring#t=Cabin&a=Produce&i=4+lemons&n=1";
+    expect(send).toHaveAttribute("href", url);
+    send.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(send);
+
+    cleanup();
+    open({ owner: true });
+    choose();
+    expect(screen.getByRole("link", { name: "Send 1 line" })).toHaveAttribute(
+      "href",
+      url,
+    );
+  });
+
+  it("puts each store's lines on a list of their own, unless told not to", () => {
+    localStorage.clear();
+    const plain = browserListSettings({});
+    const stores = buildShoppingView(
+      [
+        { id: "01a", text: "4 lemons", manual: true, store: "coop" },
+        { id: "01b", text: "tap washer", manual: true, store: "hardware" },
+      ],
+      {
+        ...plain,
+        features: { ...plain.features, stores: true },
+        stores: [
+          { id: "coop", name: "Co-op" },
+          { id: "hardware", name: "Hardware store" },
+        ],
+        defaultStore: "coop",
+      },
+      [],
+    );
+    render(
+      <ShareSiteProvider site={{ owner: true }}>
+        <ExportList view={stores} store="all" title="Cabin" />
+      </ShareSiteProvider>,
+    );
+    fireEvent.click(screen.getByTestId("shopping-export"));
+    choose();
+    fireEvent.change(screen.getByLabelText("Your todo app’s address"), {
+      target: { value: "https://todo.example.com/list/1" },
+    });
+    const sent = () =>
+      readListHash(
+        new URL(
+          screen
+            .getByRole("link", { name: "Send 2 lines" })
+            .getAttribute("href")!,
+        ).hash,
+      ).sections.map(({ list }) => list);
+    expect(sent()).toEqual(["Co-op", "Hardware store"]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /each store/ }));
+    expect(sent()).toEqual([undefined, undefined]);
+  });
+
+  it("is only for whoever runs the site", () => {
+    open({ address: SITE });
+    expect(screen.queryByRole("radio", { name: /todo app/ })).toBeNull();
+  });
+});
