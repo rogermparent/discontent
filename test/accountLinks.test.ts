@@ -115,7 +115,8 @@ describe("an invite", () => {
     const { token, path, link } = await make("invite", " Guest@Example.com ");
     expect(path).toBe(`/account-link#${token}`);
     expect(link).toMatchObject({ kind: "invite", email: guest, madeBy: owner });
-    const secret = token.split("_")[1];
+    /* All of it: the secret can have a "_" of its own. */
+    const secret = token.slice(token.indexOf("_") + 1);
     expect(
       (await readFile(join(root, "auth", "data.mdb"))).includes(secret),
     ).toBe(false);
