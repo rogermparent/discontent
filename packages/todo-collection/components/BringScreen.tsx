@@ -56,6 +56,9 @@ export function BringScreen({
     }
   };
 
+  /* One list has no heading of its own, so what is under it moves up. */
+  const under = plan.length > 1 ? "h3" : "h2";
+
   return (
     <>
       <header className="space-y-1">
@@ -91,10 +94,15 @@ export function BringScreen({
             )}
             <Lines
               says={here ? "New" : undefined}
+              under={under}
               lines={add.map(({ title, note }) => ({ title, note }))}
             />
-            <Lines says="Comes off, not on it any more" lines={gone} />
-            <Lines says="Ticked here already" lines={had} />
+            <Lines
+              says="Comes off, not on it any more"
+              under={under}
+              lines={gone}
+            />
+            <Lines says="Ticked here already" under={under} lines={had} />
             {same.length > 0 && (
               <p className="text-muted-foreground mt-3">
                 {same.length} already on it.
@@ -135,18 +143,20 @@ export function BringScreen({
 
 function Lines({
   says,
+  under: Heading,
   lines,
 }: {
   says?: string;
+  under: "h2" | "h3";
   lines: { title: string; note?: string }[];
 }) {
   if (lines.length === 0) return null;
   return (
     <>
       {says && (
-        <h3 className="text-muted-foreground mt-3 text-sm font-semibold">
+        <Heading className="text-muted-foreground mt-3 text-sm font-semibold">
           {says}
-        </h3>
+        </Heading>
       )}
       <ul className="divide-y">
         {lines.map(({ title, note }, place) => (
