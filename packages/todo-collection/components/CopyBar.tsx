@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CloudOff, RefreshCw } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { durationWords } from "@discontent/timers/time";
 import type { JoinChoices, JoinClash } from "@discontent/cms/git/joinCopies";
 import type { CopyState } from "../controller/copy";
 import type { Sync } from "./useSync";
@@ -71,6 +72,7 @@ const FIELDS: Record<string, string> = {
   title: "words",
   name: "name",
   note: "note",
+  minutes: "timer",
   done: "tick",
   list: "list",
   lists: "lists",
@@ -81,6 +83,7 @@ const FIELDS: Record<string, string> = {
 function valueWords(field: string, value: unknown): string {
   if (field === "done") return value ? "Done" : "Not done";
   if (value === undefined || value === "") return "Nothing";
+  if (field === "minutes") return durationWords(Number(value) * 60);
   if (field === "position") return "Its place here";
   if (Array.isArray(value)) return `${value.length} lists`;
   return typeof value === "object"

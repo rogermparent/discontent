@@ -38,7 +38,10 @@ import {
   createList,
   deleteList,
   editTodo,
+  deleteTemplate,
   putBackList,
+  putBackTodo,
+  saveTemplate,
   setDone,
   startPlan,
   takePlan,
@@ -397,6 +400,74 @@ describe("a change that waited on a device", () => {
     expect(todos.at(-1)).toMatchObject({ id, title: "Ice", done: true });
     expect(todos[0].title).toBe("New");
     expect(todos.some((todo) => todo.id === second.id)).toBe(false);
+  });
+});
+
+describe("how long a todo takes", () => {
+  it("is kept, said in the history, and put back like its words", async () => {
+    const list = await createList(week.maya, "Laundry");
+    const id = await addTodo(week.maya, list, "Washer", undefined, 75);
+    const todo = async () => {
+      const { now, timeline } = await read(week.maya);
+      return {
+        ...now.todos.find((one) => one.id === id)!,
+        head: timeline.saves.at(-1)!,
+        history: todoHistory(timeline, [list]),
+      };
+    };
+    const first = await todo();
+    expect(first.minutes).toBe(75);
+    /* From a page kept since before there were timers. */
+    await editTodo(week.maya, id, { title: "Washing", note: "" });
+    expect((await todo()).minutes).toBe(75);
+    const edit = { title: "Washing", note: "" };
+    await editTodo(week.maya, id, { ...edit, minutes: 55 });
+    const { head, history } = await todo();
+    expect(history.words(head)).toBe(
+      "set the timer of “Washing” to 55 minutes",
+    );
+    await editTodo(week.maya, id, { ...edit, minutes: 0 });
+    expect(await todo()).not.toHaveProperty("minutes");
+    await putBackTodo(week.maya, id, first.head.id);
+    expect(await todo()).toMatchObject({ title: "Washer", minutes: 75 });
+    expect(() => editTodo(week.maya, id, { ...edit, minutes: 5000 })).toThrow(
+      "A timer runs for a day at most.",
+    );
+  });
+
+  it("can be tried in a plan", async () => {
+    const list = await createList(week.maya, "Kitchen");
+    const id = await addTodo(week.maya, list, "Bread", undefined, 40);
+    const plan = await startPlan(week.maya, `list/${list}`);
+    const bread = async () =>
+      (await read(week.maya)).now.todos.find((one) => one.id === id);
+    const edit = (minutes: number): PlanChange => ({
+      name: "editTodo",
+      args: [id, { title: "Bread", note: "", minutes }],
+    });
+    await changePlan(week.maya, plan, edit(0));
+    expect(await bread()).toMatchObject({ minutes: 40 });
+    await takePlan(week.maya, plan, [id]);
+    expect(await bread()).not.toHaveProperty("minutes");
+  });
+});
+
+describe("templates", () => {
+  it("are on every copy, and nothing of them is in a list's history", async () => {
+    const { now, list, history } = await listed(week.leo, "Around the house");
+    expect(now.templates).toMatchObject([
+      { title: "Washer", minutes: 75, list: list.id },
+      { title: "Dryer", minutes: 55, list: list.id },
+    ]);
+    const washer = now.templates[0];
+    const saved = { title: "Washer, hot", list: list.id, minutes: 90 };
+    await saveTemplate(week.leo, saved, washer.id);
+    await deleteTemplate(week.leo, now.templates[1].id);
+    const after = await listed(week.leo, "Around the house");
+    expect(after.now.templates).toEqual([{ ...washer, ...saved }]);
+    expect(after.history.lines.points).toHaveLength(
+      history.lines.points.length,
+    );
   });
 });
 

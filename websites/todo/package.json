@@ -15,6 +15,7 @@
     "@discontent/auth": "^1.0.0",
     "@discontent/cms": "^1.0.0",
     "@discontent/component-library": "^1.0.0",
+    "@discontent/timers": "^1.0.0",
     "@discontent/todo-collection": "^1.0.0",
     "@fontsource-variable/rethink-sans": "^5.2.7",
     "@tailwindcss/postcss": "^4.3.5",

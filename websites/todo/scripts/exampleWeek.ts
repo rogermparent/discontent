@@ -145,6 +145,13 @@ export async function makeExampleWeek(
       "Water the tomatoes",
       "Hang the hallway mirror",
     );
+    for (const [title, minutes] of [
+      ["Washer", 75],
+      ["Dryer", 55],
+    ] as const) {
+      await todo.saveTemplate(leo, { title, list: house, minutes });
+      time.tick(1);
+    }
     await both();
 
     time.to(4, 12, 40);

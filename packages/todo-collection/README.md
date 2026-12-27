@@ -24,6 +24,11 @@ little more than its pages, its colours and whose copy it is.
   holds only what is different (`controller/plan.ts`), so the list can go on
   changing under it. What you pick of it goes on the list as one save.
 
+- **Templates and timers.** A template says what comes round again and how long
+  it takes, and one tap starts it (`useTemplates.ts`). A todo's own length is
+  `minutes`. The timers themselves are [`@discontent/timers`](../timers), and
+  not in the lists.
+
 - **Out of reach.** Adding, ticking, editing and deleting todos wait on the
   device (`controller/changes.ts`), show at once, and are sent in order when the
   app answers, with the time they were made.
@@ -49,17 +54,20 @@ little more than its pages, its colours and whose copy it is.
 5. For a page that opens out of reach, draw `KeptScreen` at an address a service
    worker keeps, and have it answer for the others
    (`websites/todo/public/sw.js`).
-6. Have Tailwind look in this package's `components` and the component
-   library's (`@source`). The colours are the kit's own tokens.
+6. Answer `/api/timers` with `answerTimers`, start its clock with the server, and
+   load `sw-timers.js` in the service worker (`../timers`).
+7. Have Tailwind look in this package's `components`, the timers' and
+   the component library's (`@source`). The colours are the kit's own tokens.
 
 ## How it is kept
 
-| What           | Where                              | Holds                              |
-| -------------- | ---------------------------------- | ---------------------------------- |
-| A todo         | `todos/data/<id>/todo.json`        | its words, note, tick, list, place |
-| A list         | `lists/data/<id>/list.json`        | its name                           |
-| Lists together | `together/data/<id>/together.json` | a name, and which lists            |
-| A plan         | `plans/data/<id>/plan.json`        | its name, and what is different    |
+| What           | Where                               | Holds                                      |
+| -------------- | ----------------------------------- | ------------------------------------------ |
+| A todo         | `todos/data/<id>/todo.json`         | its words, note, tick, list, place, length |
+| A list         | `lists/data/<id>/list.json`         | its name                                   |
+| Lists together | `together/data/<id>/together.json`  | a name, and which lists                    |
+| A plan         | `plans/data/<id>/plan.json`         | its name, and what is different            |
+| A template     | `templates/data/<id>/template.json` | its words, list and length                 |
 
 - **Who and when are nowhere in the records.** Every save is a commit, and the
   history is read from those (`packages/cms/docs/copies.md`). A record that

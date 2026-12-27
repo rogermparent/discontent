@@ -1,5 +1,6 @@
 "use client";
 
+import { Repeat } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   DialogContent,
@@ -9,11 +10,14 @@ import {
   DialogTitle,
 } from "@discontent/component-library/components/ui/dialog";
 import type { PersonColour } from "@discontent/component-library/components/Rewind/people";
+import { dropTimer } from "@discontent/timers/client/store";
+import { TimerControls } from "@discontent/timers/components/TimerControls";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { Todo, TodoButtons, WithId } from "../controller/types";
 import { sameTodo, type TodoHistory } from "./history";
 import { TodoForm } from "./TodoForm";
 import type { useButtons } from "./useButtons";
+import { timerOf } from "./useTemplates";
 
 /** The sheets of a phone-sized app: near the top, and scrolling inside. */
 export const SHEET =
@@ -28,6 +32,7 @@ export function LifeSheet({
   when,
   buttons,
   act,
+  template,
   close,
 }: {
   id: string;
@@ -38,6 +43,8 @@ export function LifeSheet({
   when: (at: number) => string;
   buttons: TodoButtons;
   act: ReturnType<typeof useButtons>;
+  /** There is one for it already. */
+  template: boolean;
   close: () => void;
 }) {
   const life = history.lifeOf(id);
@@ -66,6 +73,12 @@ export function LifeSheet({
             {problem}
           </p>
         )}
+        {todo && !todo.done && (
+          <TimerControls
+            what={timerOf(todo)}
+            seconds={todo.minutes && todo.minutes * 60}
+          />
+        )}
         {todo && (
           <TodoForm
             todo={todo}
@@ -76,12 +89,25 @@ export function LifeSheet({
               })
             }
             onMove={(move) => press(() => buttons.moveTodo(id, move))}
-            onDelete={() =>
+            onDelete={() => {
+              dropTimer(id);
               press(() => buttons.deleteTodo(id), close, {
                 later: { name: "deleteTodo", args: [id] },
-              })
-            }
+              });
+            }}
           />
+        )}
+        {todo && !template && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            disabled={pending}
+            onClick={() => press(() => buttons.saveTemplate(todo), close)}
+          >
+            <Repeat aria-hidden />
+            Make it a template
+          </Button>
         )}
         <section aria-labelledby="life-heading" className="space-y-1">
           <h3 id="life-heading" className="font-bold">

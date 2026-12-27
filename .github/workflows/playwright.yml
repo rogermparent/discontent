@@ -98,6 +98,7 @@ jobs:
             portfolio:
               - *shared
               - 'websites/portfolio/**'
+              - '!packages/timers/**'
               - '!packages/todo-collection/**'
               - '!packages/cms/demo/**'
             resume:
@@ -107,6 +108,7 @@ jobs:
               - '!packages/menus-collection/**'
               - '!packages/pages-collection/**'
               - '!packages/projects-collection/**'
+              - '!packages/timers/**'
               - '!packages/todo-collection/**'
               - '!packages/url-guard/**'
               - '!packages/cms/demo/**'
@@ -118,7 +120,6 @@ jobs:
               - '!packages/pages-collection/**'
               - '!packages/projects-collection/**'
               - '!packages/publish/**'
-              - '!packages/url-guard/**'
               - '!packages/cms/demo/**'
             demo:
               - *shared
@@ -128,6 +129,7 @@ jobs:
               - '!packages/next-static-image/**'
               - '!packages/pages-collection/**'
               - '!packages/projects-collection/**'
+              - '!packages/timers/**'
               - '!packages/todo-collection/**'
               - '!packages/url-guard/**'
 

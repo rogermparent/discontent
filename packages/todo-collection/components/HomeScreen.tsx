@@ -5,14 +5,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Layers, Plus } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { dropTimer, useTimers } from "@discontent/timers/client/store";
+import { AlertsSetting } from "@discontent/timers/components/AlertsSetting";
+import { TimerTray } from "@discontent/timers/components/TimerTray";
 import { applyChanges } from "../controller/changes";
 import type { TodoData } from "../controller/read";
 import type { TodoButtons } from "../controller/types";
 import { ClashCard, CopyBar } from "./CopyBar";
 import { deletedLists } from "./history";
 import { ListSheet } from "./ListSheets";
+import { Templates } from "./Templates";
 import { useButtons } from "./useButtons";
 import { useSync } from "./useSync";
+import { timerOfTemplate, useTemplates } from "./useTemplates";
 
 /** All the lists, the ones seen together, and the ones that were deleted. */
 export function HomeScreen({
@@ -36,7 +41,10 @@ export function HomeScreen({
   const sync = useSync(copy, { kept });
   const { changes } = sync;
   const now = useMemo(() => applyChanges(read, changes), [read, changes]);
-  const { press, pending, problem } = useButtons(sync);
+  const act = useButtons(sync);
+  const { press, pending, problem } = act;
+  const { timers } = useTimers();
+  const startTemplate = useTemplates(now, act, buttons);
   const [sheet, setSheet] = useState<"list" | "together">();
   const gone = useMemo(
     () => deletedLists(timeline, now.lists),
@@ -53,6 +61,12 @@ export function HomeScreen({
       .filter(({ id }) => lists.includes(id))
       .map(({ name }) => name)
       .join(", ");
+
+  const templates = (
+    <Templates now={now} act={act} buttons={buttons} onStart={startTemplate} />
+  );
+  /* First of all once there are some: they are for one tap in passing. */
+  const used = now.templates.length > 0;
 
   return (
     <>
@@ -79,7 +93,8 @@ export function HomeScreen({
         />
       )}
 
-      <main className="space-y-8">
+      <main className="flex-1 space-y-8">
+        {used && templates}
         <section aria-labelledby="lists" className="space-y-3">
           <h2 id="lists" className="text-lg font-bold">
             Lists
@@ -109,6 +124,8 @@ export function HomeScreen({
             New list
           </Button>
         </section>
+
+        {!used && templates}
 
         {(now.lists.length > 1 || now.together.length > 0) && (
           <section aria-labelledby="together" className="space-y-3">
@@ -165,8 +182,28 @@ export function HomeScreen({
             </ul>
           </details>
         )}
+        <AlertsSetting />
         {children}
       </main>
+      <footer className="bg-background sticky bottom-0 -mx-4 px-4 pb-4 empty:hidden">
+        <TimerTray
+          shown={
+            new Set(
+              now.templates.map(
+                (one) => timerOfTemplate(timers, now, one)?.id ?? "",
+              ),
+            )
+          }
+          onDone={(id) => {
+            dropTimer(id);
+            if (now.todos.some((todo) => todo.id === id && !todo.done)) {
+              press(() => buttons.setDone(id, true), undefined, {
+                later: { name: "setDone", args: [id, true] },
+              });
+            }
+          }}
+        />
+      </footer>
 
       {sheet && (
         <ListSheet

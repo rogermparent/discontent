@@ -22,7 +22,13 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import { z } from "zod";
 import { todoChange } from "./changeSchema";
-import { listConfig, planConfig, todoConfig, togetherConfig } from "./config";
+import {
+  listConfig,
+  planConfig,
+  templateConfig,
+  todoConfig,
+  togetherConfig,
+} from "./config";
 import {
   LIST_AISLE_LIMIT,
   LIST_LINE_LIMIT,
@@ -42,12 +48,15 @@ import {
 } from "./plan";
 import { readNow } from "./read";
 import {
+  MINUTES_LIMIT,
   MOVES,
   NAME_LIMIT,
   NOTE_LIMIT,
   TITLE_LIMIT,
   type Move,
+  type Template,
   type Todo,
+  type TodoEdit,
   type TodoList,
 } from "./types";
 
@@ -74,11 +83,30 @@ const note = z
   .transform((text) => text.replace(/\r\n/g, "\n").trim())
   .pipe(z.string().max(NOTE_LIMIT, "That note is too long."));
 
+const minutes = z
+  .number()
+  .transform(Math.round)
+  .pipe(
+    z.number().min(0).max(MINUTES_LIMIT, "A timer runs for a day at most."),
+  );
+
 function checked<T>(schema: z.ZodType<T, unknown>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
   throw new TodoRefusal(parsed.error.issues[0].message);
 }
+
+/** As it was typed, and as it is kept. */
+const checkedEdit = (edit: TodoEdit) => ({
+  title: checked(title, edit.title),
+  note: checked(note, edit.note),
+  ...(edit.minutes === undefined
+    ? {}
+    : { minutes: checked(minutes, edit.minutes) }),
+});
+/** No timer is nothing kept, and not a timer of 0. */
+const lasting = (length?: number) =>
+  length ? { minutes: checked(minutes, length) } : {};
 
 const newId = () => ulid().toLowerCase();
 const quoted = (text: string) => `“${text}”`;
@@ -217,8 +245,13 @@ export async function addTodo(
   listId: string,
   text: string,
   slug = newId(),
+  length?: number,
 ): Promise<string> {
-  const data = { list: checked(id, listId), title: checked(title, text) };
+  const data = {
+    list: checked(id, listId),
+    title: checked(title, text),
+    ...lasting(length),
+  };
   checked(id, slug);
   const directory = await ensureCopy(place);
   /* One hold, so two added at once don't land in one place. */
@@ -261,27 +294,25 @@ export function setDone(
 export function editTodo(
   place: TodoPlace,
   todo: string,
-  edit: { title: string; note: string },
+  edit: TodoEdit,
 ): Promise<void> {
-  const next = {
-    title: checked(title, edit.title),
-    note: checked(note, edit.note),
-  };
+  const next = checkedEdit(edit);
   return change(
     place,
     todoConfig,
     todo,
-    ({ note: _note, sent, ...now }) => ({
+    ({ note: _note, minutes: was, sent, ...now }) => ({
       ...now,
       /* Reworded here, it is theirs, and isn't taken off again. */
       ...(sent && now.title === next.title ? { sent } : {}),
       title: next.title,
       ...(next.note ? { note: next.note } : {}),
+      ...lasting(next.minutes ?? was),
     }),
-    (now) =>
-      now.title === next.title
-        ? `Note on ${quoted(now.title)}`
-        : `Rename ${quoted(now.title)} to ${quoted(next.title)}`,
+    (now, { note, title }) =>
+      now.title !== title
+        ? `Rename ${quoted(now.title)} to ${quoted(title)}`
+        : `${now.note === note ? "Timer" : "Note"} on ${quoted(title)}`,
   );
 }
 
@@ -466,11 +497,7 @@ export async function changePlan(
     checked(id, next.args[0]);
   }
   if (next.name === "editTodo") {
-    const [, edit] = next.args;
-    next.args[1] = {
-      title: checked(title, edit.title),
-      note: checked(note, edit.note),
-    };
+    next.args[1] = checkedEdit(next.args[1]);
   }
   const directory = await ensureCopy(place);
   await withWriteLock(directory, `change ${plan}`, async () => {
@@ -537,6 +564,47 @@ export function dropPlan(place: TodoPlace, plan: string): Promise<void> {
     planConfig,
     plan,
     (now) => `Drop the plan ${quoted(now.name)}`,
+  );
+}
+
+/* --- templates ----------------------------------------------------------------- */
+
+export async function saveTemplate(
+  place: TodoPlace,
+  { title: text, list, minutes: length }: Omit<Template, "date">,
+  template?: string,
+): Promise<string | void> {
+  const next = {
+    title: checked(title, text),
+    list: checked(id, list),
+    ...lasting(length),
+  };
+  if (template) {
+    return change(
+      place,
+      templateConfig,
+      template,
+      ({ date }) => ({ ...next, date }),
+      () => `Change the template ${quoted(next.title)}`,
+    );
+  }
+  return add(
+    place,
+    templateConfig,
+    { ...next, date: Date.now() },
+    `Make the template ${quoted(next.title)}`,
+  );
+}
+
+export function deleteTemplate(
+  place: TodoPlace,
+  template: string,
+): Promise<void> {
+  return remove(
+    place,
+    templateConfig,
+    template,
+    (now) => `Delete the template ${quoted(now.title)}`,
   );
 }
 
@@ -630,6 +698,7 @@ const storedTodo = z.object({
   title: z.string(),
   done: z.boolean(),
   note: z.string().optional(),
+  minutes: z.number().optional(),
   list: z.string(),
   position: z.number(),
   sent: z.literal(true).optional(),

@@ -4,7 +4,7 @@ import { z } from "zod";
 export const todoChange = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("addTodo"),
-    args: z.tuple([z.string(), z.string(), z.string()]),
+    args: z.tuple([z.string(), z.string(), z.string(), z.number().optional()]),
   }),
   z.object({
     name: z.literal("setDone"),
@@ -14,7 +14,11 @@ export const todoChange = z.discriminatedUnion("name", [
     name: z.literal("editTodo"),
     args: z.tuple([
       z.string(),
-      z.object({ title: z.string(), note: z.string() }),
+      z.object({
+        title: z.string(),
+        note: z.string(),
+        minutes: z.number().optional(),
+      }),
     ]),
   }),
   z.object({ name: z.literal("deleteTodo"), args: z.tuple([z.string()]) }),

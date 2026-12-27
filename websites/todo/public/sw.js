@@ -5,8 +5,11 @@
  * itself doesn't answer: a page the app can draw is never an old one.
  *
  * What is changed meanwhile waits in the page's own storage
- * (`todo-collection/components/waiting.ts`), not here.
+ * (`todo-collection/components/waiting.ts`), not here. The timers' alerts are
+ * `sw-timers.js`.
  */
+importScripts("/sw-timers.js");
+
 const PAGE = "todo-page";
 const FILES = "todo-files";
 /** Silence for this long is no answer: a phone that has left the house. */

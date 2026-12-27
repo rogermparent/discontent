@@ -6,11 +6,13 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { Label } from "@discontent/component-library/components/ui/label";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
+import { LengthFields } from "@discontent/timers/components/LengthFields";
 import {
   NOTE_LIMIT,
   TITLE_LIMIT,
   type Move,
   type Todo,
+  type TodoEdit,
 } from "../controller/types";
 
 const MOVE_BUTTONS = [
@@ -19,7 +21,7 @@ const MOVE_BUTTONS = [
   { move: "down", label: "Down", Icon: ArrowDown },
 ] as const;
 
-/** A todo's words and note, its place on the list, and the end of it. */
+/** A todo's words, note and timer, its place on the list, and the end of it. */
 export function TodoForm({
   todo,
   pending,
@@ -29,18 +31,19 @@ export function TodoForm({
 }: {
   todo: Todo;
   pending: boolean;
-  onSave: (edit: { title: string; note: string }) => void;
+  onSave: (edit: TodoEdit) => void;
   onMove: (move: Move) => void;
   onDelete: () => void;
 }) {
   const [title, setTitle] = useState(todo.title);
   const [note, setNote] = useState(todo.note ?? "");
+  const [minutes, setMinutes] = useState(todo.minutes ?? 0);
   return (
     <form
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({ title, note });
+        onSave({ title, note, minutes });
       }}
     >
       <div className="space-y-1">
@@ -64,6 +67,7 @@ export function TodoForm({
           onChange={(event) => setNote(event.target.value)}
         />
       </div>
+      <LengthFields id="todo" minutes={minutes} onChange={setMinutes} />
       <Button className="h-11 w-full text-base" disabled={pending}>
         Save
       </Button>

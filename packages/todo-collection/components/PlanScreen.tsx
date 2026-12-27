@@ -14,6 +14,8 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@discontent/component-library/components/ui/dialog";
+import { dropTimer } from "@discontent/timers/client/store";
+import { TimerTray } from "@discontent/timers/components/TimerTray";
 import { applyChanges } from "../controller/changes";
 import {
   changePlan,
@@ -180,6 +182,12 @@ export function PlanScreen({
       </main>
 
       <footer className="bg-background sticky bottom-0 -mx-4 space-y-3 border-t px-4 pt-3 pb-4">
+        <TimerTray
+          onDone={(timer) => {
+            dropTimer(timer);
+            press(() => buttons.setDone(timer, true));
+          }}
+        />
         <AddForm
           lists={lists}
           onAdd={(list, title, failed) =>
@@ -364,6 +372,7 @@ function lineWords({ before, after }: PlanLine): string {
     differs("title") && `Was “${before.title}”`,
     differs("done") && (after.done ? "Ticked here" : "Unticked here"),
     differs("note") && (after.note ? "Note changed" : "No note"),
+    differs("minutes") && (after.minutes ? "Timer changed" : "No timer"),
     differs("position") && "Moved",
   ]
     .filter(Boolean)

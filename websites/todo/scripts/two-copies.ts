@@ -59,6 +59,8 @@ async function main() {
             ...process.env,
             TODO_NAME: author.name,
             CONTENT_DIRECTORY: contentDirectory,
+            /* Each home has its own timers. */
+            TODO_SETTINGS: path.join(folder, "settings", author.name),
             /* Two `next dev` can't share a build folder. */
             ...(values.dev ? { TODO_DIST_DIR: `.next-${index}` } : {}),
           },
