@@ -4,16 +4,15 @@ import { revalidatePath } from "next/cache";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
 import type { Move } from "@discontent/todo-collection/controller/types";
 import type { SharedList } from "@discontent/todo-collection/listLink";
-import { place } from "./place";
+import { visitorPlace } from "./place";
 
-/* There is no sign-in: the app answers only on the computer it runs on. */
 const todo = createTodoActions({
-  place: async () => place(),
+  place: visitorPlace,
   revalidate: () => revalidatePath("/", "layout"),
 });
 
-export async function addTodo(list: string, title: string) {
-  return todo.addTodo(list, title);
+export async function addTodo(list: string, title: string, id?: string) {
+  return todo.addTodo(list, title, id);
 }
 export async function setDone(id: string, done: boolean) {
   return todo.setDone(id, done);

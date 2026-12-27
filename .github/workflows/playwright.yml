@@ -113,7 +113,6 @@ jobs:
             todo:
               - *shared
               - 'websites/todo/**'
-              - '!packages/auth/**'
               - '!packages/content-tools/**'
               - '!packages/menus-collection/**'
               - '!packages/pages-collection/**'

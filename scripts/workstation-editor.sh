@@ -229,6 +229,10 @@ case "$cmd" in
     step "Restart"
     systemctl --user restart "$UNIT"
     health
+    if [ -f "$unit_dir/todo-app.service" ]; then
+      step "Todo app"
+      "$repo/scripts/todo-app.sh" update || note "the todo app didn't update; the editor did"
+    fi
     ;;
   save-check)
     # Reads the recipes to copy from the content repository, and writes there

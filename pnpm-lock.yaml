@@ -1366,6 +1366,9 @@ importers:
 
   websites/todo:
     dependencies:
+      '@discontent/auth':
+        specifier: ^1.0.0
+        version: link:../../packages/auth
       '@discontent/cms':
         specifier: ^1.0.0
         version: link:../../packages/cms

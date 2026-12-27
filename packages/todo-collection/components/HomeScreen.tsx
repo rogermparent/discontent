@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Layers, Plus } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
+import { applyChanges } from "../controller/changes";
 import type { TodoData } from "../controller/read";
 import type { TodoButtons } from "../controller/types";
 import { ClashCard, CopyBar } from "./CopyBar";
@@ -15,18 +16,26 @@ import { useSync } from "./useSync";
 
 /** All the lists, the ones seen together, and the ones that were deleted. */
 export function HomeScreen({
-  data: { now, timeline, copy },
+  data: { now: read, timeline, copy },
   owner,
   heading,
   buttons,
+  kept,
+  children,
 }: {
   data: TodoData;
   owner: string;
   heading: string;
   buttons: TodoButtons;
+  /** The device kept this page, and the app is out of reach (`KeptScreen`). */
+  kept?: boolean;
+  /** The site's own, at the end: who is signed in, say. */
+  children?: ReactNode;
 }) {
   const router = useRouter();
-  const sync = useSync(copy);
+  const sync = useSync(copy, { kept });
+  const { changes } = sync;
+  const now = useMemo(() => applyChanges(read, changes), [read, changes]);
   const { press, pending, problem } = useButtons(sync);
   const [sheet, setSheet] = useState<"list" | "together">();
   const gone = useMemo(
@@ -156,6 +165,7 @@ export function HomeScreen({
             </ul>
           </details>
         )}
+        {children}
       </main>
 
       {sheet && (

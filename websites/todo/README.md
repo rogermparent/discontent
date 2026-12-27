@@ -37,11 +37,46 @@ after `pnpm --filter todo build`, then <http://localhost:3005>.
 On the editor's shopping list, **Export › To my todo app** opens the list here.
 Send it again and the lists are brought up to date.
 
-There is no sign-in, so it answers only on the computer it runs on. Anyone who
-can open it can change the lists.
+### On your phone
+
+Until you say who may sign in, it answers only on the computer it runs on. On a
+Linux computer that is always on, with the recipe editor's content beside it:
+
+```
+RECIPES=~/Projects/recipe-content scripts/todo-app.sh install
+```
+
+It runs as a service of its own next to the editor, on port 3005, and the
+editor's email and password open it. The lists are a repository of their own in
+`~/Projects/todo-lists`. `scripts/workstation-editor.sh update` updates both.
+
+Then give it an `https` address: a phone installs an app, and keeps its lists,
+from nowhere else. Where a TLS proxy stands in front of the recipe editor, run a
+second one on another port that passes on to 3005, keeps `Host`, and sets
+`X-Forwarded-Proto: https`. Open that address on the phone, sign in, and pick
+**Install app** (Android) or **Add to Home Screen** (iPhone).
+
+Out of reach, the app opens on the lists as the phone last had them, history
+and all. Adding, ticking, editing and deleting todos wait on the phone and are
+sent when it is back, each with the time you made it.
+
+By hand, or somewhere else, it is these:
+
+| Variable            | What it is                                                                      |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `CONTENT_DIRECTORY` | The lists.                                                                      |
+| `TODO_USERS`        | A folder of the people who may sign in, a file each: a recipe editor's `users`. |
+| `AUTH_SECRET`       | What sign-ins are signed with: `openssl rand -base64 32`, once.                 |
+| `TODO_SETTINGS`     | Where sign-ins are kept (`settings` here).                                      |
+| `TODO_NAME`         | The name saves carry. Without it, the start of the email signed in with.        |
+
+With no recipe editor, its script makes the file:
+`CONTENT_DIRECTORY=~/todo-people pnpm --filter recipe-editor create-user`, then
+`TODO_USERS=~/todo-people/users`.
 
 ## Tests
 
 `pnpm --filter todo e2e-start` builds the app and drives both copies on a phone's
-screen. The parts are tested in `test/todoCollection.test.ts`,
+screen, and a third that people sign in to, with the phone out of reach and
+back. The parts are tested in `test/todoCollection.test.ts`,
 `test/todoScreen.test.tsx` and `test/joinCopies.test.ts` at the root.

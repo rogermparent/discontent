@@ -14,6 +14,13 @@ const nextConfig = {
   turbopack: { root: workspaceRoot },
   // Two copies of the app in one checkout each need a build folder of their
   // own under `next dev`.
+  /* A service worker the browser holds on to can't be put right by an update. */
+  headers: async () => [
+    {
+      source: "/sw.js",
+      headers: [{ key: "Cache-Control", value: "no-cache" }],
+    },
+  ],
   distDir: process.env.TODO_DIST_DIR || ".next",
 };
 

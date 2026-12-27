@@ -91,9 +91,21 @@ function example(): TodoData {
   };
 }
 
+/** What the app answers a page that asks whether anything changed. */
+let reach: (address: string) => Response;
+const asked = vi.fn();
+
 let buttons: TodoButtons;
 beforeEach(() => {
+  localStorage.clear();
+  asked.mockClear();
+  reach = () => Response.json({ state: "synced", head: "j", unsent: 0 });
+  vi.stubGlobal("fetch", async (address: string, init: RequestInit) => {
+    asked(address, JSON.parse(String(init.body)));
+    return reach(address);
+  });
   router.push.mockClear();
+  router.refresh.mockClear();
   buttons = new Proxy({} as TodoButtons, {
     get: (made: Record<string, unknown>, name: string) =>
       (made[name] ??= vi.fn(async () => ({ ok: true, id: "new" }))),
@@ -201,7 +213,11 @@ describe("one list", () => {
     const field = screen.getByLabelText("Add a todo");
     fireEvent.change(field, { target: { value: "Bread" } });
     await act(async () => fireEvent.submit(field.closest("form")!));
-    expect(buttons.addTodo).toHaveBeenCalledWith("shop", "Bread");
+    expect(buttons.addTodo).toHaveBeenCalledWith(
+      "shop",
+      "Bread",
+      expect.stringMatching(/^[0-9a-hjkmnp-tv-z]{26}$/),
+    );
     expect(screen.getByRole("alert")).toHaveTextContent("Not now.");
     expect(field).toHaveValue("Bread");
   });
@@ -224,7 +240,11 @@ describe("several lists together", () => {
     const field = screen.getByLabelText("Add a todo");
     fireEvent.change(field, { target: { value: "Bread" } });
     await act(async () => fireEvent.submit(field.closest("form")!));
-    expect(buttons.addTodo).toHaveBeenCalledWith("shop", "Bread");
+    expect(buttons.addTodo).toHaveBeenCalledWith(
+      "shop",
+      "Bread",
+      expect.stringMatching(/^[0-9a-hjkmnp-tv-z]{26}$/),
+    );
   });
 });
 
@@ -292,5 +312,84 @@ describe("a list from another app", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "No list in this link",
     );
+  });
+});
+
+describe("out of reach", () => {
+  const down = () => new Response("", { status: 502 });
+  const settle = () => act(async () => {});
+
+  it("keeps a tick on the device, and sends it once the app answers", async () => {
+    reach = down;
+    const { rerender } = show({ list: "shop" });
+    await settle();
+    expect(screen.getByTestId("copy-bar")).toHaveTextContent("Out of reach");
+    await act(async () =>
+      fireEvent.click(screen.getByRole("checkbox", { name: "Milk" })),
+    );
+    expect(buttons.setDone).not.toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: "Milk" })).not.toBeChecked();
+    expect(screen.getByTestId("copy-bar")).toHaveTextContent(
+      "1 change waits on this device",
+    );
+
+    reach = (address) =>
+      Response.json(address === "/api/change" ? { ok: true } : { head: "k" });
+    asked.mockClear();
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(asked.mock.calls[0]).toEqual([
+      "/api/change",
+      {
+        at: expect.any(Number),
+        change: { name: "setDone", args: ["milk", false] },
+      },
+    ]);
+    /* It shows as it was made until the page has been read again. */
+    expect(router.refresh).toHaveBeenCalled();
+    expect(screen.getByRole("checkbox", { name: "Milk" })).not.toBeChecked();
+    const data = example();
+    data.now.todos[0].done = false;
+    rerender(
+      <TodoScreen
+        data={data}
+        owner="Maya"
+        show={{ list: "shop" }}
+        buttons={buttons}
+      />,
+    );
+    await settle();
+    expect(localStorage.getItem("todo-waiting")).toBeNull();
+    expect(screen.queryByTestId("copy-bar")).toBeNull();
+  });
+
+  it("holds a change the app never answered", async () => {
+    show({ list: "shop" });
+    await settle();
+    vi.mocked(buttons.setDone).mockRejectedValueOnce(new TypeError("fetch"));
+    reach = down;
+    await act(async () =>
+      fireEvent.click(screen.getByRole("checkbox", { name: "Milk" })),
+    );
+    expect(screen.getByRole("checkbox", { name: "Milk" })).not.toBeChecked();
+    expect(localStorage.getItem("todo-waiting")).toContain("setDone");
+  });
+
+  it("says why when one can't be made after all", async () => {
+    localStorage.setItem(
+      "todo-waiting",
+      JSON.stringify([
+        { id: "1", at: 1, name: "setDone", args: ["gone", true] },
+      ]),
+    );
+    reach = (address) =>
+      Response.json(
+        address === "/api/change"
+          ? { error: "It was deleted meanwhile." }
+          : { head: "j" },
+      );
+    show({ list: "shop" });
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent("deleted meanwhile");
+    expect(localStorage.getItem("todo-waiting")).toBeNull();
   });
 });

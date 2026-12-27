@@ -89,7 +89,10 @@ export function LifeSheet({
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
-              press(() => buttons.editTodo(id, { title, note }), close);
+              const edit = { title, note };
+              press(() => buttons.editTodo(id, edit), close, {
+                later: { name: "editTodo", args: [id, edit] },
+              });
             }}
           >
             <div className="space-y-1">
@@ -136,7 +139,11 @@ export function LifeSheet({
               variant="outline"
               className="h-11 w-full"
               disabled={pending}
-              onClick={() => press(() => buttons.deleteTodo(id), close)}
+              onClick={() =>
+                press(() => buttons.deleteTodo(id), close, {
+                  later: { name: "deleteTodo", args: [id] },
+                })
+              }
             >
               <Trash2 aria-hidden />
               Delete

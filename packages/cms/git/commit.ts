@@ -94,6 +94,16 @@ import {
 
 export { directoryIsGitRepo };
 
+export interface CommitAuthor {
+  name: string;
+  email: string;
+  /**
+   * When they did it, epoch ms, where that isn't now: a change that waited on a
+   * device until it could be sent. The commit's own date stays the real one.
+   */
+  at?: number;
+}
+
 const CAS_RETRIES = 3;
 /** An `index.lock` older than this is not a command that will finish soon. */
 const OLD_INDEX_LOCK_MS = 5_000;
@@ -565,7 +575,7 @@ async function treeOf(
 export async function commitChanges(
   contentDirectory: string,
   message: string,
-  author?: { name: string; email: string },
+  author?: CommitAuthor,
   paths?: string[],
 ) {
   const text = cleanMessage(message);
@@ -581,7 +591,7 @@ async function commitLocked(
   contentDirectory: string,
   text: string,
   subject: string,
-  author: { name: string; email: string } | undefined,
+  author: CommitAuthor | undefined,
   paths: string[] | undefined,
 ): Promise<void> {
   const writeId = currentWriteId() ?? ulid();
@@ -596,7 +606,13 @@ async function commitLocked(
   const privateIndex = join(gitDir, `discontent-index-${ulid()}`);
   const env = { GIT_INDEX_FILE: privateIndex };
   const authorEnv: Record<string, string> = author
-    ? { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email }
+    ? {
+        GIT_AUTHOR_NAME: author.name,
+        GIT_AUTHOR_EMAIL: author.email,
+        ...(author.at === undefined
+          ? {}
+          : { GIT_AUTHOR_DATE: `${Math.floor(author.at / 1000)} +0000` }),
+      }
     : {};
   try {
     if (!text) throw new Error("empty commit message");
@@ -737,7 +753,7 @@ async function commitLocked(
  */
 export async function commitContentChanges(
   message: string,
-  author?: { name: string; email: string },
+  author?: CommitAuthor,
   paths?: string[],
   contentDirectory: string = getContentDirectory(),
 ) {
