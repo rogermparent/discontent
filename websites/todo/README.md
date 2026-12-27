@@ -32,6 +32,13 @@ after `pnpm --filter todo build`, then <http://localhost:3005>.
   a bare repository in a shared folder, or a private one at a host. Everyone
   else clones it and points their own app at their clone.
 
+### What if
+
+The pencil on a list, then **What if… try a plan**: a copy to tick, add to,
+reword and take things off, while the list stays as it is. **Use this plan**
+puts the changes you pick on the list, as one save that Rewind can show. The
+example's cabin list has one, "If it rains".
+
 ### Shopping lists from the recipe editor
 
 On the editor's shopping list, **Export › To my todo app** opens the list here.

@@ -1,4 +1,5 @@
 import type { SharedList } from "../listLink";
+import type { PlanChange } from "./plan";
 
 /** One thing to do. Who did what, and when, is in the history, not in here. */
 export interface Todo {
@@ -29,12 +30,27 @@ export interface Together {
   date: number;
 }
 
+/** What a plan changes about a todo; one it adds has a list. */
+export interface PlannedTodo extends Partial<Omit<Todo, "sent">> {
+  gone?: true;
+}
+
+/** Something to try on a list, or on lists seen together (`plan.ts`). */
+export interface Plan {
+  name: string;
+  /** Where it was started: `list/<id>` or `together/<id>`. */
+  of: string;
+  todos: Record<string, PlannedTodo>;
+  date: number;
+}
+
 export type WithId<T> = T & { id: string };
 
 export interface Now {
   lists: WithId<TodoList>[];
   todos: WithId<Todo>[];
   together: WithId<Together>[];
+  plans: WithId<Plan>[];
 }
 
 export const TITLE_LIMIT = 200;
@@ -75,5 +91,12 @@ export interface TodoButtons {
     lists: string[],
   ): Promise<TodoOutcome>;
   deleteTogether(together: string): Promise<TodoOutcome>;
+  /** Start a plan on a list or some together; it answers with its id. */
+  startPlan(of: string): Promise<TodoOutcome>;
+  renamePlan(plan: string, name: string): Promise<TodoOutcome>;
+  changePlan(plan: string, change: PlanChange): Promise<TodoOutcome>;
+  /** Make these of its changes on the lists, and be done with the plan. */
+  takePlan(plan: string, todos: string[]): Promise<TodoOutcome>;
+  dropPlan(plan: string): Promise<TodoOutcome>;
   setOffline(offline: boolean): Promise<TodoOutcome>;
 }

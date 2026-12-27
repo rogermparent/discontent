@@ -209,6 +209,40 @@ test("a list sent from another app is taken in, then brought up to date", async 
   await expect(page.getByTestId("todo")).toHaveCount(3);
 });
 
+test("a plan is tried on a copy of the list, and used in part", async ({
+  page,
+}) => {
+  await openList(page, MAYA, "Cabin weekend");
+  await expect(box(page, "Marshmallows")).toBeVisible();
+  await page.getByRole("link", { name: "If it rains" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "If it rains" }),
+  ).toBeVisible();
+  await expect(row(page, "Marshmallows")).toContainText("Comes off");
+  await expect(row(page, "Buy firewood for the stove")).toContainText("Was");
+  await page.getByLabel("Add a todo").fill("Bring cards");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Bring cards")).toContainText("New");
+  await expect(row(page, "Rain jackets")).toContainText("Moved");
+
+  await page.getByRole("button", { name: "Use this plan" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("checkbox", { name: /^Marshmallows/ }).click();
+  await sheet.getByRole("button", { name: "Use 4 changes" }).click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Cabin weekend" }),
+  ).toBeVisible();
+  await expect(box(page, "Marshmallows")).toBeVisible();
+  await expect(box(page, "Bring cards")).toBeVisible();
+  await expect(page.getByRole("link", { name: "If it rains" })).toHaveCount(0);
+  await expect(page.getByTestId("moment")).toContainText("used “If it rains”");
+  /* One save, so one step back undoes the look of all of it. */
+  await page.getByLabel("Go back in time").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(box(page, "Bring cards")).toHaveCount(0);
+});
+
 test("a deleted list comes back with everything on it", async ({ page }) => {
   await openList(page, MAYA, "Around the house");
   const count = await page.getByTestId("todo").count();
@@ -272,5 +306,20 @@ for (const colorScheme of ["light", "dark"] as const) {
       page.getByRole("button", { name: /up to date/ }),
     ).toBeVisible();
     await check("bring");
+    await openList(page, MAYA, "Around the house");
+    await page.getByRole("button", { name: /^Change/ }).click();
+    await page.getByRole("button", { name: /try a plan/ }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^What if/ }),
+    ).toBeVisible();
+    await page.getByLabel("Add a todo").fill("Paint the fence");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("New", { exact: true })).toBeVisible();
+    await page.getByRole("checkbox").first().click();
+    await expect(page.getByText("icked here").first()).toBeVisible();
+    await check("plan");
+    await page.getByRole("button", { name: "Use this plan" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await check("use");
   });
 }

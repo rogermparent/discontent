@@ -21,7 +21,8 @@ import { runGit } from "@discontent/cms/git/run";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import { z } from "zod";
-import { listConfig, todoConfig, togetherConfig } from "./config";
+import { todoChange } from "./changeSchema";
+import { listConfig, planConfig, todoConfig, togetherConfig } from "./config";
 import {
   LIST_AISLE_LIMIT,
   LIST_LINE_LIMIT,
@@ -31,6 +32,14 @@ import {
 } from "../listLink";
 import { planBring } from "./bringPlan";
 import { ensureCopy, type TodoPlace } from "./copy";
+import { placeAfterMove } from "./order";
+import {
+  changePlan as changedPlan,
+  planLines,
+  planLists,
+  planned,
+  type PlanChange,
+} from "./plan";
 import { readNow } from "./read";
 import {
   MOVES,
@@ -304,28 +313,6 @@ export async function moveTodo(
   });
 }
 
-/**
- * The position that puts a todo one place on, or first; undefined when it is
- * there already. It is halfway between its new neighbours, so no other todo
- * has to change.
- */
-export function placeAfterMove(
-  ordered: readonly { id: string; position: number }[],
-  todo: string,
-  move: Move,
-): number | undefined {
-  const from = ordered.findIndex(({ id }) => id === todo);
-  const to = move === "top" ? 0 : move === "up" ? from - 1 : from + 1;
-  if (from < 0 || to < 0 || to >= ordered.length || to === from) {
-    return undefined;
-  }
-  const rest = ordered.filter(({ id }) => id !== todo);
-  const [before, after] = [rest[to - 1], rest[to]];
-  if (!before) return after.position - 1;
-  if (!after) return before.position + 1;
-  return (before.position + after.position) / 2;
-}
-
 export function deleteTodo(place: TodoPlace, todo: string): Promise<void> {
   return remove(
     place,
@@ -421,6 +408,135 @@ export function deleteTogether(
     togetherConfig,
     together,
     (now) => `Stop seeing lists together: ${quoted(now.name)}`,
+  );
+}
+
+/* --- what if ----------------------------------------------------------------- */
+
+export async function startPlan(place: TodoPlace, of: string): Promise<string> {
+  const now = await readNow(place.contentDirectory);
+  if (typeof of !== "string" || planLists(now, { of }).length === 0) {
+    throw new TodoRefusal("That list was deleted meanwhile.");
+  }
+  const count = now.plans.filter((plan) => plan.of === of).length + 1;
+  const name = count > 1 ? `What if ${count}` : "What if";
+  return add(
+    place,
+    planConfig,
+    { name, of, todos: {}, date: Date.now() },
+    `Start the plan ${quoted(name)}`,
+  );
+}
+
+export function renamePlan(
+  place: TodoPlace,
+  plan: string,
+  text: string,
+): Promise<void> {
+  const next = checked(name, text);
+  return change(
+    place,
+    planConfig,
+    plan,
+    (now) => ({ ...now, name: next }),
+    (now) => `Rename the plan ${quoted(now.name)} to ${quoted(next)}`,
+  );
+}
+
+const planChange = z.union([
+  todoChange,
+  z.object({
+    name: z.literal("moveTodo"),
+    args: z.tuple([z.string(), z.enum(MOVES)]),
+  }),
+  z.object({ name: z.literal("leaveTodo"), args: z.tuple([z.string()]) }),
+]);
+
+/** Change what a plan would do. The lists stay as they are. */
+export async function changePlan(
+  place: TodoPlace,
+  plan: string,
+  wanted: PlanChange,
+): Promise<void> {
+  const next = checked(planChange, wanted);
+  if (next.name === "addTodo") {
+    checked(id, next.args[2]);
+    next.args[1] = checked(title, next.args[1]);
+  } else {
+    checked(id, next.args[0]);
+  }
+  if (next.name === "editTodo") {
+    const [, edit] = next.args;
+    next.args[1] = {
+      title: checked(title, edit.title),
+      note: checked(note, edit.note),
+    };
+  }
+  const directory = await ensureCopy(place);
+  await withWriteLock(directory, `change ${plan}`, async () => {
+    const now = await readNow(directory);
+    await change(
+      place,
+      planConfig,
+      plan,
+      (stored) => ({ ...stored, todos: changedPlan(now, stored, next) }),
+      (stored) => `Change the plan ${quoted(stored.name)}`,
+    );
+  });
+}
+
+/** Make the picked changes on the lists, and take the plan away: one save. */
+export async function takePlan(
+  place: TodoPlace,
+  plan: string,
+  picked: string[],
+): Promise<string> {
+  const wanted = new Set(checked(z.array(id).min(1, "Pick a change."), picked));
+  checked(id, plan);
+  const directory = await ensureCopy(place);
+  const found = await stored(planConfig, directory, plan);
+  if (!found) throw new TodoRefusal("That plan is gone.");
+  return asOneSave(
+    place,
+    `Use the plan ${quoted(found.name)}`,
+    async (batch) => {
+      const now = await readNow(directory);
+      const latest = now.plans.find((one) => one.id === plan);
+      if (!latest) throw new TodoRefusal("That plan is gone.");
+      const lines = planLines(now, latest).filter(({ id }) => wanted.has(id));
+      if (lines.length === 0) {
+        throw new TodoRefusal("The list has all of that already.");
+      }
+      for (const { id: todo, before, after } of lines) {
+        if (!after) await remove(batch, todoConfig, todo, () => "");
+        else if (!before) await add(batch, todoConfig, bare(after), "", todo);
+        else {
+          await change(
+            batch,
+            todoConfig,
+            todo,
+            (one) => planned(one, latest.todos[todo]),
+            () => "",
+          );
+        }
+      }
+      await remove(batch, planConfig, plan, () => "");
+      return `/${latest.of}`;
+    },
+  );
+}
+
+/** A todo as its file has it: the id is the file's name. */
+function bare({ id: _id, ...todo }: Todo & { id?: string }): Todo {
+  return todo;
+}
+
+export function dropPlan(place: TodoPlace, plan: string): Promise<void> {
+  return remove(
+    place,
+    planConfig,
+    plan,
+    (now) => `Drop the plan ${quoted(now.name)}`,
   );
 }
 

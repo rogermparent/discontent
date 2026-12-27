@@ -20,6 +20,10 @@ little more than its pages, its colours and whose copy it is.
 - **A todo's life.** Tap its words: every change to it, by whom, and a way back
   to each.
 
+- **What if.** A plan to try on a list, or on lists together (`PlanScreen`). It
+  holds only what is different (`controller/plan.ts`), so the list can go on
+  changing under it. What you pick of it goes on the list as one save.
+
 - **Out of reach.** Adding, ticking, editing and deleting todos wait on the
   device (`controller/changes.ts`), show at once, and are sent in order when the
   app answers, with the time they were made.
@@ -40,7 +44,8 @@ little more than its pages, its colours and whose copy it is.
    `POST /api/change` with `answerChange(request, buttonsAt)`.
 4. Draw `HomeScreen` and `TodoScreen` with `readTodoData(contentDirectory)`.
    They link to `/list/<id>` and `/together/<id>`. Put `BringScreen` at
-   `/bring` if other apps should send lists here.
+   `/bring` if other apps should send lists here, and `PlanScreen` at
+   `/plan/<id>`.
 5. For a page that opens out of reach, draw `KeptScreen` at an address a service
    worker keeps, and have it answer for the others
    (`websites/todo/public/sw.js`).
@@ -54,6 +59,7 @@ little more than its pages, its colours and whose copy it is.
 | A todo         | `todos/data/<id>/todo.json`        | its words, note, tick, list, place |
 | A list         | `lists/data/<id>/list.json`        | its name                           |
 | Lists together | `together/data/<id>/together.json` | a name, and which lists            |
+| A plan         | `plans/data/<id>/plan.json`        | its name, and what is different    |
 
 - **Who and when are nowhere in the records.** Every save is a commit, and the
   history is read from those (`packages/cms/docs/copies.md`). A record that

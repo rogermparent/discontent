@@ -3,22 +3,17 @@
 import { useMemo, useOptimistic, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, Lightbulb, Pencil } from "lucide-react";
 import { personColours } from "@discontent/component-library/components/Rewind/people";
 import { RewindBar } from "@discontent/component-library/components/Rewind/RewindBar";
 import { useRewind } from "@discontent/component-library/components/Rewind/useRewind";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Input } from "@discontent/component-library/components/ui/input";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { TimelineSave } from "@discontent/cms/git/timelineView";
 import { applyChanges } from "../controller/changes";
 import type { TodoData } from "../controller/read";
-import {
-  TITLE_LIMIT,
-  type Todo,
-  type TodoButtons,
-  type WithId,
-} from "../controller/types";
+import type { Todo, TodoButtons, WithId } from "../controller/types";
+import { AddForm } from "./AddForm";
 import { ClashCard, CopyBar } from "./CopyBar";
 import { sameTodo, todoHistory } from "./history";
 import { LifeSheet } from "./LifeSheet";
@@ -89,12 +84,13 @@ export function TodoScreen({
   const [current, change] = useOptimistic(now.todos, sooner);
   const [open, setOpen] = useState<string>();
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState("");
-  const [target, setTarget] = useState(lists[0]?.id ?? "");
-  const addTo = lists.some(({ id }) => id === target) ? target : lists[0]?.id;
 
   const name = "list" in show ? lists[0]?.name : together?.name;
   if (name === undefined) return null;
+
+  const of = "list" in show ? `list/${show.list}` : `together/${show.together}`;
+  /* A plan is a page of its own, which the device doesn't keep. */
+  const plans = sync.away ? [] : now.plans.filter((plan) => plan.of === of);
 
   const { isNow, save } = rewind;
   const todos = isNow
@@ -110,21 +106,15 @@ export function TodoScreen({
       : `${one.by} ${history.words(one)}`;
   const done = todos.filter((todo) => todo.done).length;
 
-  const add = () => {
-    const title = text.trim();
-    if (!title || !addTo) return;
+  const add = (list: string, title: string, failed: () => void) => {
     const id = newTodoId();
-    setText("");
     press(
       () => {
-        change({ add: { id, title, list: addTo } });
-        return buttons.addTodo(addTo, title, id);
+        change({ add: { id, title, list } });
+        return buttons.addTodo(list, title, id);
       },
       undefined,
-      {
-        failed: () => setText((typed) => typed || title),
-        later: { name: "addTodo", args: [addTo, title, id] },
-      },
+      { failed, later: { name: "addTodo", args: [list, title, id] } },
     );
   };
 
@@ -173,6 +163,19 @@ export function TodoScreen({
         />
       )}
 
+      {isNow && plans.length > 0 && (
+        <nav aria-label="Plans" className="flex flex-wrap gap-2">
+          {plans.map((plan) => (
+            <Button key={plan.id} asChild variant="outline" className="h-11">
+              <Link href={`/plan/${plan.id}`}>
+                <Lightbulb aria-hidden />
+                <span className="max-w-60 truncate">{plan.name}</span>
+              </Link>
+            </Button>
+          ))}
+        </nav>
+      )}
+
       <main className="flex-1" data-testid="todos">
         {todos.length === 0 && (
           <p className="text-muted-foreground py-6 text-lg">
@@ -209,7 +212,11 @@ export function TodoScreen({
                         ) ?? (isNow ? owner : undefined)
                       }
                       colour={colour}
-                      deletedSince={!isNow && !nowById.has(todo.id)}
+                      says={
+                        isNow || nowById.has(todo.id)
+                          ? undefined
+                          : "Deleted since"
+                      }
                       onTick={
                         isNow && known
                           ? (checked) =>
@@ -291,42 +298,7 @@ export function TodoScreen({
             ))}
           </div>
         )}
-        {isNow && lists.length > 0 && (
-          <form
-            className="flex flex-wrap gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              add();
-            }}
-          >
-            {lists.length > 1 && (
-              <select
-                aria-label="Which list to add to"
-                className="border-muted-foreground bg-background focus-visible:ring-ring h-11 w-full rounded-md border px-3 text-base outline-none focus-visible:ring-[3px]"
-                value={addTo}
-                onChange={(event) => setTarget(event.target.value)}
-              >
-                {lists.map((list) => (
-                  <option key={list.id} value={list.id}>
-                    {list.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Input
-              aria-label="Add a todo"
-              placeholder="Add a todo"
-              className="h-11 min-w-0 flex-1 text-base"
-              enterKeyHint="done"
-              maxLength={TITLE_LIMIT}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-            />
-            <Button className="size-11" size="icon" aria-label="Add">
-              <Plus aria-hidden className="size-5" />
-            </Button>
-          </form>
-        )}
+        {isNow && lists.length > 0 && <AddForm lists={lists} onAdd={add} />}
         {!isNow && (
           <Button
             type="button"
@@ -383,6 +355,21 @@ export function TodoScreen({
           }
           close={() => setEditing(false)}
         >
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            disabled={pending || lists.length === 0}
+            onClick={() =>
+              press(
+                () => buttons.startPlan(of),
+                ({ id }) => router.push(`/plan/${id}`),
+              )
+            }
+          >
+            <Lightbulb aria-hidden />
+            What if… try a plan
+          </Button>
           <Button
             type="button"
             variant="outline"

@@ -1,27 +1,11 @@
 import { z } from "zod";
+import { todoChange } from "./changeSchema";
 import { isFromHere } from "./fromHere";
 import type { TodoButtons, TodoOutcome } from "./types";
 
 const Body = z.object({
   at: z.number(),
-  change: z.discriminatedUnion("name", [
-    z.object({
-      name: z.literal("addTodo"),
-      args: z.tuple([z.string(), z.string(), z.string()]),
-    }),
-    z.object({
-      name: z.literal("setDone"),
-      args: z.tuple([z.string(), z.boolean()]),
-    }),
-    z.object({
-      name: z.literal("editTodo"),
-      args: z.tuple([
-        z.string(),
-        z.object({ title: z.string(), note: z.string() }),
-      ]),
-    }),
-    z.object({ name: z.literal("deleteTodo"), args: z.tuple([z.string()]) }),
-  ]),
+  change: todoChange,
 });
 
 /** No device's clock is to be believed further back than this. */

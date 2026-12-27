@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Timeline, TimelineSave } from "@discontent/cms/git/timelineView";
 import { BringScreen } from "@discontent/todo-collection/components/BringScreen";
 import { HomeScreen } from "@discontent/todo-collection/components/HomeScreen";
+import { PlanScreen } from "@discontent/todo-collection/components/PlanScreen";
 import { TodoScreen } from "@discontent/todo-collection/components/TodoScreen";
 import type { TodoData } from "@discontent/todo-collection/controller/read";
 import type {
@@ -85,6 +86,7 @@ function example(): TodoData {
       together: [
         { id: "both", name: "Saturday", lists: ["home", "shop"], date: 3 },
       ],
+      plans: [],
     },
     timeline: { saves, versions, starts: {}, more: false },
     copy: { shared: false, offline: false, unsent: 0, head: "j" },
@@ -391,5 +393,90 @@ describe("out of reach", () => {
     await settle();
     expect(screen.getByRole("alert")).toHaveTextContent("deleted meanwhile");
     expect(localStorage.getItem("todo-waiting")).toBeNull();
+  });
+});
+
+describe("what if", () => {
+  /** Milk renamed, the lamp taken off, and a new one. */
+  const planning = () => {
+    const data = example();
+    data.now.plans = [
+      {
+        id: "rain",
+        name: "If it rains",
+        of: "together/both",
+        date: 4,
+        todos: {
+          milk: { title: "Oat milk" },
+          lamp: { gone: true },
+          tea: { title: "Tea", list: "shop", done: false, position: 9 },
+        },
+      },
+    ];
+    return data;
+  };
+  const plan = () =>
+    render(<PlanScreen data={planning()} id="rain" buttons={buttons} />);
+
+  it("starts from the list's own sheet, and is found on the list", async () => {
+    const { unmount } = show({ list: "shop" });
+    fireEvent.click(screen.getByRole("button", { name: "Change “Shop”" }));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: /try a plan/ })),
+    );
+    expect(buttons.startPlan).toHaveBeenCalledWith("list/shop");
+    expect(router.push).toHaveBeenCalledWith("/plan/new");
+    unmount();
+    render(
+      <TodoScreen
+        data={planning()}
+        owner="Maya"
+        show={{ together: "both" }}
+        buttons={buttons}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "If it rains" })).toHaveAttribute(
+      "href",
+      "/plan/rain",
+    );
+    /* The list itself is as it was. */
+    expect(titles()).toEqual(["Fix the lamp", "MilkMaya"]);
+  });
+
+  it("shows the lists as they would be, and what is different", async () => {
+    plan();
+    expect(titles()).toEqual([
+      "Fix the lampComes offPut back",
+      "Oat milkWas “Milk”Put back",
+      "TeaNew",
+    ]);
+    await act(async () =>
+      fireEvent.click(screen.getByRole("checkbox", { name: "Tea" })),
+    );
+    expect(buttons.changePlan).toHaveBeenLastCalledWith("rain", {
+      name: "setDone",
+      args: ["tea", true],
+    });
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Put back “Fix the lamp”" }),
+      ),
+    );
+    expect(buttons.changePlan).toHaveBeenLastCalledWith("rain", {
+      name: "leaveTodo",
+      args: ["lamp"],
+    });
+    expect(buttons.setDone).not.toHaveBeenCalled();
+  });
+
+  it("puts the picked changes on the lists", async () => {
+    plan();
+    fireEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Fix the lamp/ }));
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Use 2 changes" })),
+    );
+    expect(buttons.takePlan).toHaveBeenCalledWith("rain", ["milk", "tea"]);
+    expect(router.replace).toHaveBeenCalledWith("/together/both");
   });
 });
