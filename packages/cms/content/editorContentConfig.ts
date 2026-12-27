@@ -119,6 +119,17 @@ export interface EditorContentConfig<
     contentDirectory: string,
   ) => Promise<boolean>;
 
+  /**
+   * What an overwriting create stores: `data`, with whatever of the item it
+   * replaces should outlast it. Called under the write lock, before
+   * `deleteConflictingContent`. Absent: `data` as it is.
+   */
+  keepFromOverwritten?: (
+    data: TData,
+    slug: string,
+    contentDirectory: string,
+  ) => Promise<TData>;
+
   deleteConflictingContent?: (
     slug: string,
     contentDirectory: string,

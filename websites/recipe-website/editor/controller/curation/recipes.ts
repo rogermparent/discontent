@@ -39,6 +39,7 @@ import {
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import type { MassagedRecipeEntry } from "recipe-website-common/controller/data/read";
 import { tagSlugs } from "recipe-website-common/controller/tagRefs";
+import { keptDetails } from "recipe-website-common/util/keptDetails";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
 import {
@@ -624,6 +625,7 @@ export async function createRecipe(
     ...(label ? { pageNutrition: label } : {}),
   });
 
+  let kept: Partial<Recipe> = {};
   if (overwrite) {
     /*
      * The former-slug guard first: overwrite replaces the recipe *at* this
@@ -642,17 +644,19 @@ export async function createRecipe(
      * (`actions/index.ts:290`) exists for the same reason and does the same
      * thing.
      */
-    await deleteRecipeIfPresent(
+    const replaced = await deleteRecipeIfPresent(
       ctx,
       slug,
       `Delete recipe before overwrite: ${slug}`,
     );
+    /* What the editor has no field for outlasts the recipe it was on. */
+    kept = keptDetails(replaced);
   }
 
   const result = await createContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
     slug,
-    data,
+    data: { ...kept, ...data },
     uploads,
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
@@ -1103,11 +1107,12 @@ export async function previewUpdateRecipe(
   };
 }
 
+/** The recipe it deleted; none was there otherwise. */
 async function deleteRecipeIfPresent(
   ctx: CurationContext,
   slug: string,
   commitMessage: string,
-): Promise<boolean> {
+): Promise<Recipe | undefined> {
   const current = await readContentFileOrNull<
     Recipe,
     RecipeEntryValue,
@@ -1117,7 +1122,7 @@ async function deleteRecipeIfPresent(
     slug,
     contentDirectory: ctx.contentDirectory,
   });
-  if (!current) return false;
+  if (!current) return undefined;
   const result = await deleteContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
     slug,
@@ -1137,7 +1142,7 @@ async function deleteRecipeIfPresent(
     result,
     slug,
   });
-  return true;
+  return current;
 }
 
 export async function deleteRecipe(
