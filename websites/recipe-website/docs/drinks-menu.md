@@ -30,8 +30,8 @@ keeps showing the menu it was printed with.
 - **Published again after adding or changing a drink**, or guests see the old
   words. A drink the site doesn't have shows its name and "Ask what's in it".
 - **The address the code points at**: Settings › Export › Site address, or the
-  one typed on `/drinks/menu`, which counts on that device only (a mirror has no
-  Export page). It must answer before the code is printed. A code printed for
+  one typed on `/drinks/menu`, which counts on that device only (a mirror
+  gets the setting from the workstation). It must answer before the code is printed. A code printed for
   one address doesn't follow the site to another, though the `pages.dev` address
   keeps working after a domain is attached.
 

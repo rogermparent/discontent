@@ -7,8 +7,7 @@ import { readSiteAddress } from "recipe-website-common/config/siteAddress";
 
 /**
  * Where the code points: the public site's address. Settings › Export › Site
- * address when it is set; this device's own when it isn't (a mirror has no
- * such setting) or when the reader changes it here.
+ * address when it is set; this device's own when it isn't or when the reader changes it here.
  */
 export function PublicAddress({
   address,

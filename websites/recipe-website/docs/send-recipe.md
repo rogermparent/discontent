@@ -23,7 +23,8 @@ page opens as the sender sees it.
 ## The link to the public site
 
 Its address is Settings › Export › Site address, or the one this device was
-given on `/drinks/menu`.
+given on `/drinks/menu`. The workstation sends that setting to its mirrors with
+the other site settings (`SITE_KEYS`), so Share is the same on each.
 
 **Never one that opens nothing.** The public site only has what was published,
 so a new or renamed recipe isn't there yet. When the sheet opens, the browser
