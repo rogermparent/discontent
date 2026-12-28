@@ -93,6 +93,11 @@ beforeAll(() => {
     join(site, "inventory/since.json"),
     '{\n  "since": {\n    "limes": "2026-12-01"\n  }\n}\n',
   );
+  mkdirSync(join(site, "conversions"));
+  writeFileSync(
+    join(site, "conversions/grams.json"),
+    '{\n  "entries": [\n    { "key": "walnut", "name": "walnuts", "gramsPerCup": 115, "updatedAt": "2026-12-01T00:00:00.000Z" }\n  ]\n}\n',
+  );
   writeFileSync(join(site, "notes/one.json"), '{"n":1}\n');
   writeFileSync(join(site, "notes/old.txt"), "old");
   git(site, "init", "-q", "-b", "main");
