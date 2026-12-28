@@ -7,6 +7,7 @@ import {
   writeMenu,
 } from "@discontent/menus-collection/controller/write";
 import { saveFiles } from "@discontent/cms/content/saveFiles";
+import { patchInventory } from "../../websites/recipe-website/editor/controller/curation/inventory";
 
 const author = { name: "Ann", email: "ann@test.local" };
 const item = (name: string) => ({ name, href: `/${name.toLowerCase()}` });
@@ -26,6 +27,9 @@ export const FILE_SAVES: Record<string, (dir: string) => Promise<unknown>> = {
     ),
   "menu delete": (contentDirectory) =>
     removeMenu("header", { contentDirectory, author }),
+  /** The list and the days beside it: two files that have to agree. */
+  "change of what is on hand": (contentDirectory) =>
+    patchInventory({ contentDirectory, author }, { remove: ["limes"] }),
   /** One save over several files: each kind of change, and a new folder. */
   "save of several files": (contentDirectory) =>
     saveFiles(
