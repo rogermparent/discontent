@@ -37,7 +37,7 @@ interface Menu {
 
 | Export                         | Description                                                            |
 | ------------------------------ | ---------------------------------------------------------------------- |
-| `writeMenu(slug, menu, opts?)` | Stores a menu under the write lock and commits it, in a git repository |
+| `writeMenu(slug, menu, opts?)` | Stores a menu, whole or not at all, and commits it in a git repository |
 | `removeMenu(slug, opts?)`      | Removes a menu the same way                                            |
 
 ### Server actions

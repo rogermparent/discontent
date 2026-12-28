@@ -1,8 +1,9 @@
 /**
- * A save whose process dies part-way, for `test/wholeSaves.test.ts`.
+ * A save whose process dies part-way, for `test/wholeSaves.test.ts` and
+ * `test/saveFiles.test.ts`.
  *
  * `tsx interruptedSave.ts <contentDirectory> <save> <n> <kill|throw>` runs one
- * of `SAVES` and stops it at the `n`th change it makes to the disk: before it
+ * of `SAVES` or `FILE_SAVES` and stops it at the `n`th change it makes to the disk: before it
  * when `n` is odd, just after it when even. Files, git's included, and lists
  * alike. `kill` ends the process with no chance to clean up; `throw` fails that
  * one change and lets the save deal with it. Exits 0 when the save went
@@ -16,6 +17,7 @@ async function main() {
   const [contentDirectory, name, at, how] = process.argv.slice(2);
   /* Loaded first: what importing it all writes is no part of the save. */
   const { SAVES } = await import("./wholeSaves");
+  const { FILE_SAVES } = await import("./fileSaves");
   const { indexesOf } = await import("@discontent/cms/store/indexes");
 
   let count = 0;
@@ -55,7 +57,7 @@ async function main() {
   const store = indexesOf(contentDirectory);
   store.batch = counted(store.batch as unknown as Fn) as typeof store.batch;
 
-  await SAVES[name](contentDirectory);
+  await { ...SAVES, ...FILE_SAVES }[name](contentDirectory);
 }
 
 main().then(
