@@ -23,6 +23,10 @@ push may be sent (`server/endpoint.ts`).
   10 seconds how the timers stand. What is done out of reach waits on the
   device, and until it is sent the page says that only it will ring.
 
+- **A device says where it is, and when a deadline without a time rings on it**
+  (`client/alerts.ts`), for a site that has more to tell than timers.
+  `Phones.send` tells one device of anything; the todo app's deadlines use it.
+
 What no web app can do: sound like an alarm clock on a silenced phone, or count
 down on the lock screen. When the app is left, a silent note says when each
 timer rings instead.

@@ -137,6 +137,7 @@
     if (action === "more") await noteFor(change.timer, !sent);
   }
 
+  /** Bring the app up at one of its pages; `sw-due.js` has this too. */
   async function open({ url }) {
     const pages = await windows();
     const there = pages.find((page) => new URL(page.url).pathname === url);
@@ -147,8 +148,11 @@
     return page.navigate(url).catch(() => scope.clients.openWindow(url));
   }
 
+  scope.openInApp = open;
+
   scope.addEventListener("push", (event) => {
-    event.waitUntil(ring(event.data.json()));
+    const news = event.data.json();
+    if (news.timer) event.waitUntil(ring(news));
   });
 
   /** The app was left with these counting; for a device that is alerted. */

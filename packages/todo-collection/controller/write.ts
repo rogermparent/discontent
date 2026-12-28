@@ -23,6 +23,7 @@ import { ulid } from "@discontent/cms/util/ulid";
 import { z } from "zod";
 import {
   doneAgain,
+  putOff,
   keptTimers,
   PRIORITIES,
   tagOf,
@@ -380,6 +381,23 @@ export function doneFor(
     todo,
     (now) => doneAgain(now, was, on),
     (now) => `Do ${quoted(now.title)}, due ${was}`,
+  );
+}
+
+/** Its deadline is another one, unless somebody changed it since it `was`. */
+export function postpone(
+  place: TodoPlace,
+  todo: string,
+  was: string,
+  to: string,
+): Promise<void> {
+  checked(stamp.min(1, "There is no such day."), to);
+  return change(
+    place,
+    todoConfig,
+    todo,
+    (now) => putOff(now, was, to),
+    (now) => `Put off ${quoted(now.title)} to ${to}`,
   );
 }
 

@@ -42,6 +42,12 @@ little more than its pages, its colours and whose copy it is.
   The timers themselves are [`@discontent/timers`](../timers), and
   not in the lists.
 
+- **Alerts for what is due.** `DueClock` (`server/dueClock.ts`) looks at the
+  lists once a minute and has each phone told on the timers' push path, by the
+  clock where that phone is. It remembers only up to when each was told, so what
+  is changed meanwhile is right. The site's service worker shows the alert
+  (`websites/todo/public/sw-due.js`), whose answers are changes like a page's.
+
 - **Out of reach.** Adding, ticking, editing and deleting todos wait on the
   device (`controller/changes.ts`), show at once, and are sent in order when the
   app answers, with the time they were made.
@@ -70,7 +76,9 @@ little more than its pages, its colours and whose copy it is.
    (`websites/todo/public/sw.js`).
 6. Answer `/api/timers` with `answerTimers`, start its clock with the server, and
    load `sw-timers.js` in the service worker (`../timers`).
-7. Have Tailwind look in this package's `components`, the timers' and
+7. For deadlines that ring, start one `DueClock` with the server, on the timers'
+   `phones`, and load `sw-due.js` after `sw-timers.js`.
+8. Have Tailwind look in this package's `components`, the timers' and
    the component library's (`@source`). The colours are the kit's own tokens.
 
 ## How it is kept

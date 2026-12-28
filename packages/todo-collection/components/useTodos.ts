@@ -8,6 +8,7 @@ import { dayHere, stampWords } from "../controller/dates";
 import type { TodoData } from "../controller/read";
 import type { TodoButtons, TodoOutcome } from "../controller/types";
 import { timerAfter, todoIdOf } from "./todoTimers";
+import { useAlertsShown } from "./useAlertsShown";
 import { useButtons } from "./useButtons";
 import { useSync } from "./useSync";
 import { useToday } from "./useToday";
@@ -31,6 +32,7 @@ export function useTodos(
   const [current, sooner] = useOptimistic(now, (before, change: TodoChange) =>
     applyChanges(before, [change]),
   );
+  useAlertsShown(now.todos);
   const today = useToday();
   const [said, say] = useState("");
 

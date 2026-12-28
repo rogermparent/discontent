@@ -2,7 +2,9 @@
 
 /**
  * Whether this device is told when a timer ends though the app is closed: a
- * push subscription of its browser, which the server has too.
+ * push subscription of its browser, which the server has too. With it the
+ * device says where it is and when a deadline without a time rings on it, for a
+ * site that has those.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { TIMERS_ADDRESS } from "./store";
@@ -34,6 +36,24 @@ const say = (method: "PUT" | "DELETE", body: object) =>
     keepalive: true,
   });
 
+const DUE = "alerts-due";
+export const DUE_AT = "09:00";
+/** When a deadline without a time rings here; null: none of them do. */
+function dueHere(): string | null {
+  try {
+    const kept = localStorage.getItem(DUE) ?? DUE_AT;
+    return kept || null;
+  } catch {
+    return DUE_AT;
+  }
+}
+const tellMe = (found: PushSubscription) =>
+  say("PUT", {
+    ...found.toJSON(),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    due: dueHere(),
+  });
+
 /** Made with this key, and not one the server no longer has. */
 function isFor(found: PushSubscription, key: string): boolean {
   const made = found.options.applicationServerKey;
@@ -55,7 +75,7 @@ async function look(key: string): Promise<Alerts> {
     return "off";
   }
   /* Said again each time, for a server that has lost it. */
-  const { ok } = await say("PUT", found.toJSON());
+  const { ok } = await tellMe(found);
   return ok ? "on" : "off";
 }
 
@@ -68,7 +88,7 @@ async function turnOn(key: string): Promise<Alerts> {
     userVisibleOnly: true,
     applicationServerKey: key,
   });
-  const { ok } = await say("PUT", found.toJSON());
+  const { ok } = await tellMe(found);
   if (!ok) throw new Error("The app didn’t take it.");
   return "on";
 }
@@ -86,6 +106,8 @@ interface Here {
   alerts?: Alerts;
   problem?: string;
   pending?: boolean;
+  /** `dueHere`, once it is known. */
+  due?: string | null;
 }
 /* One device, however many places on a page show it. */
 let here: Here = {};
@@ -103,10 +125,11 @@ const NOTHING: Here = {};
 function act(run: () => Promise<Alerts>) {
   set({ ...here, pending: true, problem: undefined });
   run().then(
-    (alerts) => set({ alerts }),
+    (alerts) => set({ alerts, due: dueHere() }),
     () =>
       set({
         alerts: here.alerts,
+        due: dueHere(),
         problem: "That didn’t work. Is this device online?",
       }),
   );
@@ -124,13 +147,22 @@ export function useAlerts(key?: string) {
     if (!key || looked === key) return;
     looked = key;
     look(key).then(
-      (alerts) => set({ alerts }),
+      (alerts) => set({ alerts, due: dueHere() }),
       () => (looked = undefined),
     );
   }, [key]);
   return {
     ...found,
     turnOn: () => key && act(() => turnOn(key)),
+    /** Kept here first: where the server isn't told now, it is next time. */
+    setDue: (due: string | null) => {
+      try {
+        localStorage.setItem(DUE, due ?? "");
+      } catch {
+        /* It stays as it was, and says so. */
+      }
+      if (key) act(() => look(key));
+    },
     turnOff: () => act(() => turnOffAlerts().then(() => "off" as const)),
   };
 }

@@ -106,6 +106,8 @@ export interface TodoButtons {
   setDone(todo: string, done: boolean): Promise<TodoOutcome>;
   /** One that repeats is done for the date it `was` due, on a day. */
   doneFor(todo: string, was: string, on: string): Promise<TodoOutcome>;
+  /** Its deadline is another one, unless it was changed since it `was`. */
+  postpone(todo: string, was: string, to: string): Promise<TodoOutcome>;
   editTodo(todo: string, edit: TodoEdit): Promise<TodoOutcome>;
   moveTodo(todo: string, move: Move): Promise<TodoOutcome>;
   deleteTodo(todo: string): Promise<TodoOutcome>;

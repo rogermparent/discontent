@@ -7,6 +7,7 @@ import { z } from "zod";
 import { ChangeSchema, TimerBoard, type TimerNews } from "./board";
 import {
   Phones,
+  PhoneWishes,
   Subscription,
   type PhoneOwner,
   type PhonesOptions,
@@ -50,7 +51,7 @@ export async function answerTimers(
     if (!data) return lost;
     await phones.forget([data.endpoint]);
   } else {
-    const { data } = Subscription.safeParse(body);
+    const { data } = Subscription.extend(PhoneWishes.shape).safeParse(body);
     if (!data) return lost;
     await phones.keep({ ...data, ...(owner ? { owner } : {}) });
   }

@@ -255,6 +255,35 @@ describe("what a todo carries", () => {
     });
   });
 
+  it("takes along what was answered on an alert away from home", async () => {
+    const answers = new Map([
+      [
+        "/lamp",
+        { at: START, change: { name: "setDone", args: ["lamp", true] } },
+      ],
+    ]);
+    vi.stubGlobal("caches", {
+      has: async (name: string) => name === "due-answers",
+      open: async () => ({
+        keys: async () => [...answers.keys()],
+        match: async (key: string) => Response.json(answers.get(key)),
+        delete: async (key: string) => answers.delete(key),
+      }),
+    });
+    try {
+      await act(async () => showHome());
+      await vi.waitFor(() =>
+        expect(asked).toHaveBeenCalledWith("/api/change", {
+          at: START,
+          change: { name: "setDone", args: ["lamp", true] },
+        }),
+      );
+      expect(answers.size).toBe(0);
+    } finally {
+      vi.stubGlobal("caches", undefined);
+    }
+  });
+
   it("is on the agenda of every list", async () => {
     render(<AgendaScreen data={data()} owner="Maya" buttons={buttons} />);
     const day = screen.getByRole("region", { name: /^Today, / });

@@ -1,7 +1,9 @@
 "use client";
 
 import { Button } from "@discontent/component-library/components/ui/button";
-import { useAlerts } from "../client/alerts";
+import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
+import { Input } from "@discontent/component-library/components/ui/input";
+import { DUE_AT, useAlerts } from "../client/alerts";
 import { startTimer, useTimers } from "../client/store";
 
 const SAYS = {
@@ -14,16 +16,25 @@ const SAYS = {
 const TRY_SECONDS = 15;
 
 /** Whether timers ring here with the app closed, and a way to hear it. */
-export function AlertsSetting() {
+export function AlertsSetting({
+  deadlines = false,
+}: {
+  /** The site has things that are due, and tells its phones of them. */
+  deadlines?: boolean;
+}) {
   const { key } = useTimers();
-  const { alerts, pending, problem, turnOn, turnOff } = useAlerts(key);
+  const { alerts, due, pending, problem, turnOn, turnOff, setDue } =
+    useAlerts(key);
   if (!alerts) return null;
   return (
     <section aria-labelledby="alerts" className="space-y-3">
       <h2 id="alerts" className="text-lg font-bold">
-        Timer alerts
+        Alerts
       </h2>
-      <p>{SAYS[alerts]}</p>
+      <p>
+        {SAYS[alerts]}
+        {deadlines && alerts !== "on" && " A deadline doesn’t ring here."}
+      </p>
       {problem && (
         <p role="alert" className="text-destructive font-semibold">
           {problem}
@@ -41,6 +52,31 @@ export function AlertsSetting() {
       )}
       {alerts === "on" && (
         <>
+          {deadlines && due !== undefined && (
+            <div>
+              <label className="flex min-h-12 cursor-pointer items-center gap-3 text-lg">
+                <Checkbox
+                  className="size-6 rounded-md [&_svg]:size-5"
+                  checked={due !== null}
+                  disabled={pending}
+                  onCheckedChange={(on) => setDue(on === true ? DUE_AT : null)}
+                />
+                Ring when a todo is due
+              </label>
+              {due !== null && (
+                <label className="flex min-h-12 items-center justify-between gap-3">
+                  A deadline with no time rings at
+                  <Input
+                    type="time"
+                    className="h-11 w-36 shrink-0 text-base"
+                    value={due}
+                    /* Emptied while it is typed, it is no time yet. */
+                    onChange={({ target: { value } }) => value && setDue(value)}
+                  />
+                </label>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"

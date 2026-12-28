@@ -29,7 +29,28 @@ export const Subscription = z.object({
     auth: z.string().regex(/^[\w=-]{8,100}$/),
   }),
 });
-const Phone = Subscription.extend({ owner: Owner.optional() });
+const isZone = (zone: string) => {
+  try {
+    return !!new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    return false;
+  }
+};
+/** What a device asks to be told of besides timers; the site tells it. */
+export const PhoneWishes = z.object({
+  /** Where it is, for what is due at a time of day there. */
+  zone: z.string().max(60).refine(isZone).optional(),
+  /** When what is due on a day, with no time, rings; none: it never does. */
+  due: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .nullable()
+    .optional(),
+});
+const Phone = Subscription.extend({
+  ...PhoneWishes.shape,
+  owner: Owner.optional(),
+});
 export type Phone = z.infer<typeof Phone>;
 
 const Keys = z.object({ publicKey: z.string(), privateKey: z.string() });
@@ -107,49 +128,59 @@ export class Phones {
     );
   }
 
-  /**
-   * Tell every device. Never throws: a phone that can't be told holds up no
-   * other, and one whose push service has let go of it is forgotten.
-   */
+  /** Tell every device of a timer. */
   async tell(message: { timer: { id: string } }, seconds: number) {
+    await Promise.all(
+      (await this.list()).map((phone) =>
+        this.send(phone, message, message.timer.id, seconds),
+      ),
+    );
+  }
+
+  /**
+   * Tell one device; whether that is over with, or worth another try. Never
+   * throws: a phone that can't be told holds up no other, and one whose push
+   * service has let go of it is forgotten.
+   */
+  async send(
+    { endpoint, keys, owner }: Phone,
+    message: object,
+    /** Of those about one thing a phone missed while it was off, the last. */
+    about: string,
+    /** How long the push service keeps it for a phone that is off. */
+    seconds: number,
+  ): Promise<boolean> {
     const { signedIn = async () => true, post = sendNotification } =
       this.options;
-    const vapidDetails = { subject: SUBJECT, ...(await this.getKeys()) };
-    const gone: string[] = [];
-    await Promise.all(
-      (await this.list()).map(async ({ endpoint, keys, owner }) => {
-        try {
-          if (owner && !(await signedIn(owner))) return;
-          await post({ endpoint, keys }, JSON.stringify(message), {
-            vapidDetails,
-            /* Of the alerts a phone missed while it was off, only the last. */
-            topic: createHash("sha256")
-              .update(message.timer.id)
-              .digest("hex")
-              .slice(0, 32),
-            TTL: seconds,
-            urgency: "high",
-            timeout: 15_000,
-            agent: pushAgent(),
-          });
-          this.silent = false;
-        } catch (error) {
-          const { statusCode, code } = error as {
-            statusCode?: number;
-            code?: string;
-          };
-          if (statusCode === 404 || statusCode === 410) {
-            gone.push(endpoint);
-          } else if (!this.silent) {
-            /* Once, until one gets through. The address is a secret. */
-            this.silent = true;
-            console.warn(
-              `[timers] a phone wasn't told: ${new URL(endpoint).host} ${statusCode ?? code ?? "failed"}`,
-            );
-          }
-        }
-      }),
-    );
-    if (gone.length > 0) await this.forget(gone);
+    try {
+      if (owner && !(await signedIn(owner))) return true;
+      await post({ endpoint, keys }, JSON.stringify(message), {
+        vapidDetails: { subject: SUBJECT, ...(await this.getKeys()) },
+        topic: createHash("sha256").update(about).digest("hex").slice(0, 32),
+        TTL: seconds,
+        urgency: "high",
+        timeout: 15_000,
+        agent: pushAgent(),
+      });
+      this.silent = false;
+      return true;
+    } catch (error) {
+      const { statusCode, code } = error as {
+        statusCode?: number;
+        code?: string;
+      };
+      if (statusCode === 404 || statusCode === 410) {
+        await this.forget([endpoint]);
+        return true;
+      }
+      if (!this.silent) {
+        /* Once, until one gets through. The address is a secret. */
+        this.silent = true;
+        console.warn(
+          `[timers] a phone wasn't told: ${new URL(endpoint).host} ${statusCode ?? code ?? "failed"}`,
+        );
+      }
+      return false;
+    }
   }
 }

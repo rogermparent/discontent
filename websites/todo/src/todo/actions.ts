@@ -31,6 +31,9 @@ export async function setDone(id: string, done: boolean) {
 export async function doneFor(id: string, was: string, on: string) {
   return todo.doneFor(id, was, on);
 }
+export async function postpone(id: string, was: string, to: string) {
+  return todo.postpone(id, was, to);
+}
 export async function editTodo(id: string, edit: TodoEdit) {
   return todo.editTodo(id, edit);
 }

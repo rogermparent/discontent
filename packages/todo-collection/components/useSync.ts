@@ -7,7 +7,13 @@ import type { WaitingChange } from "../controller/changes";
 import type { CopyState } from "../controller/copy";
 import type { SyncAnswer } from "../controller/syncAnswer";
 import type { TodoOutcome } from "../controller/types";
-import { dropWaiting, markSent, readWaiting, useWaiting } from "./waiting";
+import {
+  dropWaiting,
+  holdAnswers,
+  markSent,
+  readWaiting,
+  useWaiting,
+} from "./waiting";
 
 /**
  * How long an open page waits before it asks again whether anything changed, on
@@ -88,6 +94,7 @@ export function useSync(
       running.current = (async () => {
         try {
           let stale = false;
+          await holdAnswers().catch(() => {});
           for (const { id, at, sent, ...held } of readWaiting()) {
             if (sent) continue;
             const response = await ask(change, { at, change: held });

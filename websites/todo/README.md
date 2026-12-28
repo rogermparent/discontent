@@ -62,7 +62,7 @@ above the line before you add it, and a tap on one keeps it as words:
   days and later, from every list. With a tag picked, it also has what has no
   date.
 - When one of several timers rings, the next one is a button beside Stop.
-- Dates are shown in the app. Only timers alert a phone.
+- **A deadline rings the phone**, once, when it comes: see below.
 
 ### Templates and timers
 
@@ -77,8 +77,7 @@ on the phone, and stopping it on one stops it on the others. They are not in
 the lists' history, and stay with the app that runs them (`TODO_SETTINGS`).
 
 To ring on a phone that is locked, or has the app closed, tap **Turn on alerts**
-there once. **Try it**, under Timer alerts on the front page, rings in 15
-seconds.
+there once. **Try it**, under Alerts on the front page, rings in 15 seconds.
 
 - The app has to be up when the timer ends, and to reach the internet: the
   browser's own push service (Google's for Chrome) is what wakes the phone. It
@@ -91,6 +90,29 @@ seconds.
   app is back in reach.
 - It needs the `https` address (below), and on an iPhone the app on the Home
   Screen.
+
+### When a todo is due
+
+A phone with alerts on rings once when a deadline comes, locked or not, and the
+alert stays until it is answered:
+
+- **Done** ticks the todo; one that repeats goes on to its next date.
+- **Tomorrow** moves its deadline to the day after today, at the same time. One
+  that repeats is counted from there afterwards.
+
+A deadline with a time rings at that time, wherever the phone is. One with only
+a day rings at 9 in the morning, or at the time set on that phone under
+**Alerts** on the front page. **Ring when a todo is due** there turns it off for
+that phone, and **Turn off here** turns timers off too. A day to start
+(scheduled) doesn't ring.
+
+- What was typed after its time had come doesn't ring, and several at the same
+  moment ring as one.
+- If the app was down then, it tells the phone when it is back, up to 12 hours
+  late. The same goes for a phone that was off.
+- An alert reaches the phone anywhere, but Done and Tomorrow need the app. Where
+  it is out of reach the answer waits on the phone, the alert says so, and the
+  app takes it the next time it is opened in reach.
 
 ### Shopping lists from the recipe editor
 
@@ -139,4 +161,4 @@ With no recipe editor, its script makes the file:
 `pnpm --filter todo e2e-start` builds the app and drives both copies on a phone's
 screen, and a third that people sign in to, with the phone out of reach and
 back. The parts are tested in `test/todoCollection.test.ts`,
-`test/todoDates.test.ts`, `test/todoScreen.test.tsx`, `test/homeTimers.test.ts` and `test/joinCopies.test.ts` at the root.
+`test/todoDates.test.ts`, `test/todoDue.test.ts`, `test/todoScreen.test.tsx`, `test/homeTimers.test.ts` and `test/joinCopies.test.ts` at the root.
