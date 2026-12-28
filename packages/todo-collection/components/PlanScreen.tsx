@@ -14,8 +14,9 @@ import {
   DialogRoot,
   DialogTitle,
 } from "@discontent/component-library/components/ui/dialog";
-import { dropTimer } from "@discontent/timers/client/store";
+import { dropTimersOf } from "@discontent/timers/client/store";
 import { TimerTray } from "@discontent/timers/components/TimerTray";
+import { attachedDiffers, tagsOf } from "../controller/attached";
 import { applyChanges } from "../controller/changes";
 import {
   changePlan,
@@ -26,7 +27,7 @@ import {
   type PlanLine,
 } from "../controller/plan";
 import type { TodoData } from "../controller/read";
-import type { Todo, TodoButtons } from "../controller/types";
+import type { TodoButtons } from "../controller/types";
 import { AddForm } from "./AddForm";
 import { ClashCard } from "./CopyBar";
 import { SHEET } from "./LifeSheet";
@@ -35,6 +36,8 @@ import { TodoForm } from "./TodoForm";
 import { TodoRow } from "./TodoRow";
 import { useButtons } from "./useButtons";
 import { useSync } from "./useSync";
+import { useToday } from "./useToday";
+import { todoIdOf } from "./todoTimers";
 import { newTodoId } from "./waiting";
 
 /**
@@ -61,6 +64,7 @@ export function PlanScreen({
     (before, next: PlanChange) => changePlan(now, { todos: before }, next),
   );
   const colour = useMemo(() => personColours(timeline.saves), [timeline]);
+  const today = useToday();
   const [open, setOpen] = useState<string>();
   const [renaming, setRenaming] = useState(false);
   const [using, setUsing] = useState(false);
@@ -156,6 +160,7 @@ export function PlanScreen({
                   <TodoRow
                     key={todo.id}
                     todo={todo}
+                    today={today}
                     colour={colour}
                     says={line && lineWords(line)}
                     marked={!!line}
@@ -184,15 +189,16 @@ export function PlanScreen({
       <footer className="bg-background sticky bottom-0 -mx-4 space-y-3 border-t px-4 pt-3 pb-4">
         <TimerTray
           onDone={(timer) => {
-            dropTimer(timer);
-            press(() => buttons.setDone(timer, true));
+            const todo = todoIdOf(timer);
+            dropTimersOf(todo);
+            press(() => buttons.setDone(todo, true));
           }}
         />
         <AddForm
           lists={lists}
-          onAdd={(list, title, failed) =>
+          onAdd={(list, title, attached, failed) =>
             plot(
-              { name: "addTodo", args: [list, title, newTodoId()] },
+              { name: "addTodo", args: [list, title, newTodoId(), attached] },
               undefined,
               failed,
             )
@@ -231,6 +237,7 @@ export function PlanScreen({
             <TodoForm
               key={editing.id}
               todo={editing}
+              tags={tagsOf(now.todos)}
               pending={pending}
               onSave={(edit) =>
                 plot({ name: "editTodo", args: [editing.id, edit] }, () =>
@@ -366,15 +373,27 @@ function UseSheet({
 function lineWords({ before, after }: PlanLine): string {
   if (!after) return "Comes off";
   if (!before) return "New";
-  const differs = (field: keyof Todo) =>
-    (before[field] ?? "") !== (after[field] ?? "");
+  const differs = attachedDiffers(before, after);
+  const said = (field: keyof typeof differs, name: string) =>
+    field in differs &&
+    (after[field] === undefined ? `No ${name}` : `${upper(name)} changed`);
   return [
-    differs("title") && `Was “${before.title}”`,
-    differs("done") && (after.done ? "Ticked here" : "Unticked here"),
-    differs("note") && (after.note ? "Note changed" : "No note"),
-    differs("minutes") && (after.minutes ? "Timer changed" : "No timer"),
-    differs("position") && "Moved",
+    before.title !== after.title && `Was “${before.title}”`,
+    before.done !== after.done &&
+      (after.done ? "Ticked here" : "Unticked here"),
+    said("note", "note"),
+    /* One way to keep them turns into the other when there are more. */
+    ("minutes" in differs || "timers" in differs) &&
+      (after.minutes || after.timers ? "Timer changed" : "No timer"),
+    said("scheduled", "day"),
+    said("deadline", "deadline"),
+    said("repeat", "repeating"),
+    said("tags", "tags"),
+    said("priority", "priority"),
+    before.position !== after.position && "Moved",
   ]
     .filter(Boolean)
     .join(". ");
 }
+
+const upper = (text: string) => text[0].toUpperCase() + text.slice(1);

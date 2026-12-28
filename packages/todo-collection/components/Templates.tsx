@@ -13,11 +13,9 @@ import {
 import { Input } from "@discontent/component-library/components/ui/input";
 import { Label } from "@discontent/component-library/components/ui/label";
 import { useTimers } from "@discontent/timers/client/store";
-import {
-  LengthFields,
-  shortLength,
-} from "@discontent/timers/components/LengthFields";
+import { shortLength } from "@discontent/timers/components/LengthFields";
 import { TimerLink } from "@discontent/timers/components/TimerLink";
+import { tidy, timersOf } from "../controller/attached";
 import {
   TITLE_LIMIT,
   type Now,
@@ -26,6 +24,7 @@ import {
   type TodoList,
   type WithId,
 } from "../controller/types";
+import { AttachedFields, draftOf, fromDraft } from "./AttachedFields";
 import { SHEET } from "./LifeSheet";
 import type { useButtons } from "./useButtons";
 import { timerOfTemplate, todoOf } from "./useTemplates";
@@ -49,7 +48,8 @@ export function TemplateButton({
   onStart: (template: Template) => void;
 }) {
   const { timers } = useTimers();
-  const { title, minutes } = template;
+  const { title } = template;
+  const timed = timersOf(template);
   const there = todoOf(now, template);
   const timer = timerOfTemplate(timers, now, template);
   if (timer && !timer.heard) return <TimerLink timer={timer} />;
@@ -58,17 +58,21 @@ export function TemplateButton({
       type="button"
       variant="outline"
       className="h-auto min-h-12 min-w-0 flex-1 justify-start gap-3 px-3 text-left text-base whitespace-normal"
-      disabled={!minutes && there?.done === false}
+      disabled={timed.length === 0 && there?.done === false}
       onClick={() => onStart(template)}
     >
-      {minutes ? <Play aria-hidden /> : <Plus aria-hidden />}
-      <span className="min-w-0 flex-1 font-semibold break-words">
-        <span className="sr-only">{minutes ? "Start" : "Add"}</span> {title}
-      </span>
-      <span className="shrink-0">
-        {minutes
-          ? shortLength(minutes)
-          : there?.done === false && "On the list"}
+      {timed.length > 0 ? <Play aria-hidden /> : <Plus aria-hidden />}
+      {/* Where both don't fit beside each other, the length goes under. */}
+      <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-3">
+        <span className="max-w-full font-semibold break-words">
+          <span className="sr-only">{timed.length > 0 ? "Start" : "Add"}</span>{" "}
+          {title}
+        </span>
+        <span>
+          {timed.length > 0
+            ? timed.map(({ minutes }) => shortLength(minutes)).join(" + ")
+            : there?.done === false && "On the list"}
+        </span>
       </span>
     </Button>
   );
@@ -77,11 +81,14 @@ export function TemplateButton({
 /** Every template there is, to start and to change. */
 export function Templates({
   now,
+  tags,
   act,
   buttons,
   onStart,
 }: {
   now: Now;
+  /** The ones in use, to pick from. */
+  tags: readonly string[];
   act: ReturnType<typeof useButtons>;
   buttons: TodoButtons;
   onStart: (template: Template) => void;
@@ -149,6 +156,7 @@ export function Templates({
         <TemplateSheet
           template={open}
           lists={now.lists}
+          tags={tags}
           act={act}
           buttons={buttons}
           close={() => setOpen(undefined)}
@@ -161,18 +169,27 @@ export function Templates({
 function TemplateSheet({
   template: { id, ...template },
   lists,
+  tags,
   act: { press, pending, problem },
   buttons,
   close,
 }: {
   template: Typed;
   lists: readonly WithId<TodoList>[];
+  tags: readonly string[];
   act: ReturnType<typeof useButtons>;
   buttons: TodoButtons;
   close: () => void;
 }) {
   const [title, setTitle] = useState(template.title);
-  const [minutes, setMinutes] = useState(template.minutes ?? 0);
+  const [draft, setDraft] = useState(() =>
+    draftOf({
+      minutes: template.minutes,
+      timers: template.timers,
+      tags: template.tags,
+      priority: template.priority,
+    }),
+  );
   const [list, setList] = useState(template.list);
   return (
     <DialogRoot open onOpenChange={(open) => !open && close()}>
@@ -195,7 +212,11 @@ function TemplateSheet({
           onSubmit={(event) => {
             event.preventDefault();
             press(
-              () => buttons.saveTemplate({ title, list, minutes }, id),
+              () =>
+                buttons.saveTemplate(
+                  { ...tidy(fromDraft(draft)), title, list },
+                  id,
+                ),
               close,
             );
           }}
@@ -211,7 +232,13 @@ function TemplateSheet({
               onChange={(event) => setTitle(event.target.value)}
             />
           </div>
-          <LengthFields id="template" minutes={minutes} onChange={setMinutes} />
+          <AttachedFields
+            id="template"
+            draft={draft}
+            onChange={setDraft}
+            tags={tags}
+            kinds={["timers", "tags", "priority"]}
+          />
           <div className="space-y-1">
             <Label htmlFor="template-list">On which list</Label>
             <select

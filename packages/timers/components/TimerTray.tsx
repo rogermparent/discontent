@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { BellRing } from "lucide-react";
+import { BellRing, Play } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { useAlerts } from "../client/alerts";
 import { addTime, quietTimer } from "../client/store";
@@ -10,16 +10,25 @@ import { MORE_MS, timerState, type Timer } from "../timer";
 import { clockTime } from "./Countdown";
 import { TimerLink } from "./TimerLink";
 
+export interface NextTimer {
+  /** "Start Dryer, 55m" */
+  words: string;
+  start: () => void;
+}
+
 /**
  * The timers a page doesn't show itself, and over everything the ones that
  * ring. A page has one, and by having it rings them (`useTimerWatch`).
  */
 export function TimerTray({
   shown,
+  then,
   onDone,
 }: {
   /** The page shows these where they belong. */
   shown?: ReadonlySet<string>;
+  /** What comes after one that rang: the dryer, after the washer. */
+  then?: (id: string) => NextTimer | undefined;
   /** What rang is done with: the thing itself, and not only its timer. */
   onDone: (id: string) => void;
 }) {
@@ -44,7 +53,12 @@ export function TimerTray({
       data-testid="timer-tray"
     >
       {ringing.map((timer) => (
-        <Ringing key={timer.id} timer={timer} onDone={onDone} />
+        <Ringing
+          key={timer.id}
+          timer={timer}
+          next={then?.(timer.id)}
+          onDone={onDone}
+        />
       ))}
       {others.map((timer) => (
         <TimerLink key={timer.id} timer={timer} />
@@ -92,9 +106,11 @@ export function TimerTray({
 
 function Ringing({
   timer: { id, label, endsAt },
+  next,
   onDone,
 }: {
   timer: Timer;
+  next?: NextTimer;
   onDone: (id: string) => void;
 }) {
   return (
@@ -122,6 +138,20 @@ function Ringing({
       >
         Stop
       </Button>
+      {next && (
+        <Button
+          type="button"
+          variant="secondary"
+          className="h-14 w-full text-lg font-bold"
+          onClick={() => {
+            quietTimer(id);
+            next.start();
+          }}
+        >
+          <Play aria-hidden />
+          {next.words}
+        </Button>
+      )}
       <div className="grid grid-cols-2 gap-2">
         {[
           { words: "+5 min", act: () => addTime(id, MORE_MS) },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useOptimistic, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Lightbulb, Pencil } from "lucide-react";
@@ -8,47 +8,33 @@ import { personColours } from "@discontent/component-library/components/Rewind/p
 import { RewindBar } from "@discontent/component-library/components/Rewind/RewindBar";
 import { useRewind } from "@discontent/component-library/components/Rewind/useRewind";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { dropTimer } from "@discontent/timers/client/store";
+import { useTimers } from "@discontent/timers/client/store";
 import { TimerTray } from "@discontent/timers/components/TimerTray";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { TimelineSave } from "@discontent/cms/git/timelineView";
-import { applyChanges } from "../controller/changes";
+import { tagsOf, type Attached } from "../controller/attached";
 import type { TodoData } from "../controller/read";
-import type { Todo, TodoButtons, WithId } from "../controller/types";
+import type { TodoButtons } from "../controller/types";
 import { AddForm } from "./AddForm";
 import { ClashCard, CopyBar } from "./CopyBar";
 import { sameTodo, todoHistory } from "./history";
 import { LifeSheet } from "./LifeSheet";
 import { ListSheet } from "./ListSheets";
 import { RowTimer } from "./RowTimer";
+import { TagFilter } from "./TagFilter";
 import { TemplateButton } from "./Templates";
 import { TodoRow } from "./TodoRow";
-import { useButtons } from "./useButtons";
-import { useSync } from "./useSync";
+import { rowTimer } from "./todoTimers";
 import { todoOf, useTemplates } from "./useTemplates";
-import { newTodoId } from "./waiting";
+import { useTodos } from "./useTodos";
 import { useWhen } from "./when";
-
-type Sooner =
-  | { id: string; done: boolean }
-  | { add: { id: string; title: string; list: string; minutes?: number } };
-
-/** Before the server answers: what was just ticked, or added. */
-function sooner(todos: WithId<Todo>[], change: Sooner): WithId<Todo>[] {
-  if ("add" in change) {
-    return [...todos, { ...change.add, done: false, position: 0 }];
-  }
-  return todos.map((todo) =>
-    todo.id === change.id ? { ...todo, done: change.done } : todo,
-  );
-}
 
 /**
  * One list, or several seen together, with all it ever was along the bottom.
  * Both are the same screen: a list is a view of one.
  */
 export function TodoScreen({
-  data: { now: read, timeline, copy },
+  data,
   owner,
   show,
   buttons,
@@ -62,9 +48,9 @@ export function TodoScreen({
   kept?: boolean;
 }) {
   const router = useRouter();
-  const sync = useSync(copy, { kept });
-  const { changes } = sync;
-  const now = useMemo(() => applyChanges(read, changes), [read, changes]);
+  const { timeline, copy } = data;
+  const todosHere = useTodos(data, buttons, kept);
+  const { sync, act, now, make, add, tick, said, today } = todosHere;
   const { together, wanted, lists, history } = useMemo(() => {
     const together =
       "together" in show
@@ -84,12 +70,13 @@ export function TodoScreen({
   const colour = useMemo(() => personColours(timeline.saves), [timeline]);
   const rewind = useRewind(history.lines);
   const when = useWhen(timeline.saves.at(-1)?.at ?? 0);
-  const act = useButtons(sync);
   const { press, pending, problem } = act;
-  const [current, change] = useOptimistic(now.todos, sooner);
+  const current = todosHere.current.todos;
+  const { timers: running } = useTimers();
   const [open, setOpen] = useState<string>();
   const [editing, setEditing] = useState(false);
-  const startTemplate = useTemplates(now, act, buttons, change);
+  const [tag, setTag] = useState<string>();
+  const startTemplate = useTemplates(now, make);
 
   const name = "list" in show ? lists[0]?.name : together?.name;
   if (name === undefined) return null;
@@ -99,7 +86,7 @@ export function TodoScreen({
   const plans = sync.away ? [] : now.plans.filter((plan) => plan.of === of);
 
   const { isNow, save } = rewind;
-  const todos = isNow
+  const all = isNow
     ? current.filter(({ list }) => lists.some(({ id }) => id === list))
     : save
       ? history.todosAt(save)
@@ -110,31 +97,9 @@ export function TodoScreen({
     one.parents.length > 1
       ? history.words(one)
       : `${one.by} ${history.words(one)}`;
+  const tags = tagsOf(all);
+  const todos = tag ? all.filter((todo) => todo.tags?.includes(tag)) : all;
   const done = todos.filter((todo) => todo.done).length;
-
-  const add = (list: string, title: string, failed: () => void) => {
-    const id = newTodoId();
-    press(
-      () => {
-        change({ add: { id, title, list } });
-        return buttons.addTodo(list, title, id);
-      },
-      undefined,
-      { failed, later: { name: "addTodo", args: [list, title, id] } },
-    );
-  };
-
-  const tick = (id: string, checked: boolean) => {
-    dropTimer(id);
-    press(
-      () => {
-        change({ id, done: checked });
-        return buttons.setDone(id, checked);
-      },
-      undefined,
-      { later: { name: "setDone", args: [id, checked] } },
-    );
-  };
   const showing = isNow ? todos.filter((todo) => !todo.done) : [];
   /* One that is on its list to do has its own row to start it from. */
   const templates = now.templates.filter(
@@ -201,6 +166,8 @@ export function TodoScreen({
         </nav>
       )}
 
+      <TagFilter tags={tags} picked={tag} onPick={setTag} />
+
       {isNow && templates.length > 0 && (
         <section
           aria-label="Templates"
@@ -220,7 +187,11 @@ export function TodoScreen({
       <main className="flex-1" data-testid="todos">
         {todos.length === 0 && (
           <p className="text-muted-foreground py-6 text-lg">
-            {isNow ? "Nothing on it yet." : "Nothing on it then."}
+            {tag
+              ? `Nothing tagged #${tag}.`
+              : isNow
+                ? "Nothing on it yet."
+                : "Nothing on it then."}
           </p>
         )}
         {lists.map((list) => {
@@ -246,6 +217,7 @@ export function TodoScreen({
                     <TodoRow
                       key={todo.id}
                       todo={todo}
+                      today={isNow ? today : ""}
                       tickedBy={
                         history.tickedBy(
                           todo.id,
@@ -293,13 +265,16 @@ export function TodoScreen({
 
       <footer className="bg-background sticky bottom-0 -mx-4 space-y-3 border-t px-4 pt-3 pb-4">
         <TimerTray
-          shown={new Set(showing.map(({ id }) => id))}
-          onDone={(id) =>
-            now.todos.some((todo) => todo.id === id)
-              ? tick(id, true)
-              : dropTimer(id)
+          shown={
+            new Set(
+              showing.map((todo) => rowTimer(todo, running).timer?.id ?? ""),
+            )
           }
+          {...todosHere.timers}
         />
+        <p role="status" className="font-semibold empty:absolute">
+          {said}
+        </p>
         {point && (
           <p
             className="flex min-h-12 items-center gap-2 text-sm"
@@ -343,7 +318,14 @@ export function TodoScreen({
             ))}
           </div>
         )}
-        {isNow && lists.length > 0 && <AddForm lists={lists} onAdd={add} />}
+        {isNow && lists.length > 0 && (
+          <AddForm
+            lists={lists}
+            onAdd={(list, title, attached, failed) =>
+              add(list, title, tagged(attached, tag), failed)
+            }
+          />
+        )}
         {!isNow && (
           <Button
             type="button"
@@ -371,7 +353,7 @@ export function TodoScreen({
           colour={colour}
           when={when}
           buttons={buttons}
-          act={act}
+          todos={todosHere}
           template={now.templates.some((one) => todoOf(now, one)?.id === open)}
           close={() => setOpen(undefined)}
         />
@@ -438,3 +420,9 @@ export function TodoScreen({
     </>
   );
 }
+
+/** What is added while only one tag shows has it, or it would be out of sight. */
+export const tagged = (attached: Attached, tag?: string): Attached =>
+  tag && !attached.tags?.includes(tag)
+    ? { ...attached, tags: [...(attached.tags ?? []), tag] }
+    : attached;

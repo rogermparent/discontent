@@ -46,9 +46,10 @@ export function createTodoActions({
   }
 
   return {
-    addTodo: (list, title, id, minutes) =>
-      act((at) => write.addTodo(at, list, title, id, minutes)),
+    addTodo: (list, title, id, attached) =>
+      act((at) => write.addTodo(at, list, title, id, attached)),
     setDone: (todo, done) => act((at) => write.setDone(at, todo, done)),
+    doneFor: (todo, was, on) => act((at) => write.doneFor(at, todo, was, on)),
     editTodo: (todo, edit) => act((at) => write.editTodo(at, todo, edit)),
     moveTodo: (todo, move) => act((at) => write.moveTodo(at, todo, move)),
     deleteTodo: (todo) => act((at) => write.deleteTodo(at, todo)),

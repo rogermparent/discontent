@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Timeline, TimelineSave } from "@discontent/cms/git/timelineView";
+import { AgendaScreen } from "@discontent/todo-collection/components/AgendaScreen";
 import { BringScreen } from "@discontent/todo-collection/components/BringScreen";
 import { HomeScreen } from "@discontent/todo-collection/components/HomeScreen";
 import { PlanScreen } from "@discontent/todo-collection/components/PlanScreen";
@@ -20,10 +21,12 @@ import {
   type Timer,
   type TimerChange,
 } from "@discontent/timers/timer";
+import { dayHere } from "@discontent/todo-collection/controller/dates";
 import type { TodoData } from "@discontent/todo-collection/controller/read";
 import type {
   Todo,
   TodoButtons,
+  WithId,
 } from "@discontent/todo-collection/controller/types";
 
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
@@ -143,6 +146,124 @@ const strip = () => screen.getByRole("slider", { name: "Go back in time" });
 const goTo = (place: number) =>
   fireEvent.change(strip(), { target: { value: String(place) } });
 
+describe("what a todo carries", () => {
+  const today = dayHere();
+  const laundry: WithId<Todo> = {
+    id: "laundry",
+    title: "Laundry",
+    done: false,
+    list: "home",
+    position: 2,
+    timers: [
+      { id: "", name: "Washer", minutes: 1 },
+      { id: "2", name: "Dryer", minutes: 55 },
+    ],
+    deadline: today,
+    repeat: "++1w",
+    tags: ["chores"],
+    priority: "A",
+  };
+  const data = (): TodoData => {
+    const data = example();
+    return {
+      ...data,
+      now: { ...data.now, todos: [...data.now.todos, laundry] },
+    };
+  };
+  const showHome = () =>
+    render(
+      <TodoScreen
+        data={data()}
+        owner="Maya"
+        show={{ list: "home" }}
+        buttons={buttons}
+      />,
+    );
+  const press = (name: string | RegExp) =>
+    act(async () => fireEvent.click(screen.getByRole("button", { name })));
+
+  it("shows on its row, and a tag shows only its own", async () => {
+    showHome();
+    expect(titles()[1]).toContain("Due today");
+    expect(titles()[1]).toContain("every week");
+    await press("#chores");
+    expect(titles()).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Add a todo"), {
+      target: { value: "Fold it tomorrow 20m" },
+    });
+    expect(screen.getByTestId("quick")).toHaveTextContent(/On tomorrow/);
+    expect(screen.getByTestId("quick")).toHaveTextContent(/Timer 20m/);
+    /* A tap on what it understood keeps it as words. */
+    await press(/^On tomorrow/);
+    await press("Add");
+    expect(buttons.addTodo).toHaveBeenCalledWith(
+      "home",
+      "Fold it tomorrow",
+      expect.any(String),
+      expect.objectContaining({ tags: ["chores"] }),
+    );
+  });
+
+  it("one that repeats stays, at its next date, and says so", async () => {
+    showHome();
+    await act(async () =>
+      fireEvent.click(screen.getByRole("checkbox", { name: "Laundry" })),
+    );
+    expect(buttons.doneFor).toHaveBeenCalledWith("laundry", today, today);
+    expect(buttons.setDone).not.toHaveBeenCalled();
+    expect(screen.getByText(/“Laundry” is done\. Next: /)).toBeInTheDocument();
+  });
+
+  it("offers the dryer when the washer rings", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      showHome();
+      await press(/^Start Washer/);
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      expect(screen.getByTestId("ringing")).toHaveTextContent(
+        "Washer (Laundry)",
+      );
+      await press(/^Start Dryer, 55m/);
+      expect(screen.queryByTestId("ringing")).toBeNull();
+      expect(screen.getByRole("timer")).toHaveTextContent(/^5[45]:\d\d$/);
+      expect(
+        screen.getByRole("button", { name: /^Timer of Dryer \(Laundry\)/ }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is changed on its own page, and only what changed is sent", async () => {
+    showHome();
+    await press(/^Fix the lamp/);
+    expect(screen.queryByLabelText("Deadline, the day")).toBeNull();
+    await press("Deadline");
+    fireEvent.change(screen.getByLabelText("Deadline, the day"), {
+      target: { value: "2027-01-09" },
+    });
+    await press("Tags");
+    fireEvent.change(screen.getByLabelText("Add a tag"), {
+      target: { value: "repairs, Light" },
+    });
+    await press("Save");
+    expect(buttons.editTodo).toHaveBeenCalledWith("lamp", {
+      title: "Fix the lamp",
+      note: "",
+      deadline: "2027-01-09",
+      tags: ["repairs", "light"],
+    });
+  });
+
+  it("is on the agenda of every list", async () => {
+    render(<AgendaScreen data={data()} owner="Maya" buttons={buttons} />);
+    const day = screen.getByRole("region", { name: /^Today, / });
+    expect(within(day).getByTestId("todo")).toHaveTextContent("Home");
+    /* The rest has no date. */
+    expect(titles()).toHaveLength(1);
+  });
+});
+
 describe("templates and timers", () => {
   const laundry = (): TodoData => {
     const data = example();
@@ -188,7 +309,7 @@ describe("templates and timers", () => {
       "home",
       "Washer",
       expect.stringMatching(/^[0-9a-z]{26}$/),
-      75,
+      { minutes: 75 },
     );
     expect(screen.getByRole("link", { name: /^Washer/ })).toHaveTextContent(
       /^Washer1:1[45]:\d\d$/,

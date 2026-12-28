@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createTodoActions } from "@discontent/todo-collection/controller/actions";
+import type { Attaching } from "@discontent/todo-collection/controller/attached";
 import type { PlanChange } from "@discontent/todo-collection/controller/plan";
 import type {
   Move,
@@ -20,12 +21,15 @@ export async function addTodo(
   list: string,
   title: string,
   id?: string,
-  minutes?: number,
+  attached?: Attaching,
 ) {
-  return todo.addTodo(list, title, id, minutes);
+  return todo.addTodo(list, title, id, attached);
 }
 export async function setDone(id: string, done: boolean) {
   return todo.setDone(id, done);
+}
+export async function doneFor(id: string, was: string, on: string) {
+  return todo.doneFor(id, was, on);
 }
 export async function editTodo(id: string, edit: TodoEdit) {
   return todo.editTodo(id, edit);

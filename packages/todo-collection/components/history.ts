@@ -12,6 +12,13 @@ import {
   type TimelineSave,
 } from "@discontent/cms/git/timelineView";
 import { durationWords } from "@discontent/timers/time";
+import {
+  attachedDiffers,
+  sameValue,
+  timersOf,
+  type Attached,
+} from "../controller/attached";
+import { repeatWords, stampWords } from "../controller/dates";
 import type { Plan, Todo, TodoList, WithId } from "../controller/types";
 
 /** One thing a save did to one todo or list. */
@@ -181,6 +188,10 @@ function todoWords(before?: Todo, after?: Todo, back = false): string {
       : `added ${quoted(after.title)}`;
   }
   const name = quoted(before.title);
+  if (after.lastDone && before.lastDone !== after.lastDone && !after.done) {
+    const next = after.deadline ?? after.scheduled;
+    return `did ${name}${next ? `, next ${stampWords(next)}` : ""}`;
+  }
   const said: string[] = [];
   if (before.done !== after.done) {
     said.push(`${after.done ? "ticked" : "unticked"} ${name}`);
@@ -188,23 +199,85 @@ function todoWords(before?: Todo, after?: Todo, back = false): string {
   if (before.title !== after.title) {
     said.push(`renamed ${name} to ${quoted(after.title)}`);
   }
-  if ((before.note ?? "") !== (after.note ?? "")) {
-    said.push(
-      after.note
-        ? `noted on ${name}: ${after.note}`
-        : `took the note off ${name}`,
-    );
-  }
-  if (before.minutes !== after.minutes) {
-    said.push(
-      after.minutes
-        ? `set the timer of ${name} to ${durationWords(after.minutes * 60)}`
-        : `took the timer off ${name}`,
-    );
-  }
+  said.push(...attachedWords(before, after, name));
   if (before.position !== after.position) said.push(`moved ${name}`);
   return said.join(", ") || `saved ${name}`;
 }
+
+/** What changed of what is attached to a todo, a few words each. */
+function attachedWords(before: Todo, after: Todo, name: string): string[] {
+  const said = attachedDiffers(before, after);
+  const words: string[] = [];
+  const date = (field: "scheduled" | "deadline", what: string) => {
+    if (said[field] === undefined) return;
+    words.push(
+      said[field]
+        ? `set the ${what} of ${name} to ${stampWords(said[field])}`
+        : `took the ${what} off ${name}`,
+    );
+  };
+  if (said.note !== undefined) {
+    words.push(
+      said.note
+        ? `noted on ${name}: ${said.note}`
+        : `took the note off ${name}`,
+    );
+  }
+  if (said.minutes !== undefined || said.timers !== undefined) {
+    const timers = timersOf(after);
+    words.push(
+      timers.length > 0
+        ? `set the ${timers.length > 1 ? "timers" : "timer"} of ${name} to ${timerWords(timers)}`
+        : `took the timer off ${name}`,
+    );
+  }
+  date("scheduled", "day");
+  date("deadline", "deadline");
+  if (said.repeat !== undefined) {
+    words.push(
+      said.repeat
+        ? `had ${name} repeat ${repeatWords(said.repeat)}`
+        : `stopped ${name} repeating`,
+    );
+  }
+  if (said.tags) {
+    const [was, now] = [before.tags ?? [], after.tags ?? []];
+    const added = now.filter((tag) => !was.includes(tag));
+    const gone = was.filter((tag) => !now.includes(tag));
+    if (added.length > 0) words.push(`tagged ${name} ${tagWords(added)}`);
+    if (gone.length > 0) words.push(`took ${tagWords(gone)} off ${name}`);
+  }
+  if (said.priority !== undefined) {
+    words.push(
+      said.priority
+        ? `gave ${name} priority ${said.priority}`
+        : `took the priority off ${name}`,
+    );
+  }
+  return words;
+}
+
+export const tagWords = (tags: readonly string[]) =>
+  tags.map((tag) => `#${tag}`).join(" ");
+
+/** "Washer 1 hour 15 minutes, Dryer 55 minutes". */
+export const timerWords = (timers: ReturnType<typeof timersOf>) =>
+  timers
+    .map(({ name, minutes }) =>
+      [name, durationWords(minutes * 60)].filter(Boolean).join(" "),
+    )
+    .join(", ");
+
+const SEEN = [
+  "note",
+  "minutes",
+  "timers",
+  "tags",
+  "priority",
+  "scheduled",
+  "deadline",
+  "repeat",
+] as const satisfies (keyof Attached)[];
 
 function listWords(before?: TodoList, after?: TodoList, back = false): string {
   if (!after) return `deleted the list ${quoted(before?.name ?? "")}`;
@@ -220,9 +293,8 @@ export function sameTodo(a?: Todo, b?: Todo): boolean {
     !!a &&
     !!b &&
     a.title === b.title &&
-    (a.note ?? "") === (b.note ?? "") &&
-    a.minutes === b.minutes &&
-    a.done === b.done
+    a.done === b.done &&
+    SEEN.every((field) => sameValue(a[field], b[field]))
   );
 }
 

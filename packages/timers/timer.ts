@@ -4,7 +4,7 @@
  * through some of it is right the moment it wakes. Pure, and safe anywhere.
  */
 export interface Timer {
-  /** What it is for: a todo's id. One timer each. */
+  /** What it is for: a todo's id, or "id-..." for one of several it has. */
   id: string;
   /** What it is called when it rings. */
   label: string;

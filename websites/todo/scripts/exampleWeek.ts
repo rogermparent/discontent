@@ -10,6 +10,8 @@ import {
   syncCopy,
   type TodoPlace,
 } from "@discontent/todo-collection/controller/copy";
+import type { Attaching } from "@discontent/todo-collection/controller/attached";
+import { addDays, dayHere } from "@discontent/todo-collection/controller/dates";
 import type { PlanChange } from "@discontent/todo-collection/controller/plan";
 import * as todo from "@discontent/todo-collection/controller/write";
 import { runGit } from "@discontent/cms/git/run";
@@ -100,9 +102,28 @@ export async function makeExampleWeek(
   };
   const time = clock(end);
   const ids = new Map<string, string>();
+  /* After the week, as seen from its end. */
+  const day = (days: number) => addDays(dayHere(new Date(end)), days);
+  const attached: Record<string, Attaching> = {
+    "Buy firewood": { deadline: `${day(2)}T17:00`, tags: ["errand"] },
+    "Return the library books": { deadline: day(-1), tags: ["errand"] },
+    "Fix the dripping tap": {
+      deadline: day(-1),
+      tags: ["repairs"],
+      priority: "A",
+    },
+    "Hang the hallway mirror": {
+      scheduled: day(1),
+      tags: ["repairs"],
+      minutes: 30,
+    },
+  };
   const add = async (who: TodoPlace, list: string, ...titles: string[]) => {
     for (const title of titles) {
-      ids.set(title, await todo.addTodo(who, list, title));
+      ids.set(
+        title,
+        await todo.addTodo(who, list, title, undefined, attached[title]),
+      );
       time.tick(1);
     }
   };

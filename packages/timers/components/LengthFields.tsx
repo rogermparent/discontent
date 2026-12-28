@@ -6,10 +6,12 @@ import { Label } from "@discontent/component-library/components/ui/label";
 /** How long something takes, in hours and minutes; both empty for no timer. */
 export function LengthFields({
   id,
+  legend = "Timer",
   minutes,
   onChange,
 }: {
   id: string;
+  legend?: string;
   minutes: number;
   onChange: (minutes: number) => void;
 }) {
@@ -19,7 +21,7 @@ export function LengthFields({
   ];
   return (
     <fieldset className="space-y-1">
-      <legend className="text-sm font-medium">Timer</legend>
+      <legend className="text-sm font-medium">{legend}</legend>
       <div className="grid grid-cols-2 gap-2">
         {parts.map(({ name, value, each, max }) => (
           <div key={name} className="flex items-center gap-2">

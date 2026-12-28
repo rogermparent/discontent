@@ -24,9 +24,22 @@ little more than its pages, its colours and whose copy it is.
   holds only what is different (`controller/plan.ts`), so the list can go on
   changing under it. What you pick of it goes on the list as one save.
 
-- **Templates and timers.** A template says what comes round again and how long
-  it takes, and one tap starts it (`useTemplates.ts`). A todo's own length is
-  `minutes`. The timers themselves are [`@discontent/timers`](../timers), and
+- **What a todo carries**, after Emacs org mode (`controller/attached.ts`):
+  several timers with names, a day to start it (`scheduled`) and a deadline, how
+  it repeats, tags and a priority. Each is a field of its own and is left out
+  where there is none. One that repeats is done with `doneFor`, which moves its
+  dates and leaves it on the list; it names the date it was done for, so a phone
+  that says it twice does it once.
+- **One line of typing.** `controller/quick.ts` reads "Laundry every sat
+  washer:1h15m dryer:55m #home", and org mode's own way of writing it. The page
+  shows what it took before anything is added.
+- **An agenda.** `AgendaScreen` has what is dated, of every list, day by day
+  (`controller/agenda.ts`).
+
+- **Templates and timers.** A template says what comes round again, what it
+  carries and how long it takes, and one tap starts it (`useTemplates.ts`). A
+  todo's only length is `minutes`; `timers` are for more, or one with a name.
+  The timers themselves are [`@discontent/timers`](../timers), and
   not in the lists.
 
 - **Out of reach.** Adding, ticking, editing and deleting todos wait on the
@@ -48,7 +61,8 @@ little more than its pages, its colours and whose copy it is.
 3. Answer `POST /api/sync` with `answerSync(request, place)`, and
    `POST /api/change` with `answerChange(request, buttonsAt)`.
 4. Draw `HomeScreen` and `TodoScreen` with `readTodoData(contentDirectory)`.
-   They link to `/list/<id>` and `/together/<id>`. Put `BringScreen` at
+   They link to `/list/<id>` and `/together/<id>`, and to `AgendaScreen` at
+   `/agenda`. Put `BringScreen` at
    `/bring` if other apps should send lists here, and `PlanScreen` at
    `/plan/<id>`.
 5. For a page that opens out of reach, draw `KeptScreen` at an address a service
@@ -61,17 +75,19 @@ little more than its pages, its colours and whose copy it is.
 
 ## How it is kept
 
-| What           | Where                               | Holds                                      |
-| -------------- | ----------------------------------- | ------------------------------------------ |
-| A todo         | `todos/data/<id>/todo.json`         | its words, note, tick, list, place, length |
-| A list         | `lists/data/<id>/list.json`         | its name                                   |
-| Lists together | `together/data/<id>/together.json`  | a name, and which lists                    |
-| A plan         | `plans/data/<id>/plan.json`         | its name, and what is different            |
-| A template     | `templates/data/<id>/template.json` | its words, list and length                 |
+| What           | Where                               | Holds                                             |
+| -------------- | ----------------------------------- | ------------------------------------------------- |
+| A todo         | `todos/data/<id>/todo.json`         | its words, tick, list, place, and what it carries |
+| A list         | `lists/data/<id>/list.json`         | its name                                          |
+| Lists together | `together/data/<id>/together.json`  | a name, and which lists                           |
+| A plan         | `plans/data/<id>/plan.json`         | its name, and what is different                   |
+| A template     | `templates/data/<id>/template.json` | its words, list, timers, tags and priority        |
 
 - **Who and when are nowhere in the records.** Every save is a commit, and the
   history is read from those (`packages/cms/docs/copies.md`). A record that
   said it too could disagree.
+- **Dates have no time zone.** "2026-12-31T17:00" is five o'clock wherever the
+  phone is, as on a calendar on the wall (`controller/dates.ts`).
 - **An id is never the words.** Two copies can both add "Milk" while they are
   apart, and a rename moves no file.
 - **A todo's place is a number of its own**, halfway between its neighbours

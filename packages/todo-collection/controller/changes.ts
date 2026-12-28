@@ -4,14 +4,17 @@
  * them says what it should be and not what to do to it, so sending one twice
  * does no harm. Pure, and safe in the browser.
  */
+import { doneAgain, tidy, withAttached, type Attaching } from "./attached";
 import type { Now, Todo, TodoEdit, WithId } from "./types";
 
 export type TodoChange =
   | {
       name: "addTodo";
-      args: [list: string, title: string, id: string, minutes?: number];
+      args: [list: string, title: string, id: string, attached?: Attaching];
     }
   | { name: "setDone"; args: [todo: string, done: boolean] }
+  /** One that repeats is done for the date it `was` due, on a day. */
+  | { name: "doneFor"; args: [todo: string, was: string, on: string] }
   | { name: "editTodo"; args: [todo: string, edit: TodoEdit] }
   | { name: "deleteTodo"; args: [todo: string] };
 
@@ -32,22 +35,30 @@ export function applyChanges(now: Now, changes: readonly TodoChange[]): Now {
   let todos = now.todos;
   for (const change of changes) {
     if (change.name === "addTodo") {
-      const [list, title, id, minutes] = change.args;
+      const [list, title, id, said] = change.args;
       if (todos.some((todo) => todo.id === id)) continue;
       const position = Math.max(0, ...todos.map((todo) => todo.position)) + 1;
-      const length = minutes ? { minutes } : {};
-      todos = [...todos, { id, title, list, done: false, position, ...length }];
+      /* One that waited since before there was more than a length. */
+      const attached = typeof said === "number" ? { minutes: said } : said;
+      todos = [
+        ...todos,
+        tidy({ id, title, list, done: false, position, ...attached }),
+      ];
     } else if (change.name === "setDone") {
       const [id, done] = change.args;
       patch(id, (todo) => ({ ...todo, done }));
+    } else if (change.name === "doneFor") {
+      const [id, was, on] = change.args;
+      patch(id, (todo) => doneAgain(todo, was, on));
     } else if (change.name === "editTodo") {
-      const [id, { title, note, minutes }] = change.args;
-      patch(id, ({ note: _note, minutes: was, ...todo }) => ({
-        ...todo,
-        title: title.trim(),
-        ...(note.trim() ? { note: note.trim() } : {}),
-        ...((minutes ?? was) ? { minutes: minutes ?? was } : {}),
-      }));
+      const [id, edit] = change.args;
+      patch(id, (todo) =>
+        withAttached(todo, {
+          ...edit,
+          title: edit.title.trim(),
+          note: edit.note.trim(),
+        }),
+      );
     } else {
       const [id] = change.args;
       todos = todos.filter((todo) => todo.id !== id);
