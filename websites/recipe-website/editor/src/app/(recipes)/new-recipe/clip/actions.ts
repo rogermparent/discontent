@@ -14,14 +14,19 @@ import {
   mapRecipePage,
   parseRecipePage,
 } from "recipe-website-common/util/importRecipeData";
+import { pageHalves } from "recipe-website-common/util/pageBody";
+import { missingHalf } from "recipe-website-common/util/recipeHalf";
 import { CLIP_HTML_MAX, CLIP_URL_MAX } from "@/clip/message";
 
 /** What `/new-recipe/clip` shows, or where it goes, for a page sent to it. */
 export type ClipAnswer =
   /** The import's job: `/new-recipe?job=<id>` fills the form from it. */
   | { job: string }
-  /** The page has no recipe data: ask before a model reads its words. */
-  | { ask: { name?: string } }
+  /**
+   * The page has no recipe data, or none of its steps (`missing`): ask before
+   * a model reads its words.
+   */
+  | { ask: { name?: string; missing?: "steps" | "ingredients" } }
   /** A video's page: its link is the way in. */
   | { video: string }
   | { message: string };
@@ -61,12 +66,27 @@ export async function clipPageAction(formData: FormData): Promise<ClipAnswer> {
       const { autoWantsModel } =
         await import("recipe-editor/controller/llm/importWithLlm");
       const { local, claude } = aiModels();
+      /* Steps the page's data leaves out, but the page lists, need no model. */
+      const half = missingHalf(mapped);
+      const pageLists = half && { [half]: pageHalves(html)[half]?.[half] };
       if (
         !mapRecipeNodes(url, parsed) &&
-        autoWantsModel(mapped) &&
+        autoWantsModel({ ...mapped, ...pageLists }) &&
         (local.available || claude.available)
       ) {
-        return { ask: mapped?.name ? { name: mapped.name } : {} };
+        return {
+          ask: {
+            ...(mapped?.name ? { name: mapped.name } : {}),
+            ...(half
+              ? {
+                  missing:
+                    half === "ingredients"
+                      ? ("ingredients" as const)
+                      : ("steps" as const),
+                }
+              : {}),
+          },
+        };
       }
     }
     const clip = await storeClip(jobsDirectory(), html);

@@ -299,6 +299,10 @@ export type JobSpec =
       uses?: boolean;
       /** True: steps that already store a `uses` are read too (`--all-uses`). */
       usesAll?: boolean;
+      /** The edit page's "Re-read the page": read to compare, nothing estimated. */
+      reread?: true;
+      /** "Read it again with AI": the model reads the page over its data. */
+      force?: true;
       /**
        * 61b: which model fills — the page re-read, the estimate, the uses —
        * `auto`, `local` or `claude`; unset, Settings' "AI model for other
@@ -803,6 +807,8 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
         ...(spec.estimate === false ? { estimate: false } : {}),
         ...(typeof spec.uses === "boolean" ? { uses: spec.uses } : {}),
         ...(spec.usesAll === true ? { usesAll: true } : {}),
+        ...(spec.reread === true ? { reread: true } : {}),
+        ...(spec.force === true ? { llm: "force" as const } : {}),
       },
       job,
     );
@@ -1100,6 +1106,9 @@ export function jobLabel(spec: JobSpec): string {
     case "book-index":
       return `index page ${spec.photos[0].name} of ${spec.title}`;
     case "fill":
+      if (spec.reread) {
+        return `re-read the page of ${spec.slug}${spec.force ? " with AI" : ""}`;
+      }
       return `fill ${spec.slug} from its source${spec.estimate === false ? " (no estimate)" : ""}${spec.uses === false ? " (no uses)" : ""}`;
     case "fill-groups":
       return spec.slug

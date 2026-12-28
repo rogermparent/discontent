@@ -33,15 +33,27 @@ export interface FillOutcome {
   cancelled?: true;
 }
 
-/** Start filling `slug` from its source. */
-export async function fillStartAction(slug: string): Promise<FillStartState> {
+/**
+ * Start filling `slug` from its source — or (`reread`) reading its page again
+ * to compare, with the model when `force` says so.
+ */
+export async function fillStartAction(
+  slug: string,
+  ask: { reread?: boolean; force?: boolean } = {},
+): Promise<FillStartState> {
   const email = await authenticateUser();
   if (!email) return { message: "Sign in to fill a recipe." };
   if (typeof slug !== "string" || !slug) return { message: "No recipe." };
   try {
     const ctx = curationContextFor(email, getContentDirectory());
     const { job, stored, done } = await startSpec(
-      { kind: "fill", ...corpusOf(ctx), slug },
+      {
+        kind: "fill",
+        ...corpusOf(ctx),
+        slug,
+        ...(ask?.reread === true ? { reread: true as const } : {}),
+        ...(ask?.force === true ? { force: true as const } : {}),
+      },
       { ctx },
     );
     if (stored) return { job };

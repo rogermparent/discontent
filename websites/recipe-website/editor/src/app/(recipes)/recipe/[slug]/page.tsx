@@ -31,6 +31,8 @@ import {
   readNutritionBankData,
 } from "recipe-website-common/controller/data/readNutritionBank";
 
+import { fillSourceUrl } from "recipe-editor/controller/curation/fillGaps";
+import { missingHalf } from "recipe-website-common/util/recipeHalf";
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
 import {
   previewTagReread,
@@ -85,6 +87,9 @@ export default async function RecipePage({
     return recipeMovedOrNotFound(slug, { search: await searchParams });
   }
   const { date } = recipe;
+  /* An import can miss a page's steps: say so to the owner, with the way on. */
+  const noSteps =
+    missingHalf(recipe) === "instructions" && Boolean(fillSourceUrl(recipe));
   /* 52b: the edit form's rename lands here with what it rewrote. */
   const renameNotice = parseRenameNotice(await searchParams);
 
@@ -138,6 +143,23 @@ export default async function RecipePage({
       {renameNotice && (
         <PageSection maxWidth="none" className="pb-0">
           <RenameNotice notice={renameNotice} />
+        </PageSection>
+      )}
+      {signedIn && noSteps && (
+        <PageSection maxWidth="none" className="pb-0">
+          <p
+            className="mx-auto w-full max-w-4xl rounded-md border border-border bg-card px-4 py-3 text-sm"
+            data-testid="no-steps"
+          >
+            This recipe has no steps.{" "}
+            <Link
+              href={`/recipe/${slug}/edit#fill-from-source`}
+              className="underline"
+            >
+              Re-read its page
+            </Link>{" "}
+            to look for them.
+          </p>
         </PageSection>
       )}
       <PageSection maxWidth="none" className="py-0" grow>
