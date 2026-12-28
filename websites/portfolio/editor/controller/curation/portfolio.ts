@@ -6,15 +6,9 @@
  * deletes, builds or publishes: those stay buttons in the editor, so what a
  * tool writes is seen there before anybody else can see it.
  */
-import path from "node:path";
 import { contentVersion } from "@discontent/cms/content/contentVersion";
 import { ContentChangedError } from "@discontent/cms/content/errors";
-import { writeJsonAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
+import { saveFiles } from "@discontent/cms/content/saveFiles";
 import { readSettingsChecked, updateSettings } from "@discontent/cms/settings";
 import {
   assertCanCommit,
@@ -216,24 +210,20 @@ export async function setMenu(
   const items = MenuItemsSchema.parse(input);
   const { contentDirectory, author } = target;
   await assertCanCommit(contentDirectory);
-  return withWriteLock(contentDirectory, `update menu/${MENU}`, async () => {
-    await assertNoMergeInProgress(contentDirectory);
-    const menu = await readMenu(target);
-    const version = contentVersion(menu);
-    if (expectVersion !== undefined && expectVersion !== version) {
-      throw new ContentChangedError(MENU, version, menu);
-    }
-    const next: Menu = { ...menu, items };
-    const file = getMenuFilePath(getMenuDirectory(MENU, contentDirectory));
-    await writeJsonAtomic(file, next, { spaces: 2 });
-    await commitContentChanges(
-      `Update menu: ${MENU}`,
-      author,
-      [path.relative(contentDirectory, file)],
-      contentDirectory,
-    );
-    return { items, version: contentVersion(next) };
-  });
+  return saveFiles(
+    { contentDirectory, author, message: `Update menu: ${MENU}` },
+    async ({ writeJson }) => {
+      const menu = await readMenu(target);
+      const version = contentVersion(menu);
+      if (expectVersion !== undefined && expectVersion !== version) {
+        throw new ContentChangedError(MENU, version, menu);
+      }
+      const next: Menu = { ...menu, items };
+      const file = getMenuFilePath(getMenuDirectory(MENU, contentDirectory));
+      await writeJson(file, next, { spaces: 2 });
+      return { items, version: contentVersion(next) };
+    },
+  );
 }
 
 /* --- The site's details -------------------------------------------------- */
