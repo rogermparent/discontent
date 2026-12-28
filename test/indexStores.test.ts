@@ -1,17 +1,23 @@
 // @vitest-environment node
 //
 // What every index store promises (`IndexStore` in `packages/cms/store`), one
-// set of tests run on each: LMDB, which the sites use, and memory.
+// set of tests run on each: LMDB, which the sites use, SQLite and memory.
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
-import { compareKeys, encodeKey, plainKey } from "@discontent/cms/store/keys";
+import {
+  compareKeys,
+  decodeKey,
+  encodeKey,
+  plainKey,
+} from "@discontent/cms/store/keys";
 import { lmdbIndex } from "@discontent/cms/store/lmdbIndex";
 import { memoryIndex } from "@discontent/cms/store/memoryIndex";
+import { sqliteIndex } from "@discontent/cms/store/sqliteIndex";
 import {
   IndexConflictError,
   type IndexStore,
@@ -30,8 +36,12 @@ afterAll(async () => {
   for (const directory of scratch) rmSync(directory, { recursive: true });
 });
 
+const sqliteIn = (directory: string) =>
+  sqliteIndex({ file: join(directory, "lists.sqlite") });
+
 const stores: [string, () => IndexStore][] = [
   ["lmdb", () => lmdbIndex(place())],
+  ["sqlite", () => sqliteIn(place())],
   ["memory", () => memoryIndex()],
 ];
 
@@ -210,6 +220,7 @@ describe("LMDB", () => {
     for (let i = 0; i < 3000; i++) {
       const key = Array.from({ length: 1 + random(3) }, part) as Key;
       keys.set(Buffer.from(encodeKey(key)).toString("hex"), key);
+      expect(decodeKey(encodeKey(key))).toEqual(plainKey(key));
     }
     await index.batch(
       "fuzz",
@@ -219,8 +230,28 @@ describe("LMDB", () => {
       [...keys.values()].sort(compareKeys).map(plainKey),
     );
   });
+});
 
-  it("loses no update among several processes", async () => {
+it("reads any key back from its bytes", () => {
+  for (const key of [
+    "\u0000\u0001\u0002\u0000",
+    "\ufeffmark",
+    Infinity,
+    -Infinity,
+    Number.MIN_VALUE,
+    -Number.MAX_VALUE,
+    ["", "\u0001", null, true],
+    [],
+  ] as Key[]) {
+    expect(decodeKey(encodeKey(key))).toEqual(key);
+  }
+});
+
+describe.each([
+  ["lmdb", lmdbIndex],
+  ["sqlite", sqliteIn],
+] as const)("%s among several processes", (kind, open) => {
+  it("loses no update", async () => {
     const directory = place();
     const writer = () =>
       new Promise<number | null>((done) => {
@@ -232,16 +263,43 @@ describe("LMDB", () => {
               "websites/recipe-website/editor/node_modules/tsx/dist/loader.mjs",
             ),
             resolve("test/support/indexWriter.ts"),
+            kind,
             directory,
             "40",
           ],
           { stdio: ["ignore", "inherit", "inherit"] },
         ).on("exit", done);
       });
-    const index = lmdbIndex(directory);
+    const index = open(directory);
     const others = [writer(), writer(), writer()];
     for (let i = 0; i < 40; i++) await addOne(index);
     expect(await Promise.all(others)).toEqual([0, 0, 0]);
     expect(await index.get("counts", ["n"])).toBe(160);
   }, 60_000);
+});
+
+describe("SQLite", () => {
+  it("makes no file by reading, and notices one taken away or put back", async () => {
+    const directory = place();
+    const file = join(directory, "lists.sqlite");
+    const index = sqliteIndex({ file });
+    expect(await index.range("a/index")).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+
+    await index.batch("a/index", [{ put: ["n"], value: 1 }]);
+    const first = await index.stamp("a/index");
+    const kept = join(place(), "kept");
+    /* As an app that is not running would be copied: every file of it. */
+    cpSync(directory, kept, { recursive: true });
+    await index.batch("a/index", [{ put: ["n"], value: 2 }]);
+    rmSync(directory, { recursive: true });
+    expect(await index.has("a/index")).toBe(false);
+    expect(existsSync(file)).toBe(false);
+
+    cpSync(kept, directory, { recursive: true });
+    expect(await index.get("a/index", ["n"])).toBe(1);
+    expect(await index.stamp("a/index")).toBe(first);
+    await index.batch("a/index", [{ put: ["n"], value: 3 }]);
+    expect(await index.get("a/index", ["n"])).toBe(3);
+  });
 });

@@ -91,3 +91,70 @@ export interface IndexStore {
   stamp(space: string): Promise<string | null>;
   batch(space: string, ops: IndexOp[], options?: BatchOptions): Promise<void>;
 }
+
+/** A record to store, as JSON text, or to remove (`null`). */
+export interface RecordChange {
+  space: string;
+  id: string;
+  data: string | null;
+}
+
+export interface RecordsLanding {
+  /** What a commit would say. */
+  message: string;
+  author?: { name: string; email: string; at?: number };
+  /**
+   * Only if this is still the revision; `RecordsConflictError` otherwise.
+   * `null` is a store nothing was ever written to.
+   */
+  expect?: string | null;
+}
+
+export class RecordsConflictError extends Error {
+  constructor() {
+    super("The records were written by something else meanwhile.");
+    this.name = "RecordsConflictError";
+  }
+}
+
+/**
+ * Where a site's records live when they are not files in git: the default,
+ * which needs none of this (`content/filesystem.ts`). `records.ts` says what a
+ * content directory uses.
+ *
+ * What every adapter promises, checked by `test/recordStores.test.ts`:
+ *
+ * 1. `apply` lands whole or not at all, even if the process is killed, and a
+ *    reader sees one or the other.
+ * 2. An `apply` that changed something makes one new revision. One that
+ *    changed nothing makes none, and answers the revision there is.
+ * 3. A record comes back as the text that was stored, so moving out of a
+ *    store and back changes nothing in it.
+ * 4. Reading a store nobody has written answers "missing" and creates nothing.
+ *
+ * There is no transaction to hold open: the engine keeps a save's changes to
+ * itself until the save is ready to land (`git/journal.ts`) and sends them at
+ * once. So an adapter for a database across a network is the same few calls.
+ *
+ * A record is named by its type's `dataDirectory` and its slug, which is where
+ * its file would be. Uploads stay files, in the content directory.
+ */
+export interface RecordStore {
+  readonly kind: string;
+  /**
+   * A folder on this machine for the write lock and for what a save that dies
+   * half way needs to be taken back. Every process that writes this content
+   * here must name the same one.
+   */
+  readonly directory: string;
+  /** Changes with every `apply` that did something; `null` before the first. */
+  revision(): Promise<string | null>;
+  read(space: string, id: string): Promise<string | undefined>;
+  /** Sorted. */
+  ids(space: string): Promise<string[]>;
+  /** The revision after it. */
+  apply(
+    changes: RecordChange[],
+    landing: RecordsLanding,
+  ): Promise<string | null>;
+}

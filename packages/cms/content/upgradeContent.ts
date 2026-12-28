@@ -1,11 +1,10 @@
-import { readJson, readdir } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
 import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
 import {
-  getContentFilePath,
-  getDataDirectory,
+  readStoredRecord,
+  storedSlugs,
   writeContentToFilesystem,
 } from "./filesystem";
 import { isNewerRecord, schemaVersionOf, upgradeRecord } from "./schema";
@@ -42,16 +41,18 @@ export async function upgradeContent(options: {
     `upgrade ${config.contentType}`,
     async () => {
       await assertNoMergeInProgress(contentDirectory);
-      const slugs = await readdir(
-        getDataDirectory(config, contentDirectory),
-      ).catch((): string[] => []);
+      const slugs =
+        (await storedSlugs(config, contentDirectory).catch(() => undefined)) ??
+        [];
       const records = new Map<string, Record<string, unknown>>();
       const newer: string[] = [];
       const failed: UpgradeContentResult["failed"] = [];
       for (const slug of slugs.sort()) {
         try {
-          const stored = (await readJson(
-            getContentFilePath(config, slug, contentDirectory),
+          const stored = (await readStoredRecord(
+            config,
+            slug,
+            contentDirectory,
           )) as Record<string, unknown>;
           if (isNewerRecord(config, stored)) newer.push(slug);
           else if (schemaVersionOf(stored) < (config.schema?.version ?? 1)) {

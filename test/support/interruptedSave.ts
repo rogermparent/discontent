@@ -5,7 +5,7 @@
  * `tsx interruptedSave.ts <contentDirectory> <save> <n> <kill|throw>` runs one
  * of `SAVES` or `FILE_SAVES` and stops it at the `n`th change it makes to the disk: before it
  * when `n` is odd, just after it when even. Files, git's included, and lists
- * alike. `kill` ends the process with no chance to clean up; `throw` fails that
+ * alike, and with `TEST_STORE=sqlite` each statement. `kill` ends the process with no chance to clean up; `throw` fails that
  * one change and lets the save deal with it. Exits 0 when the save went
  * through, 1 when it threw.
  */
@@ -19,6 +19,8 @@ async function main() {
   const { SAVES } = await import("./wholeSaves");
   const { FILE_SAVES } = await import("./fileSaves");
   const { indexesOf } = await import("@discontent/cms/store/indexes");
+  const sqlite = process.env.TEST_STORE === "sqlite";
+  if (sqlite) (await import("@discontent/cms/store/sqlite")).keepInSqlite();
 
   let count = 0;
   const step = () => {
@@ -56,6 +58,24 @@ async function main() {
   syncBuiltinESMExports();
   const store = indexesOf(contentDirectory);
   store.batch = counted(store.batch as unknown as Fn) as typeof store.batch;
+
+  if (sqlite) {
+    /* Each statement too, `COMMIT` among them. */
+    const { DatabaseSync, StatementSync } = await import("node:sqlite");
+    const sync = (at: object, method: string) => {
+      const methods = at as Record<string, (...args: unknown[]) => unknown>;
+      const original = methods[method];
+      methods[method] = function (...args: unknown[]) {
+        step();
+        const result = original.apply(this, args);
+        /* One that worked never says that it failed. */
+        if (how === "kill") step();
+        return result;
+      };
+    };
+    sync(DatabaseSync.prototype, "exec");
+    sync(StatementSync.prototype, "run");
+  }
 
   await { ...SAVES, ...FILE_SAVES }[name](contentDirectory);
 }

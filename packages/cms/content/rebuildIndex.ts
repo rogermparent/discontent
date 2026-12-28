@@ -1,4 +1,3 @@
-import { exists, readdir } from "fs-extra";
 import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { addIndexedSince } from "../git/indexedSince";
@@ -7,7 +6,7 @@ import { recordPaginationChanges } from "../pagination/changes";
 import { updateAggregates } from "../aggregates/updateAggregates";
 import { updatePaginationIndexes } from "../pagination/updatePaginationIndexes";
 import { RecordUpgradeError } from "./errors";
-import { getDataDirectory, readContentFromFilesystem } from "./filesystem";
+import { readContentFromFilesystem, storedSlugs } from "./filesystem";
 import {
   borrowsFrom,
   createReferenceResolver,
@@ -47,13 +46,8 @@ export async function collectIndexEntries<TData, TIndexValue, TKey extends Key>(
   resolver: ReferenceResolver,
   { concurrency = 8 }: { concurrency?: number } = {},
 ): Promise<CollectedIndexEntries<TIndexValue, TKey>> {
-  const dataDirectory = getDataDirectory(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-  if (!(await exists(dataDirectory))) return { entries: [], skipped: [] };
-
-  const slugs = await readdir(dataDirectory);
+  const slugs =
+    (await storedSlugs(config as ContentTypeConfig, contentDirectory)) ?? [];
   const results: ({ key: TKey; value: TIndexValue } | undefined)[] = new Array(
     slugs.length,
   );

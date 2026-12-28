@@ -20,7 +20,7 @@
  */
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { directoryIsGitRepo, gitDirectory } from "./run";
+import { homeOf } from "./home";
 
 const NAME = "discontent-indexed-since";
 
@@ -40,14 +40,19 @@ const lines = (since: Partial<IndexedSince>) =>
     .map((line) => `${line}\n`)
     .join("");
 
-const fileIn = async (contentDirectory: string) =>
-  join(await gitDirectory(contentDirectory), NAME);
+/** Undefined in a plain folder. */
+const fileIn = async (contentDirectory: string) => {
+  const home = await homeOf(contentDirectory);
+  return home ? join(home.directory, NAME) : undefined;
+};
 
 export async function readIndexedSince(
   contentDirectory: string,
 ): Promise<IndexedSince> {
   const since: IndexedSince = { commits: [], paths: [], all: false };
-  const raw = await readFile(await fileIn(contentDirectory), "utf8").catch(
+  const file = await fileIn(contentDirectory);
+  if (!file) return since;
+  const raw = await readFile(file, "utf8").catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return "";
       throw error;
@@ -67,8 +72,8 @@ export async function addIndexedSince(
   contentDirectory: string,
   since: Partial<IndexedSince>,
 ): Promise<void> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return;
-  await appendFile(await fileIn(contentDirectory), lines(since));
+  const file = await fileIn(contentDirectory);
+  if (file) await appendFile(file, lines(since));
 }
 
 /** The lists were just made, or put right, from the files as they are. */
@@ -76,6 +81,6 @@ export async function resetIndexedSince(
   contentDirectory: string,
   since: Partial<IndexedSince> = {},
 ): Promise<void> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return;
-  await writeFile(await fileIn(contentDirectory), lines(since));
+  const file = await fileIn(contentDirectory);
+  if (file) await writeFile(file, lines(since));
 }

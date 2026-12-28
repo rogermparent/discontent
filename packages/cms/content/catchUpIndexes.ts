@@ -11,7 +11,7 @@ import {
   writeIndexVersion,
   writeIndexedHead,
 } from "../git/indexStamp";
-import { GitCommandError, runGit } from "../git/run";
+import { directoryIsGitRepo, GitCommandError, runGit } from "../git/run";
 import { withWriteLock } from "../git/writeLock";
 import { syncPaginationItems } from "../pagination/syncContentItems";
 import type { SyncPaginationItem } from "../pagination/types";
@@ -94,6 +94,9 @@ async function catchUpLocked({
     { version },
   );
   if (!head) return full("there is no commit to compare with");
+  if (!(await directoryIsGitRepo(contentDirectory))) {
+    return full("only git can say which records changed");
+  }
   if (!indexedHead) return full("no full rebuild is on record");
   if (versionStale) return full("the lists were built by other code");
   const indexes = indexesOf(contentDirectory);
@@ -422,7 +425,9 @@ export async function noteFullRebuild({
     contentDirectory,
     at,
     version,
-    await uncommitted(types, contentDirectory),
+    (await directoryIsGitRepo(contentDirectory))
+      ? await uncommitted(types, contentDirectory)
+      : [],
   );
 }
 

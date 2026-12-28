@@ -14,8 +14,12 @@
  * ```
  *
  * - **Only inside `allOrNothing`**, which only means something under the write
- *   lock (`writeLock.ts` opens a journal per hold). Outside a repository there
+ *   lock (`writeLock.ts` opens a journal per hold). In a plain folder there
  *   is neither, and a write that fails half way stays half way.
+ * - **Records in a database** (`store/records.ts`) need no step: what a write
+ *   does to them waits here, in its scope, and lands at once when it commits
+ *   (`content/records.ts`). Files and rows are noted as ever, in the folder
+ *   the store names, and its revision is what HEAD is.
  * - **Scopes nest.** A write inside a batch is undone alone if it fails; the
  *   steps of one that succeeds become the batch's, undone if that fails.
  *   Two writes started together in one hold run one after the other: undoing
@@ -42,14 +46,16 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { deserialize, serialize } from "node:v8";
-import type { BatchOptions, IndexOp, IndexStore, Key } from "../store/types";
+import type {
+  BatchOptions,
+  IndexOp,
+  IndexStore,
+  Key,
+  RecordChange,
+} from "../store/types";
+import { homeOf, type Home } from "./home";
 import { addIndexedSince } from "./indexedSince";
-import {
-  directoryIsGitRepo,
-  gitDirectory,
-  readHeadCommit,
-  runGit,
-} from "./run";
+import { runGit } from "./run";
 
 /** `fs/atomicWrite.ts`'s temp names. */
 export const ATOMIC_TEMP = /^\..+\.[0-9A-HJKMNP-TV-Z]{26}\.\d+\.tmp$/;
@@ -207,12 +213,17 @@ export class Journal {
   readonly path: string;
 
   constructor(
-    readonly gitDir: string,
+    readonly home: Home,
     readonly directory: string,
     writeId: string,
-    private readonly stillHeld: () => Promise<boolean>,
+    readonly stillHeld: () => Promise<boolean>,
   ) {
-    this.path = join(gitDir, `${NAME}${writeId}`);
+    this.path = join(home.directory, `${NAME}${writeId}`);
+  }
+
+  /** The revision this write is made over. */
+  get expected(): string | null {
+    return this.head;
   }
 
   private line(value: object): Promise<void> {
@@ -221,7 +232,7 @@ export class Journal {
 
   /** Where HEAD is as an outermost scope begins. */
   async begin(): Promise<void> {
-    const head = await readHeadCommit(this.directory);
+    const head = await this.home.head();
     if (head === this.head) return;
     this.head = head;
     if (this.started) await this.settle(this.loose.splice(0));
@@ -264,10 +275,13 @@ export class Journal {
   /** Whether the steps were taken back. */
   async undo(steps: Step[], indexes: () => Promise<IndexStore>) {
     if (steps.length === 0) return true;
-    if (
-      !(await this.stillHeld()) ||
-      (await readHeadCommit(this.directory)) !== this.head
-    ) {
+    /*
+     * In a database another program's revision is only records, and none of
+     * this write's have landed: its files and rows are still its own.
+     */
+    const moved = async () =>
+      this.home.git && (await this.home.head()) !== this.head;
+    if (!(await this.stillHeld()) || (await moved())) {
       await addIndexedSince(this.directory, { all: true });
       await this.settle(steps);
       return false;
@@ -295,6 +309,7 @@ export class Journal {
 /** Take back one dead writer's steps, and answer how many there were. */
 async function recover(
   path: string,
+  home: Home,
   directory: string,
   indexes: () => Promise<IndexStore>,
 ): Promise<number> {
@@ -328,7 +343,7 @@ async function recover(
   await removeTemporaries(directory, paths, basename(path).slice(NAME.length));
   /* HEAD elsewhere: its commit landed and only the note of it is missing, or
    * something else has committed since. Either way the files stay. */
-  if (steps.size > 0 && (await readHeadCommit(directory)) !== head) {
+  if (steps.size > 0 && (await home.head()) !== head) {
     await addIndexedSince(directory, { all: true });
     steps.clear();
   }
@@ -342,7 +357,7 @@ async function recover(
   /* Killed between its commit and bringing git's own index up to it, it would
    * leave these files looking changed, and staged back to what they were. Held
    * up by another git command, that is the next commit's to do. */
-  if (head !== null && paths.size > 0) {
+  if (home.git && head !== null && paths.size > 0) {
     const args = [...paths].map((name) => `:(literal)${name}`);
     await runGit(directory, ["reset", "-q", "--", ...args]).catch(() =>
       appendFile(
@@ -401,15 +416,17 @@ async function removeTemporaries(
  * under its own name, `.failed` added, rather than stop every later write.
  */
 export async function recoverJournals(
-  gitDir: string,
+  home: Home,
   directory: string,
   indexes: () => Promise<IndexStore>,
 ): Promise<void> {
-  const names = (await readdir(gitDir)).filter((name) => JOURNAL.test(name));
+  const names = (await readdir(home.directory)).filter((name) =>
+    JOURNAL.test(name),
+  );
   for (const name of names.sort().reverse()) {
-    const path = join(gitDir, name);
+    const path = join(home.directory, name);
     try {
-      const undone = await recover(path, directory, indexes);
+      const undone = await recover(path, home, directory, indexes);
       if (undone > 0) {
         console.warn(
           `A write was interrupted; what it had changed was put back (${undone} steps).`,
@@ -436,6 +453,8 @@ interface Scope {
   turn: Promise<void>;
   /** The lists its rows were noted from. */
   store?: IndexStore;
+  /** What it does to records in a database, by `recordKey`: not there yet. */
+  records: Map<string, RecordChange>;
 }
 
 const scopes = new AsyncLocalStorage<readonly Scope[]>();
@@ -449,6 +468,7 @@ export function withJournal<T>(
     journal,
     directory: journal.directory,
     turn: Promise.resolve(),
+    records: new Map(),
   };
   return scopes.run([...(scopes.getStore() ?? []), scope], fn);
 }
@@ -473,16 +493,15 @@ export interface TellsWhatIsLeft {
  * Run a write so that it lands whole or leaves nothing: if `fn` throws, every
  * file and list row it changed is put back before the error goes on.
  *
- * Under the write lock. Without it (outside a repository, that is) `fn` just
- * runs.
+ * Under the write lock. Without it (in a plain folder, that is) `fn` just runs.
  */
 export async function allOrNothing<T>(
   contentDirectory: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return fn();
-  const gitDir = await gitDirectory(contentDirectory);
-  const parent = innermost(({ journal }) => journal.gitDir === gitDir);
+  const home = await homeOf(contentDirectory);
+  if (!home) return fn();
+  const parent = innermost((s) => s.journal.home.directory === home.directory);
   if (!parent) return fn();
 
   const run = parent.turn.then(async () => {
@@ -493,6 +512,7 @@ export async function allOrNothing<T>(
       directory: contentDirectory,
       steps: [],
       turn: Promise.resolve(),
+      records: new Map(),
     };
     try {
       const result = await scopes.run(
@@ -501,6 +521,9 @@ export async function allOrNothing<T>(
       );
       if (parent.steps) parent.steps.push(...scope.steps);
       else journal.finish(scope.steps);
+      for (const [key, change] of scope.records) {
+        parent.records.set(key, change);
+      }
       parent.store ??= scope.store;
       return result;
     } catch (error) {
@@ -650,10 +673,10 @@ export function journaled(store: IndexStore, directory: string): IndexStore {
  * still shows by HEAD having moved.
  */
 export async function settleWrites(
-  gitDir: string,
+  directory: string,
   commit?: string,
 ): Promise<void> {
-  const scope = innermost(({ journal }) => journal.gitDir === gitDir);
+  const scope = innermost((s) => s.journal.home.directory === directory);
   if (!scope) return;
   const { journal, steps } = scope;
   await (
@@ -661,4 +684,73 @@ export async function settleWrites(
       ? journal.settle(steps.splice(0), commit)
       : journal.settleFinished(commit)
   ).catch(() => undefined);
+}
+
+const recordKey = (space: string, id: string) => `${space}\0${id}`;
+
+/** The open scopes of `contentDirectory`'s hold, the innermost first. */
+function scopesOf(contentDirectory: string): Scope[] {
+  const directory = resolve(contentDirectory);
+  return (scopes.getStore() ?? [])
+    .filter((s) => s.journal.open && resolve(s.directory) === directory)
+    .reverse();
+}
+
+/** Every record change this write can see and nobody else can yet. */
+export function pendingRecords(contentDirectory: string): RecordChange[] {
+  const seen = new Map<string, RecordChange>();
+  for (const { records } of scopesOf(contentDirectory)) {
+    for (const [key, change] of records) {
+      if (!seen.has(key)) seen.set(key, change);
+    }
+  }
+  return [...seen.values()];
+}
+
+/** Keep a change for when the write lands; false when there is no write on. */
+export function holdRecord(
+  contentDirectory: string,
+  change: RecordChange,
+): boolean {
+  const scope = scopesOf(contentDirectory)[0];
+  scope?.records.set(recordKey(change.space, change.id), change);
+  return scope !== undefined;
+}
+
+/**
+ * Land what the innermost scope did to records, with `apply`, which is told
+ * the revision they were made over. An outer scope's own changes wait for it,
+ * but for those to the same records, which these ones came after.
+ */
+export async function landRecordsWith(
+  contentDirectory: string,
+  apply: (
+    changes: RecordChange[],
+    expect: string | null,
+  ) => Promise<string | null>,
+): Promise<{ from: string | null; to: string | null } | undefined> {
+  const [scope, ...outer] = scopesOf(contentDirectory);
+  if (!scope) return undefined;
+  const { journal, records } = scope;
+  if (!scope.steps) await journal.begin();
+  const from = await journal.home.head();
+  const changes = [...records];
+  let to = from;
+  if (changes.length > 0) {
+    if (!(await journal.stillHeld())) {
+      throw new Error(
+        "this write's lock was taken over as stale before it could land",
+      );
+    }
+    to = await apply(
+      changes.map(([, change]) => change),
+      journal.expected,
+    );
+    for (const [key] of changes) {
+      records.delete(key);
+      for (const other of outer) other.records.delete(key);
+    }
+  }
+  await settleWrites(journal.home.directory, to ?? undefined);
+  return { from, to };
 }

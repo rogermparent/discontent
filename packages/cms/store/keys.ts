@@ -14,6 +14,9 @@ const NUMBER = 4;
 const STRING = 5;
 const END = 0;
 
+/** Or a string that begins with U+FEFF would lose it. */
+const TEXT = { ignoreBOM: true };
+
 function encodePart(part: unknown, out: number[]): void {
   /* LMDB stores `undefined` as `null`: an item with no date still has a key. */
   if (part === null || part === undefined) out.push(NULL);
@@ -49,6 +52,32 @@ export function encodeKey(key: Key): Uint8Array {
   const out: number[] = [];
   for (const part of Array.isArray(key) ? key : [key]) encodePart(part, out);
   return Uint8Array.from(out);
+}
+
+/** The key that `bytes` encode, as `plainKey` gives it. */
+export function decodeKey(bytes: Uint8Array): Key {
+  const parts: Key[] = [];
+  for (let at = 0; at < bytes.length;) {
+    const kind = bytes[at++];
+    if (kind === NULL) parts.push(null);
+    else if (kind === FALSE || kind === TRUE) parts.push(kind === TRUE);
+    else if (kind === NUMBER) {
+      const number = Uint8Array.from(bytes.subarray(at, (at += 8)));
+      const negative = number[0] < 0x80;
+      for (let i = 0; i < 8; i++) {
+        number[i] ^= negative ? 0xff : i === 0 ? 0x80 : 0;
+      }
+      parts.push(new DataView(number.buffer).getFloat64(0));
+    } else {
+      const text: number[] = [];
+      for (; bytes[at] !== END; at++) {
+        text.push(bytes[at] === 1 ? bytes[++at] - 1 : bytes[at]);
+      }
+      at++;
+      parts.push(new TextDecoder("utf-8", TEXT).decode(Uint8Array.from(text)));
+    }
+  }
+  return parts.length === 1 ? parts[0] : parts;
 }
 
 export function compareKeys(a: Key, b: Key): number {

@@ -14,7 +14,8 @@
  * Inside the repository's git directory (`git rev-parse --git-path`), not in the
  * content tree. Git never tracks anything there, so no content repository needs
  * a `.gitignore` line for it, and a fresh clone — which has no indexes either —
- * correctly reads as stale.
+ * correctly reads as stale. Where the records are in a database instead
+ * (`home.ts`), its revision stands for HEAD and the stamps are in its folder.
  *
  * ## Why a commit advances it
  *
@@ -43,7 +44,7 @@
 import { readFile, writeFile } from "fs/promises";
 import { join } from "path";
 import { addIndexedSince } from "./indexedSince";
-import { directoryIsGitRepo, gitDirectory, readHeadCommit } from "./run";
+import { homeOf } from "./home";
 import { computeAggregateSpecHash } from "../aggregates/database";
 import type { AnyContentTypeConfig } from "../content/types";
 import { hashValue } from "../pagination/hash";
@@ -61,40 +62,44 @@ const VERSION_NAME = "discontent-index-version";
  */
 export const ENGINE_INDEX_FORMAT = "1";
 
-/** In the git directory itself: a linked worktree has its own. */
-async function gitPath(
+/** What a stamp says, or `null`: none was written, or it is a plain folder. */
+async function readStamp(
   contentDirectory: string,
   name: string,
-): Promise<string> {
-  return join(await gitDirectory(contentDirectory), name);
+): Promise<string | null> {
+  const home = await homeOf(contentDirectory);
+  if (!home) return null;
+  try {
+    /* In the git directory itself: a linked worktree has its own. */
+    return (await readFile(join(home.directory, name), "utf8")).trim() || null;
+  } catch {
+    return null;
+  }
 }
 
-function stampPath(contentDirectory: string): Promise<string> {
-  return gitPath(contentDirectory, STAMP_NAME);
+async function writeStamp(
+  contentDirectory: string,
+  name: string,
+  value: string,
+): Promise<void> {
+  const home = await homeOf(contentDirectory);
+  if (home) await writeFile(join(home.directory, name), `${value}\n`);
 }
 
-/** HEAD's commit, or `null` for a directory that is not a repo or has none. */
+/** HEAD's commit, or `null` for a plain folder or one with none yet. */
 export async function readHead(
   contentDirectory: string,
 ): Promise<string | null> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return null;
+  const home = await homeOf(contentDirectory);
   /* An unborn branch: nothing has been committed yet. */
-  return readHeadCommit(contentDirectory).catch(() => null);
+  return home ? home.head().catch(() => null) : null;
 }
 
 /** The commit the last full rebuild indexed, or `null` if none was recorded. */
 export async function readIndexedHead(
   contentDirectory: string,
 ): Promise<string | null> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return null;
-  try {
-    const value = (
-      await readFile(await stampPath(contentDirectory), "utf8")
-    ).trim();
-    return value || null;
-  } catch {
-    return null;
-  }
+  return readStamp(contentDirectory, STAMP_NAME);
 }
 
 /**
@@ -109,7 +114,7 @@ export async function writeIndexedHead(
 ): Promise<void> {
   const value = head ?? (await readHead(contentDirectory));
   if (!value) return;
-  await writeFile(await stampPath(contentDirectory), `${value}\n`);
+  await writeStamp(contentDirectory, STAMP_NAME, value);
 }
 
 /**
@@ -190,15 +195,7 @@ export function computeIndexVersion(
 export async function readIndexVersion(
   contentDirectory: string,
 ): Promise<string | null> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return null;
-  try {
-    const value = (
-      await readFile(await gitPath(contentDirectory, VERSION_NAME), "utf8")
-    ).trim();
-    return value || null;
-  } catch {
-    return null;
-  }
+  return readStamp(contentDirectory, VERSION_NAME);
 }
 
 /**
@@ -209,11 +206,7 @@ export async function writeIndexVersion(
   contentDirectory: string,
   version: string,
 ): Promise<void> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return;
-  await writeFile(
-    await gitPath(contentDirectory, VERSION_NAME),
-    `${version}\n`,
-  );
+  await writeStamp(contentDirectory, VERSION_NAME, version);
 }
 
 export interface IndexFreshness {

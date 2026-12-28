@@ -1,11 +1,13 @@
-import { ensureDir, exists, readJson, rename, rm } from "fs-extra";
+import { ensureDir, exists, readJson, readdir, rename, rm } from "fs-extra";
 import { join, parse, relative, resolve, sep } from "path";
 import { Readable } from "node:stream";
 import { ReadableStream, TransformStream } from "node:stream/web";
 import { writeJsonAtomic, writeStreamAtomic } from "../fs/atomicWrite";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { beforeMove, beforeWrite, removeFolder } from "../git/journal";
+import { recordsOf } from "../store/records";
 import { NewerRecordError, UploadImportError } from "./errors";
+import { readRecord, recordIds, recordSpace, writeRecord } from "./records";
 import { isNewerRecord, recordToStore, upgradeRecord } from "./schema";
 import { isContentSlug } from "./slugShape";
 import type {
@@ -146,6 +148,77 @@ export function getUploadFilePath(
   return join(getUploadsDirectory(config, slug, contentDirectory), filename);
 }
 
+/*
+ * A record is a file, or a row of the database the site keeps its records in
+ * (`store/records.ts`). The functions from here to `renameContentDirectory`
+ * are the only ones that know which.
+ */
+
+/** A record as it is stored, whatever its version; `ENOENT` where there is none. */
+export async function readStoredRecord(
+  config: Pick<ContentTypeConfig, "dataDirectory" | "dataFilename">,
+  slug: string,
+  contentDirectory: string = getContentDirectory(),
+): Promise<unknown> {
+  const path = getContentFilePath(
+    config as ContentTypeConfig,
+    slug,
+    contentDirectory,
+  );
+  const store = recordsOf(contentDirectory);
+  if (!store) return readJson(path, "utf-8");
+  const space = recordSpace(config);
+  const stored = await readRecord(store, contentDirectory, space, slug);
+  if (stored === undefined) {
+    throw Object.assign(new Error(`ENOENT: no record ${space}/${slug}`), {
+      code: "ENOENT",
+    });
+  }
+  return JSON.parse(stored);
+}
+
+/** Whether anything is stored at `slug`, readable or not. */
+export async function hasStoredRecord(
+  config: ContentTypeConfig,
+  slug: string,
+  contentDirectory: string = getContentDirectory(),
+): Promise<boolean> {
+  const itemDirectory = getContentItemDirectory(config, slug, contentDirectory);
+  const store = recordsOf(contentDirectory);
+  return store
+    ? (await readRecord(store, contentDirectory, recordSpace(config), slug)) !==
+        undefined
+    : exists(itemDirectory);
+}
+
+/** Whether a type has ever had an item. */
+export async function hasStoredRecords(
+  config: ContentTypeConfig,
+  contentDirectory: string = getContentDirectory(),
+): Promise<boolean> {
+  return recordsOf(contentDirectory)
+    ? (await storedSlugs(config, contentDirectory)) !== undefined
+    : exists(getDataDirectory(config, contentDirectory));
+}
+
+/** Every slug of a type; `undefined` where it has never had an item. */
+export async function storedSlugs(
+  config: ContentTypeConfig,
+  contentDirectory: string = getContentDirectory(),
+): Promise<string[] | undefined> {
+  const store = recordsOf(contentDirectory);
+  if (store) {
+    const ids = await recordIds(store, contentDirectory, recordSpace(config));
+    return ids.length > 0 ? ids : undefined;
+  }
+  return readdir(getDataDirectory(config, contentDirectory)).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    },
+  );
+}
+
 /**
  * Write content data to the filesystem — atomically (epic 34, D8): a temp
  * file renamed over the data file, the same bytes `outputJSON` wrote.
@@ -167,9 +240,13 @@ export async function writeContentToFilesystem<TData>(
   );
   await assertWritable(config as ContentTypeConfig, slug, contentDirectory);
   const record = recordToStore(config, slug, data);
-  await writeJsonAtomic(join(itemDirectory, config.dataFilename), record, {
-    spaces: 2,
-  });
+  const store = recordsOf(baseDir);
+  if (store) await writeRecord(store, baseDir, recordSpace(config), slug, record);
+  else {
+    await writeJsonAtomic(join(itemDirectory, config.dataFilename), record, {
+      spaces: 2,
+    });
+  }
   return relative(baseDir, join(itemDirectory, config.dataFilename));
 }
 
@@ -183,10 +260,9 @@ export async function assertWritable(
   slug: string,
   contentDirectory?: string,
 ): Promise<void> {
-  const stored: unknown = await readJson(
-    getContentFilePath(config, slug, contentDirectory),
-    "utf-8",
-  ).catch(() => undefined);
+  const stored = await readStoredRecord(config, slug, contentDirectory).catch(
+    () => undefined,
+  );
   if (isNewerRecord(config, stored)) {
     throw new NewerRecordError(config.contentType, slug);
   }
@@ -202,12 +278,8 @@ export async function readContentFromFilesystem<TData>(
   slug: string,
   contentDirectory?: string,
 ): Promise<TData> {
-  const filePath = getContentFilePath(
-    config as ContentTypeConfig,
-    slug,
-    contentDirectory,
-  );
-  return upgradeRecord(config, slug, await readJson(filePath, "utf-8"));
+  const stored = await readStoredRecord(config, slug, contentDirectory);
+  return upgradeRecord(config, slug, stored as TData);
 }
 
 /**
@@ -222,9 +294,11 @@ export async function deleteContentFromFilesystem(
   const paths: string[] = [];
 
   const itemDirectory = getContentItemDirectory(config, slug, contentDirectory);
-  if (await exists(itemDirectory)) {
+  if (await hasStoredRecord(config, slug, baseDir)) {
     paths.push(relative(baseDir, itemDirectory));
-    await removeFolder(itemDirectory);
+    const store = recordsOf(baseDir);
+    if (store) await writeRecord(store, baseDir, recordSpace(config), slug, null);
+    else await removeFolder(itemDirectory);
   }
 
   // Also remove uploads directory if it exists
@@ -252,11 +326,19 @@ export async function renameContentDirectory(
   const oldDir = getContentItemDirectory(config, oldSlug, contentDirectory);
   const newDir = getContentItemDirectory(config, newSlug, contentDirectory);
 
-  if (await exists(oldDir)) {
+  if (await hasStoredRecord(config, oldSlug, baseDir)) {
     paths.push(relative(baseDir, oldDir));
     paths.push(relative(baseDir, newDir));
-    await beforeMove(oldDir, newDir);
-    await rename(oldDir, newDir);
+    const store = recordsOf(baseDir);
+    if (store) {
+      const space = recordSpace(config);
+      const record = await readStoredRecord(config, oldSlug, baseDir);
+      await writeRecord(store, baseDir, space, oldSlug, null);
+      await writeRecord(store, baseDir, space, newSlug, record);
+    } else {
+      await beforeMove(oldDir, newDir);
+      await rename(oldDir, newDir);
+    }
   }
 
   // Also rename uploads directory if it exists

@@ -1,8 +1,8 @@
-import { exists, readdir } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import {
   getDataDirectory,
   readContentFromFilesystem,
+  storedSlugs,
   writeContentToFilesystem,
 } from "./filesystem";
 import type { ContentTypeConfig } from "./types";
@@ -34,17 +34,18 @@ export async function migrateData<
     contentDirectory,
   );
 
-  // Scan data directory and rebuild
-  if (!(await exists(dataDirectory))) {
-    console.warn(`Data directory ${dataDirectory} does not exist!`);
-    return;
-  }
-
-  let slugDirectories: string[];
+  let slugDirectories: string[] | undefined;
   try {
-    slugDirectories = await readdir(dataDirectory);
+    slugDirectories = await storedSlugs(
+      config as ContentTypeConfig,
+      contentDirectory,
+    );
   } catch (e) {
     console.error(`Failed to read ${dataDirectory}`, e);
+    return;
+  }
+  if (!slugDirectories) {
+    console.warn(`Data directory ${dataDirectory} does not exist!`);
     return;
   }
 
