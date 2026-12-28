@@ -152,13 +152,37 @@ test.describe("70i: the menu on a link", () => {
       "Add to shopping list",
       "Edit",
       "Feature on the homepage",
-      "Copy link",
+      "Share…",
     ]);
     await expectNoViolations(page);
     await menuRow(page, "Edit").click();
     await expect(page).toHaveURL(/\/recipe\/third-recipe\/edit$/, {
       timeout: 30_000,
     });
+  });
+
+  test("an owner's Share… has a link to each site", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openRecipes(context, page, true);
+    await recipe(page, "Third Recipe").click({ button: "right" });
+    /* The last of ten rows: a menu taller than the room scrolls to it. */
+    await menuRow(page, "Share…").click();
+    /* No public site is set here: it says where to set it. */
+    const site = page.getByTestId("link-menu-share-public");
+    await expect(site).toContainText("Needs your public site’s address");
+    await expect(site.getByRole("button", { name: "Copy" })).toBeDisabled();
+    const editor = page.getByTestId("link-menu-share-editor");
+    await expect(editor).toContainText("Opens on this computer only.");
+    await expectNoViolations(page);
+    await editor.getByRole("button", { name: "Copy" }).click();
+    await expect(notice(page)).toContainText("Link copied");
+    await expect(linkMenu(page)).toHaveCount(0);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      new URL("/recipe/third-recipe", page.url()).href,
+    );
   });
 
   test("an owner adds the recipe to a plan without opening it", async ({

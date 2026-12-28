@@ -39,10 +39,8 @@ import {
 import { RenameNotice } from "./RenameNotice";
 import { RereadTagsButton } from "./RereadTagsButton";
 import { OfflineGate } from "@/pwa/OfflineGate";
-import {
-  RECIPE_VERSION_META,
-  recipeVersion,
-} from "recipe-website-common/library/library";
+import { readRecipeMark } from "recipe-website-common/controller/data/readRecipeMark";
+import { markMetadata } from "recipe-website-common/library/recipeMark";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 import { readLeftoverViews } from "recipe-editor/controller/curation/leftovers";
@@ -67,8 +65,9 @@ export async function generateMetadata({
   return {
     title: recipe?.name || slug,
     /* 72a: which version of the recipe this page is, for the worker to
-     * compare a kept copy with the library's (`sw-away.js`). */
-    other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
+     * compare a kept copy with the library's (`sw-away.js`), and which one
+     * the public site has, for Share (`docs/send-recipe.md`). */
+    other: markMetadata(await readRecipeMark(slug, recipe)),
   };
 }
 
@@ -92,8 +91,9 @@ export default async function RecipePage({
   /* The shopping list is the signed-in editor's (35d): no button for a guest. */
   const email = (await auth())?.user?.email;
   const signedIn = Boolean(email);
-  /* Where a link they send opens: the public site, never this editor. */
-  const { siteAddress } = await readSettings();
+  /* Where a link they send opens: the public site, or this editor. */
+  const { siteAddress, editorAddress } = await readSettings();
+  const mark = signedIn ? await readRecipeMark(slug, recipe) : undefined;
   /* 50d: the lists the add may go to; a failed read offers the main list. */
   const lists = email
     ? await readShoppingLists(curationContextFor(email)).catch(() => undefined)
@@ -146,7 +146,14 @@ export default async function RecipePage({
           slug={slug}
           owner={signedIn}
           {...(signedIn
-            ? { publicSite: { address: siteAddress, owner: true } }
+            ? {
+                publicSite: {
+                  address: siteAddress,
+                  editor: editorAddress,
+                  owner: true,
+                  mark,
+                },
+              }
             : {})}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}

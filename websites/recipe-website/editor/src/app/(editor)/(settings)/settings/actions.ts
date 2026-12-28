@@ -2,14 +2,20 @@
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { parseTheme } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
 import { parseRegion } from "recipe-website-common/util/produceSeasons";
 import { parseTimeZone } from "recipe-website-common/util/timeZone";
 import { isMirror, mirrorRefusal } from "recipe-website-common/config/role";
 import { readSiteAddress } from "recipe-website-common/config/siteAddress";
+import {
+  readEditorAddress,
+  sameMachine,
+} from "recipe-website-common/util/recipeLink";
 import { auth } from "@/auth";
 import {
+  readSettings,
   updateSettings as updateSettingsLocked,
   type NamedPreset,
   type Settings,
@@ -124,9 +130,32 @@ export async function updateSettings(
       if (reading.problem !== undefined) {
         return { message: reading.problem, success: false };
       }
+      /* The address this editor is open at, as the browser says it. */
+      const here = (await headers()).get("origin") ?? undefined;
+      const { editorAddress } = await readSettings();
+      if (sameMachine(reading.address, [here, editorAddress])) {
+        return {
+          message:
+            "That is this editor’s own address. Use the one visitors open.",
+          success: false,
+        };
+      }
       next.siteAddress = reading.address;
     } else {
       next.siteAddress = undefined;
+    }
+  }
+
+  if (formData.has("editorAddress")) {
+    const typed = formData.get("editorAddress");
+    if (typeof typed === "string" && typed.trim()) {
+      const reading = readEditorAddress(typed);
+      if (reading.problem !== undefined) {
+        return { message: reading.problem, success: false };
+      }
+      next.editorAddress = reading.address;
+    } else {
+      next.editorAddress = undefined;
     }
   }
 

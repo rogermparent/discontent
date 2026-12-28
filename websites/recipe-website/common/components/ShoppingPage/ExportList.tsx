@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { Share2 } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
@@ -27,6 +26,7 @@ import {
   usePublicPage,
   type LinkState,
 } from "../View/SendRecipe/useLinkState";
+import { ADDRESS_NOTES } from "../View/SendRecipe/linkWords";
 import { lineCount } from "./parts";
 import { useShareSite } from "./ShareSite";
 import { SendToTodo } from "./SendToTodo";
@@ -41,15 +41,7 @@ const LINK_NOTES: Record<LinkState, ReactNode> = {
   missing: "Your public site needs this version first. Build and Deploy it.",
   unknown:
     "Couldn’t reach your public site to check it. Close this and try again.",
-  unset: (
-    <>
-      Needs your public site’s address, in{" "}
-      <Link href="/export" className="underline underline-offset-2">
-        Settings › Export
-      </Link>
-      .
-    </>
-  ),
+  ...ADDRESS_NOTES,
 };
 
 const FORMATS: { id: ShoppingExportFormat; name: string; about: string }[] = [

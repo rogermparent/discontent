@@ -25,10 +25,8 @@ import {
   allRecipeFormerSlugs,
   currentRecipeSlug,
 } from "recipe-website-common/controller/data/readFormerSlugs";
-import {
-  RECIPE_VERSION_META,
-  recipeVersion,
-} from "recipe-website-common/library/library";
+import { readRecipeMark } from "recipe-website-common/controller/data/readRecipeMark";
+import { markMetadata } from "recipe-website-common/library/recipeMark";
 import { siteAddress } from "recipe-website-common/config/siteAddress";
 import { AddRecipeToBrowserList } from "../../../../shopping/AddButtons";
 import { shoppingSourcesFor } from "../../../../shopping/sources";
@@ -58,8 +56,9 @@ export async function generateMetadata({
   return {
     ...(await recipeShareMetadata(slug, recipe)),
     /* Which version of the recipe this page is, for the worker to compare a
-     * kept copy with the book's (`public/sw.js`). */
-    other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
+     * kept copy with the book's (`public/sw.js`), and for the editor's Share
+     * to see whether the recipe has changed since (`docs/send-recipe.md`). */
+    other: markMetadata(await readRecipeMark(slug, recipe)),
   };
 }
 

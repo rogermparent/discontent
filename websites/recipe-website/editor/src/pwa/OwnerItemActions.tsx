@@ -11,6 +11,7 @@ import {
 import {
   ListPlusIcon,
   PencilIcon,
+  Share2Icon,
   ShoppingCartIcon,
   StarIcon,
 } from "lucide-react";
@@ -51,6 +52,7 @@ import {
 import { groupChoicesFrom } from "../away/groupChoices";
 import { readKeptLibrary } from "../away/library";
 import { useOffline } from "./offlineState";
+import { ShareRecipe } from "./ShareRecipe";
 import { appShell } from "./shellInstance";
 
 /** The list there always is. */
@@ -338,6 +340,14 @@ const ACTIONS: readonly ItemAction[] = [
     icon: ShoppingCartIcon,
     kinds: ["recipe"],
     panel: AddToShopping,
+  },
+  {
+    id: "share-recipe",
+    label: "Share…",
+    icon: Share2Icon,
+    kinds: ["recipe"],
+    sends: true,
+    panel: ShareRecipe,
   },
 ];
 
