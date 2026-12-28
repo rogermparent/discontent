@@ -1,15 +1,16 @@
 import type { SharedList } from "../listLink";
+import type { Attached, Attaching } from "./attached";
 import type { PlanChange } from "./plan";
 
-/** One thing to do. Who did what, and when, is in the history, not in here. */
-export interface Todo {
+/**
+ * One thing to do, and what is attached to it. Who did what, and when, is in
+ * the history, not in here.
+ */
+export interface Todo extends Attached {
   title: string;
   done: boolean;
-  note?: string;
   /** The list it is on. */
   list: string;
-  /** How long it takes: the length of its timer. */
-  minutes?: number;
   /** Where on it, lowest first. Moving one todo changes only its own file. */
   position: number;
   /** It came from another app, which may take it off again (`bringList`). */
@@ -37,23 +38,23 @@ export interface Together {
  * a quarter. One tap puts it on its list, not done, and starts its timer
  * (`components/useTemplates.ts`).
  */
-export interface Template {
+export interface Template extends Pick<Attached, TemplateField> {
   title: string;
   list: string;
-  minutes?: number;
   date: number;
 }
+/** What of a todo is the same each time. */
+export type TemplateField = "minutes" | "timers" | "tags" | "priority";
 
-/** A todo's words, note and timer, as they are typed. */
-export interface TodoEdit {
+/** A todo's words and note as they are typed, and what else changes of it. */
+export interface TodoEdit extends Attaching {
   title: string;
   note: string;
-  /** 0 for none; left out, it stays as it is. */
-  minutes?: number;
 }
 
 /** What a plan changes about a todo; one it adds has a list. */
-export interface PlannedTodo extends Partial<Omit<Todo, "sent">> {
+export interface PlannedTodo
+  extends Attaching, Partial<Omit<Todo, "sent" | keyof Attached>> {
   gone?: true;
 }
 
@@ -80,6 +81,10 @@ export const TITLE_LIMIT = 200;
 export const NOTE_LIMIT = 2000;
 export const NAME_LIMIT = 80;
 export const MINUTES_LIMIT = 24 * 60;
+export const TIMERS_LIMIT = 8;
+export const TIMER_NAME_LIMIT = 40;
+export const TAGS_LIMIT = 12;
+export const TAG_LIMIT = 30;
 
 export const MOVES = ["top", "up", "down"] as const;
 export type Move = (typeof MOVES)[number];
@@ -96,9 +101,11 @@ export interface TodoButtons {
     list: string,
     title: string,
     id?: string,
-    minutes?: number,
+    attached?: Attaching,
   ): Promise<TodoOutcome>;
   setDone(todo: string, done: boolean): Promise<TodoOutcome>;
+  /** One that repeats is done for the date it `was` due, on a day. */
+  doneFor(todo: string, was: string, on: string): Promise<TodoOutcome>;
   editTodo(todo: string, edit: TodoEdit): Promise<TodoOutcome>;
   moveTodo(todo: string, move: Move): Promise<TodoOutcome>;
   deleteTodo(todo: string): Promise<TodoOutcome>;

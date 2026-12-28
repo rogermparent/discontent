@@ -68,7 +68,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(fileOf(request, url));
   } else if (
     request.mode === "navigate" &&
-    /^\/((list|together)\/[^/]+)?$/.test(url.pathname)
+    /^\/(agenda|(list|together)\/[^/]+)?$/.test(url.pathname)
   ) {
     event.respondWith(pageOf(request));
   }

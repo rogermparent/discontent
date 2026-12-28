@@ -196,6 +196,13 @@ export function dropTimer(id: string) {
   if (timer) make(takenAway(timer, Date.now()));
 }
 
+/** Everything about one thing: its timer, and each named under it ("id-..."). */
+export function dropTimersOf(id: string) {
+  for (const timer of read().timers) {
+    if (timer.id === id || timer.id.startsWith(`${id}-`)) dropTimer(timer.id);
+  }
+}
+
 /** Somebody else's now: this device has none of them any more. */
 export function forgetTimers() {
   write({ timers: [], waiting: [] });

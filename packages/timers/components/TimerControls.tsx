@@ -31,7 +31,7 @@ export function TimerControls({
   const going = state === "counting" || state === "paused";
   if (!going && !seconds) return null;
   return (
-    <section aria-label="Timer" className="space-y-2">
+    <section aria-label={`Timer of ${what.label}`} className="space-y-2">
       {timer && (
         <p className="flex items-baseline gap-3">
           <span className="text-4xl font-extrabold">

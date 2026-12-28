@@ -5,7 +5,10 @@ import { CloudOff, RefreshCw } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { durationWords } from "@discontent/timers/time";
 import type { JoinChoices, JoinClash } from "@discontent/cms/git/joinCopies";
+import type { TodoTimer } from "../controller/attached";
 import type { CopyState } from "../controller/copy";
+import { repeatWords, stampWords } from "../controller/dates";
+import { tagWords, timerWords } from "./history";
 import type { Sync } from "./useSync";
 
 /** Whether this copy is in step with the others, and the switch to go offline. */
@@ -73,6 +76,13 @@ const FIELDS: Record<string, string> = {
   name: "name",
   note: "note",
   minutes: "timer",
+  timers: "timers",
+  tags: "tags",
+  priority: "priority",
+  scheduled: "day",
+  deadline: "deadline",
+  repeat: "repeating",
+  lastDone: "last time",
   done: "tick",
   list: "list",
   lists: "lists",
@@ -83,6 +93,12 @@ const FIELDS: Record<string, string> = {
 function valueWords(field: string, value: unknown): string {
   if (field === "done") return value ? "Done" : "Not done";
   if (value === undefined || value === "") return "Nothing";
+  if (field === "timers") return timerWords(value as TodoTimer[]);
+  if (field === "tags") return tagWords(value as string[]);
+  if (field === "repeat") return `Repeats ${repeatWords(String(value))}`;
+  if (["scheduled", "deadline", "lastDone"].includes(field)) {
+    return stampWords(String(value));
+  }
   if (field === "minutes") return durationWords(Number(value) * 60);
   if (field === "position") return "Its place here";
   if (Array.isArray(value)) return `${value.length} lists`;

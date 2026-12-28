@@ -286,6 +286,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto(MAYA);
     await expect(page.getByTestId("copy-bar")).toContainText("In sync");
     await check("home");
+    await page.getByRole("link", { name: /^Agenda/ }).click();
+    await expect(page.getByRole("region", { name: "Overdue" })).toBeVisible();
+    await check("agenda");
     await openList(page, MAYA, "Cabin weekend");
     await check("now");
     await rewindTo(page, /noted on “Print the trail map”/);
@@ -307,6 +310,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     ).toBeVisible();
     await check("bring");
     await openList(page, MAYA, "Around the house");
+    await page
+      .getByLabel("Add a todo")
+      .fill("Laundry every sat washer:1h15m dryer:55m #chores");
+    await expect(page.getByTestId("quick")).toBeVisible();
+    await check("quick");
+    await page.getByLabel("Add a todo").fill("");
+    await page.getByRole("button", { name: /^Fix the dripping tap/ }).click();
+    await expect(page.getByLabel("Deadline, the day")).toBeVisible();
+    await page.getByRole("button", { name: "Timer", exact: true }).click();
+    await page.getByRole("button", { name: "Another timer" }).click();
+    await check("carries");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^Change/ }).click();
     await page.getByRole("button", { name: /try a plan/ }).click();
     await expect(
