@@ -214,13 +214,25 @@ await withWriteLock(contentDirectory, "rename a tag", () =>
 );
 ```
 
+Files that belong to no content type (a menu, a shared list) get the same from
+`saveFiles`, which takes the lock, refuses mid-merge, and commits what it
+touched:
+
+```ts
+await saveFiles({ author, message: "Update menu: header" }, async (files) => {
+  const menu = await readJson(file); // read here, under the lock
+  await files.writeJson(file, change(menu), { spaces: 2 });
+});
+```
+
 It covers what goes through the engine and `fs/atomicWrite.ts`. A plain
 `writeFile` isn't noted, and neither is anything outside a repository, where
 there is no lock to write under. A power cut can still lose the last moment's
 notes along with the files they describe: nothing here waits for the disk.
 
 `test/wholeSaves.test.ts` stops a create, a rename and a delete at a sample of
-the changes they make to the disk (`WHOLE_SAVES_EVERY=1`: at every one).
+the changes they make to the disk (`WHOLE_SAVES_EVERY=1`: at every one), and
+`test/saveFiles.test.ts` does the same to files in no list.
 
 ## After a pull
 
@@ -262,14 +274,15 @@ are always made again whole.
 
 Core CRUD operations and indexing.
 
-| Export                      | Description                                                                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createContent(options)`    | Creates a new content item on the filesystem and writes its index entry. Throws `SlugConflictError` if the slug is already taken.                                   |
-| `updateContent(options)`    | Updates an existing content item. Handles slug renames, index key changes, and optional upload processing. `expectVersion` refuses to write over any other version. |
-| `deleteContent(options)`    | Deletes a content item from the filesystem and removes its index entry.                                                                                             |
-| `readContentFile(options)`  | Reads and returns the data file for a single content item by slug.                                                                                                  |
-| `readContentIndex(options)` | Reads paginated entries from the content index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                      |
-| `rebuildIndex(options)`     | Scans all data files and rebuilds the content index from scratch.                                                                                                   |
+| Export                       | Description                                                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createContent(options)`     | Creates a new content item on the filesystem and writes its index entry. Throws `SlugConflictError` if the slug is already taken.                                   |
+| `updateContent(options)`     | Updates an existing content item. Handles slug renames, index key changes, and optional upload processing. `expectVersion` refuses to write over any other version. |
+| `deleteContent(options)`     | Deletes a content item from the filesystem and removes its index entry.                                                                                             |
+| `saveFiles(options, change)` | Saves files that are in no list: under the write lock, all or nothing, in one commit of what `change` touched.                                                      |
+| `readContentFile(options)`   | Reads and returns the data file for a single content item by slug.                                                                                                  |
+| `readContentIndex(options)`  | Reads paginated entries from the content index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                      |
+| `rebuildIndex(options)`      | Scans all data files and rebuilds the content index from scratch.                                                                                                   |
 
 All mutation functions accept an optional `author` and `commitMessage` to record a git commit after the change.
 

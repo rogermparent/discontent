@@ -39,6 +39,7 @@ import {
   deleteList,
   editTodo,
   deleteTemplate,
+  doneFor,
   putBackList,
   putBackTodo,
   saveTemplate,
@@ -406,7 +407,9 @@ describe("a change that waited on a device", () => {
 describe("how long a todo takes", () => {
   it("is kept, said in the history, and put back like its words", async () => {
     const list = await createList(week.maya, "Laundry");
-    const id = await addTodo(week.maya, list, "Washer", undefined, 75);
+    const id = await addTodo(week.maya, list, "Washer", undefined, {
+      minutes: 75,
+    });
     const todo = async () => {
       const { now, timeline } = await read(week.maya);
       return {
@@ -437,7 +440,9 @@ describe("how long a todo takes", () => {
 
   it("can be tried in a plan", async () => {
     const list = await createList(week.maya, "Kitchen");
-    const id = await addTodo(week.maya, list, "Bread", undefined, 40);
+    const id = await addTodo(week.maya, list, "Bread", undefined, {
+      minutes: 40,
+    });
     const plan = await startPlan(week.maya, `list/${list}`);
     const bread = async () =>
       (await read(week.maya)).now.todos.find((one) => one.id === id);
@@ -449,6 +454,128 @@ describe("how long a todo takes", () => {
     expect(await bread()).toMatchObject({ minutes: 40 });
     await takePlan(week.maya, plan, [id]);
     expect(await bread()).not.toHaveProperty("minutes");
+  });
+});
+
+describe("what a todo carries", () => {
+  const of = async (place: TodoPlace, id: string) =>
+    (await read(place)).now.todos.find((one) => one.id === id)!;
+
+  it("is said in the history, and only the kept fields are in its file", async () => {
+    const list = await createList(week.maya, "Wash day");
+    const id = await addTodo(week.maya, list, "Laundry", undefined, {
+      timers: [
+        { id: "", name: "Washer", minutes: 75 },
+        { id: "2", name: "Dryer", minutes: 55 },
+      ],
+      deadline: "2027-01-02T17:00",
+      repeat: "++1w",
+      tags: ["#Home", "home", "wash day"],
+      priority: "A",
+      minutes: 0,
+      scheduled: "",
+    });
+    const {
+      list: _list,
+      position: _position,
+      ...kept
+    } = await of(week.maya, id);
+    expect(kept).toEqual({
+      id,
+      title: "Laundry",
+      done: false,
+      timers: [
+        { id: "", name: "Washer", minutes: 75 },
+        { id: "2", name: "Dryer", minutes: 55 },
+      ],
+      deadline: "2027-01-02T17:00",
+      repeat: "++1w",
+      tags: ["home", "wash-day"],
+      priority: "A",
+    });
+
+    await editTodo(week.maya, id, {
+      title: "Laundry",
+      note: "",
+      deadline: "2027-01-03",
+      tags: ["home", "soap"],
+    });
+    /* A page from before there were any of these sends only what it knows. */
+    await editTodo(week.maya, id, { title: "Laundry", note: "Whites" });
+    expect(await of(week.maya, id)).toMatchObject({
+      deadline: "2027-01-03",
+      repeat: "++1w",
+      priority: "A",
+    });
+    const { timeline } = await read(week.maya);
+    const history = todoHistory(timeline, [list]);
+    expect(history.words(timeline.saves.at(-2)!)).toBe(
+      "set the deadline of “Laundry” to Sun, Jan 3, tagged “Laundry” #soap, took #wash-day off “Laundry”",
+    );
+
+    /* What repeats has nothing to count from. */
+    await editTodo(week.maya, id, {
+      title: "Laundry",
+      note: "",
+      deadline: "",
+    });
+    expect(await of(week.maya, id)).not.toHaveProperty("repeat");
+  });
+
+  it("comes round again when it is done, once however often that is said", async () => {
+    const list = await createList(week.maya, "Garden");
+    const id = await addTodo(week.maya, list, "Water plants", undefined, {
+      scheduled: "2026-12-28T08:00",
+      repeat: ".+3d",
+    });
+    const heads = async () => (await read(week.maya)).timeline.saves.length;
+    await doneFor(week.maya, id, "2026-12-28T08:00", "2026-12-30");
+    const after = await heads();
+    await doneFor(week.maya, id, "2026-12-28T08:00", "2026-12-30");
+    expect(await heads()).toBe(after);
+    expect(await of(week.maya, id)).toMatchObject({
+      done: false,
+      scheduled: "2027-01-02T08:00",
+      lastDone: "2026-12-30",
+    });
+    const { timeline } = await read(week.maya);
+    expect(todoHistory(timeline, [list]).words(timeline.saves.at(-1)!)).toBe(
+      "did “Water plants”, next Sat, Jan 2 8 AM",
+    );
+  });
+
+  it("refuses what no page would send", async () => {
+    const [{ id, title }] = (await read(week.maya)).now.todos;
+    const edit = (change: object) => () =>
+      editTodo(week.maya, id, { title, note: "", ...change });
+    expect(edit({ deadline: "2026-02-30" })).toThrow();
+    expect(edit({ deadline: "soon" })).toThrow();
+    expect(edit({ repeat: "++0w" })).toThrow();
+    expect(edit({ priority: "Z" })).toThrow();
+    const timer = { id: "", name: "", minutes: 5 };
+    expect(edit({ timers: Array(9).fill(timer) })).toThrow();
+  });
+
+  it("joins the tags two copies added, and keeps both's other changes", async () => {
+    const list = await createList(week.maya, "Errands");
+    const id = await addTodo(week.maya, list, "Post office", undefined, {
+      tags: ["errand"],
+    });
+    await sync(week.maya);
+    await sync(week.leo);
+    const edit = { title: "Post office", note: "" };
+    await editTodo(week.maya, id, { ...edit, tags: ["errand", "town"] });
+    await editTodo(week.leo, id, {
+      ...edit,
+      tags: ["errand", "stamps"],
+      deadline: "2027-01-04",
+    });
+    await sync(week.maya);
+    expect(await sync(week.leo)).toMatchObject({ state: "synced" });
+    await sync(week.maya);
+    const joined = await of(week.maya, id);
+    expect([...joined.tags!].sort()).toEqual(["errand", "stamps", "town"]);
+    expect(joined.deadline).toBe("2027-01-04");
   });
 });
 

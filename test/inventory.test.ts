@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { simpleGit, type SimpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
+import { commitTestHooks } from "@discontent/cms/git/commit";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
@@ -235,6 +236,30 @@ describe("patchInventory", () => {
       "Update inventory: +vodka +Gnista +lime",
       "Initial commit",
     ]);
+    expect((await git.status()).isClean()).toBe(true);
+  });
+
+  it("puts the list back when the commit fails, so trying again commits it", async () => {
+    await patchInventory(ctx, { add: ["gin"] });
+    const files = () =>
+      Promise.all(
+        [INVENTORY_FILE, INVENTORY_DAYS_FILE].map((file) =>
+          readFile(join(contentDirectory, file), "utf8"),
+        ),
+      );
+    const before = await files();
+    commitTestHooks.beforeUpdateRef = async () => {
+      commitTestHooks.beforeUpdateRef = undefined;
+      throw new Error("no room");
+    };
+    await expect(patchInventory(ctx, { add: ["lime"] })).rejects.toThrow(
+      /nothing was saved/,
+    );
+    expect(await files()).toEqual(before);
+
+    const again = await patchInventory(ctx, { add: ["lime"] });
+    expect(again).toMatchObject({ changed: true, added: ["lime"] });
+    expect((await messages())[0]).toBe("Update inventory: +lime");
     expect((await git.status()).isClean()).toBe(true);
   });
 

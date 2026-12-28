@@ -3,25 +3,24 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Layers, Plus } from "lucide-react";
+import { CalendarDays, Layers, Plus } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { dropTimer, useTimers } from "@discontent/timers/client/store";
+import { useTimers } from "@discontent/timers/client/store";
 import { AlertsSetting } from "@discontent/timers/components/AlertsSetting";
 import { TimerTray } from "@discontent/timers/components/TimerTray";
-import { applyChanges } from "../controller/changes";
+import { agendaWords } from "../controller/agenda";
 import type { TodoData } from "../controller/read";
 import type { TodoButtons } from "../controller/types";
 import { ClashCard, CopyBar } from "./CopyBar";
 import { deletedLists } from "./history";
 import { ListSheet } from "./ListSheets";
 import { Templates } from "./Templates";
-import { useButtons } from "./useButtons";
-import { useSync } from "./useSync";
 import { timerOfTemplate, useTemplates } from "./useTemplates";
+import { useTodos } from "./useTodos";
 
 /** All the lists, the ones seen together, and the ones that were deleted. */
 export function HomeScreen({
-  data: { now: read, timeline, copy },
+  data,
   owner,
   heading,
   buttons,
@@ -38,23 +37,22 @@ export function HomeScreen({
   children?: ReactNode;
 }) {
   const router = useRouter();
-  const sync = useSync(copy, { kept });
-  const { changes } = sync;
-  const now = useMemo(() => applyChanges(read, changes), [read, changes]);
-  const act = useButtons(sync);
+  const { timeline, copy } = data;
+  const todos = useTodos(data, buttons, kept);
+  const { sync, act, now, make, today, said } = todos;
   const { press, pending, problem } = act;
   const { timers } = useTimers();
-  const startTemplate = useTemplates(now, act, buttons);
+  const startTemplate = useTemplates(now, make);
   const [sheet, setSheet] = useState<"list" | "together">();
   const gone = useMemo(
     () => deletedLists(timeline, now.lists),
     [timeline, now.lists],
   );
   const progress = (lists: readonly string[]) => {
-    const todos = now.todos.filter(({ list }) => lists.includes(list));
-    return todos.length === 0
+    const own = now.todos.filter(({ list }) => lists.includes(list));
+    return own.length === 0
       ? "Nothing on it yet"
-      : `${todos.filter(({ done }) => done).length} of ${todos.length} done`;
+      : `${own.filter(({ done }) => done).length} of ${own.length} done`;
   };
   const names = (lists: readonly string[]) =>
     now.lists
@@ -62,8 +60,17 @@ export function HomeScreen({
       .map(({ name }) => name)
       .join(", ");
 
+  const listed = now.todos.filter(({ list }) =>
+    now.lists.some(({ id }) => id === list),
+  );
   const templates = (
-    <Templates now={now} act={act} buttons={buttons} onStart={startTemplate} />
+    <Templates
+      now={now}
+      tags={todos.tags}
+      act={act}
+      buttons={buttons}
+      onStart={startTemplate}
+    />
   );
   /* First of all once there are some: they are for one tap in passing. */
   const used = now.templates.length > 0;
@@ -94,6 +101,22 @@ export function HomeScreen({
       )}
 
       <main className="flex-1 space-y-8">
+        {listed.length > 0 && (
+          <Link
+            href="/agenda"
+            className="hover:bg-accent focus-visible:ring-ring flex min-h-14 items-center gap-3 rounded-lg border-2 px-3 py-2 outline-none focus-visible:ring-[3px]"
+          >
+            <CalendarDays aria-hidden className="size-6 shrink-0" />
+            <span className="min-w-0">
+              <span className="block text-lg leading-snug font-semibold">
+                Agenda
+              </span>
+              <span className="text-muted-foreground block min-h-5 text-sm">
+                {today && agendaWords(listed, today)}
+              </span>
+            </span>
+          </Link>
+        )}
         {used && templates}
         <section aria-labelledby="lists" className="space-y-3">
           <h2 id="lists" className="text-lg font-bold">
@@ -185,7 +208,7 @@ export function HomeScreen({
         <AlertsSetting />
         {children}
       </main>
-      <footer className="bg-background sticky bottom-0 -mx-4 px-4 pb-4 empty:hidden">
+      <footer className="bg-background sticky bottom-0 -mx-4 px-4 pb-4 empty:absolute">
         <TimerTray
           shown={
             new Set(
@@ -194,15 +217,11 @@ export function HomeScreen({
               ),
             )
           }
-          onDone={(id) => {
-            dropTimer(id);
-            if (now.todos.some((todo) => todo.id === id && !todo.done)) {
-              press(() => buttons.setDone(id, true), undefined, {
-                later: { name: "setDone", args: [id, true] },
-              });
-            }
-          }}
+          {...todos.timers}
         />
+        <p role="status" className="pt-3 font-semibold empty:absolute">
+          {said}
+        </p>
       </footer>
 
       {sheet && (

@@ -21,7 +21,18 @@ import { runGit } from "@discontent/cms/git/run";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import { z } from "zod";
-import { todoChange } from "./changeSchema";
+import {
+  doneAgain,
+  keptTimers,
+  PRIORITIES,
+  tagOf,
+  tidy,
+  timersOf,
+  withAttached,
+  type Attached,
+  type Attaching,
+} from "./attached";
+import { attaching, todoChange } from "./changeSchema";
 import {
   listConfig,
   planConfig,
@@ -38,6 +49,7 @@ import {
 } from "../listLink";
 import { planBring } from "./bringPlan";
 import { ensureCopy, type TodoPlace } from "./copy";
+import { isStamp, repeatParts } from "./dates";
 import { placeAfterMove } from "./order";
 import {
   changePlan as changedPlan,
@@ -52,6 +64,10 @@ import {
   MOVES,
   NAME_LIMIT,
   NOTE_LIMIT,
+  TAG_LIMIT,
+  TAGS_LIMIT,
+  TIMER_NAME_LIMIT,
+  TIMERS_LIMIT,
   TITLE_LIMIT,
   type Move,
   type Template,
@@ -90,23 +106,79 @@ const minutes = z
     z.number().min(0).max(MINUTES_LIMIT, "A timer runs for a day at most."),
   );
 
+const stamp = z
+  .string()
+  .refine((text) => !text || isStamp(text), "There is no such day.");
+const day = stamp.refine((text) => text.length <= 10, "There is no such day.");
+
+const attached = {
+  note,
+  minutes,
+  timers: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9]{0,12}$/, "There is no such timer."),
+        name: z
+          .string()
+          .transform((text) => text.replace(/\s+/g, " ").trim())
+          .pipe(z.string().max(TIMER_NAME_LIMIT, "That timer’s name is long.")),
+        minutes,
+      }),
+    )
+    .max(TIMERS_LIMIT, `${TIMERS_LIMIT} timers at most.`)
+    .refine(
+      (timers) => new Set(timers.map(({ id }) => id)).size === timers.length,
+      "Two timers are the same one.",
+    ),
+  tags: z
+    .array(z.string())
+    .transform((tags) => [...new Set(tags.map(tagOf).filter(Boolean))])
+    .pipe(
+      z
+        .array(z.string().max(TAG_LIMIT, "That tag is too long."))
+        .max(TAGS_LIMIT, `${TAGS_LIMIT} tags at most.`),
+    ),
+  priority: z.enum([...PRIORITIES, ""], "That is no priority."),
+  scheduled: stamp,
+  deadline: stamp,
+  repeat: z
+    .string()
+    .refine(
+      (text) => !text || repeatParts(text) !== undefined,
+      "That is no way to repeat.",
+    ),
+  lastDone: day,
+};
+
 function checked<T>(schema: z.ZodType<T, unknown>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
   throw new TodoRefusal(parsed.error.issues[0].message);
 }
 
+/** What a change attaches, as it is kept; what it doesn't say stays unsaid. */
+function checkedAttached(said: Attaching): Attaching {
+  const wanted = checked(attaching, said);
+  const kept = Object.fromEntries(
+    Object.entries(wanted)
+      .filter(([, value]) => value !== undefined)
+      .map(([field, value]) => [
+        field,
+        checked<unknown>(attached[field as keyof Attached], value),
+      ]),
+  ) as Attaching;
+  /* One way to keep them, whichever way they were said. */
+  return kept.minutes === undefined && kept.timers === undefined
+    ? kept
+    : { ...kept, ...keptTimers(timersOf(tidy(kept))) };
+}
+
 /** As it was typed, and as it is kept. */
-const checkedEdit = (edit: TodoEdit) => ({
-  title: checked(title, edit.title),
-  note: checked(note, edit.note),
-  ...(edit.minutes === undefined
-    ? {}
-    : { minutes: checked(minutes, edit.minutes) }),
+const checkedEdit = ({ title: text, ...more }: TodoEdit): TodoEdit => ({
+  ...checkedAttached(more),
+  title: checked(title, text),
+  note: checked(note, more.note),
 });
-/** No timer is nothing kept, and not a timer of 0. */
-const lasting = (length?: number) =>
-  length ? { minutes: checked(minutes, length) } : {};
 
 const newId = () => ulid().toLowerCase();
 const quoted = (text: string) => `“${text}”`;
@@ -245,13 +317,13 @@ export async function addTodo(
   listId: string,
   text: string,
   slug = newId(),
-  length?: number,
+  more: Attaching = {},
 ): Promise<string> {
-  const data = {
+  const data = tidy({
     list: checked(id, listId),
     title: checked(title, text),
-    ...lasting(length),
-  };
+    ...checkedAttached(more),
+  });
   checked(id, slug);
   const directory = await ensureCopy(place);
   /* One hold, so two added at once don't land in one place. */
@@ -291,6 +363,26 @@ export function setDone(
   );
 }
 
+/**
+ * One that repeats is done: it stays on its list, at its next date. Once, for
+ * the date it `was` due, however often it is said.
+ */
+export function doneFor(
+  place: TodoPlace,
+  todo: string,
+  was: string,
+  on: string,
+): Promise<void> {
+  checked(day.min(1, "There is no such day."), on);
+  return change(
+    place,
+    todoConfig,
+    todo,
+    (now) => doneAgain(now, was, on),
+    (now) => `Do ${quoted(now.title)}, due ${was}`,
+  );
+}
+
 export function editTodo(
   place: TodoPlace,
   todo: string,
@@ -301,18 +393,15 @@ export function editTodo(
     place,
     todoConfig,
     todo,
-    ({ note: _note, minutes: was, sent, ...now }) => ({
-      ...now,
+    ({ sent, ...now }) => ({
+      ...withAttached(now, next),
       /* Reworded here, it is theirs, and isn't taken off again. */
       ...(sent && now.title === next.title ? { sent } : {}),
-      title: next.title,
-      ...(next.note ? { note: next.note } : {}),
-      ...lasting(next.minutes ?? was),
     }),
     (now, { note, title }) =>
       now.title !== title
         ? `Rename ${quoted(now.title)} to ${quoted(title)}`
-        : `${now.note === note ? "Timer" : "Note"} on ${quoted(title)}`,
+        : `${now.note === note ? "Change" : "Note on"} ${quoted(title)}`,
   );
 }
 
@@ -493,6 +582,7 @@ export async function changePlan(
   if (next.name === "addTodo") {
     checked(id, next.args[2]);
     next.args[1] = checked(title, next.args[1]);
+    next.args[3] = checkedAttached(next.args[3] ?? {});
   } else {
     checked(id, next.args[0]);
   }
@@ -571,14 +661,21 @@ export function dropPlan(place: TodoPlace, plan: string): Promise<void> {
 
 export async function saveTemplate(
   place: TodoPlace,
-  { title: text, list, minutes: length }: Omit<Template, "date">,
+  {
+    title: text,
+    list,
+    minutes,
+    timers,
+    tags,
+    priority,
+  }: Omit<Template, "date">,
   template?: string,
 ): Promise<string | void> {
-  const next = {
+  const next = tidy({
     title: checked(title, text),
     list: checked(id, list),
-    ...lasting(length),
-  };
+    ...checkedAttached({ minutes, timers, tags, priority }),
+  });
   if (template) {
     return change(
       place,
@@ -694,11 +791,11 @@ export async function bringList(
 
 /* --- putting back ------------------------------------------------------------ */
 
-const storedTodo = z.object({
+const storedTodo = attaching.extend({
+  /* It was there, so it is one of them. */
+  priority: z.enum(PRIORITIES).optional(),
   title: z.string(),
   done: z.boolean(),
-  note: z.string().optional(),
-  minutes: z.number().optional(),
   list: z.string(),
   position: z.number(),
   sent: z.literal(true).optional(),
@@ -732,9 +829,9 @@ async function asOf<T>(
 }
 
 /**
- * Make a todo what it was after a save: its words, its note and its tick. It
- * keeps its place on the list. One that was deleted comes back whole. It is a
- * new save, so it can be taken back like any other.
+ * Make a todo what it was after a save: its words, its tick and all that was
+ * attached to it. It keeps its place on the list. One that was deleted comes
+ * back whole. It is a new save, so it can be taken back like any other.
  */
 export async function putBackTodo(
   place: TodoPlace,

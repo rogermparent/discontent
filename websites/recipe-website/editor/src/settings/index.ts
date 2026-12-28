@@ -147,14 +147,14 @@ export interface Settings extends ThemedSettings {
   /**
    * The published site's own address (Settings › Export › Site address),
    * baked into the next Build: a shared link's picture, the canonical links
-   * and the sitemap need it. Absent: they are left out. Per instance, like
-   * the switch above.
+   * and the sitemap need it. Absent: they are left out. Sent to the mirrors
+   * (`SITE_KEYS`), whose Share and drinks menu link to it too.
    */
   siteAddress?: string;
   /**
    * Where the owner's other devices open this editor (the Export page), for
    * Share's link to it. Absent: the address it is open at, which on the
-   * machine it runs on may be `localhost`. Per instance, like the one above.
+   * machine it runs on may be `localhost`. Per instance, and never sent to a mirror.
    */
   editorAddress?: string;
   /**

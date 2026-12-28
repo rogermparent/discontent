@@ -3,6 +3,7 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
 import type { TodoData } from "../controller/read";
 import type { TodoButtons } from "../controller/types";
+import { AgendaScreen } from "./AgendaScreen";
 import { HomeScreen } from "./HomeScreen";
 import { TodoScreen } from "./TodoScreen";
 
@@ -49,6 +50,8 @@ export function KeptScreen({
       ) : kind === "together" &&
         data.now.together.some((one) => one.id === id) ? (
         <TodoScreen {...shared} show={{ together: id }} />
+      ) : kind === "agenda" ? (
+        <AgendaScreen {...shared} />
       ) : (
         <HomeScreen {...shared} heading={heading} />
       )}

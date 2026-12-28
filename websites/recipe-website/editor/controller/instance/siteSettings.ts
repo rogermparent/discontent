@@ -1,8 +1,8 @@
 /**
  * Site settings follow the workstation (epic 28, D7).
  *
- * Theme, presets, footer note, contact, time zone and region are site identity, but they live
- * per instance in `SETTINGS_DIRECTORY/settings.json`, outside the content
+ * Theme, presets, footer note, contact, time zone, region and the public
+ * site's address are site identity, but they live per instance in `SETTINGS_DIRECTORY/settings.json`, outside the content
  * repository, so a mirror's copy froze at setup. After every sync that
  * succeeded, the workstation sends its site keys to the mirror's
  * `PUT /api/settings/site` when they changed since the last send; the hash
@@ -26,6 +26,7 @@ import {
   type SettingsPushState,
 } from "@discontent/cms/git/syncState";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import { readSiteAddress } from "recipe-website-common/config/siteAddress";
 import { parseRegion } from "recipe-website-common/util/produceSeasons";
 import {
   parseTimeZone,
@@ -47,6 +48,8 @@ export const SITE_KEYS = [
   "contact",
   "timeZone",
   "region",
+  /* For a mirror's links to the public site (Share, the drinks menu). */
+  "siteAddress",
 ] as const;
 
 /** The contact keys the footer knows, in display order. */
@@ -81,6 +84,11 @@ export function pickSiteSettings(settings: Settings): SiteSettings {
   }
   const region = parseRegion(settings.region);
   if (region) site.region = region;
+  /* One saved before it was checked would have the mirror refuse them all. */
+  if (settings.siteAddress) {
+    const { problem } = readSiteAddress(settings.siteAddress);
+    if (!problem) site.siteAddress = settings.siteAddress;
+  }
   return site;
 }
 
@@ -198,6 +206,17 @@ export function parseSiteSettings(body: unknown): SiteSettings {
       throw new ValidationError("region must be one of the seasons’ regions.");
     }
     site.region = region;
+  }
+
+  if (body.siteAddress != null) {
+    const reading =
+      typeof body.siteAddress === "string"
+        ? readSiteAddress(body.siteAddress)
+        : { problem: "it must be a string." };
+    if (reading.problem !== undefined) {
+      throw new ValidationError(`siteAddress: ${reading.problem}`);
+    }
+    site.siteAddress = reading.address;
   }
 
   return site;

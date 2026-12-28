@@ -6,7 +6,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { Label } from "@discontent/component-library/components/ui/label";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
-import { LengthFields } from "@discontent/timers/components/LengthFields";
+import { attachedDiffers, withAttached } from "../controller/attached";
 import {
   NOTE_LIMIT,
   TITLE_LIMIT,
@@ -14,6 +14,7 @@ import {
   type Todo,
   type TodoEdit,
 } from "../controller/types";
+import { AttachedFields, draftOf, fromDraft } from "./AttachedFields";
 
 const MOVE_BUTTONS = [
   { move: "top", label: "To the top", Icon: ArrowUpToLine },
@@ -21,15 +22,18 @@ const MOVE_BUTTONS = [
   { move: "down", label: "Down", Icon: ArrowDown },
 ] as const;
 
-/** A todo's words, note and timer, its place on the list, and the end of it. */
+/** A todo's words and all it carries, its place on the list, and its end. */
 export function TodoForm({
   todo,
+  tags,
   pending,
   onSave,
   onMove,
   onDelete,
 }: {
   todo: Todo;
+  /** The ones in use, to pick from. */
+  tags: readonly string[];
   pending: boolean;
   onSave: (edit: TodoEdit) => void;
   onMove: (move: Move) => void;
@@ -37,13 +41,15 @@ export function TodoForm({
 }) {
   const [title, setTitle] = useState(todo.title);
   const [note, setNote] = useState(todo.note ?? "");
-  const [minutes, setMinutes] = useState(todo.minutes ?? 0);
+  const [draft, setDraft] = useState(() => draftOf(todo));
   return (
     <form
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({ title, note, minutes });
+        /* Only what changed, so what another device did meanwhile stays. */
+        const next = withAttached(todo, fromDraft(draft));
+        onSave({ ...attachedDiffers(todo, next), title, note });
       }}
     >
       <div className="space-y-1">
@@ -67,7 +73,7 @@ export function TodoForm({
           onChange={(event) => setNote(event.target.value)}
         />
       </div>
-      <LengthFields id="todo" minutes={minutes} onChange={setMinutes} />
+      <AttachedFields id="todo" draft={draft} onChange={setDraft} tags={tags} />
       <Button className="h-11 w-full text-base" disabled={pending}>
         Save
       </Button>

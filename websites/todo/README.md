@@ -39,6 +39,31 @@ reword and take things off, while the list stays as it is. **Use this plan**
 puts the changes you pick on the list, as one save that Rewind can show. The
 example's cabin list has one, "If it rains".
 
+### Timers, deadlines and tags
+
+Any todo can carry as much or as little as it needs, after Emacs org mode: more
+than one timer, a day to start it, a deadline, how it repeats, tags and a
+priority. Tap its words and attach what you want.
+
+Or type it in one line where you add a todo. What the app understood shows
+above the line before you add it, and a tap on one keeps it as words:
+
+| You type                                       | It gets                                        |
+| ---------------------------------------------- | ---------------------------------------------- |
+| `Laundry every sat washer:1h15m dryer:55m`     | Two timers, one after the other, each Saturday |
+| `Pay rent by jan 1 5pm every month #money`     | A deadline that repeats, and a tag             |
+| `Call Sam tomorrow 30m [#A]`                   | A day, a timer and the highest priority        |
+| `Taxes :money: DEADLINE: <2027-04-15 Thu +1y>` | The same, as org mode writes it                |
+
+- **Repeating.** Tick one that repeats and it stays, at its next date. That is
+  counted from its date, or from the day it was done; its own page says which.
+- **Tags** are buttons at the top of a list: tap one to see only what has it.
+- **Agenda**, on the front page, has what is overdue, today, in the next six
+  days and later, from every list. With a tag picked, it also has what has no
+  date.
+- When one of several timers rings, the next one is a button beside Stop.
+- Dates are shown in the app. Only timers alert a phone.
+
 ### Templates and timers
 
 A template is what comes round again, and how long it takes: the washer, 1 hour
@@ -46,7 +71,7 @@ A template is what comes round again, and how long it takes: the washer, 1 hour
 the same todo each time, so tapping its words shows every time it was done.
 Make one under **Templates** on the front page, or from a todo you have.
 
-Any todo can have a timer: tap its words and say how long. The app has one set
+The app has one set
 of timers for everyone who uses it, so the washer started on the computer rings
 on the phone, and stopping it on one stops it on the others. They are not in
 the lists' history, and stay with the app that runs them (`TODO_SETTINGS`).
@@ -114,4 +139,4 @@ With no recipe editor, its script makes the file:
 `pnpm --filter todo e2e-start` builds the app and drives both copies on a phone's
 screen, and a third that people sign in to, with the phone out of reach and
 back. The parts are tested in `test/todoCollection.test.ts`,
-`test/todoScreen.test.tsx`, `test/homeTimers.test.ts` and `test/joinCopies.test.ts` at the root.
+`test/todoDates.test.ts`, `test/todoScreen.test.tsx`, `test/homeTimers.test.ts` and `test/joinCopies.test.ts` at the root.

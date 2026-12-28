@@ -2,6 +2,7 @@ import type {
   AnyContentTypeConfig,
   ContentTypeConfig,
 } from "@discontent/cms/content/types";
+import type { TaxonomyConfig } from "@discontent/cms/taxonomies/types";
 import type { Plan, Template, Todo, TodoList, Together } from "./types";
 
 /*
@@ -11,6 +12,16 @@ import type { Plan, Template, Todo, TodoList, Together } from "./types";
 
 type Key = [number, string];
 
+/**
+ * Two copies that each add a tag to one todo keep both: a vocabulary is a set,
+ * and nobody is asked to pick.
+ */
+const tagTaxonomy: TaxonomyConfig<Todo, Key> = {
+  name: "tag",
+  field: "tags",
+  version: "1",
+};
+
 export const todoConfig: ContentTypeConfig<Todo, Todo, Key> = {
   contentType: "todo",
   dataDirectory: "todos/data",
@@ -18,6 +29,7 @@ export const todoConfig: ContentTypeConfig<Todo, Todo, Key> = {
   dataFilename: "todo.json",
   buildIndexValue: (data) => data,
   buildIndexKey: (slug, data) => [data.position, slug],
+  taxonomies: [tagTaxonomy],
 };
 
 export const listConfig: ContentTypeConfig<TodoList, TodoList, Key> = {

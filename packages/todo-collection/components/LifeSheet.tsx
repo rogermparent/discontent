@@ -10,14 +10,15 @@ import {
   DialogTitle,
 } from "@discontent/component-library/components/ui/dialog";
 import type { PersonColour } from "@discontent/component-library/components/Rewind/people";
-import { dropTimer } from "@discontent/timers/client/store";
+import { dropTimersOf } from "@discontent/timers/client/store";
 import { TimerControls } from "@discontent/timers/components/TimerControls";
 import { cn } from "@discontent/component-library/lib/utils";
+import { timersOf } from "../controller/attached";
 import type { Todo, TodoButtons, WithId } from "../controller/types";
 import { sameTodo, type TodoHistory } from "./history";
 import { TodoForm } from "./TodoForm";
-import type { useButtons } from "./useButtons";
-import { timerOf } from "./useTemplates";
+import { timerOf } from "./todoTimers";
+import type { Todos } from "./useTodos";
 
 /** The sheets of a phone-sized app: near the top, and scrolling inside. */
 export const SHEET =
@@ -31,7 +32,7 @@ export function LifeSheet({
   colour,
   when,
   buttons,
-  act,
+  todos: { act, make, tags },
   template,
   close,
 }: {
@@ -42,7 +43,7 @@ export function LifeSheet({
   colour: (name: string) => PersonColour;
   when: (at: number) => string;
   buttons: TodoButtons;
-  act: ReturnType<typeof useButtons>;
+  todos: Todos;
   /** There is one for it already. */
   template: boolean;
   close: () => void;
@@ -73,27 +74,19 @@ export function LifeSheet({
             {problem}
           </p>
         )}
-        {todo && !todo.done && (
-          <TimerControls
-            what={timerOf(todo)}
-            seconds={todo.minutes && todo.minutes * 60}
-          />
-        )}
+        {todo && !todo.done && <TimersOf todo={todo} />}
         {todo && (
           <TodoForm
             todo={todo}
+            tags={tags}
             pending={pending}
             onSave={(edit) =>
-              press(() => buttons.editTodo(id, edit), close, {
-                later: { name: "editTodo", args: [id, edit] },
-              })
+              make({ name: "editTodo", args: [id, edit] }, close)
             }
             onMove={(move) => press(() => buttons.moveTodo(id, move))}
             onDelete={() => {
-              dropTimer(id);
-              press(() => buttons.deleteTodo(id), close, {
-                later: { name: "deleteTodo", args: [id] },
-              });
+              dropTimersOf(id);
+              make({ name: "deleteTodo", args: [id] }, close);
             }}
           />
         )}
@@ -149,4 +142,18 @@ export function LifeSheet({
       </DialogContent>
     </DialogRoot>
   );
+}
+
+/** Each of its timers, and its own where it was started without a length. */
+function TimersOf({ todo }: { todo: WithId<Todo> }) {
+  const timers = timersOf(todo);
+  if (timers.length === 0) return <TimerControls what={timerOf(todo)} />;
+  return timers.map((timer) => (
+    <div key={timer.id} className="space-y-1">
+      {timers.length > 1 && (
+        <h3 className="font-bold">{timer.name || todo.title}</h3>
+      )}
+      <TimerControls what={timerOf(todo, timer)} seconds={timer.minutes * 60} />
+    </div>
+  ));
 }

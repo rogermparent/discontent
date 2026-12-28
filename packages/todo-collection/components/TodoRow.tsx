@@ -6,6 +6,7 @@ import { Checkbox } from "@discontent/component-library/components/ui/checkbox";
 import type { PersonColour } from "@discontent/component-library/components/Rewind/people";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { Todo, WithId } from "../controller/types";
+import { TodoFacts } from "./TodoFacts";
 
 /**
  * One todo: a box to tick, and its words, which open everything that ever
@@ -13,6 +14,7 @@ import type { Todo, WithId } from "../controller/types";
  */
 export function TodoRow({
   todo,
+  today = "",
   tickedBy,
   colour,
   says,
@@ -23,6 +25,8 @@ export function TodoRow({
   onPutBack,
 }: {
   todo: WithId<Todo>;
+  /** For what is due; left out back in time. */
+  today?: string;
   tickedBy?: string;
   colour: (name: string) => PersonColour;
   /** What is different about it here, in a few words. */
@@ -69,6 +73,7 @@ export function TodoRow({
         >
           {todo.title}
         </span>
+        <TodoFacts todo={todo} today={today} />
         {todo.note && (
           <span className="text-muted-foreground block text-sm break-words whitespace-pre-line">
             {todo.note}
