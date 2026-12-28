@@ -6,9 +6,9 @@
  *
  * What is changed meanwhile waits in the page's own storage
  * (`todo-collection/components/waiting.ts`), not here. The timers' alerts are
- * `sw-timers.js`.
+ * `sw-timers.js`, and what is due is `sw-due.js`.
  */
-importScripts("/sw-timers.js");
+importScripts("/sw-timers.js", "/sw-due.js");
 
 const PAGE = "todo-page";
 const FILES = "todo-files";

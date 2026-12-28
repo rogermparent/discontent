@@ -122,6 +122,13 @@ export function doneAgain<T extends Todo>(todo: T, was: Stamp, on: string): T {
   return dates ? { ...todo, ...dates, done: false, lastDone: on } : todo;
 }
 
+/** Due later, if it is still due when it `was`. */
+export const putOff = <T extends Attached>(
+  todo: T,
+  was: Stamp,
+  to: Stamp,
+): T => (todo.deadline === was ? { ...todo, deadline: to } : todo);
+
 /** A tag as it is kept, however it was typed: "#Home " is "home". */
 export const tagOf = (text: string) =>
   text

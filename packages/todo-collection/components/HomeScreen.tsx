@@ -205,10 +205,10 @@ export function HomeScreen({
             </ul>
           </details>
         )}
-        <AlertsSetting />
+        <AlertsSetting deadlines />
         {children}
       </main>
-      <footer className="bg-background sticky bottom-0 -mx-4 px-4 pb-4 empty:absolute">
+      <footer className="bg-background sticky bottom-0 -mx-4 px-4 has-[p:not(:empty)]:pb-4 has-[section]:pb-4">
         <TimerTray
           shown={
             new Set(

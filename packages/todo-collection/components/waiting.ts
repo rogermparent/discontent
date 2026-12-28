@@ -42,11 +42,31 @@ function write(changes: WaitingChange[]) {
   listeners.forEach((changed) => changed());
 }
 
-export function holdChange(change: TodoChange): void {
+export function holdChange(change: TodoChange, at = Date.now()): void {
   write([
     ...readWaiting(),
-    { ...change, id: `${Date.now()}-${Math.random()}`, at: Date.now() },
+    { ...change, id: `${Date.now()}-${Math.random()}`, at },
   ]);
+}
+
+/**
+ * What was answered on an alert while the app was out of reach: a service
+ * worker has no such storage and leaves it here (`sw-due.js` of the site).
+ */
+const ANSWERS = "due-answers";
+export async function holdAnswers(): Promise<void> {
+  if (typeof caches === "undefined" || !(await caches.has(ANSWERS))) return;
+  const cache = await caches.open(ANSWERS);
+  for (const request of await cache.keys()) {
+    const answer = await cache.match(request);
+    /* Another tab may have been first. */
+    if (!(await cache.delete(request)) || !answer) continue;
+    const { at, change } = (await answer.json()) as {
+      at: number;
+      change: TodoChange;
+    };
+    holdChange(change, at);
+  }
 }
 
 /** The lists have it. It goes on showing until the page has read them again. */

@@ -13,12 +13,16 @@ function nameOf(email?: string): string {
   return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
+/** The copy of the lists that this app is. */
+export const listsFolder = () =>
+  path.resolve(
+    /*turbopackIgnore: true*/ process.env.CONTENT_DIRECTORY || "content",
+  );
+
 function placeOf(name: string): TodoPlace {
   const mailbox = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return {
-    contentDirectory: path.resolve(
-      /*turbopackIgnore: true*/ process.env.CONTENT_DIRECTORY || "content",
-    ),
+    contentDirectory: listsFolder(),
     author: { name, email: `${mailbox}@todo.invalid` },
   };
 }

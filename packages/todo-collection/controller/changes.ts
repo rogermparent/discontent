@@ -4,7 +4,13 @@
  * them says what it should be and not what to do to it, so sending one twice
  * does no harm. Pure, and safe in the browser.
  */
-import { doneAgain, tidy, withAttached, type Attaching } from "./attached";
+import {
+  doneAgain,
+  putOff,
+  tidy,
+  withAttached,
+  type Attaching,
+} from "./attached";
 import type { Now, Todo, TodoEdit, WithId } from "./types";
 
 export type TodoChange =
@@ -15,6 +21,8 @@ export type TodoChange =
   | { name: "setDone"; args: [todo: string, done: boolean] }
   /** One that repeats is done for the date it `was` due, on a day. */
   | { name: "doneFor"; args: [todo: string, was: string, on: string] }
+  /** Its deadline is another one, unless it isn't the one it `was` any more. */
+  | { name: "postpone"; args: [todo: string, was: string, to: string] }
   | { name: "editTodo"; args: [todo: string, edit: TodoEdit] }
   | { name: "deleteTodo"; args: [todo: string] };
 
@@ -50,6 +58,9 @@ export function applyChanges(now: Now, changes: readonly TodoChange[]): Now {
     } else if (change.name === "doneFor") {
       const [id, was, on] = change.args;
       patch(id, (todo) => doneAgain(todo, was, on));
+    } else if (change.name === "postpone") {
+      const [id, was, to] = change.args;
+      patch(id, (todo) => putOff(todo, was, to));
     } else if (change.name === "editTodo") {
       const [id, edit] = change.args;
       patch(id, (todo) =>

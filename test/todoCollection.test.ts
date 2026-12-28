@@ -40,6 +40,7 @@ import {
   editTodo,
   deleteTemplate,
   doneFor,
+  postpone,
   putBackList,
   putBackTodo,
   saveTemplate,
@@ -542,6 +543,17 @@ describe("what a todo carries", () => {
     expect(todoHistory(timeline, [list]).words(timeline.saves.at(-1)!)).toBe(
       "did “Water plants”, next Sat, Jan 2 8 AM",
     );
+  });
+
+  it("is put off from an alert, unless it was changed since", async () => {
+    const list = await createList(week.maya, "Bills");
+    const id = await addTodo(week.maya, list, "Pay rent", undefined, {
+      deadline: "2026-12-28T17:00",
+    });
+    await postpone(week.maya, id, "2026-12-28T17:00", "2026-12-29T17:00");
+    await postpone(week.maya, id, "2026-12-28T17:00", "2026-12-30T17:00");
+    expect((await of(week.maya, id)).deadline).toBe("2026-12-29T17:00");
+    expect(() => postpone(week.maya, id, "2026-12-29T17:00", "")).toThrow();
   });
 
   it("refuses what no page would send", async () => {

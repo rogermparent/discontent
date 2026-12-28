@@ -39,6 +39,10 @@ export const todoChange = z.discriminatedUnion("name", [
     args: z.tuple([z.string(), z.string(), z.string()]),
   }),
   z.object({
+    name: z.literal("postpone"),
+    args: z.tuple([z.string(), z.string(), z.string()]),
+  }),
+  z.object({
     name: z.literal("editTodo"),
     args: z.tuple([
       z.string(),
