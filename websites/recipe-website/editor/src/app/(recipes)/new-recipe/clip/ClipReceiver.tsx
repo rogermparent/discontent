@@ -28,7 +28,12 @@ type State =
   | { at: "paste"; problem?: string }
   | { at: "reading"; host: string }
   /** No recipe data on the page: may a model read its words? */
-  | { at: "ask"; host: string; name?: string };
+  | {
+      at: "ask";
+      host: string;
+      name?: string;
+      missing?: "steps" | "ingredients";
+    };
 
 /**
  * The receiving end of the "Save recipe" bookmark. It takes one page, from
@@ -139,7 +144,9 @@ export function ClipReceiver({
           : state.at === "reading"
             ? `Reading the page from ${state.host}…`
             : state.at === "ask"
-              ? `The page from ${state.host} has no recipe data of its own.`
+              ? state.missing
+                ? `The page from ${state.host} leaves the ${state.missing} out of its recipe data.`
+                : `The page from ${state.host} has no recipe data of its own.`
               : (state.problem ??
                 "No page came with this. If the site showed a “Copy this page” box, press it there, then paste here.")}
       </p>
@@ -160,7 +167,9 @@ export function ClipReceiver({
               variant="outline"
               onClick={() => trimmed.current && send(trimmed.current, "plain")}
             >
-              Just its title and picture
+              {state.missing
+                ? `Without its ${state.missing}`
+                : "Just its title and picture"}
             </Button>
           </div>
         </>

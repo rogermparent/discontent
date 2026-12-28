@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { hostnameLabel } from "recipe-website-common/util/hostnameLabel";
 import {
@@ -9,11 +9,20 @@ import {
   type FillMarks,
 } from "recipe-website-common/components/Form/fillMarks";
 import { numberList } from "recipe-website-common/util/usesSuggestions";
+import {
+  editValuesOfRecipe,
+  type EditValues,
+} from "recipe-website-common/util/editRequest";
 import type { Recipe } from "recipe-website-common/controller/types";
 import {
   isEmptyField,
   isFillResult,
 } from "recipe-editor/controller/curation/fillGaps";
+import {
+  sourceDifferences,
+  type ComparedField,
+  type SourceDifference,
+} from "recipe-editor/controller/curation/sourceCompare";
 import type { FillResult } from "recipe-editor/controller/curation/fillRecipe";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
@@ -22,11 +31,18 @@ import ImportProgress, {
   type UnfollowedImport,
 } from "../../../new-recipe/ImportProgress";
 import { fillResultAction, fillStartAction } from "./fillActions";
+import { SourceDifferences } from "./SourceDifferences";
 
 const FILL_WORDS: ProgressWords = {
   noun: "Fill",
   running: "Reading the source…",
   done: "Fill done: review the marked fields, then save.",
+};
+
+const REREAD_WORDS: ProgressWords = {
+  noun: "Re-read",
+  running: "Reading the page again…",
+  done: "Re-read done: pick what to take, then save.",
 };
 
 /**
@@ -54,6 +70,12 @@ const HINT_FIELDS = FILL_FIELDS.filter(
  * the form filled where it is empty, each fill marked, nothing saved until
  * Save. Its summary says what was filled and estimated, with Undo (F2).
  *
+ * Beside it "Re-read the page" runs the same job to compare: empty fields are
+ * filled the same way, and where the page and the form both say something but
+ * not the same, the two are shown (`SourceDifferences`) and nothing changes
+ * until the person takes the page's. "Read it again with AI" has the model
+ * read the whole page over the recipe data it publishes.
+ *
  * The strip lives above the sections, where /new-recipe's Start from does:
  * the live panel needs the column's width (the rail is 13.75 rem), and it
  * reads the same on a phone, where the rail's save card is the sticky bar.
@@ -68,6 +90,8 @@ export default function FillFromSource({
   applied,
   onApply,
   onUndo,
+  readValues,
+  onTake,
   quiet = false,
   busy = false,
   onStart,
@@ -94,6 +118,10 @@ export default function FillFromSource({
   onApply(result: FillResult): FillOutcome;
   /** Put the form back to the stored recipe. */
   onUndo(): void;
+  /** The form's values as they are now, to compare the page with. */
+  readValues(): EditValues | undefined;
+  /** Put a field in the form: the page's, or the person's own back. */
+  onTake(field: ComparedField, value: unknown, fromSource: boolean): void;
   /**
    * 47i: inside "Edit with AI" — a request ran after this fill, so its
    * panel and words are the box's now (the fill's marks stay in the form).
@@ -115,6 +143,8 @@ export default function FillFromSource({
   const [message, setMessage] = useState<string>();
   const [result, setResult] = useState<FillResult>();
   const [outcome, setOutcome] = useState<FillOutcome>();
+  const [differences, setDifferences] = useState<SourceDifference[]>([]);
+  const [rereading, setRereading] = useState(false);
   const [undone, setUndone] = useState(false);
   const [starting, setStarting] = useState(false);
   const [unfollowed, setUnfollowed] = useState<
@@ -124,6 +154,11 @@ export default function FillFromSource({
   useEffect(() => {
     onRunning?.(running);
   }, [running, onRunning]);
+
+  const readNow = useRef(readValues);
+  useEffect(() => {
+    readNow.current = readValues;
+  });
 
   const host = hostnameLabel(sourceUrl) ?? sourceUrl;
   const empty = HINT_FIELDS.filter((field) => isEmptyField(stored, field));
@@ -137,12 +172,21 @@ export default function FillFromSource({
         setMessage(NOT_A_FILL);
       } else if (filled) {
         setResult(filled);
+        /* Read before the fill lands: the fields it fills are empty in it. */
+        if (filled.reread) {
+          setDifferences(
+            sourceDifferences(
+              readNow.current() ?? editValuesOfRecipe(stored),
+              filled.source,
+            ),
+          );
+        }
         setOutcome(onApply(filled));
       } else if (why) {
         setMessage(why);
       }
     },
-    [onApply, slug],
+    [onApply, slug, stored],
   );
 
   const onSettled = useCallback(
@@ -216,15 +260,17 @@ export default function FillFromSource({
     };
   }, [unfollowedJob, settle]);
 
-  const start = async () => {
+  const start = async (ask: { reread?: boolean; force?: boolean } = {}) => {
     onStart?.();
     setStarting(true);
     setMessage(undefined);
     setResult(undefined);
     setOutcome(undefined);
     setUndone(false);
+    setDifferences([]);
+    setRereading(ask.reread === true);
     try {
-      const started = await fillStartAction(slug);
+      const started = await fillStartAction(slug, ask);
       if (!started.job) {
         setMessage(started.message ?? "The fill did not start.");
         return;
@@ -250,6 +296,7 @@ export default function FillFromSource({
     onUndo();
     setUndone(true);
     setOutcome(undefined);
+    setDifferences([]);
     window.history.replaceState(
       window.history.state,
       "",
@@ -278,14 +325,28 @@ export default function FillFromSource({
           : "h-11 shrink-0 px-4 sm:h-9"
       }
       disabled={starting || busy}
-      onClick={start}
+      onClick={() => start()}
     >
       Fill gaps from the source
+    </Button>
+  );
+  const rereadButton = (
+    <Button
+      type="button"
+      variant={compact ? "ghost" : "outline"}
+      className={
+        compact ? "h-9 shrink-0 px-2 text-sm" : "h-11 shrink-0 px-4 sm:h-9"
+      }
+      disabled={starting || busy}
+      onClick={() => start({ reread: true })}
+    >
+      Re-read the page
     </Button>
   );
 
   return (
     <section
+      id="fill-from-source"
       {...(compact
         ? { "aria-label": "Fill gaps from the source" }
         : { "aria-labelledby": titleId })}
@@ -299,7 +360,10 @@ export default function FillFromSource({
       {compact ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {showButton ? (
-            fillButton
+            <>
+              {fillButton}
+              {rereadButton}
+            </>
           ) : (
             <span className="py-2 text-sm font-medium" aria-hidden="true">
               Fill gaps from the source
@@ -336,10 +400,16 @@ export default function FillFromSource({
               {llmModel
                 ? `Times and yield it doesn't state are estimated by ${llmModel}${usesModel ? ", which also suggests what each step uses" : ""}.`
                 : "No model is configured, so nothing is estimated."}{" "}
-              Nothing is saved until you press Save.
+              Re-read the page also shows where it differs from what you have,
+              for you to pick. Nothing is saved until you press Save.
             </p>
           </div>
-          {showButton ? fillButton : null}
+          {showButton ? (
+            <div className="flex flex-wrap gap-2">
+              {fillButton}
+              {rereadButton}
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -347,7 +417,7 @@ export default function FillFromSource({
         <ImportProgress
           key={job}
           job={job}
-          words={FILL_WORDS}
+          words={rereading || result?.reread ? REREAD_WORDS : FILL_WORDS}
           onSettled={settled === job ? undefined : onSettled}
           unfollowed={
             unfollowed?.job === job
@@ -369,7 +439,11 @@ export default function FillFromSource({
 
       {!quiet && outcome && "nothing" in outcome ? (
         <p role="status" className="text-sm" data-testid="fill-summary">
-          Nothing new from the source: every field it has is already filled.
+          {!result?.reread
+            ? "Nothing new from the source: every field it has is already filled."
+            : differences.length > 0
+              ? "The page fills no empty field."
+              : "The page gives nothing your recipe doesn't already say."}
           {result?.uses
             ? ` What each step uses was read by ${result.uses.model}: no change to suggest.`
             : ""}
@@ -426,6 +500,32 @@ export default function FillFromSource({
           >
             Undo
           </Button>
+        </div>
+      ) : null}
+
+      {!quiet && job && differences.length > 0 ? (
+        <SourceDifferences
+          key={job}
+          differences={differences}
+          readValues={readValues}
+          onTake={onTake}
+        />
+      ) : null}
+
+      {!quiet && showButton && result?.reread && !result.llm && llmModel ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 shrink-0 px-4 sm:h-9"
+            disabled={starting || busy}
+            onClick={() => start({ reread: true, force: true })}
+          >
+            Read it again with AI
+          </Button>
+          <span className="text-muted-foreground">
+            For a page that shows more than was found: a model reads all of it.
+          </span>
         </div>
       ) : null}
 

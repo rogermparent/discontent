@@ -30,7 +30,10 @@ import {
   readPictureInputs,
   type PictureInputs,
 } from "recipe-website-common/components/Form/pictureCarry";
-import { Recipe } from "recipe-website-common/controller/types";
+import type {
+  InstructionEntry,
+  Recipe,
+} from "recipe-website-common/controller/types";
 import {
   SAVE_AS_FIELD,
   type RecipeFormState,
@@ -74,6 +77,7 @@ import {
   applyEstimate,
   fillGaps,
 } from "recipe-editor/controller/curation/fillGaps";
+import type { ComparedField } from "recipe-editor/controller/curation/sourceCompare";
 import type { FillResult } from "recipe-editor/controller/curation/fillRecipe";
 import { saveRecipe } from "../../../../../../controller/actions";
 import { useKeptEdit, type KeptEditForm } from "@/outbox/useKeptEdit";
@@ -600,6 +604,29 @@ export default function EditRecipeForm({
     [recipe],
   );
 
+  /* "Re-read the page": one field as the page has it, or put back. */
+  const onTake = useCallback(
+    (field: ComparedField, value: unknown, fromSource: boolean) => {
+      const reading = readForm.current?.();
+      if (!reading) return;
+      const marks = appliedNow.current?.marks ?? { filled: [], estimated: [] };
+      const others = marks.filled.filter((one) => one !== field);
+      remountWith(
+        reading,
+        { ...reading.values, [field]: value },
+        {
+          ...marks,
+          filled: fromSource ? [...others, field] : others,
+          estimated: marks.estimated.filter((one) => one !== field),
+        },
+        field === "instructions"
+          ? { suggestedChoices: suggestChoices(value as InstructionEntry[]) }
+          : {},
+      );
+    },
+    [remountWith],
+  );
+
   /* 47i: a request's checked change, laid on the form as it is now. */
   const onEdit = useCallback(
     (result: EditResult, sent: EditValues): EditApplied => {
@@ -856,6 +883,11 @@ export default function EditRecipeForm({
       ? recipe.source.url
       : undefined;
 
+  const readValues = () => {
+    const reading = readForm.current?.();
+    return reading ? editValuesOf(reading.values) : undefined;
+  };
+
   return (
     /* 62n: the groups mark outlives the shell's remounts (a fill, a request);
      * 65i's ready mark too. */
@@ -882,10 +914,7 @@ export default function EditRecipeForm({
             models={editModels ?? {}}
             usesAsk={usesAsk}
             marks={fill?.marks}
-            readValues={() => {
-              const reading = readForm.current?.();
-              return reading ? editValuesOf(reading.values) : undefined;
-            }}
+            readValues={readValues}
             onEdit={onEdit}
             onUses={onUses}
             onAccept={onAcceptEdit}
@@ -903,6 +932,8 @@ export default function EditRecipeForm({
                       applied={fill?.marks}
                       onApply={onApply}
                       onUndo={onUndo}
+                      readValues={readValues}
+                      onTake={onTake}
                       quiet={!active.fill}
                       busy={active.busy}
                       onStart={active.startedFill}

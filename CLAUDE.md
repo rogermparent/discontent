@@ -853,6 +853,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (Settings › Tools): the page you have open, signed in or not, into the
   new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
   `form-clip` job).
+- `websites/recipe-website/docs/reread-source.md` — a page whose recipe data has
+  the ingredients and no steps (or stops short of what it shows): how an import
+  reads the rest, "Re-read the page" on the edit page, which never replaces a
+  field unasked, and `recipes health`'s list of recipes with half their text.
 - `websites/recipe-website/docs/account-links.md` — Settings › People: a one-time
   link that invites someone or resets a password, why it works only on the editor
   that made it (`packages/auth/links.ts`), what a reset ends on both editors

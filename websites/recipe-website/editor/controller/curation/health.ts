@@ -18,8 +18,10 @@
  *   recipes that are gone;
  * - data files that can't be read.
  *
- * Uploads that nothing shows (`unused`) and recipes with no photo at all
- * (`withoutPhoto`) are told apart from these: nothing on a page is broken.
+ * Uploads that nothing shows (`unused`), recipes with no photo at all
+ * (`withoutPhoto`) and recipes with only half their text (`halfRecipes`:
+ * ingredients and no steps, or steps and no ingredients) are told apart from
+ * these: nothing on a page is broken.
  *
  * **From the data files alone**, as `migrate-slugs` plans: never an index, so
  * nothing is created and a stale index hides nothing.
@@ -39,6 +41,10 @@ import type { GroupItem, Recipe } from "recipe-website-common/controller/types";
 import { itemVariationView } from "recipe-website-common/util/itemVariation";
 import { planLinkProblem } from "recipe-website-common/util/planDayItems";
 import { readVariations } from "recipe-website-common/util/readChoices";
+import {
+  missingHalf,
+  type BodyHalf,
+} from "recipe-website-common/util/recipeHalf";
 import { isSiteHost } from "recipe-website-common/util/recipeLinkRewrite";
 import {
   featuredUrl,
@@ -48,6 +54,7 @@ import {
   type CurationContext,
 } from "./context";
 import { CurationError } from "./errors";
+import { fillSourceUrl } from "./fillGaps";
 
 export type HealthItemType = "recipe" | "group" | "featured" | "term";
 
@@ -86,6 +93,15 @@ export interface HealthResult {
   unused: { path: string; bytes: number }[];
   /** Slugs of the recipes that have no photo at all. */
   withoutPhoto: string[];
+  /** Recipes with ingredients and no steps, or steps and no ingredients. */
+  halfRecipes: {
+    slug: string;
+    name: string;
+    missing: BodyHalf;
+    /** The page to read it from again; none, the recipe has no source link. */
+    source?: string;
+    fix: string;
+  }[];
 }
 
 type Data = Record<string, unknown>;
@@ -700,5 +716,19 @@ export async function checkHealth(ctx: CurationContext): Promise<HealthResult> {
     withoutPhoto: recipes.items
       .filter(({ data }) => !isText(data.image))
       .map(({ slug }) => slug),
+    halfRecipes: recipes.items.flatMap(({ slug, name, data }) => {
+      const missing = missingHalf(data as Partial<Recipe>);
+      if (!missing) return [];
+      const source = fillSourceUrl(data as Partial<Recipe>);
+      return [
+        {
+          slug,
+          name,
+          missing,
+          ...(source ? { source } : {}),
+          fix: EDIT_URL.recipe(slug),
+        },
+      ];
+    }),
   };
 }

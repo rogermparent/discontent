@@ -419,7 +419,7 @@ test.describe("Fill gaps from the source (45b)", () => {
     await openEdit(page);
     /* Nothing the hint names is empty: one quiet line, the button in it. */
     await expect(page.getByTestId("fill-from-source")).toHaveText(
-      /^Fill gaps from the source\s*Nothing looks empty\.$/,
+      /^Fill gaps from the source\s*Re-read the page\s*Nothing looks empty\.$/,
     );
     await fill(page);
     await expect(page.getByTestId("fill-summary")).toHaveText(

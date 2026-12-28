@@ -12,7 +12,8 @@
  * - **auto** (the default): the model reads the source only when the mapper
  *   found no recipe body — no Recipe node (the SEO `partial`, or nothing at
  *   all), a Recipe node with no ingredients and no steps, or a video's
- *   description. With no model configured it quietly does nothing, and a
+ *   description — or half of one that code could not complete from the page
+ *   (`pageBody.ts`). With no model configured it quietly does nothing, and a
  *   failed call is a warning, not a failed import.
  * - **force**: the model reads the source even over a Recipe node, and its
  *   fields replace the schema's. Unconfigured, or a failed call, is an
@@ -68,6 +69,13 @@ import {
   llmConfig,
   type LlmConfig,
 } from "./client";
+import type { InstructionEntry } from "recipe-website-common/controller/types";
+import {
+  HALF_WORDS,
+  missingHalf,
+  type BodyHalf,
+} from "recipe-website-common/util/recipeHalf";
+import type { PageHalf } from "recipe-website-common/util/pageBody";
 import type { YtdlpComment, YtdlpMetadata } from "../ytdlp";
 import type { ExtractMeta, LlmExtraction, LlmStats } from "./extractRecipe";
 import {
@@ -339,6 +347,11 @@ export interface ApplyLlmResult {
    * not — by the import (`followLinked`).
    */
   linked?: LinkedFind;
+  /**
+   * The page's own lists where they are clearly longer than its recipe
+   * data's, not applied: `recipe` has the data's.
+   */
+  fuller?: Partial<Pick<ImportedRecipe, BodyHalf>>;
 }
 
 /** The mapper found a recipe body: ingredients or steps to keep. */
@@ -351,11 +364,15 @@ function hasRecipeBody(recipe: Partial<ImportedRecipe> | undefined): boolean {
   );
 }
 
-/** Whether `auto` asks the model about this result (D3, amended in 36b). */
+/**
+ * Whether `auto` asks the model about this result (D3, amended in 36b): no
+ * recipe body, or half of one. A page whose data has the ingredients and no
+ * steps used to pass for whole, and the recipe was saved without them.
+ */
 export function autoWantsModel(
   mapped: Partial<ImportedRecipe> | undefined,
 ): boolean {
-  return !hasRecipeBody(mapped);
+  return !hasRecipeBody(mapped) || missingHalf(mapped) !== undefined;
 }
 
 /**
@@ -422,13 +439,184 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The other half's words: what the page's data does have. */
+const otherHalf = (half: BodyHalf) =>
+  HALF_WORDS[half === "ingredients" ? "instructions" : "ingredients"];
+
+/**
+ * An import's reading: a page whose recipe data has only one half — the
+ * ingredients and no steps, or the steps and no ingredients — is read for the
+ * other first, by code (`pageBody.ts`, whatever the mode), and by the model
+ * when code can't be sure (`auto`). The half the data has is never replaced
+ * by the model's under `auto`. When neither finds it, the warnings say so in
+ * plain words.
+ *
+ * A list the page shows that is clearly longer than its data's is said too,
+ * and handed on (`fuller`): "Re-read the page" offers it. It is taken unasked
+ * only when the data already lacked the other half, so was no whole recipe.
+ */
+export async function applyLlm(input: ApplyLlmInput): Promise<ApplyLlmResult> {
+  const { source, mapped } = input;
+  if (
+    !("html" in source) ||
+    source.ok === false ||
+    !mapped ||
+    mapped.partial ||
+    !hasRecipeBody(mapped)
+  ) {
+    return askModel(input);
+  }
+  const { fullerHalves, pageHalves } =
+    await import("recipe-website-common/util/pageBody");
+  const page = pageHalves(source.html);
+  const half = missingHalf(mapped);
+  const applied = half
+    ? await completeHalf(input, mapped, half, source.html, page)
+    : await askModel(input);
+  /* The model read the page's own lists: nothing here knows better. */
+  if (applied.recipes || (usedModel(applied.llm) && input.mode === "force")) {
+    return applied;
+  }
+  const fuller = fullerHalves(applied.recipe, page);
+  if (fuller.length === 0) return applied;
+  const take = half !== undefined;
+  const lists = Object.fromEntries(
+    fuller.map((read) => [read.half, read[read.half]]),
+  ) as NonNullable<ApplyLlmResult["fuller"]>;
+  jobContext(input.job).log.info(
+    "parse",
+    `the page lists more than its data: ${fuller.map(({ half, more }) => `${more} more ${HALF_WORDS[half]}`).join(", ")}`,
+    { taken: take },
+  );
+  return {
+    ...applied,
+    ...(take
+      ? { recipe: { ...applied.recipe!, ...lists } }
+      : { fuller: lists }),
+    warnings: [
+      ...applied.warnings,
+      ...fuller.map(({ half, more }) =>
+        take
+          ? `The page lists ${more} more ${HALF_WORDS[half]} than its recipe data, so the page's list was used.`
+          : `The page lists ${more} more ${HALF_WORDS[half]} than its recipe data. "Re-read the page" on the recipe's edit page shows them.`,
+      ),
+    ],
+  };
+}
+
+/** `applyLlm` for a page whose data has only the other half. */
+async function completeHalf(
+  input: ApplyLlmInput,
+  mapped: Partial<ImportedRecipe>,
+  half: BodyHalf,
+  html: string,
+  page: Partial<Record<BodyHalf, PageHalf>>,
+): Promise<ApplyLlmResult> {
+  const { mode = DEFAULT_LLM_MODE } = input;
+  const { log } = jobContext(input.job);
+  const words = HALF_WORDS[half];
+  const read = page[half];
+  if (read) {
+    log.info(
+      "parse",
+      `the page's data has no ${words}: ${read.count} read off the page`,
+      { [words]: read.count },
+    );
+    const lines = read[half];
+    const applied = await askModel({
+      ...input,
+      mapped: { ...mapped, [half]: lines },
+    });
+    /* `force`: the model's own lines stand, unless it gave none. */
+    return applied.recipe?.[half] !== lines
+      ? applied
+      : {
+          ...applied,
+          warnings: [
+            `The page's recipe data has no ${words}, so they were read from the list on the page (${read.count}).`,
+            ...applied.warnings,
+          ],
+        };
+  }
+  log.info(
+    "parse",
+    `the page's data has no ${words}, and no list of them on the page reads as one`,
+  );
+  const applied = await askModel(input);
+  const settled =
+    mode === "auto" && usedModel(applied.llm)
+      ? await keepHalf(applied, mapped, half, html)
+      : applied;
+  if (!missingHalf(settled.recipe)) return settled;
+  return {
+    ...settled,
+    warnings: [
+      `No ${words} found: the page's recipe data has only the ${otherHalf(half)}, and ${
+        settled.llm && !settled.llm.error
+          ? `${readerLabel(settled.llm)} found none on the page`
+          : `no list on the page could be read as its ${words}`
+      }. Open the page to check, and add them by hand if it has them.`,
+      ...settled.warnings,
+    ],
+  };
+}
+
+/**
+ * The model's reading of a page whose data had one half: only the half it
+ * lacked is taken, over the page's own everything else. Steps are held to the
+ * page's text as ingredient lines are (`GROUNDED_FLOOR`).
+ */
+async function keepHalf(
+  applied: ApplyLlmResult,
+  mapped: Partial<ImportedRecipe>,
+  half: BodyHalf,
+  html: string,
+): Promise<ApplyLlmResult> {
+  const lines = applied.recipe?.[half];
+  if (!lines?.length || !applied.llm) return { ...applied, recipe: mapped };
+  const words = HALF_WORDS[half];
+  const who = readerLabel(applied.llm);
+  let { grounded = 0, total = 0 } = applied.llm;
+  if (half === "instructions") {
+    const [{ groundingSource, isGrounded }, { pageText }] = await Promise.all([
+      import("./extractRecipe"),
+      import("recipe-website-common/util/pageText"),
+    ]);
+    const page = groundingSource(pageText(html));
+    const texts = (lines as InstructionEntry[]).flatMap((entry) =>
+      "instructions" in entry
+        ? entry.instructions.map((step) => step.text)
+        : [entry.text],
+    );
+    total = texts.length;
+    grounded = texts.filter((text) => isGrounded(text, page)).length;
+  }
+  if (total > 0 && grounded / total < GROUNDED_FLOOR) {
+    return {
+      ...applied,
+      recipe: mapped,
+      llm: { ...applied.llm, discarded: true },
+      warnings: [
+        `The ${words} ${who} gave were left out: only ${grounded} of ${total} are on the page.`,
+      ],
+    };
+  }
+  return {
+    ...applied,
+    recipe: { ...mapped, [half]: lines },
+    warnings: [
+      `The page's recipe data has no ${words}, so they were read from the page by ${who}: ${grounded} of ${total} found on it word for word or nearly. Check them.`,
+    ],
+  };
+}
+
 /**
  * Run the model on an import if `mode` says so, and decide what to keep.
  *
  * Never changes `mapped` when the model is not asked. Throws `ImportError`
  * only under `force`: with no model configured, or when the call fails.
  */
-export async function applyLlm({
+async function askModel({
   url,
   source,
   mapped,
