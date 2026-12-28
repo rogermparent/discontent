@@ -453,6 +453,12 @@ describe("site settings follow the workstation (D7)", () => {
       region: "midwest",
     });
     expect(() => parseSiteSettings({ region: "Atlantis" })).toThrow(/region/);
+    expect(
+      parseSiteSettings({ siteAddress: "https://recipes.example.com/" }),
+    ).toEqual({ siteAddress: "https://recipes.example.com" });
+    for (const siteAddress of ["https://kitchen.local", 7]) {
+      expect(() => parseSiteSettings({ siteAddress })).toThrow(/siteAddress/);
+    }
     expect(() => parseSiteSettings({ timeZone: "Mars/Olympus" })).toThrow(
       /timeZone/,
     );
@@ -468,6 +474,22 @@ describe("site settings follow the workstation (D7)", () => {
     expect(pickSiteSettings({ timeZone: "Mars/Olympus" })).toEqual({
       timeZone: own,
     });
+  });
+
+  it("sends the public site's address, for a mirror's Share, and no other", () => {
+    const siteAddress = "https://recipes.example.com";
+    expect(
+      pickSiteSettings({ siteAddress, editorAddress: "https://kitchen.local" }),
+    ).toMatchObject({ siteAddress });
+    expect(
+      Object.keys(
+        pickSiteSettings({ siteAddress, editorAddress: "https://k.local" }),
+      ),
+    ).not.toContain("editorAddress");
+    /* Saved before addresses were checked: the mirror would refuse them all. */
+    expect(
+      pickSiteSettings({ siteAddress: "https://kitchen.local" }),
+    ).not.toHaveProperty("siteAddress");
   });
 
   it("replaces the site keys and keeps this instance's own", () => {
