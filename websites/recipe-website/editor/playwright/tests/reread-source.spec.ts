@@ -1,6 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { fillSignInForm, markdownEditorReady } from "../support/helpers";
+import {
+  fillMarkdownField,
+  fillSignInForm,
+  markdownEditorReady,
+} from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
 import { expectNoViolations } from "../support/a11y";
 
@@ -91,13 +95,13 @@ test.describe("Re-read the page", () => {
 
     /* Taken, put back, and taken again. */
     const use = lines.getByRole("button", {
-      name: "Use the ingredients from the page",
+      name: "Use the page's ingredients",
     });
     await use.click();
     await expect(seventh).toHaveCount(1);
     await expect(lines).toContainText("not saved yet");
     await lines
-      .getByRole("button", { name: "Put my ingredients back" })
+      .getByRole("button", { name: "Put mine back: ingredients" })
       .click();
     await expect(seventh).toHaveCount(0);
     await use.click();
@@ -142,14 +146,16 @@ test.describe("Re-read the page", () => {
     const steps = page.getByTestId("source-field-instructions");
     await expect(steps).toContainText("My own way: melt it all together.");
     await expect(steps).toContainText("The page has 2 more.");
-    await steps
-      .getByRole("button", { name: "Use the steps from the page" })
-      .click();
+    await steps.getByRole("button", { name: "Use the page's steps" }).click();
     /* Edited since: the edit is mine, and is kept. */
     const first = page.locator('[name="instructions[0].text"]');
     await expect(first).toHaveValue("Rub the butter into the flour and sugar.");
-    await first.fill("Rub it all together.");
-    await steps.getByRole("button", { name: "Put my steps back" }).click();
+    await fillMarkdownField(
+      page,
+      "instructions[0].text",
+      "Rub it all together.",
+    );
+    await steps.getByRole("button", { name: "Put mine back: steps" }).click();
     await expect(page.getByTestId("source-differences")).toContainText(
       "You edited the steps since, so your edit was kept.",
     );

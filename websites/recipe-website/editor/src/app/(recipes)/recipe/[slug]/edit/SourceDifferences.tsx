@@ -136,9 +136,7 @@ export function SourceDifferences({
                   size="sm"
                   className="ml-auto min-h-9"
                   aria-label={
-                    one
-                      ? `Put my ${label} back`
-                      : `Use the ${label} from the page`
+                    one ? `Put mine back: ${label}` : `Use the page's ${label}`
                   }
                   onClick={() => (one ? putBack(field) : take(difference))}
                 >

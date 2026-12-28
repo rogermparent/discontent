@@ -93,10 +93,10 @@ describe("Re-read the page", () => {
     expect(lines.textContent).toContain("The page has 1 more.");
     expect(lines.textContent).toContain("1 tin caramel");
 
-    await press("Use the steps from the page");
+    await press("Use the page's steps");
     expect(form.values.instructions).toEqual(READ.source.instructions);
     expect(form.values.ingredients).toEqual(STORED.ingredients);
-    await press("Put my steps back");
+    await press("Put mine back: steps");
     expect(form.values.instructions).toEqual(STORED.instructions);
     expect(list.textContent).toContain("Your steps went back in the form.");
   });
@@ -105,9 +105,9 @@ describe("Re-read the page", () => {
     const { form } = strip();
     await press("Re-read the page");
     await screen.findByTestId("source-differences");
-    await press("Use the steps from the page");
+    await press("Use the page's steps");
     form.values = { ...form.values, instructions: [{ text: "Mine now." }] };
-    await press("Put my steps back");
+    await press("Put mine back: steps");
     expect(form.values.instructions).toEqual([{ text: "Mine now." }]);
     expect(screen.getByTestId("source-differences").textContent).toContain(
       "You edited the steps since, so your edit was kept.",
