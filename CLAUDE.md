@@ -845,8 +845,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   recipe's video (`recipes video-times <slug>`): guessed from chapters and
   captions with no model, stored nowhere yet, and what is left.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
-  the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen;
+  the public site, offered only once that site has the recipe, and whether what
+  it has is older than the editor's (each published page says which version it
+  is); a link to the editor, with who can open it; or the whole recipe as text;
   and Print, which says the size on the paper.
 - `websites/recipe-website/docs/save-bookmark.md` — the "Save recipe" bookmark
   (Settings › Tools): the page you have open, signed in or not, into the

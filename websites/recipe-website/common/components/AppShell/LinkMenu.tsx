@@ -124,13 +124,18 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
   const { pathname, search } = new URL(item.url);
   const address = pathname + search;
 
+  const offered = registered.filter(
+    (one) => !one.kinds || one.kinds.includes(item.kind),
+  );
+  const sends = offered.filter((one) => one.sends);
   const actions: ItemAction[] = [
     openTab,
     ...(front && goesBeside(window.location.pathname, address) ? [beside] : []),
     ...(desktop ? [openWindow] : []),
-    ...registered.filter((one) => !one.kinds || one.kinds.includes(item.kind)),
-    copy,
-    ...(typeof navigator.share === "function" ? [share] : []),
+    ...offered.filter((one) => !one.sends),
+    ...(sends.length > 0
+      ? sends
+      : [copy, ...(typeof navigator.share === "function" ? [share] : [])]),
   ];
 
   const Panel = panel?.panel;

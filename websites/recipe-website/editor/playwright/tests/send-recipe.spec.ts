@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { signIn } from "../support/helpers";
 import { expectNoViolations } from "../support/a11y";
@@ -6,24 +6,27 @@ import { expectHydrated } from "../support/hydration";
 import { pageOverflow } from "../support/pageWidth";
 
 /*
- * "Send this recipe" (docs/send-recipe.md): a link to the public site, never
- * to this editor, and only once that site has the recipe; or the recipe as
- * text at the amounts on the screen. The public site and the phone's share
- * sheet are made up here.
+ * Share on a recipe (docs/send-recipe.md): a link to the public site, once
+ * that site has the recipe, and whether it is the recipe as it is here; a link
+ * to this editor; or the recipe as text at the amounts on the screen. The
+ * public site and the phone's share sheet are made up here.
  */
 const SITE = "https://recipes.example.com";
 const SLUG = "sending-cookies";
 
-async function publicSite(page: Page, has: boolean) {
-  await page.route(`${SITE}/recipe/**`, (route) =>
-    route.fulfill({
-      status: has ? 200 : 404,
-      headers: { "access-control-allow-origin": "*" },
-      contentType: "text/html",
-      body: has
-        ? '<script type="application/ld+json">{"@type":"Recipe"}</script>'
-        : "<h1>404</h1>",
-    }),
+const RECIPE = '<script type="application/ld+json">{"@type":"Recipe"}</script>';
+
+async function publicSite(page: Page, has: boolean, head = "") {
+  const headers = { "access-control-allow-origin": "*" };
+  await page.route(`${SITE}/**`, (route) =>
+    new URL(route.request().url()).pathname === "/library/about"
+      ? route.fulfill({ headers, json: { asOf: Date.UTC(2026, 11, 24, 18) } })
+      : route.fulfill({
+          status: has ? 200 : 404,
+          headers,
+          contentType: "text/html",
+          body: has ? head + RECIPE : "<h1>404</h1>",
+        }),
   );
   /* What the phone's share sheet was handed. */
   await page.addInitScript(() => {
@@ -48,6 +51,17 @@ async function setAddress(page: Page) {
   await expect(page.getByTestId("menu-address")).toHaveText(
     "recipes.example.com",
   );
+}
+
+const publicLink = (sheet: Locator) =>
+  sheet.getByRole("radio", { name: "Link to your public site" });
+
+/** The marks this editor's own page has, as a build of it now would. */
+async function marksNow(page: Page): Promise<string> {
+  const html = await (await page.request.get(`/recipe/${SLUG}`)).text();
+  const marks = html.match(/<meta name="recipe-[a-z]+" content="[^"]+"\/?>/g);
+  expect(marks).not.toBeNull();
+  return marks!.join("");
 }
 
 async function open(page: Page) {
@@ -90,8 +104,9 @@ test("sends the public site's link, at the scale on the screen", async ({
   await expectHydrated(scale);
   await scale.fill("2");
   const sheet = await open(page);
-  await expect(sheet.getByRole("radio", { name: "A link" })).toBeChecked();
-  await expect(sheet).toContainText("Opens your public site at 2×");
+  await expect(publicLink(sheet)).toBeChecked();
+  await expect(sheet).toContainText("Anyone can open it.");
+  await expect(sheet).toContainText("Opens at 2×.");
   await expect(sheet.getByTestId("send-preview")).toContainText(
     "Chewy, with dark chocolate chips.",
   );
@@ -130,13 +145,59 @@ test("offers no link to a recipe the public site doesn't have", async ({
   await page.goto(`/recipe/${SLUG}`);
   const sheet = await open(page);
   await expect(sheet).toContainText("Not on your public site yet");
-  await expect(sheet.getByRole("radio", { name: "A link" })).toBeDisabled();
+  await expect(publicLink(sheet)).toBeDisabled();
   await expect(
     sheet.getByRole("radio", { name: "The recipe as text" }),
   ).toBeChecked();
   await expect(sheet.getByTestId("send-preview")).toContainText(
     "- 2 cups flour",
   );
+});
+
+test("says when the public site's recipe is older than this one", async ({
+  page,
+  request,
+  createApiToken,
+}) => {
+  await publicSite(page, true, await marksNow(page));
+  await page.goto("/");
+  await signIn(page);
+  await setAddress(page);
+
+  await page.goto(`/recipe/${SLUG}`);
+  let sheet = await open(page);
+  await expect(sheet).toContainText("Anyone can open it, and it’s up to date.");
+  await expect(sheet.getByTestId("older-copy")).toHaveCount(0);
+
+  const saved = await request.put(`/api/recipe/${SLUG}`, {
+    headers: { authorization: `Bearer ${await createApiToken()}` },
+    data: { description: "Chewy, with milk chocolate chips." },
+  });
+  expect(saved.ok()).toBe(true);
+  await page.goto(`/recipe/${SLUG}`);
+  sheet = await open(page);
+  await expect(sheet).toContainText("it’s an older version.");
+  await expect(publicLink(sheet)).toBeChecked();
+  await expect(sheet.getByTestId("older-copy")).toContainText(
+    /changed since your public site was built on .*2026/,
+  );
+  await expect(
+    sheet.getByRole("link", { name: "Build and Deploy" }),
+  ).toHaveAttribute("href", "/export");
+  await expectNoViolations(page);
+  await test.info().attach("share-older", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+
+  /* The editor's own link opens what is here, and says who can open it. */
+  await sheet.getByText("Link to this editor", { exact: true }).click();
+  await expect(sheet).toContainText("Opens on this computer only.");
+  await expect(sheet.getByTestId("older-copy")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Send", exact: true }).click();
+  await expect
+    .poll(async () => (await sent(page)).at(-1)?.url)
+    .toBe(new URL(`/recipe/${SLUG}`, page.url()).href);
 });
 
 test("a visitor to the editor sends text alone, and it fits a phone", async ({
@@ -146,7 +207,6 @@ test("a visitor to the editor sends text alone, and it fits a phone", async ({
   await page.goto(`/recipe/${SLUG}`);
   expect((await pageOverflow(page)).by).toBeLessThanOrEqual(0);
   const sheet = await open(page);
-  await expect(sheet.getByRole("radio", { name: "A link" })).toHaveCount(0);
   await expect(sheet.getByRole("radio")).toHaveCount(1);
   expect(
     await sheet.evaluate((node) => node.scrollWidth - node.clientWidth),

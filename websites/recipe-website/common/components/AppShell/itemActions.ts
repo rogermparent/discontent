@@ -30,6 +30,11 @@ type Offer = {
   icon: ComponentType<{ className?: string }>;
   /** The items it is for; every one when left out. */
   kinds?: readonly ItemKind[];
+  /**
+   * How these items are handed on: "Copy link" and "Share…" make way for it,
+   * since both send the address of the site the link is on.
+   */
+  sends?: boolean;
 };
 /** Done at once, in the pick's own event. */
 export type ItemRun = Offer & { run(item: MenuItem): void };

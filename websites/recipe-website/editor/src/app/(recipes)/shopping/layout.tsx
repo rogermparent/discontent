@@ -8,9 +8,11 @@ export default async function ShoppingLayout({
 }: {
   children: ReactNode;
 }) {
-  const { siteAddress } = await readSettings();
+  const { siteAddress, editorAddress } = await readSettings();
   return (
-    <ShareSiteProvider site={{ address: siteAddress, owner: true }}>
+    <ShareSiteProvider
+      site={{ address: siteAddress, editor: editorAddress, owner: true }}
+    >
       {children}
     </ShareSiteProvider>
   );

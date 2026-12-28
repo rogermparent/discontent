@@ -152,6 +152,12 @@ export interface Settings extends ThemedSettings {
    */
   siteAddress?: string;
   /**
+   * Where the owner's other devices open this editor (the Export page), for
+   * Share's link to it. Absent: the address it is open at, which on the
+   * machine it runs on may be `localhost`. Per instance, like the one above.
+   */
+  editorAddress?: string;
+  /**
    * 38a: `/make`'s "Assume I always have" list as the signed-in owner last
    * saved it (`make-settings-v1.staples` in the browser), so a new browser
    * starts from it. Absent: nothing saved, each browser has the default.

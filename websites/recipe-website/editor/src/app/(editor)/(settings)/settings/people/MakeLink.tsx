@@ -13,20 +13,12 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { FieldWrapper } from "@discontent/component-library/components/Form";
 import { Input } from "@discontent/component-library/components/ui/input";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
+import { onlyThisComputer } from "recipe-website-common/util/recipeLink";
 import { When } from "@/curator/time";
 import {
   makeLinkAction,
   type MakeLinkState,
 } from "recipe-editor/controller/actions/accountLinks";
-
-/** An address that means "this computer" wherever it is opened. */
-export function onlyThisComputer(hostname: string): boolean {
-  return (
-    /^(?:.+\.)?localhost$/i.test(hostname) ||
-    /^127\./.test(hostname) ||
-    hostname === "[::1]"
-  );
-}
 
 const never = () => () => {};
 
