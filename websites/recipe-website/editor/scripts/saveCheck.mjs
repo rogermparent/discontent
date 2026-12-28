@@ -180,13 +180,16 @@ function withoutBlanks(value) {
  * The names of the fields two recipes don't share, never their values.
  *
  * The form writes a field nobody filled in as blank and a time as 0, and drops
- * a step's blank name; none of that is a change. Nor is a tag stored under its
- * term's own name, so tags are counted.
+ * a step's blank name and a timeline's start of 0; none of that is a change. Nor
+ * is a tag stored under its term's own name, so tags are counted.
  */
 export function fieldsApart(before, after) {
   const plain = (recipe) => {
     const { tags, ...rest } = withoutBlanks(recipe);
     for (const time of TIMES) if (rest[time] === 0) delete rest[time];
+    for (const timeline of rest.timelines ?? []) {
+      if (timeline.default_offset === 0) delete timeline.default_offset;
+    }
     return { ...rest, ...(tags?.length ? { tags: tags.length } : {}) };
   };
   const [one, two] = [plain(before), plain(after)];

@@ -161,6 +161,25 @@ describe("what a save changed", () => {
     ).toEqual([]);
   });
 
+  it("counts a timeline's start of 0 as no start, and any other as a change", () => {
+    const from = (start?: number) => ({
+      ...recipe,
+      timelines: [
+        {
+          note: "Bake",
+          events: [{ name: "Chill", defaultLength: 0 }],
+          ...(start === undefined ? {} : { default_offset: start }),
+        },
+      ],
+    });
+    const zero = from(0);
+    expect(fieldsApart(zero, from())).toEqual([]);
+    expect(fieldsApart(from(), zero)).toEqual([]);
+    expect(zero).toEqual(from(0));
+    expect(fieldsApart(from(30), from())).toEqual(["timelines"]);
+    expect(fieldsApart(from(30), zero)).toEqual(["timelines"]);
+  });
+
   it("names what was dropped or altered, never its value", () => {
     expect(
       fieldsApart(
