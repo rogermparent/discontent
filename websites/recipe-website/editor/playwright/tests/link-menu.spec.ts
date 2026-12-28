@@ -168,6 +168,7 @@ test.describe("70i: the menu on a link", () => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openRecipes(context, page, true);
     await recipe(page, "Third Recipe").click({ button: "right" });
+    /* The last of ten rows: a menu taller than the room scrolls to it. */
     await menuRow(page, "Share…").click();
     /* No public site is set here: it says where to set it. */
     const site = page.getByTestId("link-menu-share-public");

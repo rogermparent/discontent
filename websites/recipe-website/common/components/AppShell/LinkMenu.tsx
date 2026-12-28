@@ -203,7 +203,10 @@ export function LinkMenu({ shell }: { shell: ShellSnapshot }) {
           align="start"
           sideOffset={0}
           aria-label={item.name || address}
-          className="flex max-h-[min(34rem,80vh)] w-72 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
+          collisionPadding={8}
+          /* As tall as the room it has above or below the pointer: its last
+             rows were off the screen, where nothing scrolls to them. */
+          className="flex max-h-[min(34rem,var(--radix-popover-content-available-height))] w-72 max-w-[calc(100vw-2rem)] flex-col gap-1 p-2"
         >
           <p
             aria-hidden="true"
