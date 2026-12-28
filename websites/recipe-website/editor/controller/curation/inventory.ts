@@ -23,7 +23,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { saveFiles, type FileChanges } from "@discontent/cms/content/saveFiles";
+import type { FileChanges } from "@discontent/cms/content/saveFiles";
 import { readContentIndex } from "@discontent/cms/content/readContentIndex";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -59,6 +59,7 @@ import {
 import type { CurationContext } from "./context";
 import { NotFoundError } from "./errors";
 import { toRecipeRow, type RecipeRow } from "./recipes";
+import { saveFilesFor } from "./saveFilesFor";
 import {
   InventoryMakeQuerySchema,
   InventoryDaySchema,
@@ -236,26 +237,6 @@ async function restartInventoryDays(
 }
 
 /**
- * One change to the list, as one save: the read, the diff, the write and the
- * commit are under one write lock (34d, epic 34 D6), so two at once — `/make`
- * and an agent's `inventory_add` — never both start from the old list.
- */
-function saveInventory<T>(
-  ctx: CurationContext,
-  what: string,
-  change: (files: FileChanges) => Promise<T>,
-): Promise<T> {
-  return saveFiles(
-    {
-      contentDirectory: ctx.contentDirectory,
-      author: ctx.author,
-      message: `inventory: ${what}`,
-    },
-    change,
-  );
-}
-
-/**
  * Set the day one thing on the list is from: today for a new one ("Got
  * more"), or the day it had, for an Undo. The list itself stays.
  */
@@ -264,7 +245,7 @@ export async function setInventoryDay(
   raw: unknown,
 ): Promise<Days> {
   const { item, day } = parseInput(InventoryDaySchema, raw);
-  return saveInventory(ctx, "day", async (files) => {
+  return saveFilesFor(ctx, "inventory: day", async (files) => {
     const { items } = await readInventory(ctx);
     const key = itemKey(item);
     if (!items.some((kept) => itemKey(kept) === key)) {
@@ -291,7 +272,7 @@ export async function patchInventory(
   { bought = false }: { bought?: boolean } = {},
 ): Promise<InventoryWriteResult> {
   const input = parseInput(InventoryPatchSchema, raw);
-  return saveInventory(ctx, "update", (files) =>
+  return saveFilesFor(ctx, "inventory: update", (files) =>
     patchInventoryLocked(ctx, files, input, bought),
   );
 }
@@ -357,7 +338,7 @@ export async function setInventory(
   raw: unknown,
 ): Promise<InventoryWriteResult> {
   const input = parseInput(InventorySetSchema, raw);
-  return saveInventory(ctx, "replace", (files) =>
+  return saveFilesFor(ctx, "inventory: replace", (files) =>
     setInventoryLocked(ctx, files, input),
   );
 }

@@ -7,6 +7,10 @@ import {
   writeMenu,
 } from "@discontent/menus-collection/controller/write";
 import { saveFiles } from "@discontent/cms/content/saveFiles";
+import {
+  resetGrams,
+  setNutritionDefault,
+} from "../../websites/recipe-website/editor/controller/curation/conversions";
 import { patchInventory } from "../../websites/recipe-website/editor/controller/curation/inventory";
 
 const author = { name: "Ann", email: "ann@test.local" };
@@ -30,6 +34,13 @@ export const FILE_SAVES: Record<string, (dir: string) => Promise<unknown>> = {
   /** The list and the days beside it: two files that have to agree. */
   "change of what is on hand": (contentDirectory) =>
     patchInventory({ contentDirectory, author }, { remove: ["limes"] }),
+  "change of the gram bank": (contentDirectory) =>
+    resetGrams({ contentDirectory, author }, "walnut"),
+  "change of the nutrition bank": (contentDirectory) =>
+    setNutritionDefault(
+      { contentDirectory, author },
+      { name: "butter", option: "unsalted" },
+    ),
   /** One save over several files: each kind of change, and a new folder. */
   "save of several files": (contentDirectory) =>
     saveFiles(
