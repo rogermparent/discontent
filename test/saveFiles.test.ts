@@ -84,6 +84,15 @@ beforeAll(() => {
     '{\n  "items": [\n    { "name": "About", "href": "/about" }\n  ]\n}\n',
   );
   writeFileSync(join(site, "menus/header/uploads/a.txt"), "a");
+  mkdirSync(join(site, "inventory"));
+  writeFileSync(
+    join(site, "inventory/on-hand.json"),
+    '{\n  "items": [\n    "gin",\n    "limes"\n  ]\n}\n',
+  );
+  writeFileSync(
+    join(site, "inventory/since.json"),
+    '{\n  "since": {\n    "limes": "2026-12-01"\n  }\n}\n',
+  );
   writeFileSync(join(site, "notes/one.json"), '{"n":1}\n');
   writeFileSync(join(site, "notes/old.txt"), "old");
   git(site, "init", "-q", "-b", "main");
