@@ -5,6 +5,7 @@ import { proposeSlug } from "@discontent/cms/util/proposeSlug";
 import { Page } from "../../controller/types";
 import { PageFormState } from "../../controller/formState";
 import createDefaultSlug from "../../controller/createSlug";
+import { CheckboxInput } from "@discontent/component-library/components/Form/inputs/Checkbox";
 import { DateTimeInput } from "@discontent/component-library/components/Form/inputs/DateTime";
 import { TextInput } from "@discontent/component-library/components/Form/inputs/Text";
 import { MarkdownInput } from "@discontent/component-library/components/Form/inputs/Markdown";
@@ -27,7 +28,7 @@ export default function PageFields({
    */
   storedSlug?: string;
 }) {
-  const { name, date, content } = page || {};
+  const { name, date, content, draft } = page || {};
   const [currentName, setCurrentName] = useState(name);
   const [slugText, setSlugText] = useState(slug ?? "");
   const keeps = Boolean(storedSlug) && !slugText.trim();
@@ -88,6 +89,12 @@ export default function PageFields({
           />
         </div>
       </details>
+      <CheckboxInput
+        label="Keep as a draft, which only you can see"
+        name="draft"
+        id="page-form-draft"
+        defaultChecked={draft}
+      />
     </>
   );
 }

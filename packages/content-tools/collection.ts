@@ -12,6 +12,7 @@
 import type { Key } from "lmdb";
 import { contentVersion } from "@discontent/cms/content/contentVersion";
 import { createContent } from "@discontent/cms/content/createContent";
+import { isDraft } from "@discontent/cms/content/drafts";
 import {
   ContentChangedError,
   SlugConflictError,
@@ -67,7 +68,7 @@ export interface Readable<TData> {
 }
 
 export type Written<TIndexValue> = TIndexValue &
-  Row & { version: string; path: string };
+  Row & { version: string; path: string; draft?: boolean };
 
 const isFilled = (value: unknown) =>
   value !== undefined &&
@@ -150,6 +151,7 @@ export function collection<
     date: data.date,
     version: shownVersion(data),
     path: pathOf(slug),
+    ...(isDraft(config, data) && { draft: true }),
   });
 
   /** Only the fields the tools show, and the names of the rest. */
@@ -197,22 +199,37 @@ export function collection<
     items: (TIndexValue & Row)[];
     total: number;
     more: boolean;
+    /** Saved and shown to nobody else, for a type that has drafts. */
+    drafts?: (TIndexValue & Row)[];
     note?: string;
   }> {
+    const read = {
+      config,
+      contentDirectory,
+      reverse: true,
+      map: ({
+        key: [date, slug],
+        value,
+      }: {
+        key: [number, string];
+        value: TIndexValue;
+      }) => ({ ...value, slug, date }),
+    };
     const { entries, total, more } = await readContentIndex<
       TIndexValue,
       [number, string] & Key,
       TIndexValue & Row
-    >({
-      config,
-      contentDirectory,
-      limit,
-      offset,
-      reverse: true,
-      map: ({ key: [date, slug], value }) => ({ ...value, slug, date }),
-    });
-    const found = { items: entries, total, more };
-    if (total > 0) return found;
+    >({ ...read, limit, offset });
+    const { entries: drafts } = config.drafts
+      ? await readContentIndex({ ...read, drafts: true })
+      : { entries: [] };
+    const found = {
+      items: entries,
+      total,
+      more,
+      ...(drafts.length > 0 && { drafts }),
+    };
+    if (total + drafts.length > 0) return found;
     /* A folder brought here by git has files and no list: "none" would be
      * wrong, and a read doesn't build one. */
     const files = await readdir(
@@ -321,8 +338,8 @@ export function collection<
   /** Read the list again from the files, after they were changed by hand. */
   async function reindex(target: ContentTarget): Promise<{ total: number }> {
     await rebuildIndex({ config, contentDirectory: target.contentDirectory });
-    const { total } = await list(target, { limit: 1 });
-    return { total };
+    const { total, drafts = [] } = await list(target, { limit: 1 });
+    return { total: total + drafts.length };
   }
 
   return {

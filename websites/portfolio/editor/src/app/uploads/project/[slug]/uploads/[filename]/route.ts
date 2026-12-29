@@ -1,3 +1,4 @@
+import { isDraftUpload } from "@discontent/cms/content/drafts";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { keptFileResponse } from "@discontent/cms/fs/keptFileResponse";
 import { resolveWithin } from "@discontent/cms/fs/resolveWithin";
@@ -5,7 +6,8 @@ import { uploadHeaders } from "@discontent/cms/fs/uploadHeaders";
 import { projectContentConfig } from "@discontent/projects-collection/controller/projectContentConfig";
 import { notFound } from "next/navigation";
 import type { NextRequest } from "next/server";
-import { resolve } from "path";
+import { relative, resolve } from "path";
+import { auth } from "@/auth";
 
 /**
  * Serve a project's uploaded file.
@@ -23,6 +25,8 @@ import { resolve } from "path";
  * tree. A refusal is reported as 404, not 500: this is an unauthenticated read
  * endpoint, and a distinct status would confirm the guard had fired.
  *
+ * A draft's is as missing as the draft to anybody who isn't signed in.
+ *
  * A video player gets the part it asks for, so a video can be skipped through.
  */
 export async function GET(
@@ -31,10 +35,11 @@ export async function GET(
 ) {
   const { slug, filename } = await params;
 
+  const contentDirectory = getContentDirectory();
   let uploadFilePath: string;
   try {
     const uploadsRoot = resolve(
-      getContentDirectory(),
+      contentDirectory,
       projectContentConfig.uploadsDirectory ?? "uploads/project",
     );
     const projectUploads = resolve(
@@ -43,6 +48,14 @@ export async function GET(
     );
     uploadFilePath = resolveWithin(projectUploads, filename, "upload path");
   } catch {
+    notFound();
+  }
+
+  const path = relative(contentDirectory, uploadFilePath);
+  if (
+    (await isDraftUpload([projectContentConfig], path, contentDirectory)) &&
+    !(await auth())
+  ) {
     notFound();
   }
 

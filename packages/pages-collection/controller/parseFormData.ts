@@ -9,6 +9,7 @@ const PageFormSchema = z.object({
     .transform((rawString) => rawString.replaceAll("\r\n", "\n")),
   date: z.optional(dateEpochSchema),
   slug: z.string().optional(),
+  draft: z.coerce.boolean().optional(),
 });
 
 export type ParsedPageFormData = z.infer<typeof PageFormSchema>;

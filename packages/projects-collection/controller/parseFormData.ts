@@ -84,6 +84,7 @@ const ProjectFormSchema = z.object({
   featured: z.coerce.boolean().optional(),
   tags: z.array(z.string()).optional(),
   links: z.preprocess(emptyListSentinel, z.array(ProjectLinkSchema).optional()),
+  draft: z.coerce.boolean().optional(),
 });
 
 export type ParsedProjectFormData = z.infer<typeof ProjectFormSchema>;

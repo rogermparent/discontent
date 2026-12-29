@@ -7,6 +7,7 @@ import {
   writeContentToFilesystem,
 } from "./filesystem";
 import { formerSlugsOf, nextFormerSlugs, withFormerSlugs } from "./formerSlugs";
+import { indexKeyOf } from "./drafts";
 import { createReferenceResolver } from "./references";
 import type {
   ContentTypeConfig,
@@ -144,7 +145,7 @@ async function foldLocked<TData, TIndexValue, TKey extends Key>({
       ...shared,
       slug,
       currentSlug: slug,
-      currentIndexKey: config.buildIndexKey(slug, kept),
+      currentIndexKey: indexKeyOf(config, slug, kept),
       data: given,
       uploads,
     });
@@ -157,7 +158,7 @@ async function foldLocked<TData, TIndexValue, TKey extends Key>({
   const deleted = await deleteContent({
     ...shared,
     slug: foldSlug,
-    indexKey: config.buildIndexKey(foldSlug, folded),
+    indexKey: indexKeyOf(config, foldSlug, folded),
   });
 
   // 4. What named it names the kept one, as a rename of it would have it.

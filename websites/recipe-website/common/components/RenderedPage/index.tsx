@@ -9,13 +9,20 @@ import {
 
 export interface RenderedPageProps {
   page: Page;
+  /** Over the page: that it is a draft. */
+  notice?: ReactNode;
   actions?: ReactNode;
 }
 
-export default function RenderedPage({ page, actions }: RenderedPageProps) {
+export default function RenderedPage({
+  page,
+  notice,
+  actions,
+}: RenderedPageProps) {
   return (
     <PageMain>
       <PageSection maxWidth="none" className="py-0" grow>
+        {notice}
         <PageView page={page} />
       </PageSection>
       {actions && <PageActions>{actions}</PageActions>}

@@ -121,6 +121,35 @@ were renamed away from, so an old URL can still find them
   what a rename does to everything that named the folded item, onto the slug
   of the one kept, whose former slugs then include the folded one's.
 
+## Drafts
+
+A content type that sets `drafts: true` can keep an item as a draft
+(`content/drafts.ts`): one whose record says `draft: true`. It is saved,
+versioned and restored like any other, and it is published by saving it without
+that, or by `publishContent` (`content/publishContent.ts`; the generic actions
+have `publish`), which changes nothing else, its date included.
+
+- **No list has it.** It is filed in the content index under its own key with
+  `null, true` before it, where no list looks, so every list, page, tag, count
+  and aggregate leaves it out without knowing of drafts, on every adapter.
+  `readContentIndex({ drafts: true })` reads the drafts and nothing else, for a
+  list its editor sees.
+- **It lends nothing.** To an item that refers to it, a draft reads as missing,
+  so its name shows nowhere through another type's list. Publishing it fills
+  those in, and taking it back empties them.
+- **A page that reads one item by its slug has to ask.** The engine can't tell
+  who is reading, so a public route reads through `publishedOnly`, which answers
+  for a draft as for a missing file (`ENOENT`), and a route that serves uploads
+  asks `isDraftUpload`.
+- **Code that writes index rows itself** uses `indexKeyOf(config, slug, data)`,
+  not `config.buildIndexKey`.
+
+A draft is still a file in the content repository, so whoever can read that
+repository can read it, and so can an editor running code from before this,
+which lists it as published. Update every editor of a site before saving its
+first draft. Turning `drafts` on makes the site's lists again once, at its next
+start.
+
 ## Records that change shape
 
 A type can say which version its records are at, and how to bring an older one
@@ -281,7 +310,7 @@ Core CRUD operations and indexing.
 | `deleteContent(options)`     | Deletes a content item from the filesystem and removes its index entry.                                                                                             |
 | `saveFiles(options, change)` | Saves files that are in no list: under the write lock, all or nothing, in one commit of what `change` touched.                                                      |
 | `readContentFile(options)`   | Reads and returns the data file for a single content item by slug.                                                                                                  |
-| `readContentIndex(options)`  | Reads paginated entries from the content index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`.                                      |
+| `readContentIndex(options)`  | Reads paginated entries from the content index. Returns `{ entries, total, more }`. Supports `limit`, `offset`, and `reverse`; `drafts: true` reads the drafts.     |
 | `rebuildIndex(options)`      | Scans all data files and rebuilds the content index from scratch.                                                                                                   |
 
 All mutation functions accept an optional `author` and `commitMessage` to record a git commit after the change.

@@ -52,6 +52,7 @@ function formDataFromParsed(parsed: ParsedProjectFormData): ProjectFormData {
     featured: parsed.featured,
     tags: parsed.tags,
     links: parsed.links,
+    draft: parsed.draft,
   };
 }
 
@@ -86,6 +87,7 @@ function buildProjectData(
     image,
     clearImage,
     imageImportUrl,
+    draft,
   } = parsed;
 
   const uploads: Record<string, UploadSpec> = {
@@ -126,6 +128,7 @@ function buildProjectData(
       featured: featured || undefined,
       tags: tags && tags.length > 0 ? tags : undefined,
       links: links && links.length > 0 ? links : undefined,
+      draft: draft || undefined,
     },
     uploads,
   };
@@ -258,4 +261,8 @@ export async function updateProject(
 
 export async function deleteProject(date: number, slug: string): Promise<void> {
   return projectActions.delete(date, slug);
+}
+
+export async function publishProject(slug: string): Promise<void> {
+  return projectActions.publish(slug);
 }

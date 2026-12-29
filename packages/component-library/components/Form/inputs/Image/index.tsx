@@ -94,6 +94,9 @@ export function ImageInput({
               alt="Existing Image"
               width={500}
               height={500}
+              /* The browser asks for it itself: Next's optimizer isn't signed
+               * in, and a draft's picture is there only for who is. */
+              unoptimized={true}
             >
               {null}
             </Image>

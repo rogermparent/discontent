@@ -28,6 +28,7 @@ export const pageContentConfig: ContentTypeConfig<
   buildIndexValue: buildPageIndexValue,
   buildIndexKey: (slug: string, data: Page): PageEntryKey => [data.date, slug],
   createDefaultSlug,
+  drafts: true,
 };
 
 export default pageContentConfig;

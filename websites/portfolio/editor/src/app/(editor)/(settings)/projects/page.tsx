@@ -1,4 +1,4 @@
-import {
+import getProjects, {
   getProjectsListPage,
   type ProjectIndexEntry,
 } from "@discontent/projects-collection/controller/data/readIndex";
@@ -40,11 +40,23 @@ export default async function Projects({
   const listed = await getProjectsListPage(pageNumber);
   if (!listed) notFound();
   const projects = listed.entries;
+  const drafts =
+    pageNumber === 1 ? (await getProjects({ drafts: true })).projects : [];
 
   return (
     <main className="flex flex-col items-center w-full p-2 max-w-4xl mx-auto grow">
       <div className="m-2 text-left w-full grow">
         <h2 className="font-bold text-2xl">Portfolio</h2>
+        {drafts.length > 0 && (
+          <section aria-labelledby="drafts">
+            <h3 id="drafts" className="mt-3 font-bold">
+              Drafts
+            </h3>
+            {drafts.map((draft) => (
+              <ProjectListItem key={draft.slug} project={draft} />
+            ))}
+          </section>
+        )}
         {projects && projects.length > 0 ? (
           <div>
             {projects.map((project) => {
@@ -52,7 +64,11 @@ export default async function Projects({
             })}
           </div>
         ) : (
-          <p className="text-center my-4">There are no projects yet.</p>
+          <p className="text-center my-4">
+            {drafts.length > 0
+              ? "Nothing is published yet."
+              : "There are no projects yet."}
+          </p>
         )}
         <ListPagination
           basePath="/projects"

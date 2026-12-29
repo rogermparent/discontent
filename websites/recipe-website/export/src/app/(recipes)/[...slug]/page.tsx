@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import getPageBySlug from "@discontent/pages-collection/controller/data/read";
+import { getPublishedPage } from "@discontent/pages-collection/controller/data/read";
 import getPages from "@discontent/pages-collection/controller/data/readIndex";
 import { pageShareMetadata } from "recipe-website-common/controller/data/readShareMetadata";
 import { shareText } from "recipe-website-common/util/shareText";
@@ -12,7 +12,7 @@ export async function generateMetadata({
 }) {
   const { slug: slugSegments } = await params;
   const slug = slugSegments.join("/");
-  const page = await getPageBySlug(slug).catch(() => undefined);
+  const page = await getPublishedPage(slug).catch(() => undefined);
   if (!page) return { title: slug };
   return pageShareMetadata({
     title: page.name || slug,
@@ -33,7 +33,7 @@ export default async function Page({
   }
   let page;
   try {
-    page = await getPageBySlug(slug);
+    page = await getPublishedPage(slug);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

@@ -53,6 +53,7 @@ export const projectContentConfig: ContentTypeConfig<
    * be folded, which the fixture script and any write both do.
    */
   taxonomies: [projectTagTaxonomy],
+  drafts: true,
 };
 
 export default projectContentConfig;

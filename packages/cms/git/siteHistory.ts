@@ -14,6 +14,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { contentVersion } from "../content/contentVersion";
 import { createContent } from "../content/createContent";
+import { indexKeyOf } from "../content/drafts";
 import { ContentChangedError, ContentGoneError } from "../content/errors";
 import {
   getTypeUploadsDirectory,
@@ -192,7 +193,7 @@ export function contentKind<TData, TIndexValue, TKey extends [number, string]>(
         ? updateContent({
             ...write,
             currentSlug: slug,
-            currentIndexKey: config.buildIndexKey(slug, current as TData),
+            currentIndexKey: indexKeyOf(config, slug, current as TData),
             expectVersion: base,
           })
         : createContent(write);

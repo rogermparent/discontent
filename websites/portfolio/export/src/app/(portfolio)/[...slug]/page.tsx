@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import getPageBySlug from "@discontent/pages-collection/controller/data/read";
+import { getPublishedPage } from "@discontent/pages-collection/controller/data/read";
 import getPages from "@discontent/pages-collection/controller/data/readIndex";
 import { PageView } from "@discontent/pages-collection/components/View";
 
@@ -22,7 +22,7 @@ export async function generateMetadata({
     return {};
   }
   try {
-    return { title: (await getPageBySlug(slug)).name };
+    return { title: (await getPublishedPage(slug)).name };
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();
@@ -43,7 +43,7 @@ export default async function Page({
   }
   let page;
   try {
-    page = await getPageBySlug(slug);
+    page = await getPublishedPage(slug);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

@@ -21,6 +21,7 @@ export interface ProjectFormValues {
   client: string;
   status: "" | "shipped" | "wip" | "archived";
   featured: boolean;
+  draft: boolean;
   tags: string[];
   links: ProjectLink[];
   date?: number;
@@ -49,6 +50,7 @@ export function projectToFormValues(
     client: project?.client ?? "",
     status: project?.status ?? "",
     featured: project?.featured ?? false,
+    draft: project?.draft ?? false,
     tags: project?.tags ?? [],
     links: project?.links ?? [],
     date: project?.date,

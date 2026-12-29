@@ -95,6 +95,38 @@ test.describe("Page Editor", () => {
     });
   });
 
+  test("a draft is its editor's alone until it is published", async ({
+    page,
+    resetData,
+    request,
+  }) => {
+    const draft = "Keep as a draft, which only you can see";
+    const visit = async () => (await request.get("/colophon")).status();
+    await resetData();
+    await page.goto("/pages");
+    await fillSignInForm(page);
+    await page.getByRole("link", { name: "New Page", exact: true }).click();
+    await page.getByLabel("Name").fill("Colophon");
+    await page.getByLabel("Content").fill("Set in *two* faces.");
+    await page.getByLabel(draft).check();
+    await page.getByRole("button", { name: "Submit", exact: true }).click();
+    await expect(page.getByText("This is a draft.")).toBeVisible();
+    expect(await visit()).toBe(404);
+
+    await page.goto("/pages");
+    await expect(page.getByText("Nothing is published yet.")).toBeVisible();
+    await page
+      .getByRole("region", { name: "Drafts" })
+      .getByRole("link", { name: /Colophon/ })
+      .click();
+    await expect(page.getByLabel(draft)).toBeChecked();
+
+    await page.goto("/colophon");
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(page.getByText("This is a draft.")).toHaveCount(0);
+    expect(await visit()).toBe(200);
+  });
+
   test.describe("paging the list (F6c)", () => {
     test("pages 21 pages 20 at a time, newest first", async ({
       page,

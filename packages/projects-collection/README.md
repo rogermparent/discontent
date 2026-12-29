@@ -9,6 +9,7 @@ interface Project {
   name: string;
   date: number; // Unix timestamp
   content: string; // Markdown description
+  draft?: boolean; // Seen by its editor alone
 }
 ```
 
@@ -25,9 +26,10 @@ interface Project {
 
 ### Data
 
-| Export                   | Description                                             |
-| ------------------------ | ------------------------------------------------------- |
-| `getProjectBySlug(slug)` | Reads and returns the `Project` data for the given slug |
+| Export                      | Description                                                            |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `getProjectBySlug(slug)`    | Reads and returns the `Project` data for the given slug, a draft's too |
+| `getPublishedProject(slug)` | The same for a page anyone can open: a draft is missing                |
 
 ### Server actions
 
