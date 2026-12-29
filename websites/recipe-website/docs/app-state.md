@@ -48,6 +48,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `cooking-now`    | –           | 12 hours   | yes      | new: the dishes on the go in the cook view (`docs/cooking-now.md`)      |
 | `cooking-screen` | –           | for good   | yes      | new: which screen this is to the others (`docs/cook-another-screen.md`) |
 | `plan-started`   | plan        | 31 days    | yes      | new: what of a plan's make-ahead work is started, on the plan and Home  |
+| `plan-chopped`   | plan        | 31 days    | yes      | new: what of a plan's shared chopping is done (`docs/plan-changes.md`)  |
 | `dinner-clock`   | plan~meal   | 31 days    | yes      | new: "Eat at": the time, each dish's own, and the steps started         |
 | `look-back`      | plan        | 31 days    | yes      | new: "How did it go?" answers not saved yet, or "Not now"               |
 | `ready-by`       | recipe+path | 31 days    | yes      | new: when a recipe should be ready, and its steps started               |

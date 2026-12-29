@@ -55,6 +55,35 @@ gives the earliest time with everything whole, and one tap moves dinner there.
 Nothing moves by itself: a tick that was only forgotten isn't a late dinner, and
 "It started on time" says so.
 
+## Said on the phone
+
+On a device that gets notifications, with Timers on, each line of the list is
+also an alert at its time: "Start Rice Pilaf now", the oven's dial included.
+Setting a time turns it on for that meal; "Don't", under the time, turns it
+off. A time left over from another day says nothing until it is asked to.
+
+- **The editor has the whole meal.** The page hands it over at each change
+  (`dinnerAlerts.ts`, `editor/src/pwa/DinnerPush.tsx`, `PUT /api/push/dinner`),
+  and `editor/controller/push/dinners.ts` lays it out again with this same code
+  (`common/util/dinnerCalls.ts`), so it works with the app closed and survives a
+  restart. Times are by the device's clock.
+- **10 min late** moves the meal, and with it everything not started. Nothing is
+  shortened. It counts from when the step was due, so a tap seventeen minutes
+  late means twenty. The step is said again at its new time.
+- **Started** ticks it at the time of the tap and moves nothing. When that puts
+  dinner behind, a quiet note says by how much and offers the page's own two
+  answers: move dinner, or it started on time.
+- Each answer is worked out once however often it is sent. The service worker
+  (`public/sw-push.js`) keeps where it leaves the meal for the page
+  (`dinner-heard-v1`) and tells the open ones.
+- When the editor can't be reached, the alert comes back saying nothing was
+  noted; a time set then is handed over once it can be.
+- An iPhone shows no buttons on a web app's notifications: a tap opens the plan.
+- A line is said once, and again only when its time moves on by five minutes or
+  more. Up to ten minutes late after a restart, then not at all.
+- A recipe or plan changed afterwards is heard of when the plan is next opened
+  on that device.
+
 ## One oven
 
 Two dishes in it at once at different heats are named, with their times. The tap
@@ -66,7 +95,9 @@ heat is said, not guessed. Whether two dishes at one heat both fit is not known.
 ## What is kept
 
 `dinner-clock` in the app's stored state, by plan and meal: the time, each
-dish's own time, the ticks. On the device, 31 days; ticks count for 18 hours.
+dish's own time, the ticks, and which day's meal the alerts are for. On the
+device, 31 days; ticks count for 18 hours. The editor keeps a meal it says until
+six hours after it is eaten (`<settings>/push/dinners.json`).
 
 ## Not built
 

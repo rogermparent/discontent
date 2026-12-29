@@ -26,6 +26,7 @@ import {
   readCooked,
   readCookedLog,
   removeCooked,
+  retickCooked,
   tickCooked,
   untickCooked,
   updateCooked,
@@ -457,6 +458,47 @@ describe("a plan's ticks", () => {
       tickCooked(ctx, { ...tick, recipe: "gone" }),
     ).rejects.toMatchObject({ code: "unknown_recipe" });
     await expect(tickCooked(ctx, { ...tick, row: "" })).rejects.toThrow();
+  });
+});
+
+describe("a plan's rows that changed places", () => {
+  const tick = (row: string, date: string) =>
+    tickCooked(ctx, { recipe: "pie", plan: "week", row, date });
+  const rows = async () =>
+    (await readCookedLog(ctx)).map(({ date, row }) => `${date} ${row}`).sort();
+
+  it("move their ticks along, two trading places too, in one commit", async () => {
+    await createGroup(ctx, {
+      name: "Week",
+      kind: "meal-plan",
+      items: [{ recipe: "pie" }, { recipe: "pie" }],
+    });
+    await tick("recipe:pie", "2026-12-01");
+    await tick("recipe:pie#1", "2026-12-02");
+    const before = await head();
+    expect(
+      await retickCooked(ctx, {
+        plan: "week",
+        rows: [
+          ["recipe:pie", "recipe:pie#1"],
+          ["recipe:pie#1", "recipe:pie"],
+        ],
+      }),
+    ).toEqual({ moved: 2 });
+    expect(await rows()).toEqual([
+      "2026-12-01 recipe:pie#1",
+      "2026-12-02 recipe:pie",
+    ]);
+    expect((await git.log({ from: before, to: "HEAD" })).total).toBe(1);
+  });
+
+  it("writes nothing where no tick is on them", async () => {
+    const before = await head();
+    const rename = [["recipe:pie#1", "recipe:pie"]];
+    expect(await retickCooked(ctx, { plan: "week", rows: rename })).toEqual({
+      moved: 0,
+    });
+    expect(await head()).toBe(before);
   });
 });
 

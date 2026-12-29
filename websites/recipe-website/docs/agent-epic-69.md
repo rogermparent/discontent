@@ -133,7 +133,7 @@ The full lists are in `agent-epic-64.md`. The ones to remember:
 - **A sign-out elsewhere cannot reach an offline device,** nor an expired session a subscribed one: kept copies serve until their session's end (90 days at most), and push alerts keep coming until sign-out on that device, Remove from another, or "Sign out everywhere".
 - **Photos now pass through the worker** (network first, the kept one on failure), and a deploy refetches every saved page, up to 100 renders on the Pi over a few loads.
 - **Background Sync is Chrome's.** Safari and Firefox replay only while a page is open. "Saved copy from" needs `resultingClientId`, which Safari and Firefox lack.
-- **Push needs the internet** (FCM, Mozilla's service). An offline editor sends nothing and does not retry a timer. An import from the CLI or MCP server in its own process sends no alert.
+- **Push needs the internet** (FCM, Mozilla's service). An offline editor sends nothing and does not retry a timer or a dinner's step (`dinner-clock.md`). An import from the CLI or MCP server runs in its own process, which has no push keys: the editor that shares its jobs directory watches for it to end and sends its alert (`controller/push/terminalImports.ts`), one for several that end within 15 seconds of each other. One that ends while the editor is down, or whose jobs are kept elsewhere, sends none.
 - **The editor is dark by default (69x).** A dev server you start yourself and Playwright reuses needs `RECIPE_DEFAULT_COLOR_MODE=system`, or the light baselines fail.
 - **The 67b takeover timing (T1) applies:** the update test runs under `/bookmarks`, never `/search`.
 

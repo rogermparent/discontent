@@ -1,10 +1,10 @@
 # Plans change, and chop once
 
-Two readings of a meal plan, each worked out without a model. Neither has a page
-yet.
+Two readings of a meal plan, each worked out without a model, and where the plan
+page shows them.
 
 - `common/util/planMove.ts`: a dinner moved, skipped or swapped for something
-  else. Tests: `test/planMove.test.ts`.
+  else, and `planInstead.ts`, what else. Tests: `test/planMove.test.ts`.
 - `common/util/prepOnce.ts`: what several dishes want cut the same way. Tests:
   `test/prepOnce.test.ts`.
 
@@ -74,20 +74,31 @@ HYG-5403](https://ohioline.osu.edu/factsheet/HYG-5403), both read 2026-12-25.
 Garlic is not cut ahead: the extension services time it only in oil. Potatoes are
 in the first source and left out, since they brown unless kept under water.
 
-## What the pages still need
+## On the plan page
 
-They wait for the plan page's look-back and kitchen diary (#153), which changes
-the same files.
+**Change of plan** is the signed-in cook's, on a meal plan's own recipes
+(`GroupDetailPage/PlanChange.tsx`, `planChange.ts`). It opens from a row's menu
+in Plan and from the calendar button on a row in Cook. A dish that is made has
+none, nor does a collection.
 
-1. A menu on a planned dish, in the list and in the day grid: Tomorrow instead,
-   Swap with, Skip it, Something else, and Undo. The save goes through the plan
-   page's own (`planItemsKey` refuses it when the plan changed since).
-2. Ticks carried over, in this browser and in the cooked log.
-3. "Something else" given what was had lately (#153 reads it) and the recipes'
-   servings.
-4. An offer to refresh the shopping list after a change.
-5. `readCuts` for each row in `planPageBuild.ts`, on the row's picks and
-   fill-ins.
-6. A "Chop once" panel in the plan's side column, naming its sources, with ticks
-   that show the line as done in each dish's cook view (`rowKey` and `line` are
-   there for it).
+- **Every choice says first what it does to the rest** ("Monday is Chili now.
+  Tuesday is Tacos now."), in the words the answer uses (`planChangeWords.ts`).
+  One that can't be made is struck through and says why.
+- **"Tomorrow instead" only on the day itself**; before it, "Move to Friday".
+- **One tap is one save** (`changePlanItems`), refused with `PLAN_CHANGED` when
+  the plan changed since. Undo is another, so it puts back only what this change
+  did. The row menu waits while the list has changes not saved.
+- **Something else** asks the editor (`curation/planInstead.ts`), which reads the
+  whole book and what was had lately; so `insteadOf` lives apart in
+  `planInstead.ts`, out of the page's own code.
+- **Ticks** go along, this browser's and the log's (`retickCooked`, its own
+  commit after the plan's, and none where no tick's key changed).
+- **The shopping list is not changed.** After a skip or a new dish the answer
+  says that it still has what it had, with a link to it.
+
+**Chop once** is worked out with the page's other data (`planPageBuild.ts`,
+`data.chop`), so the public site and the editor out of reach have it too. It is
+a panel beside the list in Plan and a line under it in Cook, only where there is
+a job. A tick stays on the device for 31 days (`plan-chopped`) and belongs to
+those dishes on those days: a plan that changes asks again. It does not tick the
+line in a dish's cook view, whose ticks last 12 hours.

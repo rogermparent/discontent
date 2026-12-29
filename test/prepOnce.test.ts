@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { GroupItem, Recipe } from "recipe-website-common/controller/types";
+import type {
+  Group,
+  GroupItem,
+  Recipe,
+} from "recipe-website-common/controller/types";
 import { formatAmount } from "recipe-website-common/util/ingredientAmount";
+import type { NutritionBank } from "recipe-website-common/util/nutritionBank";
+import { buildPlanPage } from "recipe-website-common/util/planPageBuild";
 import {
+  KEEPS_SOURCES,
   keepsLine,
   prepOnce,
   readCut,
@@ -218,5 +225,49 @@ describe("chop once for the week", () => {
       ["recipe:chili", 1],
       ["recipe:chili#1", 0],
     ]);
+  });
+});
+
+describe("the plan page's list", () => {
+  const read = (kind: "meal-plan" | "collection") => {
+    const recipe = (name: string, line: string) =>
+      ({ name, date: 0, ingredients: [{ ingredient: line }] }) as Recipe;
+    const items = [
+      { recipe: "chili", label: "Mon", scale: "2" },
+      { recipe: "soup", label: "Wed" },
+    ] as GroupItem[];
+    const recipes = [
+      recipe("Chili", "1 onion, chopped"),
+      recipe("Soup", "2 onions, diced"),
+    ];
+    const none = () => null;
+    return buildPlanPage(
+      { name: "Week", kind, date: Date.UTC(2026, 11, 7), items } as Group,
+      "week",
+      items.map((item, at) => ({ item, recipe: recipes[at], group: null })),
+      {
+        group: none,
+        recipe: none,
+        tree: none,
+        banks: () => ({ grams: [], nutrition: {} as NutritionBank }),
+      },
+    );
+  };
+
+  it("adds up a plan's dishes at their scales, in words", async () => {
+    expect((await read("meal-plan")).chop).toEqual([
+      {
+        key: expect.stringContaining("chop|onion|"),
+        title: "Chop 4 onions",
+        shares: "2 for Monday, 2 for Wednesday",
+        dayName: "Monday",
+        keeps: "Keeps 5 days in the fridge",
+        source: KEEPS_SOURCES.prep,
+      },
+    ]);
+  });
+
+  it("has none on a collection", async () => {
+    expect(await read("collection")).not.toHaveProperty("chop");
   });
 });

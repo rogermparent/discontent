@@ -30,8 +30,11 @@ import { removeDevices, sessionHash, type PushDevice } from "./store";
 
 /** What the service worker gets (`public/sw-push.js` reads it). */
 export interface PushMessage {
-  /** Which switch it answers to; `test` is "Send a test". */
-  kind: PushKind | "test";
+  /**
+   * Which switch it answers to; `test` is "Send a test", and `dinner` a step to
+   * start, which goes by Timers.
+   */
+  kind: PushKind | "dinner" | "test";
   title: string;
   body?: string;
   /** Where a tap goes: a path on this editor. */
@@ -49,6 +52,14 @@ export interface PushMessage {
   recipe?: string;
   /** The worker alerts again between pushes, until it is stopped. */
   keepRinging?: boolean;
+  /** A step to start (`dinners.ts`): what its buttons send back. */
+  dinner?: {
+    about: string;
+    key: string;
+    steps: string[];
+    eat: number;
+    what: string;
+  };
   /** A photo to show in it: a path on this editor, left out if it can't load. */
   image?: string;
   /** When it was sent, for "seen on another device" (`seen.ts`). */
@@ -73,6 +84,7 @@ export interface SendResult {
 const TTL_SECONDS: Record<PushMessage["kind"], number> = {
   /* A timer alert later than its ten minutes' grace is no use (`timers.ts`). */
   timers: 10 * 60,
+  dinner: 10 * 60,
   imports: 24 * 60 * 60,
   curator: 24 * 60 * 60,
   test: 60,
@@ -190,7 +202,10 @@ async function deliver(
             .slice(0, 32),
         }
       : {}),
-    urgency: message.kind === "timers" ? "high" : "normal",
+    urgency:
+      message.kind === "timers" || message.kind === "dinner"
+        ? "high"
+        : "normal",
     timeout: 15_000,
     agent: pushAgent(),
   };
