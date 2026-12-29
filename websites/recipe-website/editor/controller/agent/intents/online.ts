@@ -4426,7 +4426,20 @@ export async function runOnline(run: IntentRun): Promise<{
    * found and never read (the read cap came first), then more searches — each
    * through the checks every page meets, until `wanted` fit what code can
    * read of the ask. What they are worth, the judge says after.
+   *
+   * One short and said is what the run gave before, so a page here is only
+   * better when it surely fits: its own name names each thing the ask chose
+   * between (case z13: "Crispy Chickpea Pitas" is no burger, taco or bowl).
+   * The first round leaves a name that doesn't say to the judge.
    */
+  const namesChoice = (page: OnlineCandidate) => {
+    if (!choices) return true;
+    const own = choiceFit({ name: page.name ?? page.title }, choices);
+    return (
+      (choices.foods.length === 0 || own.foods.length > 0) &&
+      (choices.forms.length === 0 || own.forms.length > 0)
+    );
+  };
   const lookAgain = async (wanted: number): Promise<OnlineCandidate[]> => {
     const from = good.length;
     let reads = 0;
@@ -4445,7 +4458,14 @@ export async function runOnline(run: IntentRun): Promise<{
           continue;
         }
         reads += 1;
-        await readPage(page, { counted: false });
+        if (!(await readPage(page, { counted: false }))) continue;
+        const read = good[good.length - 1];
+        if (!namesChoice(read)) {
+          good.pop();
+          run.say(
+            `Not taking “${read.name}” on ${read.site}: its name doesn't say it is a ${subject}.`,
+          );
+        }
       }
     };
     const unread = queue.filter((page) => !setAsideUrls().has(page.url));
@@ -4839,19 +4859,24 @@ export async function runOnline(run: IntentRun): Promise<{
             const meets = pick?.meets
               ? meetsOf(candidate, pick.meets)
               : undefined;
+            /* Not judged, or judged to miss something asked: the run stays
+             * one short, as it was, and says so. */
+            if (!meets || must.some((_, at) => !meets.includes(at))) {
+              run.say(
+                `Not taking “${candidate.name}” on ${candidate.site}: it doesn't meet everything you asked for.`,
+              );
+              return [];
+            }
             return [
               {
                 candidate,
-                ...(meets ? { meets } : {}),
+                meets,
                 ...(judgedFit(candidate, meets, true)
                   ? { fits: true as const }
                   : {}),
               },
             ];
           });
-          entries.sort(
-            (a, b) => (b.meets?.length ?? 0) - (a.meets?.length ?? 0),
-          );
           for (const { candidate } of entries) replacements.add(candidate.url);
           order = [...order, ...entries];
         }

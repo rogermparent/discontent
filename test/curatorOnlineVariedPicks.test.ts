@@ -1650,6 +1650,99 @@ describe("online: an ask of alternatives (63c, F5 and F14)", () => {
       expect(heldUrls(records)).toEqual([florentine]);
     });
 
+    /* z13 with a twin among its three pages, and what the later searches
+     * give: main held the two that fit, and so must a run that looks on. */
+    async function beanRun(
+      later: [name: string, lines: string[]][],
+      again: Record<string, unknown>,
+    ) {
+      const beans = "black bean or chickpea burger, taco or bowl";
+      const row = async ([name, lines]: [string, string[]]) => ({
+        title: `${name} - Bean Site`,
+        url: await site(recipePage(name, lines)),
+      });
+      const first = [
+        await row([
+          "Chickpea Taco Bowls with Avocado Crema",
+          ["2 cans chickpeas"],
+        ]),
+        await row(["Smoky Black Bean Burgers", ["2 cans black beans"]]),
+        await row([
+          "Zesty Chickpea Tacos with Lime Slaw",
+          ["2 cans chickpeas"],
+        ]),
+      ];
+      const more = await Promise.all(later.map(row));
+      await searchOf((key) =>
+        key.startsWith(beans) ? (key.includes("#") ? more : first) : [],
+      );
+      let checks = 0;
+      const { chat } = standInChat({
+        intent_online_ask: {
+          subject: beans,
+          count: 3,
+          constraints: ["a dinner dish"],
+        },
+        intent_online_pick: () => {
+          checks += 1;
+          const page = (n: number, rest: object) => ({
+            n,
+            why: "Beans.",
+            meets: ["A"],
+            ...rest,
+          });
+          return {
+            picks: [
+              page(1, {}),
+              page(2, {}),
+              page(3, checks === 1 ? { same: 1 } : again),
+            ],
+          };
+        },
+      });
+      const { result } = await run(caseOf("z13").ask, chat);
+      const { proposed } = result.outcome as OnlineOutcome;
+      return {
+        checks,
+        text: result.text,
+        held: proposed.map((item) => item.name),
+        faults: checkPickRules(proposed, caseOf("z13").picks!, result.text),
+      };
+    }
+    const FIT = [
+      "Chickpea Taco Bowls with Avocado Crema",
+      "Smoky Black Bean Burgers",
+    ];
+
+    it("z13: takes no page whose name names no form asked for, and reads on", async () => {
+      const pitas: [string, string[]] = [
+        "Crispy Chickpea Pitas",
+        ["2 cans chickpeas"],
+      ];
+      const none = await beanRun([pitas], {});
+      expect(none.held).toEqual(FIT);
+      expect(none.faults).toEqual([]);
+      expect(none.checks).toBe(1);
+      expect(none.text).toContain("found none that fits");
+
+      const tacos = await beanRun(
+        [pitas, ["Black Bean Tacos with Mango", ["2 cans black beans"]]],
+        {},
+      );
+      expect(tacos.held).toEqual([...FIT, "Black Bean Tacos with Mango"]);
+      expect(tacos.faults).toEqual([]);
+    });
+
+    it("takes no page the judge says misses something asked", async () => {
+      const { held, checks, text } = await beanRun(
+        [["Black Bean Tacos with Mango", ["2 cans black beans"]]],
+        { meets: [] },
+      );
+      expect(checks).toBe(2);
+      expect(held).toEqual(FIT);
+      expect(text).toContain("found none that fits");
+    });
+
     it("reads no more than its own few pages", async () => {
       /* Pages with no recipe: each is a read that gives nothing. */
       const later: Record<string, string> = {};

@@ -59,6 +59,11 @@ to leave the run one short. Now the run looks for another dish in its place
 - What is found is judged beside the pages kept, in one more short call, so a
   replacement is never a second twin, and its card says what it meets. With
   nothing found there is no call.
+- Only a page that surely fits takes the place: its own name names each thing
+  the ask chose between ("burger, taco or bowl"), and the judge says it meets
+  everything asked. Otherwise the run stays one short and says so, as it was
+  before. The ship gate's case z13 is why: a chickpea pita could be held for a
+  burger, taco or bowl.
 - The card says "In place of “X”, the same dish as “Y”", the list of left-out
   pages names the replacement, and a run that looked and found none says so.
 - Only a check names twins (no more pages than asked for). When there are more,
