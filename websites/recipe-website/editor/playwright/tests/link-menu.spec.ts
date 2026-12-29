@@ -63,6 +63,8 @@ test.describe("70i: the menu on a link", () => {
     await expect(rows(page)).toHaveText([
       "Open in new tab",
       "Open in new window",
+      "Start cooking",
+      "Save",
       "Copy link",
     ]);
     await expect(rows(page).first()).toBeFocused();
@@ -113,6 +115,76 @@ test.describe("70i: the menu on a link", () => {
       .toBe("/recipes");
   });
 
+  test("saves a recipe, cooks it, and offers to carry on", async ({
+    page,
+    context,
+    resetData,
+  }) => {
+    await resetData("shopping");
+    await openRecipes(context, page);
+    await recipe(page, "Onion Soup").click({ button: "right" });
+    await menuRow(page, "Save").click();
+    await expect(notice(page)).toContainText("Saved Onion Soup");
+    await recipe(page, "Onion Soup").click({ button: "right" });
+    await expect(menuRow(page, "Take off Saved")).toBeVisible();
+    await menuRow(page, "Start cooking").click();
+    /* Cold `next dev` compiles the recipe page on this click. */
+    const view = page.getByRole("dialog", { name: /Cook view/ });
+    await expect(view).toBeVisible({ timeout: 30_000 });
+    await page.goto("/recipes");
+    await shellReady(page);
+    await recipe(page, "Onion Soup").click({ button: "right" });
+    await expect(menuRow(page, "Carry on cooking")).toBeVisible();
+  });
+
+  test("an owner edits or features the recipe from its link", async ({
+    page,
+    context,
+  }) => {
+    await openRecipes(context, page, true);
+    await recipe(page, "Third Recipe").click({ button: "right" });
+    await expect(rows(page)).toHaveText([
+      "Open in new tab",
+      "Open in new window",
+      "Start cooking",
+      "Save",
+      "Add to a plan…",
+      "Add to shopping list",
+      "Edit",
+      "Feature on the homepage",
+      "Share…",
+    ]);
+    await expectNoViolations(page);
+    await menuRow(page, "Edit").click();
+    await expect(page).toHaveURL(/\/recipe\/third-recipe\/edit$/, {
+      timeout: 30_000,
+    });
+  });
+
+  test("an owner's Share… has a link to each site", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await openRecipes(context, page, true);
+    await recipe(page, "Third Recipe").click({ button: "right" });
+    /* The last of ten rows: a menu taller than the room scrolls to it. */
+    await menuRow(page, "Share…").click();
+    /* No public site is set here: it says where to set it. */
+    const site = page.getByTestId("link-menu-share-public");
+    await expect(site).toContainText("Needs your public site’s address");
+    await expect(site.getByRole("button", { name: "Copy" })).toBeDisabled();
+    const editor = page.getByTestId("link-menu-share-editor");
+    await expect(editor).toContainText("Opens on this computer only.");
+    await expectNoViolations(page);
+    await editor.getByRole("button", { name: "Copy" }).click();
+    await expect(notice(page)).toContainText("Link copied");
+    await expect(linkMenu(page)).toHaveCount(0);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      new URL("/recipe/third-recipe", page.url()).href,
+    );
+  });
+
   test("an owner adds the recipe to a plan without opening it", async ({
     page,
     context,
@@ -122,7 +194,7 @@ test.describe("70i: the menu on a link", () => {
     await initializeContentGit();
     await openRecipes(context, page, true);
     await recipe(page, "Third Recipe").click({ button: "right" });
-    await menuRow(page, "Add to a plan or group…").click();
+    await menuRow(page, "Add to a plan…").click();
     const groups = page.getByTestId("link-menu-group-row");
     await expect(groups).toHaveCount(2);
     await expect(groups.nth(1)).toContainText("Already in it");
@@ -147,7 +219,7 @@ test.describe("70i: the menu on a link", () => {
       .getByRole("link", { name: "Drinks", exact: true })
       .click({ button: "right" });
     await expect(menuRow(page, "Copy link")).toBeVisible();
-    await expect(menuRow(page, "Add to a plan or group…")).toHaveCount(0);
+    await expect(menuRow(page, "Add to a plan…")).toHaveCount(0);
   });
 
   test("an owner adds a recipe to the shopping list, asked only with several", async ({
@@ -261,7 +333,7 @@ test.describe("70i: a link held down on a phone @mobile", () => {
     await initializeContentGit();
     await openRecipes(context, page, true);
     await hold(page, recipe(page, "Third Recipe"), shows(page));
-    await menuRow(page, "Add to a plan or group…").click();
+    await menuRow(page, "Add to a plan…").click();
     await page.getByTestId("link-menu-group-row").first().click();
     await expect(notice(page)).toContainText("Added to Week of May 4");
     await expect(page).toHaveURL(/\/recipes$/);

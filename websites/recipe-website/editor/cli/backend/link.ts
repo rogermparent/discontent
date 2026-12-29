@@ -31,5 +31,10 @@ export function withFixLinks(
         ? { ...problem, fix: absoluteLink(problem.fix, base) }
         : problem,
     ),
+    /* An editor from before this list answers without it. */
+    halfRecipes: (result.halfRecipes ?? []).map((recipe) => ({
+      ...recipe,
+      fix: absoluteLink(recipe.fix, base),
+    })),
   };
 }

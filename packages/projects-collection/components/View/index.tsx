@@ -1,7 +1,10 @@
 import { Project } from "../../controller/types";
 import { getProjectUploadUrl } from "../../controller/uploadUrl";
 
+import { Fragment, type ComponentProps, type ReactNode } from "react";
 import Markdown from "@discontent/component-library/components/Markdown";
+import { Clip, type ClipSource } from "./Clip";
+import { darkOf, isClip, isUpload, stillOf, type ClipFiles } from "./clips";
 
 /**
  * A work's case study.
@@ -37,9 +40,53 @@ function MetaItem({ label, children }: { label: string; children: string }) {
   );
 }
 
+/**
+ * The case study cut at its embeds: `[prose, name, prose, …]`. An embed is a
+ * line of its own reading `<Name />`, for a name the site offers. It is placed
+ * between two blocks of prose rather than inside one, so the prose's styles
+ * never reach into it.
+ */
+export function splitEmbeds(content: string, names: string[]): string[] {
+  if (names.length === 0) return [content];
+  return content.split(
+    new RegExp(`^<(${names.join("|")})[ \\t]*/>[ \\t]*\\r?$`, "m"),
+  );
+}
+
+/** A picture in the text, or a clip when the file is a video (`clips.ts`). */
+function pictureOrClip(files: ClipFiles) {
+  const source = (src: string): ClipSource | undefined => {
+    const still = stillOf(src);
+    const { width, height } = files[still] ?? {};
+    const found = {
+      src: src in files || !isUpload(src) ? src : undefined,
+      still: still in files ? still : undefined,
+      shape: width && height ? `${width} / ${height}` : undefined,
+    };
+    return found.src || found.still ? found : undefined;
+  };
+  return function PictureOrClip({
+    src = "",
+    alt = "",
+    ...rest
+  }: ComponentProps<"img">) {
+    if (typeof src !== "string" || !isClip(src)) {
+      // eslint-disable-next-line @next/next/no-img-element
+      return <img src={src} alt={alt} {...rest} />;
+    }
+    const light = source(src);
+    /* Not made yet, and no still to stand in: nothing to show. */
+    if (!light) return null;
+    const dark = isUpload(src) ? source(darkOf(src)) : undefined;
+    return <Clip light={light} dark={dark} description={alt} />;
+  };
+}
+
 export const ProjectView = ({
   project,
   slug,
+  embeds = {},
+  clips = {},
 }: {
   project?: Project;
   /**
@@ -48,6 +95,10 @@ export const ProjectView = ({
    * image is skipped rather than rendered broken.
    */
   slug?: string;
+  /** Live pieces a case study can hold, by the name it writes: `<Name />`. */
+  embeds?: Record<string, ReactNode>;
+  /** The clips and stills that are there to show (`readClips`). */
+  clips?: ClipFiles;
 }) => {
   if (!project) {
     throw new Error("Project data not found!");
@@ -67,6 +118,7 @@ export const ProjectView = ({
   } = project;
 
   const year = date ? String(new Date(date).getUTCFullYear()) : undefined;
+  const picture = pictureOrClip(clips);
   const hasMeta = Boolean(role || client || status || year);
 
   return (
@@ -150,7 +202,20 @@ export const ProjectView = ({
 
       {content && (
         <div className="mt-8 border-t border-border pt-8">
-          <Markdown>{content}</Markdown>
+          {splitEmbeds(content, Object.keys(embeds)).map((part, index) =>
+            index % 2 === 1 ? (
+              <Fragment key={index}>{embeds[part]}</Fragment>
+            ) : (
+              part.trim() && (
+                <Markdown
+                  key={index}
+                  components={{ img: { component: picture } }}
+                >
+                  {part}
+                </Markdown>
+              )
+            ),
+          )}
         </div>
       )}
 

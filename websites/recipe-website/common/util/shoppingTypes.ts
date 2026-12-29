@@ -63,6 +63,13 @@ export interface ShoppingItem {
    * refresh reads it filled the same way.
    */
   fills?: string[];
+  /**
+   * The day its dish needs it, `YYYY-MM-DD`, where the plan it came from
+   * says (`shoppingTrips.ts`).
+   */
+  day?: string;
+  /** The day somebody chose to buy it: it waits off the list until then. */
+  buyOn?: string;
 }
 
 /** One sub-recipe a line was expanded through (38d). */
@@ -95,6 +102,8 @@ export const SHOPPING_ITEM_KEYS = [
   "for",
   "pick",
   "fills",
+  "day",
+  "buyOn",
 ] as const satisfies readonly (keyof ShoppingItem)[];
 
 /** Every switch (D2). Everything off is a plain checklist of the raw lines. */
@@ -377,6 +386,12 @@ export function parseShoppingItem(
         /^[^:\s]+:.+$/.test(each),
     );
     if (fills.length > 0) item.fills = fills.slice(0, 8);
+  }
+  for (const key of ["day", "buyOn"] as const) {
+    const value = raw[key];
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      item[key] = value;
+    }
   }
   return canonicalShoppingItem(item);
 }

@@ -7,7 +7,7 @@ import type {
   UploadFetch,
   UploadSpec,
 } from "./types";
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 
 export type ContentSuccessConfig = {
   itemBasePath: string;
@@ -90,6 +90,12 @@ export interface EditorContentConfig<
   label: string;
 
   /**
+   * What the form's messages call one, where people know it by another name
+   * than its commits do (a `group` is a plan). Absent: `label`.
+   */
+  noun?: string;
+
+  /**
    * Returns the signed-in author's identity, or null when unauthenticated.
    *
    * Injected rather than imported because auth is app-specific (`@/auth` is a
@@ -113,6 +119,17 @@ export interface EditorContentConfig<
     contentDirectory: string,
   ) => Promise<boolean>;
 
+  /**
+   * What an overwriting create stores: `data`, with whatever of the item it
+   * replaces should outlast it. Called under the write lock, before
+   * `deleteConflictingContent`. Absent: `data` as it is.
+   */
+  keepFromOverwritten?: (
+    data: TData,
+    slug: string,
+    contentDirectory: string,
+  ) => Promise<TData>;
+
   deleteConflictingContent?: (
     slug: string,
     contentDirectory: string,
@@ -126,6 +143,12 @@ export interface EditorContentConfig<
    * app's own state that names the item by slug, rewritten in the same write.
    */
   onRename?: UpdateContentOptions["onRename"];
+
+  /**
+   * More for an update's commit message, under its subject: what the app
+   * finds the save by later.
+   */
+  commitNote?: (formData: FormData) => string | undefined;
 
   /**
    * The engine's `alongside` for a create or update from the form (slug

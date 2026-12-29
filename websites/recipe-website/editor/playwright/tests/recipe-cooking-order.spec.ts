@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "../support/test";
 import { expectHydrated } from "../support/hydration";
-import { snapshotPage } from "../support/visual";
+import { snapshotPage, withoutReadyBy } from "../support/visual";
 import { expectMode, expectNoViolations } from "../support/a11y";
 
 /*
@@ -225,6 +225,7 @@ test.describe("Wide recipe columns (42c1)", () => {
     expect(headsUp.x).toBeGreaterThan(steps.x + steps.width / 2);
     /* Side by side: the heads-up sits level with the steps, not above. */
     expect(Math.abs(headsUp.y - ingredients.y)).toBeLessThan(40);
+    await withoutReadyBy(page);
     await snapshotPage(page, "recipe-wide-columns.png");
   });
 

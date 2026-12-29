@@ -48,7 +48,7 @@ import {
   type Nutrient,
   type NutritionTable,
 } from "./nutritionBank";
-import { servingsOf, type Servings } from "./servings";
+import { COUNTED_COVERAGE_MIN, servingsOf, type Servings } from "./servings";
 import { roundGrams } from "./suggestGrams";
 import { roundByUnit } from "./nutritionLabel";
 
@@ -199,14 +199,16 @@ export interface NutritionTables {
 /**
  * The label for `recipe` (see the module note): each line read, the
  * counted ones summed, divided by its servings (`servingsOf`, the chosen
- * options' yield first). `picks` choose among its alternatives (59a); none
- * is each set's first option.
+ * options' yield first; with no yield, the source page's own serving, when
+ * enough of the recipe is counted). `picks` choose among its alternatives
+ * (59a); none is each set's first option.
  */
 export function recipeNutrition(
   recipe: Pick<
     Recipe,
     "ingredients" | "instructions" | "recipeYield" | "tags" | "drink"
-  >,
+  > &
+    Partial<Pick<Recipe, "nutrition">>,
   tables: NutritionTables,
   picks?: Picks,
 ): RecipeNutrition {
@@ -301,15 +303,25 @@ export function recipeNutrition(
     });
   });
 
-  const servings = servingsOf(
+  const counted = lines.filter((line) => line.status === "counted").length;
+  const byWeight = knownGrams > 0 ? countedGrams / knownGrams : 0;
+  let servings = servingsOf(
     {
       ...recipe,
       ...(path?.yield ? { recipeYield: path.yield } : {}),
     },
     total.kcal,
+    counted > 0 && byWeight >= COUNTED_COVERAGE_MIN
+      ? recipe.nutrition
+      : undefined,
   );
+  if (path && picks && servings.estimate && recipe.nutrition) {
+    /* The page's label is of the recipe as written: a richer option makes a
+     * richer serving, not more of them. */
+    const asWritten = recipeNutrition(recipe, tables).servings;
+    if (asWritten.fromPage) servings = asWritten;
+  }
   const perServing = divided(total, servings.count);
-  const counted = lines.filter((line) => line.status === "counted").length;
   const of = lines.filter(
     (line) => line.status !== "heading" && line.status !== "choice-skipped",
   ).length;
@@ -322,7 +334,7 @@ export function recipeNutrition(
     coverage: {
       counted,
       of,
-      byWeight: knownGrams > 0 ? countedGrams / knownGrams : 0,
+      byWeight,
     },
     addedSugars: { keys: [...addedKeys].sort() },
   };

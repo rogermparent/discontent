@@ -31,6 +31,8 @@ import {
   readNutritionBankData,
 } from "recipe-website-common/controller/data/readNutritionBank";
 
+import { fillSourceUrl } from "recipe-editor/controller/curation/fillGaps";
+import { missingHalf } from "recipe-website-common/util/recipeHalf";
 import { parseRenameNotice } from "recipe-editor/controller/renameFollow";
 import {
   previewTagReread,
@@ -39,10 +41,8 @@ import {
 import { RenameNotice } from "./RenameNotice";
 import { RereadTagsButton } from "./RereadTagsButton";
 import { OfflineGate } from "@/pwa/OfflineGate";
-import {
-  RECIPE_VERSION_META,
-  recipeVersion,
-} from "recipe-website-common/library/library";
+import { readRecipeMark } from "recipe-website-common/controller/data/readRecipeMark";
+import { markMetadata } from "recipe-website-common/library/recipeMark";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
 import { newestNoted } from "recipe-website-common/util/cookedEntry";
 import { stepNumbers } from "recipe-website-common/util/stepNumbers";
@@ -52,6 +52,9 @@ import {
 } from "recipe-website-common/util/noteChanges";
 import type { Recipe } from "recipe-website-common/controller/types";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
+import { readLeftoverViews } from "recipe-editor/controller/curation/leftovers";
+import { RecipeLeftovers } from "@/leftovers/RecipeLeftovers";
+import { cookToday } from "@/leftovers/today";
 
 export const dynamic = "force-dynamic";
 
@@ -71,8 +74,9 @@ export async function generateMetadata({
   return {
     title: recipe?.name || slug,
     /* 72a: which version of the recipe this page is, for the worker to
-     * compare a kept copy with the library's (`sw-away.js`). */
-    other: { [RECIPE_VERSION_META]: recipeVersion(recipe) },
+     * compare a kept copy with the library's (`sw-away.js`), and which one
+     * the public site has, for Share (`docs/send-recipe.md`). */
+    other: markMetadata(await readRecipeMark(slug, recipe)),
   };
 }
 
@@ -99,6 +103,9 @@ export default async function RecipePage({
     return recipeMovedOrNotFound(slug, { search: await searchParams });
   }
   const { date } = recipe;
+  /* An import can miss a page's steps: say so to the owner, with the way on. */
+  const noSteps =
+    missingHalf(recipe) === "instructions" && Boolean(fillSourceUrl(recipe));
   /* 52b: the edit form's rename lands here with what it rewrote. */
   const renameNotice = parseRenameNotice(await searchParams);
 
@@ -106,14 +113,15 @@ export default async function RecipePage({
   /* The shopping list is the signed-in editor's (35d): no button for a guest. */
   const email = (await auth())?.user?.email;
   const signedIn = Boolean(email);
-  /* Where a link they send opens: the public site, never this editor. */
-  const { siteAddress } = await readSettings();
+  /* Where a link they send opens: the public site, or this editor. */
+  const { siteAddress, editorAddress } = await readSettings();
+  const mark = signedIn ? await readRecipeMark(slug, recipe) : undefined;
   /* 50d: the lists the add may go to; a failed read offers the main list. */
   const lists = email
     ? await readShoppingLists(curationContextFor(email)).catch(() => undefined)
     : undefined;
 
-  /* 51: the groups the "Group" button offers; a failed read offers none. */
+  /* 51: the groups the "Add to plan" button offers; a failed read offers none. */
   const groupChoices = email
     ? await readGroupChoices(curationContextFor(email), slug).catch(
         () => undefined,
@@ -141,6 +149,17 @@ export default async function RecipePage({
     ...(says ? { says } : {}),
   };
 
+  /* What is left of it, as private as the log; never asked of a drink. An
+     entry synced in after a rename still names the old slug. */
+  const today = email && !recipe.drink ? await cookToday() : undefined;
+  const leftovers =
+    email && today
+      ? await readLeftoverViews(curationContextFor(email), today, [
+          slug,
+          ...(recipe.formerSlugs ?? []),
+        ]).catch(() => undefined)
+      : undefined;
+
   /* 51f: "Show grams" works its estimates out from the gram bank. */
   const gramsBank = await readGramsBankEntries().catch(gramsBankOrSeed);
   /* 58b: the Nutrition panel works its label out from the nutrition bank. */
@@ -154,13 +173,37 @@ export default async function RecipePage({
           <RenameNotice notice={renameNotice} />
         </PageSection>
       )}
+      {signedIn && noSteps && (
+        <PageSection maxWidth="none" className="pb-0">
+          <p
+            className="mx-auto w-full max-w-4xl rounded-md border border-border bg-card px-4 py-3 text-sm"
+            data-testid="no-steps"
+          >
+            This recipe has no steps.{" "}
+            <Link
+              href={`/recipe/${slug}/edit#fill-from-source`}
+              className="underline"
+            >
+              Re-read its page
+            </Link>{" "}
+            to look for them.
+          </p>
+        </PageSection>
+      )}
       <PageSection maxWidth="none" className="py-0" grow>
         <RecipeView
           recipe={recipe}
           slug={slug}
           owner={signedIn}
           {...(signedIn
-            ? { publicSite: { address: siteAddress, owner: true } }
+            ? {
+                publicSite: {
+                  address: siteAddress,
+                  editor: editorAddress,
+                  owner: true,
+                  mark,
+                },
+              }
             : {})}
           gramsBank={gramsBank}
           nutritionBank={nutritionBank}
@@ -187,13 +230,26 @@ export default async function RecipePage({
           {...(cooked
             ? {
                 cookedLog: (
-                  <CookedLog
-                    recipe={slug}
-                    name={recipe.name}
-                    entries={cooked}
-                    wishes={wishes}
-                    pace={pace}
-                  />
+                  <>
+                    <CookedLog
+                      recipe={slug}
+                      name={recipe.name}
+                      entries={cooked}
+                      wishes={wishes}
+                      pace={pace}
+                    />
+                    {/* Leftovers come after cooking it: a dish never made, with
+                        none put away, has no more on its page than before. */}
+                    {leftovers &&
+                      today &&
+                      cooked.length + leftovers.length > 0 && (
+                        <RecipeLeftovers
+                          recipe={slug}
+                          leftovers={leftovers}
+                          today={today}
+                        />
+                      )}
+                  </>
                 ),
                 afterCooking: (
                   <MadeItAfterCooking
@@ -209,7 +265,7 @@ export default async function RecipePage({
       {signedIn && (
         <PageActions>
           {/* 64c: a kept copy offline changes nothing here: the actions
-              wait for the editor, and say so. Group alone can be kept. */}
+              wait for the editor, and say so. Add to plan alone can be kept. */}
           <OfflineGate
             layout="contents"
             reason="Offline: Delete, Edit, Copy and Feature need the editor."

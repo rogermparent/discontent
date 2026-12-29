@@ -3,6 +3,7 @@
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
 import { parseTheme } from "@discontent/component-library/theming";
+import { readSiteAddress } from "@discontent/publish/siteAddress";
 import type { NamedPreset } from "@discontent/component-library/theming";
 import { isPosture } from "portfolio-website-common/config/site";
 import { auth } from "@/auth";
@@ -22,6 +23,8 @@ export interface PresetActionResult {
   success: boolean;
   message?: string;
 }
+
+const authorOf = (email: string) => ({ name: email, email });
 
 export async function updateSettings(
   _previousState: SettingsActionState | null,
@@ -76,7 +79,20 @@ export async function updateSettings(
     next.contactLinks = links.length > 0 ? links : undefined;
   }
 
-  for (const key of ["title", "description", "statement"] as const) {
+  if (formData.has("siteAddress")) {
+    const typed = formData.get("siteAddress");
+    if (typeof typed === "string" && typed.trim()) {
+      const reading = readSiteAddress(typed);
+      if (reading.problem !== undefined) {
+        return { message: reading.problem, success: false };
+      }
+      next.siteAddress = reading.address;
+    } else {
+      next.siteAddress = undefined;
+    }
+  }
+
+  for (const key of ["title", "description", "statement", "intro"] as const) {
     if (formData.has(key)) {
       const value = formData.get(key);
       next[key] =
@@ -85,7 +101,7 @@ export async function updateSettings(
   }
 
   try {
-    await writeSettings(next);
+    await writeSettings(next, { author: authorOf(session.user.email) });
     // The theme and the posture are both read during layout render.
     revalidatePath("/", "layout");
     return { message: "Settings saved.", success: true };
@@ -121,7 +137,7 @@ export async function savePreset(
   };
 
   try {
-    await writeSettings(next);
+    await writeSettings(next, { author: authorOf(session.user.email) });
     revalidatePath("/", "layout");
     return { success: true };
   } catch {
@@ -143,7 +159,7 @@ export async function deletePreset(id: string): Promise<PresetActionResult> {
   };
 
   try {
-    await writeSettings(next);
+    await writeSettings(next, { author: authorOf(session.user.email) });
     revalidatePath("/", "layout");
     return { success: true };
   } catch {

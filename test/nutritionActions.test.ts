@@ -222,6 +222,24 @@ describe("Add nutrition on the edit page", () => {
     expect(await messages()).toEqual(["Initial commit"]);
   });
 
+  it("counts the servings by the source page's own, and drops a label that isn't one", async () => {
+    const form = { ...FORM, ingredients: [FORM.ingredients[0]] };
+    const paged = await edit.nutritionPreviewAction(
+      {
+        ...form,
+        nutrition: { source: "page", perServing: { kcal: 150 }, readAt: 1 },
+      },
+      [],
+    );
+    expect(paged.label?.servings).toMatchObject({ count: 2, fromPage: true });
+    const bad = await edit.nutritionPreviewAction(
+      { ...form, nutrition: { perServing: { kcal: "150" } } },
+      [],
+    );
+    expect(bad.label?.servings.fromPage).toBeUndefined();
+    expect(bad.label?.page).toBeUndefined();
+  });
+
   it("refuses values it can't read", async () => {
     expect(
       await edit.nutritionPreviewAction({ ingredients: "no" }, []),

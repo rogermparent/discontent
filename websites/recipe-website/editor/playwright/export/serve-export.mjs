@@ -46,11 +46,16 @@ const MARKER = ".playwright-export";
 const BUILD_DIR = "playwright-out";
 /**
  * The build served, and the next one (`support.ts` names both). The next one
- * has the year pages, as after the owner turned them on (`year.spec.ts`).
+ * has the year pages, as after the owner turned them on (`year.spec.ts`), and
+ * another region's seasons (`in-season.spec.ts`).
  */
 const BUILDS = [
-  ["out", "a", { SITE_YEAR_PAGES: "" }],
-  ["build-b", "b", { SITE_YEAR_PAGES: "1" }],
+  ["out", "a", { SITE_YEAR_PAGES: "", SITE_PRODUCE_REGION: "" }],
+  [
+    "build-b",
+    "b",
+    { SITE_YEAR_PAGES: "1", SITE_PRODUCE_REGION: "pacific-northwest" },
+  ],
 ];
 
 function fail(message) {

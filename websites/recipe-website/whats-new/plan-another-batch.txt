@@ -1,0 +1,1 @@
+On a recipe, Add to plan can now add another batch to a plan that has it already.

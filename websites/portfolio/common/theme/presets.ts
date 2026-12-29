@@ -67,6 +67,18 @@ export const PORTFOLIO_PRESETS: Preset[] = [
       defaultMode: "system",
     },
   },
+  {
+    // For the History posture, which opens on a field of the accent.
+    key: "worktop",
+    label: "Worktop",
+    theme: {
+      accentHue: 190, // teal
+      neutral: "cool",
+      radius: 0.5,
+      fontPairing: "plain",
+      defaultMode: "system",
+    },
+  },
 ];
 
 export const DEFAULT_PORTFOLIO_PRESET = "marginalia";

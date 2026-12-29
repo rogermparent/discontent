@@ -22,9 +22,16 @@ import type {
   ShoppingView,
 } from "../../util/shoppingView";
 import { AsWrittenSwitch, ChangesPanel, LeftOffPanel } from "./Layers";
+import { EmptyList, type EmptyListNext } from "./EmptyList";
 import { ExportList } from "./ExportList";
 import { RefreshFromRecipes } from "./Refresh";
 import type { ShoppingTidySurface } from "./Tidy";
+import {
+  Trips,
+  WaitingRows,
+  type BuildShoppingView,
+  type LaterTrip,
+} from "./Trips";
 import { Walkthrough } from "./Walkthrough";
 import {
   AddBox,
@@ -48,6 +55,7 @@ import type { RowHandlers } from "./ShoppingRowView";
 import type { ShoppingMode } from "./shopState";
 import type { ShoppingList } from "./useShoppingList";
 import type { ShoppingAsker } from "./useShoppingAsk";
+import { Usuals, type UsualsState } from "./Usuals";
 
 /**
  * Hidden on a phone's screen only: Plan's list is Shop's there (the canvas),
@@ -358,8 +366,13 @@ function StartShopping({
 export function PlanView({
   list,
   fullView,
+  whole,
+  later,
+  today,
+  build,
   view,
   exportTitle,
+  next,
   held,
   expired,
   subRecipes,
@@ -375,12 +388,20 @@ export function PlanView({
   asWritten = false,
   setAsWritten,
   switcher,
+  usuals,
 }: {
   list: ShoppingList;
+  /** This trip's list; `whole` with what waits for a second one. */
   fullView: ShoppingView;
+  whole: ShoppingView;
+  later?: LaterTrip;
+  today: string | null;
+  build: BuildShoppingView;
   view: ShoppingView;
   /** What the exported text is headed: the list's name. */
   exportTitle: string;
+  /** Where an empty list points. */
+  next: EmptyListNext;
   held: number;
   expired: number;
   subRecipes: ShoppingSubRecipeGroup[];
@@ -401,6 +422,8 @@ export function PlanView({
   setAsWritten?(on: boolean): void;
   /** 50d: the list switcher, beside the heading. */
   switcher?: ReactNode;
+  /** What is bought most weeks (`docs/shopping-usuals.md`). */
+  usuals?: UsualsState;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -426,6 +449,7 @@ export function PlanView({
               data-testid="shopping-counts"
             >
               {view.counts.remaining} to buy
+              {later && ` · ${later.view.counts.remaining} on ${later.name}`}
               {list.settings.features.onHand &&
                 ` · ${view.counts.onHand} probably on hand`}
               {` · ${view.counts.checked} checked`}
@@ -440,7 +464,12 @@ export function PlanView({
           </div>
           <ModeSwitch mode={mode} onChange={setMode} />
           <div className="flex gap-2 print:hidden">
-            <ExportList view={fullView} store={store} title={exportTitle} />
+            <ExportList
+              view={fullView}
+              store={store}
+              title={exportTitle}
+              {...(later ? { later } : {})}
+            />
             <Button
               type="button"
               variant="outline"
@@ -484,9 +513,10 @@ export function PlanView({
               proposals={proposals}
               {...(asker ? { asker } : {})}
               {...(tidy && list.canLayer ? { tidy } : {})}
-              view={fullView}
+              view={whole}
             />
           )}
+          {usuals && <Usuals list={list} state={usuals} />}
           <section className={panelClass} aria-label="Add">
             <h2 className="mb-1.5 text-sm font-semibold">Add to the list</h2>
             <AddBox
@@ -494,12 +524,18 @@ export function PlanView({
               hint="Plans and recipes add from their own pages."
             />
           </section>
+          <Trips
+            list={list}
+            today={today}
+            build={build}
+            {...(later ? { later } : {})}
+          />
           <ChangesPanel list={list} />
           {origins.length > 0 && (
-            <Origins origins={origins} view={fullView} list={list} />
+            <Origins origins={origins} view={whole} list={list} />
           )}
           {subRecipes.length > 0 && (
-            <SubRecipes groups={subRecipes} view={fullView} list={list} />
+            <SubRecipes groups={subRecipes} view={whole} list={list} />
           )}
           <Switches
             list={list}
@@ -557,11 +593,7 @@ export function PlanView({
             className={cn("flex flex-col gap-4", phoneHidden)}
           >
             {view.counts.remaining === 0 && (
-              <p className="py-6 text-center text-muted-foreground">
-                {view.counts.items === 0
-                  ? "The list is empty. Add lines above, or add a recipe or a meal plan from its page."
-                  : "Nothing left to buy."}
-              </p>
+              <EmptyList view={view} add="above" {...next} />
             )}
             {view.stores.map((storeList) =>
               storeList.count === 0 ? null : (
@@ -605,6 +637,14 @@ export function PlanView({
                   </div>
                 </section>
               ),
+            )}
+            {later && (
+              <WaitingRows
+                later={later}
+                store={store}
+                list={list}
+                handlers={handlers}
+              />
             )}
           </div>
 

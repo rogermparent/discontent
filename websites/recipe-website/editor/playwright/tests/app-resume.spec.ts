@@ -318,7 +318,7 @@ test("two searches in one window keep their own words", async ({ context }) => {
 });
 
 const ask = (page: Page) =>
-  page.getByLabel("What should the curator do?", { exact: true });
+  page.getByLabel("What are you after?", { exact: true });
 
 /** The curator set up (a model that is never asked), signed in. */
 async function withCurator(
@@ -333,7 +333,7 @@ async function withCurator(
   const set = await context.request.get(`/settings/test-llm?url=${url}`);
   expect(set.ok()).toBe(true);
   try {
-    await page.goto("/curator", { timeout: 30_000 });
+    await page.goto("/curator?job=ask", { timeout: 30_000 });
     await expectHydrated(ask(page));
     await run(page);
   } finally {
@@ -341,28 +341,26 @@ async function withCurator(
   }
 }
 
-test("the curator's typed ask and Build it panel come back", async ({
-  context,
-}) => {
+test("the curator's typed ask comes back", async ({ context }) => {
   await withCurator(context, async (first) => {
     let page = first;
-    const panel = (of: Page) => of.getByTestId("curator-build");
-    await page
-      .getByTestId("curator-intents")
-      .locator('[data-intent="plan"]')
-      .click();
-    const greens = (of: Page) =>
-      panel(of).getByRole("button", { name: "lots of greens" });
-    await greens(page).click();
-    await expect(ask(page)).toHaveValue(/lots of greens/);
     await ask(page).fill("A plan of my own words");
-    await expect(panel(page)).toHaveAttribute("data-paused", "true");
 
     page = await reopen(page);
-    await expect(page).toHaveURL(/\/curator$/);
+    await expect(page).toHaveURL(/\/curator\?job=ask$/);
     await expect(ask(page)).toHaveValue("A plan of my own words");
-    await expect(panel(page)).toHaveAttribute("data-paused", "true");
-    await expect(greens(page)).toHaveAttribute("aria-pressed", "true");
+
+    /* Carried to another job, unchanged, they are kept there too. */
+    await page.getByRole("link", { name: "All jobs" }).click();
+    await page
+      .getByTestId("curator-jobs")
+      .getByRole("link", { name: "Plan dinners" })
+      .click();
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
+    page = await reopen(page);
+    await expect(page).toHaveURL(/\/curator\?job=plan$/);
+    await expect(ask(page)).toHaveValue("A plan of my own words");
   });
 });
 
@@ -392,6 +390,11 @@ test("two asks open at once are never each other's", async ({ context }) => {
     await expect(page).toHaveURL(/\/drinks$/);
     await follow(page, "/curator");
     await expect(page).toHaveURL(/\/curator$/);
+    await page
+      .getByTestId("curator-jobs")
+      .getByRole("link", { name: "Something else" })
+      .click();
+    await expect(page).toHaveURL(/\/curator\?job=ask$/);
     await ask(page).fill("The third ask");
     await goTo(1);
     await expect(ask(page)).toHaveValue("The first ask");
@@ -444,14 +447,20 @@ test("the shopping walkthrough comes back at its card", async ({ context }) => {
   });
   await expectHydrated(skip);
   await skip.click();
-  await expect(walk(page)).toContainText(/skipped/i);
+  await expect(walk(page)).toContainText("1 skipped");
   await expect(skip).toHaveCount(0);
   const card = await walk(page).getByRole("heading").allInnerTexts();
+  /* The shell keeps it, and may start after the page can be used. */
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("recipe-shell:session:v1")),
+    )
+    .toContain('"status":"skipped"');
 
   page = await reopen(page);
   await page.setViewportSize({ width: 1200, height: 700 });
   await expect(page).toHaveURL(/\/shopping$/);
-  await expect(walk(page)).toContainText(/skipped/i);
+  await expect(walk(page)).toContainText("1 skipped");
   await expect(
     walk(page).getByRole("button", { name: "Skip: all-purpose flour" }),
   ).toHaveCount(0);

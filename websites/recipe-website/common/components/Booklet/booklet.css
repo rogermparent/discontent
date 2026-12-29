@@ -1,0 +1,202 @@
+/*
+ * The little cookbook: sheets of paper on the screen, pages on paper. Paper is
+ * white in either theme, so its colours are its own and not the theme's
+ * tokens. The paper's size and margin are the page's (`@page`, in index.tsx),
+ * since a stylesheet can't read which was picked.
+ */
+@layer components {
+  .booklet {
+    --ink: #1d1a16;
+    --soft-ink: #57514a;
+    --rule: #cfc8be;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+    color: var(--ink);
+    color-scheme: light;
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+
+  .booklet[data-size="half"] {
+    font-size: 9.5pt;
+  }
+
+  .booklet[data-size="card"] {
+    font-size: 8pt;
+    line-height: 1.3;
+  }
+
+  .booklet-sheet {
+    width: 100%;
+    max-width: var(--sheet-width);
+    padding: var(--sheet-margin);
+    overflow-wrap: anywhere;
+    background: #fff;
+    border: 1px solid var(--rule);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+  }
+
+  .booklet h2,
+  .booklet h3,
+  .booklet h4 {
+    margin: 0;
+    font-weight: 700;
+    line-height: 1.15;
+    break-after: avoid;
+  }
+
+  .booklet h2 {
+    font-size: 2.6em;
+  }
+
+  .booklet h3 {
+    font-size: 1.7em;
+  }
+
+  .booklet h4 {
+    margin-top: 1em;
+    font-size: 1em;
+  }
+
+  .booklet p {
+    margin: 0;
+    orphans: 2;
+    widows: 2;
+  }
+
+  .booklet-soft {
+    color: var(--soft-ink);
+  }
+
+  .booklet-cover {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5em;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(var(--sheet-width) * 1.1);
+    text-align: center;
+  }
+
+  .booklet-cover img {
+    width: 80%;
+    height: auto;
+    border-radius: 0.25rem;
+  }
+
+  .booklet-contents {
+    margin: 1em 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .booklet-contents li {
+    display: flex;
+    gap: 0.75em;
+    padding: 0.35em 0;
+    border-bottom: 1px solid var(--rule);
+    break-inside: avoid;
+  }
+
+  .booklet-number {
+    min-width: 1.75em;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .booklet-recipe + .booklet-recipe {
+    margin-top: 1.5em;
+    padding-top: 1.5em;
+    border-top: 1px solid var(--rule);
+  }
+
+  .booklet-photo {
+    float: right;
+    width: 40%;
+    height: auto;
+    margin: 0 0 0.75em 1.25em;
+    border-radius: 0.25rem;
+  }
+
+  .booklet-lines {
+    clear: both;
+    columns: 2;
+    column-gap: 2em;
+    margin: 0.75em 0 0;
+    padding: 0.75em 0;
+    list-style: none;
+    border-block: 1px solid var(--rule);
+  }
+
+  .booklet[data-size="card"] .booklet-lines {
+    column-gap: 1em;
+  }
+
+  .booklet-lines li {
+    padding: 0.12em 0 0.12em 1em;
+    text-indent: -1em;
+    break-inside: avoid;
+  }
+
+  .booklet-lines li[data-heading] {
+    padding: 0.5em 0 0.1em;
+    font-weight: 700;
+    text-indent: 0;
+    break-after: avoid;
+  }
+
+  .booklet-steps {
+    margin: 0.75em 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .booklet-steps li {
+    display: flex;
+    gap: 0.75em;
+    padding: 0.25em 0;
+    break-inside: avoid;
+  }
+
+  .booklet-steps li[data-heading] {
+    padding-top: 0.75em;
+    font-weight: 700;
+    break-after: avoid;
+  }
+
+  .booklet-notes {
+    margin: 0.35em 0 0;
+    padding-left: 1.25em;
+    list-style: disc;
+  }
+
+  .booklet-notes li {
+    padding: 0.15em 0;
+    white-space: pre-line;
+  }
+
+  @media print {
+    .booklet {
+      display: block;
+    }
+
+    .booklet-sheet {
+      max-width: none;
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+    }
+
+    .booklet-sheet + .booklet-sheet {
+      break-before: page;
+    }
+
+    /* A little under the paper, so rounding never spills a blank page. */
+    .booklet-cover {
+      min-height: calc(100vh - 2px);
+    }
+  }
+}

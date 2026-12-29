@@ -2,9 +2,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import parseMenuFormData from "../parseFormData";
 import { MenuFormState } from "../formState";
-import { getMenuDirectory, getMenuFilePath } from "../filesystemDirectories";
-import { Menu } from "../types";
-import { outputJson } from "fs-extra";
+import { writeMenu } from "../write";
+import { MergeInProgressError } from "@discontent/cms/git/commit";
+import { RepositoryBusyError } from "@discontent/cms/git/writeLock";
 import z from "zod";
 
 /**
@@ -44,14 +44,18 @@ export default async function updateMenu(
 
   const { items } = validatedFields.data;
 
-  // Throws on a traversing slug rather than sanitizing it.
-  const baseDirectory = getMenuDirectory(currentSlug);
-
-  const data: Menu = {
-    items,
-  };
-
-  await outputJson(getMenuFilePath(baseDirectory), data);
+  try {
+    // Throws on a traversing slug rather than sanitizing it.
+    await writeMenu(currentSlug, { items }, { author: { name: email, email } });
+  } catch (error) {
+    if (
+      error instanceof RepositoryBusyError ||
+      error instanceof MergeInProgressError
+    ) {
+      return { message: `Nothing was saved. ${error.message}` };
+    }
+    throw error;
+  }
 
   // Menus render in the *layout*, not at a route of their own. The old
   // `revalidatePath("/" + currentSlug)` revalidated "/header" — a path that does

@@ -11,11 +11,7 @@ import type {
 import { secondaryInventory } from "recipe-website-common/controller/secondaryInventory";
 import { buildShoppingView } from "recipe-website-common/util/shoppingView";
 import { planDocket } from "recipe-website-common/util/planSheet";
-import {
-  cookedBefore,
-  loggedTicks,
-  type CookedEntry,
-} from "recipe-website-common/util/cookedEntry";
+import type { CookedEntry } from "recipe-website-common/util/cookedEntry";
 import { itemVariationView } from "recipe-website-common/util/itemVariation";
 import { readVariations } from "recipe-website-common/util/readChoices";
 import {
@@ -52,6 +48,7 @@ import {
 import { curationContextFor } from "recipe-editor/controller/apiContext";
 import { readCookedLog } from "recipe-editor/controller/curation/cooked";
 import { readLookBacks } from "recipe-editor/controller/curation/lookBack";
+import { planLog } from "recipe-editor/controller/planLog";
 import { readInventory } from "recipe-editor/controller/curation/inventory";
 import {
   createShoppingList,
@@ -145,9 +142,8 @@ async function shoppingSummary(
 }
 
 /**
- * The cooked log on this plan (72a): each dish's last time and note, and the
- * rows ticked. A log that can't be read leaves the plan with this browser's
- * ticks, as a guest's.
+ * The cooked log on this plan (72a). A log that can't be read leaves the plan
+ * with this browser's ticks, as a guest's.
  */
 function planCooked(
   log: readonly CookedEntry[],
@@ -155,20 +151,9 @@ function planCooked(
   group: Group,
   items: readonly ResolvedGroupItem[],
 ): PlanCooked {
-  const formerSlugs = group.formerSlugs ?? [];
+  const { formerSlugs, ...said } = planLog(log, slug, group, items);
   return {
-    before: cookedBefore(
-      log,
-      items.flatMap(({ item }) => item.recipe ?? []),
-    ),
-    ticks: loggedTicks(log, [
-      { slug, formerSlugs },
-      ...items.flatMap(({ item, group: child }) =>
-        item.group && child
-          ? [{ slug: item.group, formerSlugs: child.formerSlugs }]
-          : [],
-      ),
-    ]),
+    ...said,
     tick: async (tick, date) => {
       "use server";
       return tickPlanRow(slug, tick, date);
@@ -321,6 +306,7 @@ export default async function GroupPage({
    */
   const email = (await auth())?.user?.email;
   let editor: PlanEditor | undefined;
+  let cooked: PlanCooked | undefined;
   let second;
   let lookBack: LookBackProps | undefined;
   if (email) {
@@ -336,7 +322,7 @@ export default async function GroupPage({
         ? readCookedLog(curationContextFor(email)).catch(() => undefined)
         : undefined,
     ]);
-    const cooked = log && planCooked(log, slug, group, items);
+    cooked = log && planCooked(log, slug, group, items);
     lookBack =
       log &&
       (await planLookBack(
@@ -376,7 +362,6 @@ export default async function GroupPage({
           ? { error: result.error }
           : { ok: true as const };
       },
-      ...(cooked ? { cooked } : {}),
       ...(lookBack ? { lookBackHref: lookBackHref(slug) } : {}),
       ...(lists ? { lists } : {}),
       createList: createSavedShoppingList,
@@ -407,6 +392,7 @@ export default async function GroupPage({
       slug={slug}
       items={items}
       editor={editor}
+      cooked={cooked}
       takeAway={
         editor && (
           <TakeWithMe

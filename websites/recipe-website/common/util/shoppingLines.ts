@@ -39,6 +39,7 @@ import {
   shownPath,
   type Picks,
 } from "./alternatives";
+import { readAnyOrLine } from "./orLines";
 import { readChoices, readVariations } from "./readChoices";
 import { knownFills, type Fills } from "./fills";
 
@@ -98,7 +99,7 @@ export function recipeLines(
         (key) => !choices.sets.some((set) => set.key === key),
       ))
   ) {
-    choices = readVariations(recipe);
+    choices = readVariations(recipe, readAnyOrLine);
   }
   const known = filling ? knownFills(choices.fills ?? [], fills) : undefined;
   const path =

@@ -7,6 +7,7 @@ import { EmptyState } from "recipe-website-common/components/EmptyState";
 import { PageHeading } from "recipe-website-common/components/PageLayout";
 import type { KeptChange } from "recipe-website-common/util/awayChanges";
 import { shareDestination } from "../pwa/shareTarget";
+import { EditChanges } from "./EditChanges";
 import { useOutbox, type Outbox } from "./OutboxProvider";
 import { changeText, countText } from "./words";
 
@@ -25,7 +26,7 @@ const ROW =
 
 function Waiting({ kept, outbox }: { kept: KeptChange; outbox: Outbox }) {
   const [busy, setBusy] = useState(false);
-  const { change, why } = kept;
+  const { change, why, open } = kept;
   const text = changeText(change);
   const run = async (what: () => Promise<void>) => {
     setBusy(true);
@@ -44,6 +45,7 @@ function Waiting({ kept, outbox }: { kept: KeptChange; outbox: Outbox }) {
             {change.note}
           </p>
         ) : null}
+        {change.kind === "edit" ? <EditChanges edit={change} /> : null}
         <p
           className={
             why ? "text-sm text-destructive" : "text-sm text-muted-foreground"
@@ -56,6 +58,12 @@ function Waiting({ kept, outbox }: { kept: KeptChange; outbox: Outbox }) {
         {why && change.kind === "share" ? (
           <Button asChild size="sm" variant="outline" className="min-h-11">
             <Link href={shareDestination(change)}>Open it</Link>
+          </Button>
+        ) : why && open?.startsWith("/recipe/") ? (
+          <Button asChild size="sm" variant="outline" className="min-h-11">
+            <Link href={open} aria-label={`Open the edit: ${text}`}>
+              Open the edit
+            </Link>
           </Button>
         ) : why ? (
           <Button
@@ -181,7 +189,7 @@ export function OutboxView() {
       {waiting.length + sent.length === 0 && (
         <EmptyState
           title="Nothing is waiting"
-          message="What you add or share while the editor is out of reach waits here."
+          message="What you add, change or share while the editor is out of reach waits here."
         />
       )}
     </div>

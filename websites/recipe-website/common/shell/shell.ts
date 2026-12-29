@@ -25,6 +25,7 @@
  * Navigation API's state, which Next's own writes wipe.
  */
 
+import { readBeside } from "./beside";
 import {
   APP_WINDOW,
   installLinkCapture,
@@ -43,6 +44,7 @@ import {
   moved,
   neighbour,
   NO_PLACE,
+  patchBeside,
   patchPlace,
   readKept,
   readPages,
@@ -91,6 +93,8 @@ export type ShellSnapshot = {
   /** What the live tab's Back and Forward show: an address or a title. */
   back: string | null;
   forward: string | null;
+  /** What is side by side with the live page (`beside.ts`); null: nothing. */
+  beside: string | null;
   /** The tab closed last. */
   closed: string | null;
   /** The app's other windows, this person's. */
@@ -182,6 +186,8 @@ export type Shell = {
   /** Says what was done, in the notice's place. */
   say(text: string, to?: { url: string; label: string }): void;
   closeMenu(): void;
+  /** Puts a page beside the live one, "" to pick one there, null for none. */
+  setBeside(address: string | null): void;
   /** Moves a tab to a window of its own; the live one is copied. */
   toWindow(id: string): void;
   /** The tab list is being looked at. */
@@ -277,6 +283,7 @@ export function createShell(
       notice,
       back: named(-1),
       forward: named(1),
+      beside: live?.beside ?? null,
       closed: shut ? shut.title || shut.url : null,
       others: windows?.list(session) ?? [],
       asking: question !== null,
@@ -1172,6 +1179,15 @@ export function createShell(
       if (!menu) return;
       menu = null;
       if (state) commit(state);
+    },
+    setBeside(address) {
+      const page = state && activePage(state);
+      if (!state || !page) return;
+      const beside =
+        address === null
+          ? undefined
+          : readBeside(address && local(address), page.url);
+      if (beside !== page.beside) commit(patchBeside(state, beside));
     },
     toWindow(id) {
       const page = state?.pages.find((one) => one.id === id);

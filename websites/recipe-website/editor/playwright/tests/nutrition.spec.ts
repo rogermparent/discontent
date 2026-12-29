@@ -531,7 +531,17 @@ test.describe("Nutrition choices (59a)", () => {
       "330",
     ]);
     await expect(oilRow).toHaveAttribute("data-picked", "true");
-    await expectNoViolations(page);
+    /* The rail is scrolled inside itself here, so its pinned header half
+     * covers the toggle: target size is judged with the chrome released, as
+     * `accessibility.spec.ts` does. */
+    await expectNoViolations(page, { disable: ["target-size"] });
+    await page.evaluate(() => {
+      document.documentElement.dataset.stickyChrome = "off";
+    });
+    await expectNoViolations(page, { only: ["target-size"] });
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.stickyChrome;
+    });
 
     /* Back to butter: the label follows again. */
     await fat.getByRole("radio", { name: "Butter crust", exact: true }).click();

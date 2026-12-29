@@ -687,7 +687,8 @@ D7, as built:
 - **Mirror side: `PUT /api/settings/site`** (`src/app/api/settings/site`).
   - Needs a write token, and answers 403 on a workstation.
   - The body is the complete set of site keys (`theme`, `presets`,
-    `footerNote`, `contact`), so a key left out is one the workstation
+    `footerNote`, `contact`; since then `timeZone`, `region` and
+    `siteAddress`), so a key left out is one the workstation
     cleared. Any other key (`ytdlpPath`, `mirrors`, a typo) is a 400, never
     silently dropped.
   - Every other key of the mirror's settings is kept.

@@ -47,7 +47,7 @@ function publicUrl(text: string): string | undefined {
 }
 
 /** Markdown as plain lines, its amounts as the reader sees them. */
-function plain(markdown: string | undefined, view: AmountView): string {
+export function plain(markdown: string | undefined, view: AmountView): string {
   return markOunces(markdown ?? "")
     .replace(AMOUNT, (_match, base: string, unit?: string) =>
       scaledAmount(base, unit, view),
@@ -64,7 +64,7 @@ function plain(markdown: string | undefined, view: AmountView): string {
 }
 
 /** Some old imports begin with their source's address, said last here. */
-const IMPORTED_FROM =
+export const IMPORTED_FROM =
   /^(?:(?:Imported from:? )?https?:\/\/\S+[ \n]*|Imported from:?(?:\n|$))/i;
 
 /** "Makes 48 cookies", "Serves 8"; as it stands where it says so itself. */

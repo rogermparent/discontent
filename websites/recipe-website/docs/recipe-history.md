@@ -27,7 +27,27 @@ The link is on the edit page, shown only when the recipe has saved versions.
 - **What never goes back**: the address and the former slugs. The page's
   nutrition label and its "has a video" note go with the source, since they
   belong to that page.
+- **Details the editor has no field for** are listed as "Other details" and go
+  back the same way (a calorie note goes with the source).
 - **Photos** come back from the repository's own copy. One that git-annex
   keeps elsewhere can't, and its tick is off with the reason.
 
 Plans have no such page yet.
+
+## Details the editor has no field for
+
+The oldest imports carry some: `author`, `keywords`, `category`, `cuisine`, and
+a calorie note in `nutrition` (`{calories: "270 calories"}`) that is no page's
+label. Until December 2026 the edit form's Save dropped them.
+
+- `keptDetails` (`common/util/keptDetails.ts`) is what they are: every
+  field of the stored recipe that the `Recipe` type doesn't name. A field added
+  to the type must be listed there, and the type check says so.
+- Most writes start from the stored recipe, so they carry them already. The two
+  that build one anew lay them under it: the form's save, and a recipe saved
+  over another (an import's or the form's Overwrite).
+- A source page's own label takes the calorie note's place, since both are
+  `nutrition`. Nothing else in the editor removes one.
+- A recipe deleted while its form was open, then saved as new, is a new recipe
+  and has none. Nor is anything unknown kept inside a step or an ingredient
+  line that the form saves: no recipe had any when this was written.

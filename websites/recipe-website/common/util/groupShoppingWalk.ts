@@ -48,6 +48,8 @@ export interface WalkedRecipe {
   picks?: Record<string, string>;
   /** 65k2: the row's fill-ins: "apricot" for the jam is apricot jam to buy. */
   fills?: Record<string, string>;
+  /** The day it is cooked for, where `daysOf` was given and says. */
+  day?: string;
 }
 
 /**
@@ -104,7 +106,14 @@ export async function walkGroupRecipes(
   {
     maxRecipes = Number.POSITIVE_INFINITY,
     maxVisits = Number.POSITIVE_INFINITY,
-  }: WalkLimits = {},
+    daysOf,
+  }: WalkLimits & {
+    /**
+     * The day each row of a group is eaten, in its items' order
+     * (`planCalendar.ts` › `rowDays`). A sub-plan's rows are that row's day.
+     */
+    daysOf?(group: Group): readonly (string | undefined)[];
+  } = {},
 ): Promise<GroupWalk> {
   const reads = new Map<string, Promise<Group | null>>();
   const read = (slug: string) => {
@@ -121,7 +130,12 @@ export async function walkGroupRecipes(
   let visits = 0;
   let stopped = false;
 
-  async function visit(slug: string, path: string[], scale: Fraction) {
+  async function visit(
+    slug: string,
+    path: string[],
+    scale: Fraction,
+    onDay?: string,
+  ) {
     if (stopped) return;
     if (++visits > maxVisits) {
       stopped = true;
@@ -136,7 +150,9 @@ export async function walkGroupRecipes(
       return;
     }
     const via = [...path, slug];
-    for (const item of group.items ?? []) {
+    const days = onDay ? undefined : daysOf?.(group);
+    for (const [index, item] of (group.items ?? []).entries()) {
+      const day = onDay ?? days?.[index];
       if (stopped) return;
       const itemScale = scale.mul(parseScale(item.scale) ?? ONE);
       if (item.group !== undefined) {
@@ -145,7 +161,7 @@ export async function walkGroupRecipes(
         } else if (via.length >= MAX_GROUP_DEPTH) {
           walk.tooDeep.push([...via, item.group]);
         } else {
-          await visit(item.group, via, itemScale);
+          await visit(item.group, via, itemScale, day);
         }
       } else if (item.recipe) {
         /* 58e1: leftovers are eaten, not bought again. */
@@ -167,6 +183,7 @@ export async function walkGroupRecipes(
           Object.keys(item.variation.fills).length > 0
             ? { fills: { ...item.variation.fills } }
             : {}),
+          ...(day ? { day } : {}),
         });
       }
     }

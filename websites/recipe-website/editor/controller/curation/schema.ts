@@ -49,6 +49,7 @@ import {
   MERGE_LIMITS,
 } from "recipe-website-common/util/shoppingMerges";
 import { featureKey } from "recipe-website-common/components/MakePage/kinds";
+import { isCookedDay } from "recipe-website-common/util/cookedEntry";
 import { patternError } from "recipe-website-common/util/matchers";
 import {
   choiceProblems,
@@ -897,6 +898,12 @@ export const InventoryPatchSchema = z
 
 export type InventoryPatch = z.infer<typeof InventoryPatchSchema>;
 
+/** The day one thing on the list is from: today when `day` is absent. */
+export const InventoryDaySchema = z.strictObject({
+  item: InventoryItemSchema,
+  day: z.string().refine(isCookedDay, "A date is YYYY-MM-DD").optional(),
+});
+
 /** `{items}` — the whole list, replaced. Held back from the agent's seats. */
 export const InventorySetSchema = z.strictObject({ items: InventoryAddItems });
 
@@ -1095,7 +1102,8 @@ export const ShoppingSourceSchema = z
  * `names` ticks every unticked item of that ingredient ("I bought eggs") and
  * `uncheckNames` unticks; `removeSource` drops what a recipe or plan added,
  * or what a sub-recipe expanded into (39c);
- * `set` puts items on one store (`null` clears it).
+ * `set` puts items on one store (`null` clears it); `buyOn` has them wait
+ * for a later trip (`null`: buy them now).
  */
 export const ShoppingPatchSchema = z
   .strictObject({
@@ -1113,6 +1121,12 @@ export const ShoppingPatchSchema = z
         store: z.string().min(1).nullable(),
       })
       .optional(),
+    buyOn: z
+      .strictObject({
+        ids: ShoppingIds.min(1),
+        day: z.iso.date().nullable(),
+      })
+      .optional(),
     /* 50d: the list these items are on. */
     list: ShoppingListRefSchema.optional(),
   })
@@ -1126,7 +1140,8 @@ export const ShoppingPatchSchema = z
         (data.names?.length ?? 0) +
         (data.uncheckNames?.length ?? 0) +
         (data.removeSource ? 1 : 0) +
-        (data.set ? 1 : 0) >
+        (data.set ? 1 : 0) +
+        (data.buyOn ? 1 : 0) >
       0,
     { message: "Name at least one change", path: ["check"] },
   );

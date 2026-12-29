@@ -34,17 +34,28 @@ export type GroupPickAnswer =
   | { ok: true; slug: string; name: string; message?: string }
   | { error: string };
 
+/** `add`, saying it was another batch of what the plan had. */
+const anotherBatch =
+  (add: (group: GroupChoice) => Promise<GroupPickAnswer>) =>
+  async (group: GroupChoice): Promise<GroupPickAnswer> => {
+    const answer = await add(group);
+    return "ok" in answer
+      ? { ...answer, message: `Added another batch to ${answer.name}` }
+      : answer;
+  };
+
 const noSubscription = () => () => {};
 
 const itemClass =
   "flex min-h-11 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60";
 
 /**
- * The recipe page's "Group" (51, Dg1): a button that opens the groups this
- * recipe may join — newest first, a filter past eight — and "New group…" at
- * the bottom, which is the old `/group/new?recipe=` form. Picking one adds the
- * recipe at the end through a server action and says so in place, with a link
- * to the group; a group that already has it opens that group instead (Dg2).
+ * The recipe page's "Add to plan" (51, Dg1): a button that opens the plans
+ * (groups) this recipe may join — newest first, a filter past eight — and "New
+ * plan…" at the bottom, which is the old `/group/new?recipe=` form. Picking one
+ * adds the recipe at the end through a server action and says so in place, with
+ * a link to the plan; one that already has it opens that plan instead (Dg2),
+ * with "Add another batch" under it (R41).
  *
  * Without JavaScript the button stays the link it was (`/group/new`), since
  * the picker needs the client to run its action.
@@ -87,7 +98,7 @@ export function GroupPicker({
   if (!hydrated) {
     return (
       <Button asChild size="sm">
-        <Link href={newHref}>Group</Link>
+        <Link href={newHref}>Add to plan</Link>
       </Button>
     );
   }
@@ -97,6 +108,8 @@ export function GroupPicker({
       groups={groups}
       pick={pick}
       already={(group) => group.hasRecipe}
+      /* Never kept for later: sent twice, it would be two batches. */
+      again={adds?.away ? undefined : (group) => add(group.slug, recipe)}
       newHref={adds?.away ? undefined : newHref}
     />
   );
@@ -104,16 +117,17 @@ export function GroupPicker({
 
 /**
  * The groups to pick from (51): the filter past eight, the rows and "New
- * group…", walked with the arrow keys. In the picker's popover, and in the
+ * plan…", walked with the arrow keys. In the picker's popover, and in the
  * installed app's own menu on a recipe (70i).
  */
 export function GroupChoiceList({
   groups,
   pick,
   already,
+  again,
   busy = false,
   newHref,
-  heading = "Add to a group",
+  heading = "Add to a plan",
   testId = "group-picker",
   ref,
 }: {
@@ -121,9 +135,11 @@ export function GroupChoiceList({
   pick: (group: GroupChoice) => void;
   /** A group shown but not pickable: it opens that group instead. */
   already: (group: GroupChoice) => boolean;
+  /** "Add another batch", under a group that has it already; none when absent. */
+  again?: (group: GroupChoice) => void;
   /** A pick is being written. */
   busy?: boolean;
-  /** The "New group…" row; none when absent. */
+  /** The "New plan…" row; none when absent. */
   newHref?: string;
   /** The small heading over the rows. */
   heading?: string;
@@ -166,20 +182,20 @@ export function GroupChoiceList({
       {showFilter && (
         <>
           <label htmlFor={filterId} className="sr-only">
-            Filter groups
+            Filter plans
           </label>
           <Input
             id={filterId}
             data-picker-item
             value={query}
-            placeholder="Filter groups"
-            className="h-9"
+            placeholder="Filter plans"
+            className="h-9 max-sm:h-11"
             autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
           />
         </>
       )}
-      <ul className="flex min-h-0 flex-col overflow-y-auto" aria-label="Groups">
+      <ul className="flex min-h-0 flex-col overflow-y-auto" aria-label="Plans">
         {shown.map((group) => {
           const isIn = already(group);
           const body = (
@@ -196,15 +212,31 @@ export function GroupChoiceList({
           return (
             <li key={group.slug}>
               {isIn ? (
-                <Link
-                  href={`/group/${group.slug}`}
-                  className={itemClass}
-                  data-picker-item
-                  data-testid={`${testId}-row`}
-                  data-already="true"
-                >
-                  {body}
-                </Link>
+                <>
+                  <Link
+                    href={`/group/${group.slug}`}
+                    className={itemClass}
+                    data-picker-item
+                    data-testid={`${testId}-row`}
+                    data-already="true"
+                  >
+                    {body}
+                  </Link>
+                  {again && (
+                    <button
+                      type="button"
+                      className={cn(itemClass, "pl-4")}
+                      aria-label={`Add another batch to ${group.name}`}
+                      data-picker-item
+                      data-testid={`${testId}-again`}
+                      disabled={busy}
+                      onClick={() => again(group)}
+                    >
+                      <Plus aria-hidden className="size-4 shrink-0" />
+                      Add another batch
+                    </button>
+                  )}
+                </>
               ) : (
                 <button
                   type="button"
@@ -222,7 +254,7 @@ export function GroupChoiceList({
         })}
         {shown.length === 0 && (
           <li className="px-2 py-2 text-sm text-muted-foreground">
-            {groups.length === 0 ? "No groups yet." : "No group has that name."}
+            {groups.length === 0 ? "No plans yet." : "No plan has that name."}
           </li>
         )}
       </ul>
@@ -235,7 +267,7 @@ export function GroupChoiceList({
             data-testid={`${testId}-new`}
           >
             <Plus aria-hidden className="size-4" />
-            New group…
+            New plan…
           </Link>
         </div>
       )}
@@ -244,7 +276,7 @@ export function GroupChoiceList({
 }
 
 /**
- * The picker itself (51, shared by 65j's "Add to a group" on `/search`): the
+ * The picker itself (51, shared by 65j's "Add to a plan" on `/search`): the
  * trigger, the popover of groups with its filter and arrow keys, and the
  * status line a pick leaves. `pick` does the write; `already` marks a group
  * that is shown but not pickable (it opens that group instead).
@@ -253,9 +285,10 @@ export function GroupPickerMenu({
   groups,
   pick: write,
   already: isAlready = () => false,
+  again,
   newHref,
-  label = "Group",
-  heading = "Add to a group",
+  label = "Add to plan",
+  heading = "Add to a plan",
   disabled = false,
   testId = "group-picker",
   triggerClassName,
@@ -266,7 +299,9 @@ export function GroupPickerMenu({
   groups: readonly GroupChoice[];
   pick: (group: GroupChoice) => Promise<GroupPickAnswer>;
   already?: (group: GroupChoice) => boolean;
-  /** The "New group…" row; none when absent. */
+  /** The write behind "Add another batch" on such a group; none when absent. */
+  again?: (group: GroupChoice) => Promise<GroupPickAnswer>;
+  /** The "New plan…" row; none when absent. */
   newHref?: string;
   /** The trigger's text. */
   label?: string;
@@ -290,11 +325,11 @@ export function GroupPickerMenu({
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
 
-  const pick = async (group: GroupChoice) => {
+  const pick = async (group: GroupChoice, send = write) => {
     setBusy(true);
     setSaid(undefined);
     try {
-      const answer = await write(group);
+      const answer = await send(group);
       setSaid(answer);
       if ("ok" in answer) {
         if (markAdded) {
@@ -347,7 +382,8 @@ export function GroupPickerMenu({
           <GroupChoiceList
             ref={listRef}
             groups={groups}
-            pick={pick}
+            pick={(group) => void pick(group)}
+            again={again && ((group) => void pick(group, anotherBatch(again)))}
             already={(group) => isAlready(group) || added.has(group.slug)}
             busy={busy}
             newHref={newHref}

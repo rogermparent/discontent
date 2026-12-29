@@ -25,6 +25,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }),
 }));
 
@@ -576,7 +577,13 @@ describe("asking again with another intent (51d review 4)", () => {
       [],
     );
     renderRun();
-    const row = await screen.findByTestId("curator-run-intents");
+    /* "Just ask": the kind is a part of "How I read it", behind a tap. */
+    fireEvent.click(
+      within(await screen.findByTestId("curator-tile-kind")).getByRole(
+        "button",
+      ),
+    );
+    const row = screen.getByTestId("curator-run-intents");
     const organize = within(row).getByRole("button", {
       name: "Organize and tag",
     });

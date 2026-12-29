@@ -1,6 +1,7 @@
 import { copy, ensureDir, pathExists, readJson, remove } from "fs-extra";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { simpleGit } from "simple-git";
 
 const projectRoot = resolve(__dirname, "..", "..");
@@ -10,6 +11,9 @@ const fixturesRoot = resolve(projectRoot, "playwright", "fixtures");
 export function fixturePath(...segments: string[]): string {
   return resolve(fixturesRoot, ...segments);
 }
+
+/** The server keeps its records in SQLite (`instrumentation.ts`). */
+const inSqlite = process.env.DEMO_STORE === "sqlite";
 
 /**
  * Must match `PORT` in playwright.config.ts: `PLAYWRIGHT_PORT` there and in
@@ -97,6 +101,17 @@ export async function resetData(fixture?: string): Promise<void> {
     : "/test/reset-cache";
   const done = await postTestRoute(path, tolerant || failed !== null);
   if (failed) throw failed.error;
+  /*
+   * The route has moved the fixture's files into the database. Without them,
+   * whatever still read or wrote one would fail here.
+   */
+  if (inSqlite) {
+    for (const name of await readdir(testContentDir)) {
+      if (!/^(\.discontent|(content|lists)\.sqlite.*)$/.test(name)) {
+        await remove(resolve(testContentDir, name));
+      }
+    }
+  }
   if (hold && !tolerant && done?.released !== true) {
     throw new Error(
       `The write hold ${hold} had ended before the reset finished (its 30 s limit, or a newer hold): the server may have written into test-content during the reset.`,
@@ -154,7 +169,35 @@ export async function clearPaginationChanges(): Promise<void> {
   await remove(changesPath);
 }
 
+/** What the database keeps in place of commits, newest first. */
+function savesInSqlite(): Array<{ message: string; files: string[] }> {
+  const db = new DatabaseSync(resolve(testContentDir, "content.sqlite"), {
+    readOnly: true,
+  });
+  const files: Record<string, string> = {
+    "notes/data": "note.json",
+    "bookmarks/data": "bookmark.json",
+  };
+  try {
+    const rows = db
+      .prepare(
+        `SELECT v.n, v.message, c.space, c.id FROM revision v
+         JOIN change c ON c.revision = v.n ORDER BY v.n DESC`,
+      )
+      .all() as { n: number; message: string; space: string; id: string }[];
+    const saves = new Map<number, { message: string; files: string[] }>();
+    for (const { n, message, space, id } of rows) {
+      if (!saves.has(n)) saves.set(n, { message, files: [] });
+      saves.get(n)!.files.push(`${space}/${id}/${files[space]}`);
+    }
+    return [...saves.values()];
+  } finally {
+    db.close();
+  }
+}
+
 export async function getContentGitLog(): Promise<string[]> {
+  if (inSqlite) return savesInSqlite().map(({ message }) => message);
   const git = simpleGit(testContentDir);
   const log = await git.log();
   return log.all.map((item) => item.message);
@@ -163,6 +206,7 @@ export async function getContentGitLog(): Promise<string[]> {
 export async function getContentGitCommitFiles(): Promise<
   Array<{ message: string; files: string[] }>
 > {
+  if (inSqlite) return savesInSqlite();
   const git = simpleGit(testContentDir);
   const log = await git.log();
   const result: Array<{ message: string; files: string[] }> = [];
@@ -179,6 +223,7 @@ export async function getContentGitCommitFiles(): Promise<
 }
 
 export async function initializeContentGit(): Promise<void> {
+  if (inSqlite) return;
   await ensureDir(testContentDir);
   const git = simpleGit(testContentDir);
   await git.init();

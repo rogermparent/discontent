@@ -13,7 +13,7 @@
     "tests/bookmarks.spec.ts": 16607,
     "tests/command-palette.spec.ts": 51076,
     "tests/cook-view.spec.ts": 17538,
-    "tests/curator-build.spec.ts": 32354,
+    "tests/curator-ask.spec.ts": 20000,
     "tests/curator-gpu-full.spec.ts": 3441,
     "tests/curator-intents.spec.ts": 106824,
     "tests/curator-reach.spec.ts": 17651,

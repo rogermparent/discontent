@@ -107,12 +107,20 @@ export function RecipeSortControl({
     <label className="flex items-center gap-2 text-sm text-muted-foreground">
       <span>Sort</span>
       <Select value={value} onValueChange={(v) => onChange(v as RecipeSort)}>
-        <SelectTrigger size="sm" aria-label="Sort recipes">
+        <SelectTrigger
+          size="sm"
+          aria-label="Sort recipes"
+          className="max-sm:data-[size=sm]:h-11"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
+            <SelectItem
+              key={o.value}
+              value={o.value}
+              className="max-sm:min-h-11"
+            >
               {o.label}
             </SelectItem>
           ))}

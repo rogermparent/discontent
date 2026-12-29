@@ -22,7 +22,7 @@ import {
   readConfig,
   signIn,
   wranglerEnv,
-} from "../websites/recipe-website/export/scripts/deploy-pages.mjs";
+} from "../packages/publish/pagesDeploy.mjs";
 import { trimImages } from "../websites/recipe-website/export/scripts/trim-images.mjs";
 import { TEST_BUILD_MARKER } from "../websites/recipe-website/editor/src/app/(editor)/(settings)/export/testBuild";
 

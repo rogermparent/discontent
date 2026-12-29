@@ -42,10 +42,17 @@ function fingerprint(text: string): string {
   return `${text.length}-${(hash >>> 0).toString(36)}`;
 }
 
+/** What the form is over, for one that knows (`useVersionedForm`). */
+export interface OverVersion {
+  /** `contentVersion` of the stored item. */
+  version: string;
+  /** Whether these fields say just what that item says. */
+  holds(fields: FormFields): boolean;
+}
+
 /**
- * The draft of a plain form (70d): one whose fields are the browser's own and
- * whose save knows no versions (a term, a page, a feature, a menu). It hands
- * back the text to start the fields from, with a key that changes when they
+ * The draft of a plain form (70d): one whose fields are the browser's own (a
+ * term, a page, a feature, a menu). It hands back the text to start the fields from, with a key that changes when they
  * have to start again: a draft came back, or a save was refused and React
  * has emptied the form it answered.
  *
@@ -63,16 +70,19 @@ export function useFieldsDraft(
     over = false,
     title,
     answer,
+    onRestore,
   }: {
     item: string;
     also?: readonly string[];
     auto?: boolean;
     /** The form changes something that is there already. */
-    over?: boolean;
+    over?: boolean | OverVersion;
     /** The field that names it. */
     title: string;
     /** What the last save answered. */
     answer: unknown;
+    /** A draft came back, or was thrown away for the stored item. */
+    onRestore?: () => void;
   },
 ): {
   onSubmit: () => void;
@@ -100,31 +110,48 @@ export function useFieldsDraft(
       base.current = JSON.stringify(readFormFields(formRef.current).fields);
     }
   }, [formRef]);
-  const view = useDraft(keeper, {
-    item,
-    also,
-    auto,
-    read() {
-      const now = read();
-      if (!now) return undefined;
-      return {
-        held: now.fields,
-        title: fieldText(now.fields, title) ?? "",
-        over: over ? fingerprint(base.current ?? "") : null,
-        files: now.files,
-        pristine:
-          now.files.length === 0 && JSON.stringify(now.fields) === base.current,
-      };
+  const stored = typeof over === "object" ? over : undefined;
+  const view = useDraft(
+    keeper,
+    {
+      item,
+      also,
+      auto,
+      read() {
+        const now = read();
+        if (!now) return undefined;
+        return {
+          held: now.fields,
+          title: fieldText(now.fields, title) ?? "",
+          over: over
+            ? (stored?.version ?? fingerprint(base.current ?? ""))
+            : null,
+          files: now.files,
+          pristine:
+            now.files.length === 0 &&
+            (stored
+              ? stored.holds(now.fields)
+              : JSON.stringify(now.fields) === base.current),
+        };
+      },
+      restore(found) {
+        setFilled(({ count }) => ({
+          count: count + 1,
+          ...(found ? { fields: found.held } : {}),
+        }));
+        onRestore?.();
+      },
+      ...(over
+        ? {
+            /* The text's print too: what a draft kept before there were versions. */
+            outdated: (found) =>
+              found.over !== stored?.version &&
+              found.over !== fingerprint(base.current ?? ""),
+          }
+        : {}),
     },
-    restore: (found) =>
-      setFilled(({ count }) => ({
-        count: count + 1,
-        ...(found ? { fields: found.held } : {}),
-      })),
-    ...(over
-      ? { outdated: (found) => found.over !== fingerprint(base.current ?? "") }
-      : {}),
-  });
+    stored?.version,
+  );
 
   return {
     onSubmit: () => setSent(read()?.fields),

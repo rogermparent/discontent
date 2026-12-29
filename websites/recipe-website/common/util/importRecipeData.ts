@@ -50,6 +50,18 @@ type InstructionLD =
       name?: string;
     };
 
+/** An `ItemList` or section whose own items are sections with steps in them. */
+function holdsSections(
+  items: readonly unknown[],
+): items is Extract<InstructionLD, object>[] {
+  return items.some(
+    (item) =>
+      !!item &&
+      typeof item === "object" &&
+      Array.isArray((item as { itemListElement?: unknown }).itemListElement),
+  );
+}
+
 /**
  * What the mapper reads off a Recipe node. Every field is checked before use:
  * the node is whatever the page published (`JsonLdNode`), not this shape.
@@ -446,6 +458,10 @@ function mapInstructionEntries(entries: InstructionLD[]): InstructionEntry[] {
     // Handle instruction groups with itemListElement
     if (Array.isArray(entry.itemListElement)) {
       const { name, itemListElement } = entry;
+      /* One list around the sections: its items are the entries. */
+      if (holdsSections(itemListElement)) {
+        return mapInstructionEntries(itemListElement);
+      }
       return [
         {
           name: name && decodeText(name),

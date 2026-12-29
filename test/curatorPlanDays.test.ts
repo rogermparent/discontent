@@ -324,6 +324,27 @@ function standIn(answer: Record<string, unknown>) {
   return { chat, calls };
 }
 
+/*
+ * A run draws its plan by its own job's id (72a), so a random one is another
+ * week each time, and about one in sixty has an evening of leftovers where a
+ * test expects a cook. The jobs of a test are numbered instead.
+ */
+const jobIds = vi.hoisted(() => ({ made: 0, next: "" }));
+vi.mock("@discontent/cms/util/ulid", async (original) => {
+  const real = await original<typeof import("@discontent/cms/util/ulid")>();
+  return {
+    ...real,
+    ulid: (...given: Parameters<typeof real.ulid>) => {
+      const id = jobIds.next || real.ulid(...given);
+      jobIds.next = "";
+      return id;
+    },
+  };
+});
+beforeEach(() => {
+  jobIds.made = 0;
+});
+
 async function run(
   prompt: string,
   intent: AgentIntentChoice,
@@ -338,6 +359,8 @@ async function run(
     intent,
     ...extra,
   };
+  jobIds.made += 1;
+  jobIds.next = `01KDAYS${String(jobIds.made).padStart(19, "0")}`;
   const outcome = await runJob(
     {
       kind: "agent",

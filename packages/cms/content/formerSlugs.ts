@@ -27,7 +27,7 @@
  * Pure: no I/O here, so the aggregate config can be imported by `aggregatesOf`
  * without pulling in the write path. The reads are in `formerSlugOwner.ts`.
  */
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import type { AggregateConfig } from "../aggregates/types";
 import { isContentSlug } from "./slugShape";
 

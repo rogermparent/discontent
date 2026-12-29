@@ -240,7 +240,7 @@ export async function runIntentPlan(
     problems: run.problems,
   });
   try {
-    if (!recipeIndexExists(options.ctx)) {
+    if (!(await recipeIndexExists(options.ctx))) {
       options.job.log.warn("intent", "the recipe index is not built");
       run.answer(NO_INDEX_ANSWER);
       return ended("done", { text: NO_INDEX_ANSWER });

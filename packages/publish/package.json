@@ -1,0 +1,28 @@
+{
+  "name": "@discontent/publish",
+  "version": "1.0.0",
+  "description": "Publishing a site's static export: the deploy to Cloudflare Pages, and the public address a build bakes in.",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rogermparent/discontent.git",
+    "directory": "packages/publish"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "files": [
+    "README.md",
+    "pagesDeploy.mjs",
+    "siteAddress.ts",
+    "tsconfig.json"
+  ],
+  "dependencies": {
+    "@discontent/url-guard": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3"
+  }
+}

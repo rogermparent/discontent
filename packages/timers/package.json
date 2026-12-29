@@ -1,0 +1,25 @@
+{
+  "name": "@discontent/timers",
+  "version": "1.0.0",
+  "description": "Timers a whole home shares, that ring on a locked phone: the model, the server's clock and pushes, and the page's part",
+  "private": true,
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rogermparent/discontent.git",
+    "directory": "packages/timers"
+  },
+  "dependencies": {
+    "@discontent/component-library": "^1.0.0",
+    "@discontent/url-guard": "^1.0.0",
+    "lucide-react": "^1.94.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "web-push": "4.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4"
+  }
+}

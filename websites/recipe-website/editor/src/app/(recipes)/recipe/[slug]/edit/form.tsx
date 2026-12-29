@@ -30,7 +30,10 @@ import {
   readPictureInputs,
   type PictureInputs,
 } from "recipe-website-common/components/Form/pictureCarry";
-import { Recipe } from "recipe-website-common/controller/types";
+import type {
+  InstructionEntry,
+  Recipe,
+} from "recipe-website-common/controller/types";
 import {
   SAVE_AS_FIELD,
   type RecipeFormState,
@@ -74,8 +77,10 @@ import {
   applyEstimate,
   fillGaps,
 } from "recipe-editor/controller/curation/fillGaps";
+import type { ComparedField } from "recipe-editor/controller/curation/sourceCompare";
 import type { FillResult } from "recipe-editor/controller/curation/fillRecipe";
 import { saveRecipe } from "../../../../../../controller/actions";
+import { useKeptEdit, type KeptEditForm } from "@/outbox/useKeptEdit";
 import FillFromSource, { type FillOutcome } from "./FillFromSource";
 import AddGroups from "../../../new-recipe/AddGroups";
 import ReadyToCook from "../../../new-recipe/ReadyToCook";
@@ -273,6 +278,7 @@ export default function EditRecipeForm({
   fillSource,
   llmModel,
   usesModel,
+  away,
   initialFillJob,
   initialRequest,
   choicesModel,
@@ -297,6 +303,8 @@ export default function EditRecipeForm({
   llmModel?: string;
   /** The model a fill asks what each step uses (47g); none, it asks none. */
   usesModel?: string;
+  /** `?away=<id>`: an edit kept on this device, to open here. */
+  away?: string;
   /** `?fill=<job>`: a fill to follow, or to apply again (45b). */
   initialFillJob?: string;
   /** What "Edit with AI" opens with: a Made it note. */
@@ -374,6 +382,7 @@ export default function EditRecipeForm({
     [grams, slug],
   );
   /* 58b: "Add nutrition", bound to this recipe. */
+  const pageLabel = recipe.nutrition;
   const nutritionSurface = useMemo<NutritionSurface | undefined>(
     () =>
       nutrition
@@ -382,18 +391,33 @@ export default function EditRecipeForm({
             ...(nutrition.unavailable
               ? { unavailable: nutrition.unavailable }
               : {}),
-            preview: (input, pending) => nutritionPreviewAction(input, pending),
+            /* The page's own label goes with the form's values: with no yield,
+               the servings are counted by it, as on the recipe's page. */
+            preview: (input, pending) =>
+              nutritionPreviewAction(
+                { ...input, nutrition: pageLabel },
+                pending,
+              ),
             ask: (asks) => nutritionStartAction(slug, asks),
             result: (job) => nutritionResultAction(job),
             saveToBank: (input) => saveNutritionToBankAction(input),
           }
         : undefined,
-    [nutrition, slug],
+    [nutrition, slug, pageLabel],
   );
   const { date } = recipe;
   const initialState = { message: "", errors: {} } as RecipeFormState;
+  /* With the editor out of reach, Save keeps the edit on the device. */
+  const formNow = useRef<KeptEditForm>(undefined);
+  const edits = useKeptEdit(formNow, away);
   const [state, dispatch] = useActionState(
-    savesDraft(saveRecipe.bind(null, date, slug), keeper.finish),
+    edits.through(
+      savesDraft(saveRecipe.bind(null, date, slug), () => {
+        keeper.finish();
+        edits.saved();
+      }),
+      keeper.finish,
+    ),
     initialState,
   );
   /* One state for every save: a refused Overwrite is said like any other. */
@@ -583,6 +607,29 @@ export default function EditRecipeForm({
     [recipe],
   );
 
+  /* "Re-read the page": one field as the page has it, or put back. */
+  const onTake = useCallback(
+    (field: ComparedField, value: unknown, fromSource: boolean) => {
+      const reading = readForm.current?.();
+      if (!reading) return;
+      const marks = appliedNow.current?.marks ?? { filled: [], estimated: [] };
+      const others = marks.filled.filter((one) => one !== field);
+      remountWith(
+        reading,
+        { ...reading.values, [field]: value },
+        {
+          ...marks,
+          filled: fromSource ? [...others, field] : others,
+          estimated: marks.estimated.filter((one) => one !== field),
+        },
+        field === "instructions"
+          ? { suggestedChoices: suggestChoices(value as InstructionEntry[]) }
+          : {},
+      );
+    },
+    [remountWith],
+  );
+
   /* 47i: a request's checked change, laid on the form as it is now. */
   const onEdit = useCallback(
     (result: EditResult, sent: EditValues): EditApplied => {
@@ -754,6 +801,7 @@ export default function EditRecipeForm({
         recipe: valuesAsRecipe(effectiveRecipe, values),
         slug: values.slug,
         base: { recipe, slug },
+        ...(edits.held ? { away: edits.held } : {}),
         ...(marks ? { marks } : {}),
         ...(pictures ? { pictures } : {}),
         ...(Object.keys(kept).length > 0 ? { parts: kept } : {}),
@@ -771,6 +819,7 @@ export default function EditRecipeForm({
     remounts.current += 1;
     setPassedState(stateNow.current);
     setMergedNote(undefined);
+    edits.hold(found?.held.away);
     const { recipe: kept, base, marks, pictures } = found?.held ?? {};
     /* A refused save has just said what the recipe is now. */
     const latest = refused ?? newest;
@@ -795,6 +844,25 @@ export default function EditRecipeForm({
     setUndoKey(`undo-${remounts.current}`);
     parts.restore(found?.held.parts ?? {});
   };
+  useLayoutEffect(() => {
+    formNow.current = {
+      read: readDraft,
+      stay() {
+        const reading = readForm.current?.();
+        if (!reading) return;
+        setMergedNote(undefined);
+        remountWith(
+          reading,
+          reading.values,
+          appliedNow.current?.marks ?? { filled: [], estimated: [] },
+        );
+      },
+      open(found) {
+        keeper.setAside(`recipe/${openedSlug}`);
+        restoreDraft(found);
+      },
+    };
+  });
   const drafts = useDraft(
     keeper,
     {
@@ -817,6 +885,11 @@ export default function EditRecipeForm({
       !hasStepGroups(recipe.instructions ?? []))
       ? recipe.source.url
       : undefined;
+
+  const readValues = () => {
+    const reading = readForm.current?.();
+    return reading ? editValuesOf(reading.values) : undefined;
+  };
 
   return (
     /* 62n: the groups mark outlives the shell's remounts (a fill, a request);
@@ -844,10 +917,7 @@ export default function EditRecipeForm({
             models={editModels ?? {}}
             usesAsk={usesAsk}
             marks={fill?.marks}
-            readValues={() => {
-              const reading = readForm.current?.();
-              return reading ? editValuesOf(reading.values) : undefined;
-            }}
+            readValues={readValues}
             onEdit={onEdit}
             onUses={onUses}
             onAccept={onAcceptEdit}
@@ -866,6 +936,8 @@ export default function EditRecipeForm({
                       applied={fill?.marks}
                       onApply={onApply}
                       onUndo={onUndo}
+                      readValues={readValues}
+                      onTake={onTake}
                       quiet={!active.fill}
                       busy={active.busy}
                       onStart={active.startedFill}
@@ -951,13 +1023,32 @@ export default function EditRecipeForm({
                         cancelHref={`/recipe/${slug}`}
                         message={shown.message || undefined}
                         notice={
-                          mergedNote && !shown.message ? (
+                          shown.message ? undefined : mergedNote ? (
                             <p
                               className="border-l-2 border-primary pl-2 text-sm"
                               role="status"
                               data-testid="recipe-form-merged"
                             >
                               {mergedNote}
+                            </p>
+                          ) : edits.kept && !now ? (
+                            <p
+                              className="border-l-2 border-primary pl-2 text-sm"
+                              role="status"
+                              data-testid="recipe-form-kept"
+                            >
+                              {edits.kept.said}
+                              {edits.kept.href ? (
+                                <>
+                                  {" "}
+                                  <Link
+                                    href={edits.kept.href}
+                                    className="underline"
+                                  >
+                                    Open the recipe
+                                  </Link>
+                                </>
+                              ) : null}
                             </p>
                           ) : undefined
                         }
@@ -972,7 +1063,7 @@ export default function EditRecipeForm({
                           shown.gone
                             ? "Save as a new recipe"
                             : shown.formerSlugOf
-                              ? "Take the slug"
+                              ? "Take the address"
                               : undefined
                         }
                         baseline={baseline}

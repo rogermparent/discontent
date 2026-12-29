@@ -13,9 +13,9 @@ import { updateSettings } from "./actions";
  * Site identity plus the posture picker.
  *
  * The posture is the reason this page exists. `SITE_LAYOUT` was read-only, so
- * the three postures — the whole point of "one template, three audiences" —
+ * the postures — the whole point of "one template, many audiences" —
  * could only be changed by editing the environment and rebuilding. A radio
- * group, not a `<select>`: there are three options, each needs a line of
+ * group, not a `<select>`: there are few options, each needs a line of
  * explanation, and native radios submit through FormData without any JS.
  */
 export function SiteDetailsForm({ settings }: { settings: Settings }) {
@@ -48,6 +48,16 @@ export function SiteDetailsForm({ settings }: { settings: Settings }) {
             id="settings-statement"
             defaultValue={settings.statement}
           />
+          <TextAreaInput
+            label="Introduction"
+            name="intro"
+            id="settings-intro"
+            defaultValue={settings.intro}
+          />
+          <p className="text-sm text-muted-foreground">
+            Who you are and what you’ve done, in Markdown. The History posture
+            opens with it.
+          </p>
         </div>
       </SettingsCard>
 

@@ -390,7 +390,13 @@
       return new Set(lists ? ["/shopping"] : []);
     }
 
-    return { take, leave, list, photo, spared };
+    /** Overnight: each plan as it was last worked out by a page. */
+    async function refresh() {
+      if (!(await signedIn())) return;
+      await Promise.all((await records()).map((record) => take(record, true)));
+    }
+
+    return { take, leave, list, photo, spared, refresh };
   }
 
   // --- what this device keeps ------------------------------------------------

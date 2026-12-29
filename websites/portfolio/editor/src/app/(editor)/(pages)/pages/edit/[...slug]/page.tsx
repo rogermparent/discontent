@@ -1,4 +1,7 @@
 import getPageBySlug from "@discontent/pages-collection/controller/data/read";
+import { EarlierVersions } from "@discontent/component-library/components/History/EarlierVersions";
+import { portfolioHistoryKinds } from "../../../../../../../controller/history";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
 import EditForm from "./form";
 import { notFound } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
@@ -27,7 +30,11 @@ export default async function Page({
   return (
     <main className="flex flex-col items-center px-2 grow max-w-xl w-full h-full">
       <h1 className="text-2xl font-bold my-2">Editing Page: {name}</h1>
-      <EditForm page={page} slug={slug} />
+      <EarlierVersions
+        kinds={portfolioHistoryKinds}
+        item={{ kind: "page", slug }}
+      />
+      <EditForm page={page} slug={slug} version={contentVersion(page)} />
     </main>
   );
 }

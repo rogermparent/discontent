@@ -11,6 +11,9 @@ today's across the plans. Nothing shows on a day with nothing to start.
 - `common/components/PlanPrep/`: the list and the "Start this today" card.
 - `readHomePrep` in `Homepage/route.tsx`: the homepage's, for the editor only.
 
+Moving a planned dish to another day, and cutting done once for several dishes:
+[plan-changes.md](plan-changes.md).
+
 ## Which day a dish is eaten
 
 Only ever a day the plan states. In order: a whole-day plan's `day`; a day

@@ -250,7 +250,7 @@ describe("declared spec versions", () => {
     expect(readConfigModule("packages/cms/taxonomies/aggregates.ts"))
       .toMatchInlineSnapshot(`
         {
-          "hash": "4ea5968f2d09b82a",
+          "hash": "45e9260ed3204447",
           "versions": [
             "2",
           ],
@@ -266,7 +266,7 @@ describe("declared spec versions", () => {
     expect(readConfigModule("packages/cms/content/formerSlugs.ts"))
       .toMatchInlineSnapshot(`
         {
-          "hash": "e45d78dc6df1c974",
+          "hash": "d159fa52707e43c6",
           "versions": [
             "1",
           ],

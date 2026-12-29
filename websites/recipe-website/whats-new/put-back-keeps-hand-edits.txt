@@ -1,0 +1,1 @@
+Putting an earlier version of a recipe back now keeps changes you made to its file by hand.

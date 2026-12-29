@@ -6,8 +6,8 @@
  * Like the inventory (25d) it is a committed file, not a content type: no
  * index reads it (`conversions` is in `UNINDEXED_DIRECTORIES`, so a commit
  * from the Pi moves the stamp without a rebuild), and every write is one
- * commit through `commitContentChanges`, under the write lock, written
- * atomically — `patchInventory`'s pattern. Only Settings › Conversions and
+ * commit through `saveFilesFor`, whole or not at all, as `patchInventory`'s
+ * are. Only Settings › Conversions and
  * the edit page's "Save to the bank" write it: a model's or a paste's grams
  * are never saved here on their own (Roger's answer 5). No MCP tool reads
  * or writes it (59 / 45 stay).
@@ -21,12 +21,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
+import type { FileChanges } from "@discontent/cms/content/saveFiles";
 import { z } from "zod";
 import {
   GRAMS_BANK_FILE,
@@ -75,6 +70,7 @@ import {
 } from "recipe-website-common/util/nutritionPlainNames";
 import type { CurationContext } from "./context";
 import { NotFoundError, ValidationError } from "./errors";
+import { saveFilesFor } from "./saveFilesFor";
 import { parseInput } from "./schema";
 
 /** Relative to the content directory — the path `git add` is given. */
@@ -175,23 +171,14 @@ export interface GramsWriteResult {
 
 const gramsText = (grams: number) => `${Math.round(grams * 10) / 10} g a cup`;
 
-/** Called under the write lock. */
 async function writeBank(
-  ctx: CurationContext,
+  files: FileChanges,
   entries: GramsBankEntry[],
   message: string,
 ): Promise<void> {
   const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
-  await writeFileAtomic(
-    gramsBankPath(ctx.contentDirectory),
-    `${JSON.stringify({ entries: sorted }, null, 2)}\n`,
-  );
-  await commitContentChanges(
-    message,
-    ctx.author,
-    [CONVERSIONS_FILE],
-    ctx.contentDirectory,
-  );
+  files.message = message;
+  await files.writeJson(CONVERSIONS_FILE, { entries: sorted }, { spaces: 2 });
 }
 
 /**
@@ -212,8 +199,7 @@ export async function setGrams(
     );
   }
   const gramsPerCup = Math.round(input.gramsPerCup * 10) / 10;
-  return withWriteLock(ctx.contentDirectory, "conversions: set", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, "conversions: set", async (files) => {
     const entries = await readGramsBankToWrite(ctx);
     const old = entries.find((entry) => entry.key === key);
     if (old && old.gramsPerCup === gramsPerCup && old.name === input.name) {
@@ -229,7 +215,7 @@ export async function setGrams(
     const written = [...entries.filter((entry) => entry.key !== key), next];
     const was = old?.gramsPerCup ?? builtIn?.gramsPerCup;
     await writeBank(
-      ctx,
+      files,
       written,
       was === undefined
         ? `Add grams: ${key}, ${gramsText(gramsPerCup)}`
@@ -247,15 +233,14 @@ export async function resetGrams(
   ctx: CurationContext,
   key: string,
 ): Promise<GramsWriteResult> {
-  return withWriteLock(ctx.contentDirectory, "conversions: reset", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, "conversions: reset", async (files) => {
     const entries = await readGramsBankToWrite(ctx);
     const old = entries.find((entry) => entry.key === key);
     if (!old) throw new NotFoundError(`No entry of yours for "${key}".`);
     const written = entries.filter((entry) => entry.key !== key);
     const builtIn = builtInGramsOf(key);
     await writeBank(
-      ctx,
+      files,
       written,
       builtIn
         ? `Reset grams: ${key}, back to the built-in ${gramsText(builtIn.gramsPerCup)}`
@@ -373,13 +358,13 @@ export interface NutritionWriteResult {
 const kcalText = (kcal: number) => `${kcal} kcal per 100 g`;
 
 /**
- * Called under the write lock. The plain-name choices (59a) and the kinds'
- * weights (60c) go with every write, so an entry's write keeps them and a
- * choice's or a weight's keeps the rest; no `defaults` or `weights` is
- * written when there are none (an old file stays as it was shaped).
+ * The plain-name choices (59a) and the kinds' weights (60c) go with every
+ * write, so an entry's write keeps them and a choice's or a weight's keeps
+ * the rest; no `defaults` or `weights` is written when there are none (an old
+ * file stays as it was shaped).
  */
 async function writeNutritionBank(
-  ctx: CurationContext,
+  files: FileChanges,
   bank: {
     entries: readonly NutritionBankEntry[];
     defaults: Readonly<Record<string, string>>;
@@ -394,23 +379,15 @@ async function writeNutritionBank(
   const sorted = [...bank.entries].sort((a, b) => a.key.localeCompare(b.key));
   const choices = byKey(bank.defaults);
   const weights = byKey(bank.weights ?? {});
-  await writeFileAtomic(
-    nutritionBankPath(ctx.contentDirectory),
-    `${JSON.stringify(
-      {
-        entries: sorted,
-        ...(Object.keys(choices).length ? { defaults: choices } : {}),
-        ...(Object.keys(weights).length ? { weights } : {}),
-      },
-      null,
-      2,
-    )}\n`,
-  );
-  await commitContentChanges(
-    message,
-    ctx.author,
-    [NUTRITION_FILE],
-    ctx.contentDirectory,
+  files.message = message;
+  await files.writeJson(
+    NUTRITION_FILE,
+    {
+      entries: sorted,
+      ...(Object.keys(choices).length ? { defaults: choices } : {}),
+      ...(Object.keys(weights).length ? { weights } : {}),
+    },
+    { spaces: 2 },
   );
 }
 
@@ -455,38 +432,33 @@ export async function setNutrition(
       `${(error as Error).message}. Nothing was written.`,
     );
   }
-  return withWriteLock(
-    ctx.contentDirectory,
-    "conversions: nutrition set",
-    async () => {
-      await assertNoMergeInProgress(ctx.contentDirectory);
-      const read = await readNutritionBankToWrite(ctx);
-      const entries = read.entries;
-      const old = entries.find((entry) => entry.key === key);
-      const next: NutritionBankEntry = {
-        key,
-        name: input.name,
-        per100g,
-        ...(each ? { each } : {}),
-        from: input.from as NutritionFrom,
-        updatedAt: new Date().toISOString(),
-      };
-      if (old && sameEntry(old, next)) {
-        return { entries, key, changed: false };
-      }
-      const builtIn = builtInNutritionOf(key);
-      const written = [...entries.filter((entry) => entry.key !== key), next];
-      const was = old?.per100g.kcal ?? builtIn?.per100g.kcal;
-      await writeNutritionBank(
-        ctx,
-        { ...read, entries: written },
-        old || builtIn
-          ? `Update nutrition: ${key}, ${was} → ${kcalText(next.per100g.kcal)}`
-          : `Add nutrition: ${key}, ${kcalText(next.per100g.kcal)}`,
-      );
-      return { entries: written, key, changed: true };
-    },
-  );
+  return saveFilesFor(ctx, "conversions: nutrition set", async (files) => {
+    const read = await readNutritionBankToWrite(ctx);
+    const entries = read.entries;
+    const old = entries.find((entry) => entry.key === key);
+    const next: NutritionBankEntry = {
+      key,
+      name: input.name,
+      per100g,
+      ...(each ? { each } : {}),
+      from: input.from as NutritionFrom,
+      updatedAt: new Date().toISOString(),
+    };
+    if (old && sameEntry(old, next)) {
+      return { entries, key, changed: false };
+    }
+    const builtIn = builtInNutritionOf(key);
+    const written = [...entries.filter((entry) => entry.key !== key), next];
+    const was = old?.per100g.kcal ?? builtIn?.per100g.kcal;
+    await writeNutritionBank(
+      files,
+      { ...read, entries: written },
+      old || builtIn
+        ? `Update nutrition: ${key}, ${was} → ${kcalText(next.per100g.kcal)}`
+        : `Add nutrition: ${key}, ${kcalText(next.per100g.kcal)}`,
+    );
+    return { entries: written, key, changed: true };
+  });
 }
 
 /**
@@ -497,26 +469,21 @@ export async function resetNutrition(
   ctx: CurationContext,
   key: string,
 ): Promise<NutritionWriteResult> {
-  return withWriteLock(
-    ctx.contentDirectory,
-    "conversions: nutrition reset",
-    async () => {
-      await assertNoMergeInProgress(ctx.contentDirectory);
-      const read = await readNutritionBankToWrite(ctx);
-      const old = read.entries.find((entry) => entry.key === key);
-      if (!old) throw new NotFoundError(`No nutrition of yours for "${key}".`);
-      const written = read.entries.filter((entry) => entry.key !== key);
-      const builtIn = builtInNutritionOf(key);
-      await writeNutritionBank(
-        ctx,
-        { ...read, entries: written },
-        builtIn
-          ? `Reset nutrition: ${key}, back to the built-in ${kcalText(builtIn.per100g.kcal)}`
-          : `Remove nutrition: ${key}`,
-      );
-      return { entries: written, key, changed: true };
-    },
-  );
+  return saveFilesFor(ctx, "conversions: nutrition reset", async (files) => {
+    const read = await readNutritionBankToWrite(ctx);
+    const old = read.entries.find((entry) => entry.key === key);
+    if (!old) throw new NotFoundError(`No nutrition of yours for "${key}".`);
+    const written = read.entries.filter((entry) => entry.key !== key);
+    const builtIn = builtInNutritionOf(key);
+    await writeNutritionBank(
+      files,
+      { ...read, entries: written },
+      builtIn
+        ? `Reset nutrition: ${key}, back to the built-in ${kcalText(builtIn.per100g.kcal)}`
+        : `Remove nutrition: ${key}`,
+    );
+    return { entries: written, key, changed: true };
+  });
 }
 
 // --- "plain names mean" (59a) ----------------------------------------------
@@ -717,30 +684,25 @@ export async function setNutritionDefault(
       `Plain “${name.id}” can mean ${name.options.map((each) => each.id).join(", ")}, not "${input.option}". Nothing was written.`,
     );
   }
-  return withWriteLock(
-    ctx.contentDirectory,
-    "conversions: nutrition default",
-    async () => {
-      await assertNoMergeInProgress(ctx.contentDirectory);
-      const read = await readNutritionBankToWrite(ctx);
-      const defaults = read.defaults;
-      if (chosenOption(name, defaults).option.id === option.id) {
-        return { defaults, name: name.id, changed: false };
-      }
-      const next = { ...defaults };
-      if (option.id === name.builtIn) delete next[name.id];
-      else next[name.id] = option.id;
-      const builtIn = plainOptionOf(name, name.builtIn)!;
-      await writeNutritionBank(
-        ctx,
-        { ...read, defaults: next },
-        option.id === name.builtIn
-          ? `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} again (built in)`
-          : `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} (built in: ${builtIn.label.toLowerCase()})`,
-      );
-      return { defaults: next, name: name.id, changed: true };
-    },
-  );
+  return saveFilesFor(ctx, "conversions: nutrition default", async (files) => {
+    const read = await readNutritionBankToWrite(ctx);
+    const defaults = read.defaults;
+    if (chosenOption(name, defaults).option.id === option.id) {
+      return { defaults, name: name.id, changed: false };
+    }
+    const next = { ...defaults };
+    if (option.id === name.builtIn) delete next[name.id];
+    else next[name.id] = option.id;
+    const builtIn = plainOptionOf(name, name.builtIn)!;
+    await writeNutritionBank(
+      files,
+      { ...read, defaults: next },
+      option.id === name.builtIn
+        ? `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} again (built in)`
+        : `Nutrition: plain “${name.id}” is ${option.label.toLowerCase()} (built in: ${builtIn.label.toLowerCase()})`,
+    );
+    return { defaults: next, name: name.id, changed: true };
+  });
 }
 
 // --- a kind's own weights (60c) ----------------------------------------------
@@ -826,27 +788,22 @@ export async function setNutritionKindWeights(
   }
   const key = kindWeightKey(name.id, option.id);
   const clear = !checked.each && checked.cup === undefined;
-  return withWriteLock(
-    ctx.contentDirectory,
-    "conversions: nutrition weights",
-    async () => {
-      await assertNoMergeInProgress(ctx.contentDirectory);
-      const read = await readNutritionBankToWrite(ctx);
-      const weights = { ...(read.weights ?? {}) };
-      const old = Object.hasOwn(weights, key) ? weights[key] : undefined;
-      if (clear ? !old : sameWeights(old, checked)) {
-        return { weights, key, changed: false };
-      }
-      if (clear) delete weights[key];
-      else weights[key] = checked;
-      await writeNutritionBank(
-        ctx,
-        { ...read, weights },
-        clear
-          ? `Nutrition: ${kindText(name, option)} weighs as built in again`
-          : `Nutrition: ${kindText(name, option)} weighs ${weightsText(option, checked)} (yours)`,
-      );
-      return { weights, key, changed: true };
-    },
-  );
+  return saveFilesFor(ctx, "conversions: nutrition weights", async (files) => {
+    const read = await readNutritionBankToWrite(ctx);
+    const weights = { ...(read.weights ?? {}) };
+    const old = Object.hasOwn(weights, key) ? weights[key] : undefined;
+    if (clear ? !old : sameWeights(old, checked)) {
+      return { weights, key, changed: false };
+    }
+    if (clear) delete weights[key];
+    else weights[key] = checked;
+    await writeNutritionBank(
+      files,
+      { ...read, weights },
+      clear
+        ? `Nutrition: ${kindText(name, option)} weighs as built in again`
+        : `Nutrition: ${kindText(name, option)} weighs ${weightsText(option, checked)} (yours)`,
+    );
+    return { weights, key, changed: true };
+  });
 }

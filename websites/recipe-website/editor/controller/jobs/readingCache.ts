@@ -43,7 +43,7 @@ export const READING_MAX_AGE_MS = 30 * 60 * 1000;
  * kept reading made by the old code is not reused. Prompt and schema edits
  * change the key by themselves (`readingVersion`).
  */
-export const READING_CODE_VERSION = "39a-1";
+export const READING_CODE_VERSION = "39a-2";
 
 /** The directory the readings live in, inside the job store. */
 export const READINGS_DIR = "readings";

@@ -493,12 +493,15 @@ export function AddLinesToList({
   add,
   lists,
   createList,
+  onAdded,
 }: {
   items: string[];
   label: string;
   add: AddToList;
   lists?: ShoppingListSummary[];
   createList?: CreateList;
+  /** Called once an add has landed. */
+  onAdded?(): void;
 }) {
   const router = useRouter();
   const [said, setSaid] = useState<{ message: string; list: string }>();
@@ -515,6 +518,7 @@ export function AddLinesToList({
       if (answer.ok) {
         setPicked(undefined);
         setNewName("");
+        onAdded?.();
       }
       if (answer.created) router.refresh();
     } finally {

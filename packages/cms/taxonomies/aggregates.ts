@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import type { AggregateConfig, AggregateEntry } from "../aggregates/types";
 import { formerSlugsAggregate } from "../content/formerSlugs";
 import type { AnyContentTypeConfig } from "../content/types";

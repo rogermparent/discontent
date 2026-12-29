@@ -1,8 +1,9 @@
-import type { Key } from "lmdb";
+import type { IndexOp, Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
+import { allOrNothing } from "../git/journal";
 import { withWriteLock } from "../git/writeLock";
-import { getContentDatabase, removeFromIndex, writeToIndex } from "./database";
+import { contentSpace, indexesOf } from "../store/indexes";
 import {
   assertWritable,
   getUploadInfo,
@@ -77,6 +78,8 @@ export async function defaultUpdateUploadsProcessor(
  * 6b. On a rename, runs the caller's `onRename` for state outside the engine
  * 7. Commits the changes to git (or, with `commit: false`, returns their paths)
  *
+ * All of it or none of it, as `createContent` is.
+ *
  * @example
  * ```ts
  * await updateContent({
@@ -114,7 +117,9 @@ export async function updateContent<TData, TIndexValue, TKey extends Key>(
         options.expectVersion,
         contentDirectory,
       );
-      return updateContentLocked({ ...options, contentDirectory });
+      return allOrNothing(contentDirectory, () =>
+        updateContentLocked({ ...options, contentDirectory }),
+      );
     },
   );
 }
@@ -261,25 +266,27 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   const refs = await resolveReferences({ config, data, resolver });
   const newIndexKey = config.buildIndexKey(slug, data);
   const indexValue = config.buildIndexValue(data, refs);
-  const db = getContentDatabase<TIndexValue, TKey>(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
   /*
    * The entries this item leaves: the one the caller read it under, and the
    * one the stored item is filed under, which is another when something moved
    * its date in between. (Stringified to compare: keys are arrays.)
+   * They leave in the batch that writes the new one, so no reader finds the
+   * item twice, or not at all.
    */
+  const moves: IndexOp[] = [];
   for (const oldKey of [
     currentIndexKey,
     ...(stored ? [config.buildIndexKey(currentSlug, stored)] : []),
   ]) {
     if (JSON.stringify(newIndexKey) !== JSON.stringify(oldKey)) {
-      await removeFromIndex(db, oldKey);
+      moves.push({ remove: oldKey });
     }
   }
 
-  await writeToIndex(db, newIndexKey, indexValue);
+  await indexesOf(contentDirectory).batch(contentSpace(config), [
+    ...moves,
+    { put: newIndexKey, value: indexValue },
+  ]);
 
   // 4b. A reused former slug comes off the item that held it.
   const released = releaseFrom
@@ -346,19 +353,20 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   };
   if (willRename && options.onRename) {
     /*
-     * Never fatal (Db6): by now the item has moved and its dependents are
-     * rewritten on disk and in the indexes, so a hook that throws must not
-     * leave all of that uncommitted. Its error becomes a warning and the
-     * write commits what it did; whatever the hook wrote before it threw is
-     * not known here, so it stays in the working tree.
+     * Never fatal (Db6): the rename is what was asked for, so a hook that
+     * throws becomes a warning and the write commits without it. Whatever the
+     * hook wrote through `atomicWrite` before it threw is put back.
      */
+    const { onRename } = options;
     try {
-      renamePaths = await options.onRename({
-        contentDirectory,
-        previousSlug: currentSlug,
-        slug,
-        warn,
-      });
+      renamePaths = await allOrNothing(contentDirectory, () =>
+        onRename({
+          contentDirectory,
+          previousSlug: currentSlug,
+          slug,
+          warn,
+        }),
+      );
       touchedPaths.push(...renamePaths);
     } catch (error) {
       warn(

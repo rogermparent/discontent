@@ -1058,7 +1058,7 @@ function Palette({
             at all is exactly the case this exists for.
           */}
         {groupRows.length > 0 && (
-          <CommandGroup heading="Groups" data-testid="palette-groups-group">
+          <CommandGroup heading="Plans" data-testid="palette-groups-group">
             {groupRows.map((group) => (
               <CommandItem
                 key={group.slug}

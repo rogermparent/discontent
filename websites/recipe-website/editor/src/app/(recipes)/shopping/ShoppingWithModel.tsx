@@ -9,6 +9,7 @@ import {
   type ShoppingListState,
   type ShoppingPageActions,
   type ShoppingTidySurface,
+  type ShoppingUsualsSurface,
   type TidyModelControlProps,
 } from "recipe-website-common/components/ShoppingPage";
 import type { PublicAiModels } from "recipe-editor/controller/llm/aiModels";
@@ -28,6 +29,7 @@ import {
 } from "recipe-editor/controller/actions/shoppingTidy";
 import { isShoppingAskResult } from "recipe-website-common/util/shoppingAsk";
 import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
+import type { ShoppingPlanAhead } from "recipe-website-common/util/shoppingPlansAhead";
 import { UNSTORED_KEEP_MS } from "recipe-editor/controller/jobs/unstored";
 import type { JobRecord } from "recipe-editor/controller/jobs/views";
 import {
@@ -37,6 +39,13 @@ import {
 import ImportProgress, {
   type ProgressWords,
 } from "../new-recipe/ImportProgress";
+
+/** A route, not a server action: `api/shopping/usuals/route.ts` says why. */
+const loadUsuals: ShoppingUsualsSurface["load"] = async () => {
+  const response = await fetch("/api/shopping/usuals", { cache: "no-store" });
+  if (!response.ok) throw new Error(`${response.status}`);
+  return response.json();
+};
 
 /** Who the page's asks go to, by label ("local model qwen3:8b"). */
 export interface ShoppingModelsShown {
@@ -188,6 +197,7 @@ export default function ShoppingWithModel({
   initial,
   actions,
   owner,
+  usuals,
   models,
   tidyModels,
   tidyChoice,
@@ -196,12 +206,15 @@ export default function ShoppingWithModel({
   listNamed,
   lists,
   mealPlans,
+  plansAhead,
   listActions,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
   /** 64d: whose offline changes these are (a hash of the user's id). */
   owner: string;
+  /** What is bought most weeks, and its action. */
+  usuals: Omit<ShoppingUsualsSurface, "load">;
   models: ShoppingModelsShown;
   /** 50b: the models a tidy run may pick (none: no "Tidy with the model"). */
   tidyModels?: TidyModels;
@@ -221,6 +234,8 @@ export default function ShoppingWithModel({
   lists: ShoppingListSummary[];
   /** 50d: the meal plans "New from a meal plan…" offers. */
   mealPlans: { slug: string; name: string }[];
+  /** The dated meal plans an empty list may point at. */
+  plansAhead: ShoppingPlanAhead[];
   /** 50d: the list actions (`createSavedShoppingList`, `editSavedShoppingList`). */
   listActions: Pick<ShoppingListsSurface, "create" | "edit">;
 }) {
@@ -281,9 +296,11 @@ export default function ShoppingWithModel({
       initial={initial}
       actions={actions}
       owner={owner}
+      usuals={{ ...usuals, load: loadUsuals }}
       reachable={editorReachable}
       lists={surface}
       listNamed={listNamed}
+      plansAhead={plansAhead}
       {...(ask ? { ask } : {})}
       {...(tidy ? { tidy } : {})}
     />

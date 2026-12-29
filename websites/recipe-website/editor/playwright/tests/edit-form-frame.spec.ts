@@ -42,11 +42,11 @@ test.describe("Edit form B: the frame (43e1)", () => {
     const name = page.getByLabel("Name").first();
     await name.fill("Recipe 6, renamed");
     await expect(changes).toHaveText("1 change · not saved");
-    await page.getByLabel("Slug").fill("recipe-6-renamed");
+    await page.getByLabel("Page address").fill("recipe-6-renamed");
     await expect(changes).toHaveText("2 changes · not saved");
     /* Typed back, it is no change at all. */
     await name.fill("Recipe 6");
-    await page.getByLabel("Slug").fill("recipe-6");
+    await page.getByLabel("Page address").fill("recipe-6");
     await expect(changes).toHaveText("No changes");
 
     /* A rail link jumps to its section. */
@@ -73,7 +73,7 @@ test.describe("Edit form B: the frame (43e1)", () => {
     await page.goto("/recipe/recipe-6/edit");
     await fillSignInForm(page);
     await markdownEditorReady(page, "description");
-    await page.getByLabel("Slug").fill("recipe-5");
+    await page.getByLabel("Page address").fill("recipe-5");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText(/already exists/i)).toBeVisible();
     const rail = page.getByRole("navigation", { name: "Parts of this recipe" });
@@ -164,7 +164,7 @@ test.describe("Edit form B: the frame (43e1)", () => {
     await expect(page.getByTestId("copy-notice")).toContainText(
       "/recipe/naan-2",
     );
-    await expect(page.getByLabel("Slug")).toHaveValue("naan-2");
+    await expect(page.getByLabel("Page address")).toHaveValue("naan-2");
     await page
       .getByRole("button", { name: "Create recipe", exact: true })
       .click();

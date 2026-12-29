@@ -1,3 +1,4 @@
+import { auth } from "@/auth";
 import { ComparePage } from "recipe-website-common/components/ComparePage";
 import {
   PageMain,
@@ -17,11 +18,17 @@ export default async function Compare({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { [COMPARE_PARAM]: asked } = await searchParams;
+  const [{ [COMPARE_PARAM]: asked }, session] = await Promise.all([
+    searchParams,
+    auth(),
+  ]);
   return (
     <PageMain>
       <PageSection maxWidth="none" grow className="mx-auto max-w-6xl pb-12">
-        <ComparePage read={await readCompareSides(compareSlugs(asked))} />
+        <ComparePage
+          read={await readCompareSides(compareSlugs(asked))}
+          canFold={Boolean(session?.user)}
+        />
       </PageSection>
     </PageMain>
   );

@@ -636,7 +636,7 @@ describe("submitTermForm", () => {
       alias: true,
     });
     expect(termToolNoticeText(notice!)).toBe(
-      "Renamed from “cookies”: 1 recipe and 0 groups re-tagged. /tags/cookies now leads here.",
+      "Renamed from “cookies”: 1 recipe and 0 plans re-tagged. /tags/cookies now leads here.",
     );
 
     /* A refusal keeps what was typed. */
@@ -650,7 +650,7 @@ describe("submitTermForm", () => {
       await submitTermRename(ctx, "biscuits", form({ to: "  " })),
     ).toMatchObject({
       ok: false,
-      state: { error: "Name the new slug or label." },
+      state: { error: "Name the new address or label." },
     });
 
     expect(
@@ -667,7 +667,7 @@ describe("submitTermForm", () => {
         inUse: true,
         values: { unassign: false },
         error:
-          "“dessert” is still on 1 recipe and 0 groups. Tick “Also remove the tag” to untag them first, or merge it into another term.",
+          "“dessert” is still on 1 recipe and 0 plans. Tick “Also remove the tag” to untag them first, or merge it into another term.",
       },
     });
     expect(
@@ -684,9 +684,7 @@ describe("submitTermForm", () => {
         groups: 0,
         children: 1,
       }),
-    ).toBe(
-      "Deleted. Untagged 1 recipe and 0 groups; 1 narrower term moved up.",
-    );
+    ).toBe("Deleted. Untagged 1 recipe and 0 plans; 1 narrower term moved up.");
     expect(parseTermToolNotice({ done: "renamed" })).toBeUndefined();
     expect(parseTermToolNotice({})).toBeUndefined();
   });

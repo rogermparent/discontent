@@ -18,8 +18,8 @@ const manageLinks = [
 
 const curatorLinks = [
   { name: "Curator", href: "/curator" },
-  /* 66b: Suggestions; 66e: the curator's Build it panel, opened. */
-  { name: "Suggestions", href: "/curator?build=plan" },
+  /* 66b: Suggestions, the curator's ready asks and Tonight's ideas. */
+  { name: "Suggestions", href: "/suggest" },
 ];
 
 /**

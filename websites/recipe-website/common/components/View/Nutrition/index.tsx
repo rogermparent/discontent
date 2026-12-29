@@ -21,7 +21,8 @@
  *   beside the worked-out values (per serving only: the page's numbers are
  *   per its serving), with the page's serving size. Calories more than 25%
  *   apart are said to differ; neither is preferred. The closed button's
- *   calories stay the worked-out value.
+ *   calories stay the worked-out value. On a recipe with no yield the
+ *   servings are counted by the page's own serving, and the panel says so.
  * - **≈** marks a per-serving value when the servings are worked out from
  *   the calories (D4), and any value with the model's numbers in it.
  * - **The reader's pick** (59a, Roger's b02): on a recipe with
@@ -280,6 +281,16 @@ function PageLabelNote({
         ) : null}
         . Read off the page when it was imported; not checked.
       </p>
+      {data.servings.fromPage ? (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="nutrition-page-servings"
+        >
+          The recipe gives no servings count, so the servings here are counted
+          by this label&apos;s calories. That is why the two calorie counts are
+          close.
+        </p>
+      ) : null}
       {compare?.differs ? (
         <p
           className="border-l-4 border-foreground bg-muted px-2 py-1"

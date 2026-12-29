@@ -1,15 +1,21 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import Link from "next/link";
 import {
   useId,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { FileTextIcon, LinkIcon, SendIcon } from "lucide-react";
+import {
+  FileTextIcon,
+  GlobeIcon,
+  HouseIcon,
+  PrinterIcon,
+  SendIcon,
+} from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   Sheet,
@@ -28,13 +34,20 @@ import {
 } from "../../../util/alternatives";
 import { drinkCount, drinkCountLabel } from "../../../util/drinkCount";
 import { FILL_PARAM, formatFillParams } from "../../../util/fills";
-import { publicRecipeUrl } from "../../../util/publicRecipe";
 import { recipeAsText, type TextRecipe } from "../../../util/recipeAsText";
+import { recipeLink } from "../../../util/recipeLink";
 import { formatScale } from "../../../util/scale";
 import { useChoices, useFillStep } from "../Choices";
 import { useDrinkBase, useMultiplier } from "../Multiplier/Provider";
 import { useUnits } from "../Units";
-import { useLinkState, type LinkState, type PublicSite } from "./useLinkState";
+import {
+  EDITOR_LINK,
+  editorLinkNote,
+  OlderCopy,
+  PUBLIC_LINK,
+  publicLinkNote,
+} from "./linkWords";
+import { useLinkState, type PublicSite } from "./useLinkState";
 
 export type { PublicSite };
 
@@ -48,9 +61,34 @@ interface SendRecipeProps {
   site?: PublicSite;
 }
 
+/**
+ * On paper only, under the recipe's name: whose amounts these are, when they
+ * aren't one batch's. The scaler that says so on screen isn't printed.
+ */
+export function PrintedSize() {
+  const [{ multiplier }] = useMultiplier();
+  const drinkBase = useDrinkBase();
+  const { mode } = useUnits();
+  /* Parts are a ratio: no scale is in them. */
+  if (!multiplier || multiplier.equals(1) || mode === "parts") return null;
+  return (
+    <p data-testid="printed-size" className="mb-2 hidden text-sm print:block">
+      {drinkBase === undefined
+        ? `Made at ${formatScale(multiplier)}: the amounts are for ${formatScale(multiplier)} the recipe. The times are the recipe’s own.`
+        : `Amounts for ${drinkCountLabel(drinkCount(drinkBase, multiplier))}.`}
+    </p>
+  );
+}
+
 /** The button beside the bookmark, and its sheet. */
 export function SendRecipe(props: SendRecipeProps) {
   const [open, setOpen] = useState(false);
+  /* Printed once the sheet has gone, so the page alone is on the paper. */
+  const printNext = useRef(false);
+  const print = () => {
+    printNext.current = true;
+    setOpen(false);
+  };
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -58,9 +96,9 @@ export function SendRecipe(props: SendRecipeProps) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground hover:text-primary"
-          title="Send this recipe"
-          aria-label="Send this recipe"
+          className="touch-tall text-muted-foreground hover:text-primary"
+          title="Send or print this recipe"
+          aria-label="Send or print this recipe"
         >
           <SendIcon aria-hidden className="size-5" />
         </Button>
@@ -68,17 +106,27 @@ export function SendRecipe(props: SendRecipeProps) {
       <SheetContent
         side="bottom"
         data-testid="send-recipe"
+        onCloseAutoFocus={() => {
+          if (!printNext.current) return;
+          printNext.current = false;
+          window.print();
+        }}
         className="max-h-[90dvh] gap-0 overflow-y-auto rounded-t-xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:mx-auto sm:max-w-md sm:border-x print:hidden"
       >
-        <SheetTitle className="pr-8 text-lg">Send this recipe</SheetTitle>
+        <SheetTitle className="pr-8 text-lg">
+          Send or print this recipe
+        </SheetTitle>
         <SheetDescription className="sr-only">
-          Send a link to it on the public site, or the whole recipe as text.
+          Send a link to it, or the whole recipe as text, or print it.
         </SheetDescription>
-        <SendForm {...props} />
+        <SendForm {...props} onPrint={print} />
       </SheetContent>
     </Sheet>
   );
 }
+
+/** What can be sent: a link to either site, or the words. */
+type Choice = "public" | "editor" | "text";
 
 /** The recipe as it is on the screen: its scale, units, picks and fill-ins. */
 function useOnScreen({
@@ -134,7 +182,7 @@ function useOnScreen({
     return {
       text,
       scale: multiplier ? formatScale(multiplier) : undefined,
-      link: (address: string) => publicRecipeUrl(address, slug, query),
+      link: (address: string) => recipeLink(address, slug, query),
     };
   }, [
     base,
@@ -149,45 +197,43 @@ function useOnScreen({
   ]);
 }
 
-function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
+function SendForm({
+  slug,
+  recipe,
+  about,
+  photo,
+  site,
+  onPrint,
+}: SendRecipeProps & { onPrint: () => void }) {
   const { text, scale, link } = useOnScreen({ slug, recipe });
-  const { address, state } = useLinkState(slug, site);
-  const [picked, setPicked] = useState<"link" | "text">();
+  const publicLink = useLinkState(slug, site);
+  const { address, state } = publicLink;
+  const [picked, setPicked] = useState<Choice>();
   const [said, setSaid] = useState("");
   const name = useId();
 
+  /* The sheet's insides are only ever drawn in a browser. */
+  const editor = site?.owner
+    ? (site.editor ?? window.location.origin)
+    : undefined;
   const canLink = state === "live" || state === "asking";
-  const what = canLink ? (picked ?? "link") : "text";
-  const waiting = what === "link" && state === "asking";
-  const url = address && link(address);
-  const at = scale ? `, ${scale}` : "";
-  const linkNote: Record<LinkState, ReactNode> = {
-    live: `Opens ${site?.here ? "this page" : "your public site"}${scale ? ` at ${scale}` : ""}${photo ? ", with the photo" : ""}`,
-    asking: "Checking your public site…",
-    missing: site?.owner
-      ? "Not on your public site yet. Build and Deploy it first."
-      : "Not on the public site yet.",
-    unknown:
-      "Couldn’t reach the public site to check it’s there. Close this and try again.",
-    unset: (
-      <>
-        Needs your public site’s address, in{" "}
-        <Link href="/export" className="underline underline-offset-2">
-          Settings › Export
-        </Link>
-        .
-      </>
-    ),
-  };
+  /* The editor's link is never picked for them: few people can open it. */
+  const first = canLink ? "public" : "text";
+  const what = picked === "public" && !canLink ? first : (picked ?? first);
+  const waiting = what === "public" && state === "asking";
+  const to = what === "public" ? address : what === "editor" ? editor : "";
+  const url = to && link(to);
+  const at = scale ? ` at ${scale}` : "";
+  const opens = scale ? ` Opens${at}.` : "";
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(what === "link" ? url! : text);
-      setSaid(what === "link" ? "Link copied" : "Recipe copied");
+      await navigator.clipboard.writeText(url || text);
+      setSaid(url ? "Link copied" : "Recipe copied");
     } catch {
       /* No clipboard on a plain http address, say. */
       setSaid(
-        what === "link"
+        url
           ? `This browser would not copy it. The link is ${url}`
           : "This browser would not copy it. Select the text above instead.",
       );
@@ -197,9 +243,7 @@ function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
   const send = async () => {
     try {
       await navigator.share(
-        what === "link"
-          ? { title: recipe.name, url: url! }
-          : { title: recipe.name, text },
+        url ? { title: recipe.name, url } : { title: recipe.name, text },
       );
       setSaid("");
     } catch (error) {
@@ -217,29 +261,52 @@ function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
         {(state !== "unset" || site?.owner) && (
           <Option
             name={name}
-            icon={<LinkIcon aria-hidden className="size-5" />}
-            label="A link"
-            note={linkNote[state]}
-            checked={what === "link"}
+            icon={<GlobeIcon aria-hidden className="size-5" />}
+            label={site?.here ? "A link" : PUBLIC_LINK}
+            note={
+              site?.here ? (
+                `Opens this page${at}${photo ? ", with the photo" : ""}`
+              ) : (
+                <>
+                  {publicLinkNote(publicLink)}
+                  {state === "live" && opens}
+                </>
+              )
+            }
+            checked={what === "public"}
             disabled={!canLink}
-            onPick={() => setPicked("link")}
+            onPick={() => setPicked("public")}
+          />
+        )}
+        {editor && (
+          <Option
+            name={name}
+            icon={<HouseIcon aria-hidden className="size-5" />}
+            label={EDITOR_LINK}
+            note={editorLinkNote(editor) + opens}
+            checked={what === "editor"}
+            onPick={() => setPicked("editor")}
           />
         )}
         <Option
           name={name}
           icon={<FileTextIcon aria-hidden className="size-5" />}
           label="The recipe as text"
-          note={`At the amounts on your screen${at}`}
+          note={`At the amounts on your screen${scale ? `, ${scale}` : ""}`}
           checked={what === "text"}
           onPick={() => setPicked("text")}
         />
       </fieldset>
-      {what === "link" ? (
+      {what === "public" && publicLink.copy === "older" && (
+        <OlderCopy builtAt={publicLink.builtAt} />
+      )}
+      {url ? (
         <div
           data-testid="send-preview"
           className="flex flex-col gap-1 overflow-hidden rounded-xl bg-muted p-3 text-foreground"
         >
-          {photo && (
+          {/* A chat app can't reach the editor for a picture of it. */}
+          {photo && what === "public" && (
             <img
               {...photo}
               alt=""
@@ -247,7 +314,10 @@ function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
             />
           )}
           <p className="font-semibold">{recipe.name}</p>
-          {about && <p className="text-sm">{about}</p>}
+          {about && what === "public" && <p className="text-sm">{about}</p>}
+          <p className="text-sm break-all text-muted-foreground">
+            {url.replace(/^https?:\/\//, "")}
+          </p>
         </div>
       ) : (
         <pre
@@ -279,6 +349,15 @@ function SendForm({ slug, recipe, about, photo, site }: SendRecipeProps) {
           onClick={() => void copy()}
         >
           Copy
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11"
+          onClick={onPrint}
+        >
+          <PrinterIcon aria-hidden />
+          {scale ? `Print at ${scale}` : "Print"}
         </Button>
       </div>
       <p

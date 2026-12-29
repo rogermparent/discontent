@@ -420,6 +420,44 @@ describe("the source page's own label beside the worked-out one (58c)", () => {
     expect(panel.page!.compare).toBeUndefined();
   });
 
+  it("lends its serving to a recipe with no yield, on every pick alike", () => {
+    const page = {
+      source: "page" as const,
+      perServing: { kcal: 400 },
+      readAt: 1,
+    };
+    const heading = (text: string, choice?: string) => ({
+      ingredient: text,
+      type: "heading" as const,
+      ...(choice ? { choice } : {}),
+    });
+    const recipe = {
+      tags: ["main"],
+      ingredients: [
+        { ingredient: stored("240 g all-purpose flour") },
+        heading("Plain", "Filling"),
+        { ingredient: stored("10 g butter") },
+        heading("Rich", "Filling"),
+        { ingredient: stored("200 g butter") },
+      ],
+      instructions: ["Plain", "Rich"].map((name) => ({
+        name,
+        choice: "Filling",
+        instructions: [{ text: "Fill." }],
+      })),
+      nutrition: page,
+    };
+    const panel = nutritionPanelOf(recipe, tables)!;
+    expect(panel.servings.fromPage).toBe(true);
+    expect(panel.servings.count).toBe(Math.round(panel.rows[0].total / 400));
+    const paths = Object.values(panel.choices!.paths);
+    expect(paths).toHaveLength(2);
+    /* The richer filling is a richer serving, not more servings. */
+    expect(new Set(paths.map((path) => path.servings.count)).size).toBe(1);
+    const [plain, rich] = paths.map((path) => path.perServing.kcal);
+    expect(rich).toBeGreaterThan(plain);
+  });
+
   it("is dropped when it holds no value", () => {
     expect(
       nutritionPanelOf({ ...CAKE, nutrition: label({}) }, tables)!.page,
