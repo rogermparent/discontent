@@ -28,6 +28,7 @@ import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
 import { stepPrep, stepUses } from "../../util/stepIngredients";
 import { hasPrep, type RecipePrep } from "../../util/prepGroups";
+import { doneWhen } from "../../util/doneTemps";
 import { headsUpCandidates } from "../../util/headsUp";
 import { readAnyOrLine } from "../../util/orLines";
 import { readVariations } from "../../util/readChoices";
@@ -175,6 +176,10 @@ export function RecipeViewBody({
     instructions && hasPrep(prepGroups)
       ? { instructions, uses: stepLines, groups: prepGroups }
       : undefined;
+  /* The USDA's number where meat finishes cooking; a drink cooks none. */
+  const done = isDrinkRecipe(recipe)
+    ? undefined
+    : doneWhen(ingredients, instructions);
   /* 45e: every heads-up sentence, where it was found; the notes on the
      reader's path are chosen in the browser (`PathHeadsUpNotes`). */
   const headsUps = headsUpCandidates(instructions, timelines);
@@ -328,6 +333,7 @@ export function RecipeViewBody({
                             instructions={instructions}
                             uses={stepLines}
                             prep={prep}
+                            doneWhen={done}
                             notes={notes}
                             afterCooking={afterCooking}
                           />
@@ -462,6 +468,7 @@ export function RecipeViewBody({
                           ingredients={ingredients}
                           uses={stepLines}
                           prep={prep}
+                          done={done}
                           noteCount={notes.length}
                         />
                         <RecipeNotes notes={notes} />
@@ -473,6 +480,7 @@ export function RecipeViewBody({
                         ingredients={ingredients}
                         uses={stepLines}
                         prep={prep}
+                        done={done}
                         className="recipe-area-steps"
                       />
                     )}

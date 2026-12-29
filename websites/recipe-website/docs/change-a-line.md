@@ -7,15 +7,23 @@
 Save, and Undo in the same place. Scaling, shopping and nutrition read the
 recipe, so they follow.
 
-**Not on the page yet.** The save, its rules and the sheet are here and tested;
-nothing opens the sheet. What is left:
+## Where it is
 
-1. A way in: hold a line or a step, on the recipe page and in the cook view,
-   and pick "Change this" (`View/Ingredients`, `View/Instructions`,
-   `View/FocusView`). It passes `ChangeLineSheet` the line's place in the stored
-   recipe and its stored text. Owners only, and only while the editor answers.
-2. "Changed by you" on the line afterwards, with the recipe's history a tap
-   away.
+**Change a line** is under the ingredients and beside "Instructions" on the
+recipe page, and at the end of the cook view (`View/ChangeLines`). Pressed, each
+ingredient and step has a pencil, until "Done changing". A pencil opens the
+sheet over its line.
+
+- A button and not a hold: holding text on a phone selects it, and a tap ticks
+  the line. A button is also there for a keyboard, and can be seen.
+- Owners only, and only while the editor answers: the editor puts the provider
+  round the page (`src/changeLine/LineChanges.tsx`). With none, on the public
+  site and on a kept copy, nothing is drawn.
+- The sheet has the line as the recipe stores it, whatever stands in its place
+  today: a swap, a picked side, a plan's fill-in, another scale.
+- A line keeps its tick, in its prep groups too (`moveTick`).
+- Afterwards the line says **Changed by you**, on this visit, with the recipe's
+  history a tap away. In the cook view it has no link, which would leave it.
 
 ## What a change is
 
@@ -50,5 +58,8 @@ adding one, is still Edit's.
 - `common/util/changeLine.ts`: the rules. Pure.
 - `editor/controller/curation/changeLine.ts`: read, check and write, locked.
 - `editor/controller/actions/changeLine.ts`: the signed-in action, `saveLine`.
-- `editor/src/changeLine/ChangeLineSheet.tsx`: the sheet.
-- `test/changeLine.test.ts`, `test/changeLineSheet.test.tsx`.
+- `editor/src/changeLine/ChangeLineSheet.tsx`: the sheet, loaded at the first
+  pencil pressed.
+- `common/components/View/ChangeLines/`: the button, the pencils and the note.
+- `test/changeLine.test.ts`, `test/changeLineSheet.test.tsx`,
+  `test/changeLines.test.tsx`, `change-a-line.spec.ts`.

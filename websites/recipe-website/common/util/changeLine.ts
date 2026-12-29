@@ -45,6 +45,12 @@ export type LinePlace =
   /** `step` is the place in a group; 0 for a step of its own. */
   | { part: "step"; entry: number; step: number };
 
+/** The line a reader picked: where it is, and the stored text the page has. */
+export interface HeldLine {
+  place: LinePlace;
+  stored: string;
+}
+
 export interface LineChange {
   place: LinePlace;
   /** The stored text the reader's page had. */

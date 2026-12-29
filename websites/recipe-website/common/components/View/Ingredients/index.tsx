@@ -32,6 +32,12 @@ import { GramsEstimate, ShowGramsToggle } from "../Grams";
 import { TickBox, useCookAbout } from "../Ticks";
 import { prepTicks, type RecipePrep } from "../../../util/prepGroups";
 import { PrepGroups, PrepToggle, usePrepList } from "../Prep";
+import {
+  ChangeableItem,
+  ChangedByYou,
+  ChangeLinesToggle,
+  type PageLine,
+} from "../ChangeLines";
 import { ClearTicks } from "../Ticks/ClearTicks";
 import { ingredientTicks } from "../Ticks/cookProgress";
 import { SwapRow, useLineSwap } from "../Swaps";
@@ -47,7 +53,10 @@ export function IngredientItem({
   about,
   tick,
   note,
+  stored,
 }: Ingredient & {
+  /** What the recipe itself says at `line`, for "Change a line". */
+  stored?: string;
   /** Small words after the line. */
   note?: string;
   /** Whose tick its box is (`TickBox`). */
@@ -133,8 +142,16 @@ export function IngredientItem({
       )}
     </label>
   );
+  const own: PageLine | undefined =
+    line === undefined || stored === undefined
+      ? undefined
+      : { place: { part: "ingredient", index: line }, stored, about, tick };
   return (
-    <li className="pointer-coarse:isolate" {...offPath(shown)}>
+    <ChangeableItem
+      line={own}
+      className="pointer-coarse:isolate"
+      {...offPath(shown)}
+    >
       {line === undefined || changed ? (
         label
       ) : (
@@ -143,7 +160,8 @@ export function IngredientItem({
         </SwapRow>
       )}
       {line !== undefined && <LineSides line={line} className="mb-3 pl-10" />}
-    </li>
+      {own && <ChangedByYou line={own} className="-mt-1 mb-2 pl-10" />}
+    </ChangeableItem>
   );
 }
 
@@ -338,6 +356,7 @@ export function Ingredients({
                 about={about}
                 tick={tick}
                 note={note}
+                stored={ingredients?.[line].ingredient}
               />
             )}
           />
@@ -355,6 +374,7 @@ export function Ingredients({
                 filled={filledAt(i)}
                 about={about}
                 tick={ticks[i]}
+                stored={ingredients?.[i].ingredient}
               />
             ))}
           </ul>
@@ -368,6 +388,7 @@ export function Ingredients({
           of="ingredients"
           className="my-2"
         />
+        <ChangeLinesToggle className="my-2" />
         <BatchingNote ingredients={shownIngredients ?? []} drink={drink} />
         {/* Below the list, not in the sticky header: a result line there
             would ride along over the recipe. */}

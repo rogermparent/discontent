@@ -39,6 +39,14 @@ import { linkNoteRefs } from "../../../util/recipeNotes";
 import { useSwapLines } from "../Swaps";
 import { TickBox, useCookAbout } from "../Ticks";
 import { ClearTicks } from "../Ticks/ClearTicks";
+import {
+  ChangeableItem,
+  ChangedByYou,
+  ChangeLinesToggle,
+  type PageLine,
+} from "../ChangeLines";
+import { DoneWhen } from "../DoneWhen";
+import type { StepDoneWhen } from "../../../util/doneTemps";
 import { stepTicks } from "../Ticks/cookProgress";
 
 /** How many notes the recipe has (47j): a step's "(Note 2)" links to one. */
@@ -133,8 +141,14 @@ function StepItem({
   ingredients,
   inGroup = false,
   tick,
+  at,
+  done,
 }: {
   step: Instruction;
+  /** Its entry in the recipe, and its place in that. */
+  at: [entry: number, step: number];
+  /** The meat it finishes cooking, with the USDA's number (`doneWhen`). */
+  done?: StepDoneWhen[number][number];
   /** Its name among the ticks (`stepTicks`). */
   tick: string;
   number: number;
@@ -155,8 +169,16 @@ function StepItem({
   /* 65k2: a plan row's fill-in, where its default's words stand. */
   const fillStep = useFillStep();
   const about = useContext(TicksAbout);
+  const own: PageLine = {
+    place: { part: "step", entry: at[0], step: at[1] },
+    stored: text,
+    about,
+    tick,
+    number,
+  };
   return (
-    <li
+    <ChangeableItem
+      line={own}
       id={id}
       className="flex scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] flex-row flex-nowrap gap-3 rounded-lg border border-border bg-card px-3 py-3 sm:px-4 print:border-0 print:px-0 print:py-1"
     >
@@ -194,8 +216,10 @@ function StepItem({
         {uses && (
           <StepUses lines={uses} prep={prep} ingredients={ingredients} />
         )}
+        <DoneWhen done={done} />
+        <ChangedByYou line={own} />
       </div>
-    </li>
+    </ChangeableItem>
   );
 }
 
@@ -212,8 +236,13 @@ function GroupItem({
   shownLines,
   shown,
   option = false,
+  index,
+  done,
 }: {
   entry: InstructionGroup;
+  /** Its place in the recipe. */
+  index: number;
+  done?: StepDoneWhen[number];
   /** Each step's place on the path (45e). */
   steps: PathStep[];
   ticks: string[];
@@ -259,6 +288,8 @@ function GroupItem({
           <StepItem
             key={j}
             step={step}
+            at={[index, j]}
+            done={done?.[j]}
             tick={ticks[j]}
             number={steps[j].number}
             id={steps[j].id}
@@ -293,6 +324,7 @@ export function Instructions({
   ingredients = [],
   uses,
   prep,
+  done,
   noteCount = 0,
   className,
 }: {
@@ -305,6 +337,8 @@ export function Instructions({
   uses?: StepLines;
   /** The steps' prep groups, when any has one. */
   prep?: RecipePrep;
+  /** The step each piece of meat finishes cooking in, from the server. */
+  done?: StepDoneWhen;
   /** How many notes the recipe has (47j): a step's "(Note 2)" links there. */
   noteCount?: number;
   /** Placement in the recipe page's grid (42c1). */
@@ -338,6 +372,8 @@ export function Instructions({
           <GroupItem
             key={g}
             entry={instructions[g] as InstructionGroup}
+            index={g}
+            done={done?.[g]}
             steps={path.steps[g]}
             ticks={ticks[g]}
             shown={path.entries[g]}
@@ -374,6 +410,8 @@ export function Instructions({
         <GroupItem
           key={i}
           entry={entry}
+          index={i}
+          done={done?.[i]}
           steps={path.steps[i]}
           ticks={ticks[i]}
           shown={path.entries[i]}
@@ -390,6 +428,8 @@ export function Instructions({
       <StepItem
         key={i}
         step={entry}
+        at={[i, 0]}
+        done={done?.[i]?.[0]}
         tick={ticks[i][0]}
         number={step.number}
         id={step.id}
@@ -423,6 +463,7 @@ export function Instructions({
           of="steps"
           size="sm"
         />
+        <ChangeLinesToggle className="ml-auto" />
       </div>
       <NoteCount.Provider value={noteCount}>
         <TicksAbout.Provider value={about}>

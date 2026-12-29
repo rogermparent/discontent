@@ -29,6 +29,7 @@ import type {
   InstructionEntry,
 } from "../../../controller/types";
 import type { StepLines } from "../../../util/stepIngredients";
+import type { StepDoneWhen } from "../../../util/doneTemps";
 import {
   prepElsewhere,
   prepTick,
@@ -63,6 +64,14 @@ import { AlsoCooking, ElsewhereOffer } from "../../CookingNow/Elsewhere";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { LineSides } from "../Choices/LineSides";
+import {
+  ChangeableItem,
+  ChangedByYou,
+  ChangeLinesToggle,
+  ChangeStepButton,
+  type PageLine,
+} from "../ChangeLines";
+import { DoneWhen } from "../DoneWhen";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
 import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
@@ -124,6 +133,8 @@ interface FocusViewProps {
   uses?: StepLines;
   /** The steps' prep groups, when any has one. */
   prep?: RecipePrep;
+  /** The step each piece of meat finishes cooking in, from the server. */
+  doneWhen?: StepDoneWhen;
   /** The recipe's own notes (47j): a closed "Notes" block, not steps. */
   notes?: string[];
   /** 71f: what to offer once the last step is done (the editor's "Made it"). */
@@ -395,9 +406,12 @@ function IngredientChecklist({
   gathered,
   onToggle,
   prep,
+  lineOf,
   className,
 }: {
   ingredients: Ingredient[];
+  /** A line as the recipe stores it, for "Change a line". */
+  lineOf: (index: number, tick?: string) => PageLine;
   prep?: PrepChecks;
   /** Line → on the path (45e); the others are left out. */
   shown: boolean[];
@@ -416,7 +430,11 @@ function IngredientChecklist({
             about={prep.about}
             className="mt-3 space-y-5 [&_ul]:mt-2 [&_ul]:space-y-3"
             row={(line, tick, note) => (
-              <li key={line} className="pointer-coarse:isolate">
+              <ChangeableItem
+                key={line}
+                line={lineOf(line, tick)}
+                className="pointer-coarse:isolate"
+              >
                 <IngredientCheck
                   line={ingredients[line].ingredient}
                   note={note}
@@ -424,7 +442,8 @@ function IngredientChecklist({
                   onToggle={() => prep.onToggle(tick)}
                 />
                 <LineSides line={line} className="mt-2 pl-10" />
-              </li>
+                <ChangedByYou line={lineOf(line)} link={false} />
+              </ChangeableItem>
             )}
           />
         ) : (
@@ -433,6 +452,7 @@ function IngredientChecklist({
             shown={shown}
             gathered={gathered}
             onToggle={onToggle}
+            lineOf={lineOf}
             className="mt-3"
           />
         )}
@@ -452,14 +472,19 @@ function IngredientChecklist({
             </StyledMarkdown>
           </li>
         ) : (
-          <li key={i} className="pointer-coarse:isolate">
+          <ChangeableItem
+            key={i}
+            line={lineOf(i)}
+            className="pointer-coarse:isolate"
+          >
             <IngredientCheck
               line={ingredient}
               checked={gathered.has(i)}
               onToggle={() => onToggle(i)}
             />
             <LineSides line={i} className="mt-2 pl-10" />
-          </li>
+            <ChangedByYou line={lineOf(i)} link={false} />
+          </ChangeableItem>
         ),
       )}
     </ul>
@@ -568,6 +593,7 @@ function FocusOverlay({
   instructions,
   uses,
   prep,
+  doneWhen,
   notes,
   afterCooking,
   label,
@@ -725,6 +751,21 @@ function FocusOverlay({
             })),
           },
         ];
+
+  /* The lines as the recipe stores them, whatever is shown in their place. */
+  const lineOf = (index: number, tick = lineTicks[index]): PageLine => ({
+    place: { part: "ingredient", index },
+    stored: ingredients[index].ingredient,
+    about,
+    tick,
+  });
+  const stepLine = (each: FlatStep, number: number): PageLine => ({
+    place: { part: "step", entry: each.at[0], step: each.at[1] },
+    stored: each.text,
+    about,
+    tick: each.tick,
+    number,
+  });
 
   const aloud = useReadAloud(
     layout === "step" && step
@@ -975,6 +1016,8 @@ function FocusOverlay({
                 />
               </span>
             </label>
+            <ChangeStepButton line={stepLine(step, current + 1)} />
+            <ChangedByYou line={stepLine(step, current + 1)} link={false} />
             {stepLines.length > 0 && (
               <section
                 aria-label="For this step"
@@ -1010,7 +1053,11 @@ function FocusOverlay({
                         className="space-y-2 text-lg sm:text-xl"
                       >
                         {rows.map(({ line, tick, note: elsewhere }) => (
-                          <li key={line} className="pointer-coarse:isolate">
+                          <ChangeableItem
+                            key={line}
+                            line={lineOf(line, tick)}
+                            className="pointer-coarse:isolate"
+                          >
                             <IngredientCheck
                               line={pathLines[line].ingredient}
                               note={elsewhere}
@@ -1018,7 +1065,8 @@ function FocusOverlay({
                               onToggle={() => toggleTick(tick)}
                             />
                             <LineSides line={line} className="mt-2 pl-10" />
-                          </li>
+                            <ChangedByYou line={lineOf(line)} link={false} />
+                          </ChangeableItem>
                         ))}
                       </ul>
                     </div>
@@ -1026,6 +1074,7 @@ function FocusOverlay({
                 </div>
               </section>
             )}
+            <DoneWhen done={doneWhen?.[step.at[0]]?.[step.at[1]]} />
             {ingredients.length > 0 && (
               <details className="rounded-md border border-border bg-card px-4 py-2">
                 <summary className="-mx-4 -my-2 cursor-pointer px-4 py-3 font-medium">
@@ -1037,11 +1086,13 @@ function FocusOverlay({
                   gathered={gathered}
                   onToggle={toggleIngredient}
                   prep={prepChecks}
+                  lineOf={lineOf}
                   className="py-2 text-lg sm:text-xl"
                 />
               </details>
             )}
             <CookNotes notes={notes} />
+            <ChangeLinesToggle big />
             {last && done.has(current) && afterCooking}
           </section>
         ) : (
@@ -1054,6 +1105,7 @@ function FocusOverlay({
                   gathered={gathered}
                   onToggle={toggleIngredient}
                   prep={prepChecks}
+                  lineOf={lineOf}
                   className="text-2xl sm:text-3xl"
                 />
               </section>
@@ -1063,7 +1115,7 @@ function FocusOverlay({
               <section aria-label="Steps" className="pb-6">
                 <ol className="space-y-3">
                   {steps.map((each, i) => (
-                    <li key={i}>
+                    <ChangeableItem key={i} line={stepLine(each, i + 1)}>
                       {each.group &&
                         (i === 0 || steps[i - 1].group !== each.group) && (
                           <h3 className="mb-1 mt-3 text-lg font-semibold text-muted-foreground">
@@ -1105,12 +1157,15 @@ function FocusOverlay({
                           />
                         </span>
                       </label>
-                    </li>
+                      <DoneWhen done={doneWhen?.[each.at[0]]?.[each.at[1]]} />
+                      <ChangedByYou line={stepLine(each, i + 1)} link={false} />
+                    </ChangeableItem>
                   ))}
                 </ol>
               </section>
             )}
             <CookNotes notes={notes} />
+            <ChangeLinesToggle big />
             {/* A list may be cooked from without a tick, so it is always there. */}
             {afterCooking && <div className="pb-6">{afterCooking}</div>}
           </>

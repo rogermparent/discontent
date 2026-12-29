@@ -42,3 +42,11 @@ nextjs-portal {
 [data-prep-add] {
   visibility: hidden !important;
 }
+
+/*
+ * "Change a line" on a signed-in recipe page and in the cook view, likewise
+ * drawn before it. `change-a-line.spec.ts` checks the button itself.
+ */
+[data-change-lines] {
+  display: none !important;
+}
