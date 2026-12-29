@@ -21,4 +21,10 @@ export type GroupFormData = Partial<
   Pick<Group, "name" | "kind" | "description" | "date" | "tags" | "items">
 > & { slug?: string };
 
-export type GroupFormState = ContentFormState<GroupFormErrors, GroupFormData>;
+export type GroupFormState = ContentFormState<
+  GroupFormErrors,
+  GroupFormData
+> & {
+  /** With `slugConflict`: an address like it that is free. */
+  freeSlug?: string;
+};

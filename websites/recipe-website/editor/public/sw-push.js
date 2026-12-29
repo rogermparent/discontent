@@ -23,6 +23,10 @@
  * windows are told ("timer-heard"), and it is kept, for a push already on its
  * way and for an app opened later.
  *
+ * A timer shared with another of the cook's screens may be stopped there: the
+ * worker asks the editor before each further alert, and closes the one that is
+ * up once it no longer rings.
+ *
  * Its "+5 min" button asks the editor first: the timer goes on there as a new
  * run ending five minutes later (from now, once it is done), once however
  * often it is asked. Then the
@@ -68,6 +72,8 @@
   /** "+5 min", and how long the editor has to answer it. */
   var MORE_MS = 5 * 60 * 1000;
   var MORE_WAIT_MS = 8000;
+  /** How long the editor has to say whether a timer still rings. */
+  var STILL_WAIT_MS = 3000;
   /** The runs before it a timer names (`WAS_MAX` in `controller/push/timers.ts`). */
   var WAS_MAX = 20;
   /** The longest a timer runs (`TIMER_LONGEST_MS` in `kitchenTimers.ts`). */
@@ -385,7 +391,7 @@
   }
 
   /** Tell the editor to stop alerting this run of the timer. */
-  async function stopPushes(timer) {
+  async function stopPushes(timer, gone) {
     try {
       var subscription = await scope.registration.pushManager.getSubscription();
       if (!subscription) return;
@@ -398,6 +404,8 @@
           timer: timer.timer,
           url: timer.url,
           run: timer.run,
+          /* "Stop": on the screens that share it too. */
+          gone: gone === true,
         }),
       });
     } catch {
@@ -413,7 +421,7 @@
     if (!data || !data.timer || !data.run) return;
     var heard = heardOf(data, { gone: gone });
     await spread(heard);
-    await stopPushes(heard);
+    await stopPushes(heard, gone);
   }
 
   function heardOf(data, answer) {
@@ -637,6 +645,33 @@
     });
   }
 
+  /**
+   * Whether the editor still rings this run: it may have been stopped on
+   * another screen, and a browser lets no push only close an alert. Taken as
+   * yes when the editor can't say, or never had it.
+   */
+  async function stillRings(message) {
+    if (message.lost) return true;
+    try {
+      var subscription = await scope.registration.pushManager.getSubscription();
+      if (!subscription) return true;
+      var answer = await send(
+        "/api/push/timer",
+        {
+          endpoint: subscription.endpoint,
+          timer: message.timer,
+          url: message.url,
+          run: message.run,
+          rings: true,
+        },
+        STILL_WAIT_MS,
+      );
+      return !(answer.ok && answer.body && answer.body.rings === false);
+    } catch {
+      return true;
+    }
+  }
+
   async function onTimer(message) {
     /* "+5 min" was tapped and the editor hasn't answered yet. */
     if (message.run) await adding.get(runKey(message));
@@ -653,11 +688,15 @@
     );
     if (!message.keepRinging || !message.tag) return;
     for (var round = 1; round < RING_ROUNDS; round++) {
-      await wait(RING_GAP_MS);
+      await wait(RING_GAP_MS - STILL_WAIT_MS);
+      var asked =
+        (await shownRun(message)).length > 0 ? stillRings(message) : true;
+      await wait(STILL_WAIT_MS);
+      var rings = await asked;
       /* Stopped, swiped away, or closed by the page that rings it now. */
       var shown = await shownRun(message);
-      if (await wasHeard(message)) {
-        /* Stopped just as a round was shown. */
+      if (!rings || (await wasHeard(message))) {
+        /* On another screen, or here just as a round was shown. */
         shown.forEach(function (notification) {
           notification.close();
         });

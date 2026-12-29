@@ -156,7 +156,9 @@
         if (answer.href) one.href = answer.href;
         tell.push(one);
       } else if (answer.state === "refused") {
-        keep.push(Object.assign({}, kept, { why: answer.why }));
+        const stuck = Object.assign({}, kept, { why: answer.why });
+        if (answer.open) stuck.open = answer.open;
+        keep.push(stuck);
       }
     }
     const told = state.sent

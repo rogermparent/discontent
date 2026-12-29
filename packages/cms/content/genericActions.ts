@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { createContent, SlugConflictError } from "./createContent";
 import { deleteContent } from "./deleteContent";
 import { updateContent } from "./updateContent";
@@ -6,13 +6,12 @@ import { getContentDirectory } from "../fs/getContentDirectory";
 import { MergeInProgressError } from "../git/commit";
 import { RepositoryBusyError, withWriteLock } from "../git/writeLock";
 import {
-  ContentChangedError,
-  ContentGoneError,
   FormerSlugConflictError,
   NewerRecordError,
   UploadImportError,
 } from "./errors";
 import { assertVersion, locateContent } from "./expectVersion";
+import { baseVersionOf, staleState } from "./staleState";
 
 /**
  * A write the repository refused rather than one that broke: busy (another
@@ -42,43 +41,13 @@ function refusalMessage(error: unknown): string | undefined {
  * item whose old links would follow it, for the wording.
  */
 function formerSlugMessage(label: string, error: FormerSlugConflictError) {
-  return `"${error.slug}" used to be the address of the ${label} now at "${error.owner}", and its old links still redirect there. Pick another slug, or overwrite to take it: those links will open this ${label} instead.`;
-}
-/**
- * The form's answer when the item is not the one it was opened on (nothing
- * is saved over a change the person has not seen), or
- * `undefined` for any other error. The item as it is now rides along, so the
- * form can show both and merge them.
- */
-function staleState(
-  label: string,
-  error: unknown,
-): Pick<ContentFormState, "message" | "changed" | "gone"> | undefined {
-  if (error instanceof ContentChangedError) {
-    return {
-      message: `This ${label} changed since you opened it, so nothing was saved yet.`,
-      changed: {
-        slug: error.slug,
-        version: error.version,
-        record: error.current,
-      },
-    };
-  }
-  if (error instanceof ContentGoneError) {
-    return {
-      message: `This ${label} was deleted since you opened it, so nothing was saved.`,
-      gone: true,
-    };
-  }
-  return undefined;
+  return `"${error.slug}" used to be the address of the ${label} now at "${error.owner}", and its old links still redirect there. Pick another address, or overwrite to take it: those links will open this ${label} instead.`;
 }
 
-/** The version the form was opened on; `undefined` when it sent none. */
-function baseVersionOf(formData: FormData): string | undefined {
-  const version = formData.get(BASE_VERSION_FIELD);
-  return typeof version === "string" && version ? version : undefined;
+/** The form's answer to a slug another item is stored at. */
+function slugTakenMessage(label: string, slug: string) {
+  return `A ${label} already exists at "${slug}".`;
 }
-
 /**
  * A form's own confirm for a former slug: a `reuseFormerSlug` field of `1`
  * (a form with no Overwrite, such as the group form, offers it as a box).
@@ -88,10 +57,7 @@ function confirmsFormerSlug(formData: FormData): boolean {
 }
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import {
-  BASE_VERSION_FIELD,
-  type ContentFormState,
-} from "../forms/formState";
+import type { ContentFormState } from "../forms/formState";
 import { revalidateAggregateResults } from "../aggregates/next/revalidate";
 import { revalidatePaginationResults } from "../pagination/next/revalidate";
 import { revalidateItemWrite } from "./next/revalidate";
@@ -247,8 +213,12 @@ export function createGenericActions<
     TParsed
   >,
 ) {
-  const { contentConfig, successConfig, label } = editorConfig;
+  const { contentConfig, successConfig } = editorConfig;
+  /* What the messages call one; its commits keep the config's own label. */
+  const label = editorConfig.noun ?? editorConfig.label;
   const authenticateUser = editorConfig.authenticate;
+  const stale = (error: unknown) =>
+    staleState(label, error, { followsRenames: contentConfig.formerSlugs });
 
   async function create(
     _prevState: TFormState | null,
@@ -283,7 +253,7 @@ export function createGenericActions<
         data,
         contentDirectory,
         author: { name: email, email },
-        commitMessage: `Add new ${label}: ${slug}`,
+        commitMessage: `Add new ${editorConfig.label}: ${slug}`,
         uploads,
         uploadFetch: editorConfig.uploadFetch,
         alongside: editorConfig.alongside?.(parsed, { name: email, email }),
@@ -300,7 +270,7 @@ export function createGenericActions<
       }
       if (e instanceof SlugConflictError) {
         return {
-          message: `A ${label} with slug "${e.slug}" already exists.`,
+          message: slugTakenMessage(label, e.slug),
           slugConflict: e.slug,
           formData: editorConfig.extractFormData?.(parsed),
         } as TFormState;
@@ -356,6 +326,12 @@ export function createGenericActions<
         contentDirectory,
         `overwrite ${contentConfig.contentType}/${slug}`,
         async () => {
+          const toStore =
+            (await editorConfig.keepFromOverwritten?.(
+              data,
+              slug,
+              contentDirectory,
+            )) ?? data;
           if (editorConfig.deleteConflictingContent) {
             await editorConfig.deleteConflictingContent(
               slug,
@@ -366,10 +342,10 @@ export function createGenericActions<
           return createContent({
             config: contentConfig,
             slug,
-            data,
+            data: toStore,
             contentDirectory,
             author: { name: email, email },
-            commitMessage: `Add new ${label}: ${slug}`,
+            commitMessage: `Add new ${editorConfig.label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
             /* Overwrite is also the confirm for another item's former
@@ -426,11 +402,11 @@ export function createGenericActions<
       );
       return { currentSlug };
     } catch (e) {
-      const stale = staleState(label, e);
-      if (!stale) throw e;
+      const answer = stale(e);
+      if (!answer) throw e;
       return {
         stale: {
-          ...stale,
+          ...answer,
           formData: editorConfig.extractFormData?.(parsed),
         } as TFormState,
       };
@@ -482,7 +458,7 @@ export function createGenericActions<
       );
       if (hasConflict) {
         return {
-          message: `A ${label} with slug "${slug}" already exists.`,
+          message: slugTakenMessage(label, slug),
           slugConflict: slug,
           formData: editorConfig.extractFormData?.(parsed),
         } as TFormState;
@@ -505,7 +481,12 @@ export function createGenericActions<
         data,
         contentDirectory,
         author: { name: email, email },
-        commitMessage: `Update ${label}: ${slug}`,
+        commitMessage: [
+          `Update ${editorConfig.label}: ${slug}`,
+          editorConfig.commitNote?.(formData),
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         uploads,
         uploadFetch: editorConfig.uploadFetch,
         alongside: editorConfig.alongside?.(parsed, { name: email, email }),
@@ -522,11 +503,9 @@ export function createGenericActions<
         } as TFormState;
       }
       return {
-        ...staleState(label, e),
+        ...stale(e),
         message:
-          staleState(label, e)?.message ??
-          refusalMessage(e) ??
-          `Failed to update ${label}`,
+          stale(e)?.message ?? refusalMessage(e) ?? `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
       } as TFormState;
     }
@@ -614,7 +593,7 @@ export function createGenericActions<
             data,
             contentDirectory,
             author: { name: email, email },
-            commitMessage: `Update ${label}: ${slug}`,
+            commitMessage: `Update ${editorConfig.label}: ${slug}`,
             uploads,
             uploadFetch: editorConfig.uploadFetch,
             /* The confirm for a former slug too — see `overwriteCreate`. */
@@ -629,11 +608,9 @@ export function createGenericActions<
       );
     } catch (e) {
       return {
-        ...staleState(label, e),
+        ...stale(e),
         message:
-          staleState(label, e)?.message ??
-          refusalMessage(e) ??
-          `Failed to update ${label}`,
+          stale(e)?.message ?? refusalMessage(e) ?? `Failed to update ${label}`,
         formData: editorConfig.extractFormData?.(parsed),
       } as TFormState;
     }
@@ -664,16 +641,11 @@ export function createGenericActions<
       indexKey,
       contentDirectory,
       author: { name: email, email },
-      commitMessage: `Delete ${label}: ${slug}`,
+      commitMessage: `Delete ${editorConfig.label}: ${slug}`,
     });
 
     const deleteConfig = editorConfig.deleteSuccessConfig || successConfig;
-    handleContentSuccess(
-      deleteConfig,
-      contentConfig.contentType,
-      result,
-      slug,
-    );
+    handleContentSuccess(deleteConfig, contentConfig.contentType, result, slug);
   }
 
   return {

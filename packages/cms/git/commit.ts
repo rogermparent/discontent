@@ -67,17 +67,25 @@ import {
 } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { getContentDirectory } from "../fs/getContentDirectory";
+import { recordsOf } from "../store/records";
 import { ulid } from "../util/ulid";
+import { addIndexedSince } from "./indexedSince";
 import { advanceIndexedHead } from "./indexStamp";
+import {
+  ATOMIC_TEMP,
+  PENDING_NAME,
+  settleWrites,
+  type TellsWhatIsLeft,
+} from "./journal";
 import { noteOwnCommit } from "./ownCommits";
 import {
   directoryIsGitRepo,
   GitCommandError,
   gitDirectory,
+  readHeadCommit,
   runGit,
 } from "./run";
 import {
-  ATOMIC_TEMP,
   currentWriteId,
   outsideWriteLock,
   serialInHold,
@@ -87,7 +95,16 @@ import {
 
 export { directoryIsGitRepo };
 
-const PENDING_NAME = "discontent-index-pending";
+export interface CommitAuthor {
+  name: string;
+  email: string;
+  /**
+   * When they did it, epoch ms, where that isn't now: a change that waited on a
+   * device until it could be sent. The commit's own date stays the real one.
+   */
+  at?: number;
+}
+
 const CAS_RETRIES = 3;
 /** An `index.lock` older than this is not a command that will finish soon. */
 const OLD_INDEX_LOCK_MS = 5_000;
@@ -146,8 +163,12 @@ export class CommitConflictError extends Error {
   }
 }
 
-/** Any other git failure while committing. The write's files are on disk. */
-export class CommitFailedError extends Error {
+/**
+ * Any other git failure while committing. A content write takes back what it
+ * did (`journal.ts`) and the message says so; files a caller wrote itself are
+ * still on disk.
+ */
+export class CommitFailedError extends Error implements TellsWhatIsLeft {
   constructor(
     readonly writeId: string,
     readonly touchedPaths: string[],
@@ -159,6 +180,13 @@ export class CommitFailedError extends Error {
       } — uncommitted: ${touchedPaths.join(", ")}`,
     );
     this.name = "CommitFailedError";
+  }
+
+  tookBack() {
+    this.message = this.message.replace(
+      /uncommitted: [^]*$/,
+      `nothing was saved: ${this.touchedPaths.join(", ")}`,
+    );
   }
 }
 
@@ -242,20 +270,6 @@ function cleanMessage(message: string): string {
   }
   while (lines.at(-1) === "") lines.pop();
   return lines.length > 0 ? `${lines.join("\n")}\n` : "";
-}
-
-async function readHeadCommit(
-  contentDirectory: string,
-): Promise<string | null> {
-  try {
-    return (
-      await runGit(contentDirectory, ["rev-parse", "--verify", "-q", "HEAD"])
-    ).trim();
-  } catch (error) {
-    /* `--verify -q` exits 1, silently, on an unborn branch. */
-    if (error instanceof GitCommandError && error.exitCode === 1) return null;
-    throw error;
-  }
 }
 
 function covers(path: string, other: string): boolean {
@@ -498,26 +512,35 @@ async function stagePaths(
   paths: string[] | null,
 ): Promise<void> {
   let keep: string[] | null = null;
+  /* Where a temp file could ride along: a file's own path names no other. */
+  let folders: string[] | null = null;
   if (paths !== null) {
-    const tracked = await listIndex(contentDirectory, env, paths);
     keep = [];
+    folders = [];
+    const gone: string[] = [];
     for (const path of paths) {
-      const onDisk = await lstat(join(contentDirectory, path)).then(
-        () => true,
-        () => false,
-      );
-      if (onDisk || tracked.some((entry) => covers(path, entry))) {
+      const found = await lstat(join(contentDirectory, path)).catch(() => null);
+      if (!found) gone.push(path);
+      else {
         keep.push(path);
+        if (found.isDirectory()) folders.push(path);
       }
+    }
+    if (gone.length > 0) {
+      const tracked = await listIndex(contentDirectory, env, gone);
+      keep.push(
+        ...gone.filter((path) => tracked.some((entry) => covers(path, entry))),
+      );
     }
     if (keep.length === 0) return;
   }
   await runGit(contentDirectory, ["add", "-A", "--", ...pathspecs(keep)], {
     env,
   });
+  if (folders?.length === 0) return;
   /* An atomic-write temp file a dead writer left never rides along. */
-  const temps = (await listIndex(contentDirectory, env, keep)).filter((file) =>
-    ATOMIC_TEMP.test(basename(file)),
+  const temps = (await listIndex(contentDirectory, env, folders)).filter(
+    (file) => ATOMIC_TEMP.test(basename(file)),
   );
   if (temps.length > 0) {
     await runGit(
@@ -528,10 +551,32 @@ async function stagePaths(
   }
 }
 
+/** The last commit made here per repository, and its tree: the next one's parent. */
+const lastTrees = new Map<string, { commit: string; tree: string }>();
+
+async function treeOf(
+  contentDirectory: string,
+  gitDir: string,
+  commit: string | null,
+): Promise<string> {
+  if (!commit) {
+    return (
+      await runGit(contentDirectory, ["hash-object", "-t", "tree", "--stdin"], {
+        input: "",
+      })
+    ).trim();
+  }
+  const last = lastTrees.get(gitDir);
+  if (last?.commit === commit) return last.tree;
+  return (
+    await runGit(contentDirectory, ["rev-parse", `${commit}^{tree}`])
+  ).trim();
+}
+
 export async function commitChanges(
   contentDirectory: string,
   message: string,
-  author?: { name: string; email: string },
+  author?: CommitAuthor,
   paths?: string[],
 ) {
   const text = cleanMessage(message);
@@ -547,7 +592,7 @@ async function commitLocked(
   contentDirectory: string,
   text: string,
   subject: string,
-  author: { name: string; email: string } | undefined,
+  author: CommitAuthor | undefined,
   paths: string[] | undefined,
 ): Promise<void> {
   const writeId = currentWriteId() ?? ulid();
@@ -562,7 +607,13 @@ async function commitLocked(
   const privateIndex = join(gitDir, `discontent-index-${ulid()}`);
   const env = { GIT_INDEX_FILE: privateIndex };
   const authorEnv: Record<string, string> = author
-    ? { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email }
+    ? {
+        GIT_AUTHOR_NAME: author.name,
+        GIT_AUTHOR_EMAIL: author.email,
+        ...(author.at === undefined
+          ? {}
+          : { GIT_AUTHOR_DATE: `${Math.floor(author.at / 1000)} +0000` }),
+      }
     : {};
   try {
     if (!text) throw new Error("empty commit message");
@@ -580,15 +631,11 @@ async function commitLocked(
       const tree = (
         await runGit(contentDirectory, ["write-tree"], { env })
       ).trim();
-      const parentTree = parent
-        ? await runGit(contentDirectory, ["rev-parse", `${parent}^{tree}`])
-        : await runGit(
-            contentDirectory,
-            ["hash-object", "-t", "tree", "--stdin"],
-            { input: "" },
-          );
       /* The no-change skip: these paths already say what HEAD says. */
-      if (tree === parentTree.trim()) return;
+      if (tree === (await treeOf(contentDirectory, gitDir, parent))) {
+        await settleWrites(gitDir);
+        return;
+      }
 
       const commit = (
         await runGit(
@@ -615,6 +662,7 @@ async function commitLocked(
           parent ?? "",
         ]);
         landed = { parent, commit };
+        lastTrees.set(gitDir, { commit, tree });
         break;
       } catch (error) {
         const now = await readHeadCommit(contentDirectory);
@@ -645,6 +693,8 @@ async function commitLocked(
       }
     }
     if (!landed) return;
+    /* From here the write stands, whatever fails below. */
+    await settleWrites(gitDir, landed.commit);
 
     /*
      * The engine keeps its indexes current on every write, so this commit
@@ -652,6 +702,12 @@ async function commitLocked(
      * the HEAD this commit landed on (`indexStamp.ts`). Right away, before
      * the refresh below can wait on `index.lock`.
      */
+    if (touched === null) {
+      /* All there was, whoever changed it: no index may know of it. */
+      await addIndexedSince(contentDirectory, { all: true }).catch(
+        () => undefined,
+      );
+    }
     await advanceIndexedHead(contentDirectory, landed.parent, landed.commit);
 
     /* Step 6: the paths the commit changed — never "everything". */
@@ -687,7 +743,8 @@ async function commitLocked(
 }
 
 /**
- * Commit a content write, if the content directory is a git repository.
+ * Commit a content write, if the content directory is a git repository, or
+ * land it in the database its records are in (`content/records.ts`).
  *
  * `contentDirectory` is trailing and optional because it arrived late (F17):
  * until then this read `getContentDirectory()` unconditionally, so a write
@@ -698,7 +755,7 @@ async function commitLocked(
  */
 export async function commitContentChanges(
   message: string,
-  author?: { name: string; email: string },
+  author?: CommitAuthor,
   paths?: string[],
   contentDirectory: string = getContentDirectory(),
 ) {
@@ -711,6 +768,10 @@ export async function commitContentChanges(
   const subject = text.split("\n")[0] ?? "";
   await withWriteLock(contentDirectory, `commit: ${subject}`, () =>
     serialInHold(async () => {
+      if (recordsOf(contentDirectory)) {
+        const { landRecords } = await import("../content/records");
+        await landRecords(contentDirectory, text, author);
+      }
       if (!(await directoryIsGitRepo(contentDirectory))) return;
       await commitLocked(contentDirectory, text, subject, author, paths);
     }),

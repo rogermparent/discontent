@@ -39,6 +39,7 @@ import {
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import type { MassagedRecipeEntry } from "recipe-website-common/controller/data/read";
 import { tagSlugs } from "recipe-website-common/controller/tagRefs";
+import { keptDetails } from "recipe-website-common/util/keptDetails";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
 import {
@@ -69,6 +70,7 @@ import { seatTags } from "../tagWrite";
 import { sameJson } from "../sync/conflictMerge";
 import { relinkedOf, type Relinked } from "../renameFollow";
 import { labelForWrite, othersCiting, verifyPageLabel } from "./pageLabel";
+import { copiedSlug, copySlugs } from "recipe-website-common/util/copySlugs";
 import { sourceUrlKey } from "recipe-website-common/util/sourceUrlKey";
 import { isDrinkRecipe } from "recipe-website-common/util/drinkCount";
 import { NotFoundError, SlugConflictError, ValidationError } from "./errors";
@@ -549,23 +551,16 @@ export function resolveCreateSlug(input: RecipeInput): string {
 
 /**
  * The slug a copy is saved at (43e1, "Keep importing — save as a copy"):
- * the first of `<slug>-2`, `<slug>-3`, … that `isTaken` says is free. A
- * slug that ends in a small `-<n>` (≤ 99) whose `<base>` exists is a
- * copy already and is counted on from (`cookies-2` → `cookies-3`, never
- * `cookies-2-2`); any other trailing number is part of the name
- * (`best-of-2024` → `best-of-2024-2`).
+ * the first of its `copySlugs` that `isTaken` says is free.
  */
 export async function nextCopySlug(
   slug: string,
   isTaken: (candidate: string) => boolean | Promise<boolean>,
   limit = 100,
 ): Promise<string> {
-  const match = /^(.*\D)-(\d{1,2})$/.exec(slug);
-  const counted = match && (await isTaken(match[1])) ? match : null;
-  const base = counted ? counted[1] : slug;
-  const from = counted ? Number(counted[2]) + 1 : 2;
-  for (let n = from; n < from + limit; n += 1) {
-    const candidate = `${base}-${n}`;
+  const copied = copiedSlug(slug);
+  const counted = copied !== undefined && (await isTaken(copied.base));
+  for (const candidate of copySlugs(slug, counted, limit)) {
     if (!(await isTaken(candidate))) return candidate;
   }
   throw new ValidationError(
@@ -630,6 +625,7 @@ export async function createRecipe(
     ...(label ? { pageNutrition: label } : {}),
   });
 
+  let kept: Partial<Recipe> = {};
   if (overwrite) {
     /*
      * The former-slug guard first: overwrite replaces the recipe *at* this
@@ -648,17 +644,19 @@ export async function createRecipe(
      * (`actions/index.ts:290`) exists for the same reason and does the same
      * thing.
      */
-    await deleteRecipeIfPresent(
+    const replaced = await deleteRecipeIfPresent(
       ctx,
       slug,
       `Delete recipe before overwrite: ${slug}`,
     );
+    /* What the editor has no field for outlasts the recipe it was on. */
+    kept = keptDetails(replaced);
   }
 
   const result = await createContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
     slug,
-    data,
+    data: { ...kept, ...data },
     uploads,
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
@@ -1109,11 +1107,12 @@ export async function previewUpdateRecipe(
   };
 }
 
+/** The recipe it deleted; none was there otherwise. */
 async function deleteRecipeIfPresent(
   ctx: CurationContext,
   slug: string,
   commitMessage: string,
-): Promise<boolean> {
+): Promise<Recipe | undefined> {
   const current = await readContentFileOrNull<
     Recipe,
     RecipeEntryValue,
@@ -1123,7 +1122,7 @@ async function deleteRecipeIfPresent(
     slug,
     contentDirectory: ctx.contentDirectory,
   });
-  if (!current) return false;
+  if (!current) return undefined;
   const result = await deleteContent<Recipe, RecipeEntryValue, RecipeEntryKey>({
     config: recipeContentConfig,
     slug,
@@ -1143,7 +1142,7 @@ async function deleteRecipeIfPresent(
     result,
     slug,
   });
-  return true;
+  return current;
 }
 
 export async function deleteRecipe(

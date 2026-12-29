@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  BookOpen,
   Home,
   Search,
   Bookmark,
@@ -10,20 +11,26 @@ import {
   CalendarHeart,
   Store,
   Palette,
+  CopyMinus,
   ListTree,
   FileText,
   RefreshCw,
   Download,
   Wrench,
   UserRound,
+  UsersRound,
   FilePlus,
   Columns2,
   CookingPot,
+  NotebookPen,
+  Refrigerator,
   ShoppingCart,
   Bot,
   Sparkles,
   History,
+  Carrot,
 } from "lucide-react";
+import { IN_SEASON_HREF } from "../InSeason/shared";
 
 export type DestinationGroup = "Browse" | "Setup" | "Content" | "System";
 
@@ -110,6 +117,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Browse",
     keywords: ["almanac", "holiday", "seasonal", "calendar", "menus"],
   },
+  /* The month's produce; Plans, and the public footer, link it. */
+  {
+    name: "In season",
+    href: IN_SEASON_HREF,
+    icon: Carrot,
+    group: "Browse",
+    typedOnly: true,
+    keywords: ["season", "seasonal", "produce", "fruit", "vegetables", "fresh"],
+  },
   {
     name: "What can I make?",
     href: "/make",
@@ -135,6 +151,24 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     ownerOnly: true,
     keywords: ["groceries", "shop", "buy", "store", "list"],
   },
+  /* What is in the fridge and the freezer: the cook's own, editor only. */
+  {
+    name: "Leftovers",
+    href: "/leftovers",
+    icon: Refrigerator,
+    group: "Browse",
+    ownerOnly: true,
+    keywords: ["fridge", "freezer", "eat by", "frozen", "put away"],
+  },
+  /* The Made it log by month (72c): the cook's own, editor only. */
+  {
+    name: "Kitchen diary",
+    href: "/made",
+    icon: NotebookPen,
+    group: "Browse",
+    ownerOnly: true,
+    keywords: ["made it", "cooked", "photos", "log"],
+  },
   /* A page for the turn of the year, so not a row all year round. */
   {
     name: "Your year in the kitchen",
@@ -154,6 +188,25 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "Content",
     ownerOnly: true,
     keywords: ["create", "add"],
+  },
+  /* Now and then, not every day: found by name. */
+  {
+    name: "Recipes you have twice",
+    href: "/duplicates",
+    icon: CopyMinus,
+    group: "Content",
+    ownerOnly: true,
+    typedOnly: true,
+    keywords: ["duplicates", "duplicate recipes", "copies", "merge", "same"],
+  },
+  {
+    name: "Your cookbooks",
+    href: "/books",
+    icon: BookOpen,
+    group: "Content",
+    ownerOnly: true,
+    typedOnly: true,
+    keywords: ["books", "paper", "shelf"],
   },
   {
     name: "Site details",
@@ -221,6 +274,21 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     keywords: ["settings", "yt-dlp"],
   },
   {
+    name: "People",
+    href: "/settings/people",
+    icon: UsersRound,
+    group: "System",
+    ownerOnly: true,
+    keywords: [
+      "invite",
+      "accounts",
+      "users",
+      "add someone",
+      "forgot password",
+      "reset link",
+    ],
+  },
+  {
     name: "Account & devices",
     href: "/settings/account",
     icon: UserRound,
@@ -253,13 +321,13 @@ export const CURATOR_DESTINATION: NavDestination = {
 };
 
 /**
- * Suggestions (66b): an ask built from choices — since 66e the curator's
- * own Build it panel, opened on a week of dinners — so it follows the
+ * Suggestions (66b): the curator's ready asks and Tonight's ideas, on
+ * `/curator` itself (`/suggest` redirects there) — so it follows the
  * curator's rule and sits after it.
  */
 export const SUGGEST_DESTINATION: NavDestination = {
   name: "Suggestions",
-  href: "/curator?build=plan",
+  href: "/suggest",
   icon: Sparkles,
   group: "Content",
   ownerOnly: true,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { X } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -101,6 +102,7 @@ export function ComparePage({
   trouble,
   onRetry,
   inBrowser = false,
+  canFold = false,
 }: {
   read: CompareRead;
   /** The recipes are on their way. */
@@ -110,6 +112,8 @@ export function ComparePage({
   onRetry?: () => void;
   /** The page reads its recipes itself: a change asks no server. */
   inBrowser?: boolean;
+  /** Two that are one recipe can be folded: the owner's, in the editor. */
+  canFold?: boolean;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -258,6 +262,21 @@ export function ComparePage({
                 {table.summary[index + 1]}
               </p>
             ))}
+            {canFold && sides.length === 2 && (
+              <Button
+                asChild
+                variant="outline"
+                className="min-h-11 self-start print:hidden"
+              >
+                <Link
+                  href={`/duplicates?${new URLSearchParams({ keep: slugs[0], fold: slugs[1] })}`}
+                  prefetch={false}
+                  data-testid="compare-twins"
+                >
+                  Same recipe?
+                </Link>
+              </Button>
+            )}
           </section>
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2 print:hidden">

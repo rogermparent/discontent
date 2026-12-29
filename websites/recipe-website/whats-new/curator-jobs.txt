@@ -1,0 +1,2 @@
+The curator opens on a list of jobs. Pick one, and it does that job whatever your words say.
+/curator

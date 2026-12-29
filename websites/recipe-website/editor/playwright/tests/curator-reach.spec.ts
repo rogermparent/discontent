@@ -152,7 +152,7 @@ test.describe("The curator within reach (65f)", () => {
       { timeout: FIRST_VISIT },
     );
     await expect(
-      page.getByLabel("What should the curator do?", { exact: true }),
+      page.getByLabel("What are you after?", { exact: true }),
     ).toHaveValue("find two pork shoulder braises", { timeout: FIRST_VISIT });
 
     /* The curator's own guess (66a): a plan reaches it too, its intent
@@ -170,22 +170,14 @@ test.describe("The curator within reach (65f)", () => {
     );
     await page.getByLabel("Your question").press("Enter");
     await expect(page).toHaveURL(/&intent=plan$/, { timeout: FIRST_VISIT });
-    const prompt = page.getByLabel("What should the curator do?", {
+    const prompt = page.getByLabel("What are you after?", {
       exact: true,
     });
     await expect(prompt).toHaveValue("plan dinners for the week", {
       timeout: FIRST_VISIT,
     });
-    /* It opens on the hand-off's intent, pressed, and nothing runs. */
-    const plan = page
-      .getByTestId("curator-intents")
-      .locator('[data-intent="plan"]');
-    await expect(plan).toHaveAttribute("aria-pressed", "true");
+    /* Filled in with the reader's own words, and nothing runs. */
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
-    /* Edited, the ask is guessed afresh: the hand-off's pick lets go. */
-    await expectHydrated(prompt);
-    await prompt.fill("tag my soups as winter");
-    await expect(plan).toHaveAttribute("aria-pressed", "false");
   });
 
   test("a guess that isn't a request is offered, and Enter stays Ask's", async ({
@@ -369,7 +361,7 @@ test.describe("The curator within reach @mobile", () => {
     expect(overflow.by, overflow.past.join("\n")).toBeLessThanOrEqual(0);
     await offer.click();
     await expect(
-      page.getByLabel("What should the curator do?", { exact: true }),
+      page.getByLabel("What are you after?", { exact: true }),
     ).toHaveValue("import https://example.com/stew", { timeout: FIRST_VISIT });
   });
 });

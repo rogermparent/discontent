@@ -97,7 +97,7 @@ function UpcomingHolidayChips({
               type="button"
               size="sm"
               variant="outline"
-              className="h-7 px-2 text-xs"
+              className="h-7 px-2 text-xs max-sm:h-11 max-sm:px-3"
               data-testid="upcoming-holiday"
               onClick={() => onAdd(holiday.slug)}
             >
@@ -122,7 +122,7 @@ function UpcomingHolidayChips({
  * plan may list the same recipe twice, and a fresh row has no slug at all.
  *
  * `isGroup` says which picker the row shows. It cannot be read off `group`: a
- * fresh "Add group" row has `group: ""`, as falsy as a recipe row's absent one.
+ * fresh "Add plan" row has `group: ""`, as falsy as a recipe row's absent one.
  */
 /** 58e1: the day plan's fields a row carries through unedited. */
 const PLAN_ROW_FIELDS = ["day", "meal", "portions", "cook", "from"] as const;
@@ -381,7 +381,7 @@ export default function GroupFields({
                    * check (T38) before writing.
                    */
                   <GroupSelectInput
-                    label={`Group ${index + 1}`}
+                    label={`Plan ${index + 1}`}
                     name={`items[${index}].group`}
                     id={`group-form-item-${row.id}-group`}
                     defaultValue={row.group || undefined}
@@ -406,9 +406,10 @@ export default function GroupFields({
                 type="button"
                 size="sm"
                 variant="ghost"
+                className="max-sm:h-11 max-sm:w-11"
                 aria-label={
                   row.isGroup
-                    ? `Remove group ${index + 1}`
+                    ? `Remove plan ${index + 1}`
                     : `Remove recipe ${index + 1}`
                 }
                 onClick={() => removeRow(row.id)}
@@ -498,7 +499,12 @@ export default function GroupFields({
           </div>
         ))}
         <div className="flex flex-row flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => addRow(false)}>
+          <Button
+            type="button"
+            size="sm"
+            className="max-sm:h-11"
+            onClick={() => addRow(false)}
+          >
             <Plus />
             Add recipe
           </Button>
@@ -506,10 +512,11 @@ export default function GroupFields({
             type="button"
             size="sm"
             variant="outline"
+            className="max-sm:h-11"
             onClick={() => addRow(true)}
           >
             <Plus />
-            Add group
+            Add plan
           </Button>
         </div>
       </fieldset>
@@ -518,7 +525,7 @@ export default function GroupFields({
         <summary className="text-sm font-semibold">Advanced</summary>
         <div className="flex flex-col flex-nowrap">
           <TextInput
-            label="Slug"
+            label="Page address"
             name="slug"
             id="group-form-slug"
             defaultValue={slug}

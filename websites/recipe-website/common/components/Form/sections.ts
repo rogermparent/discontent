@@ -385,18 +385,18 @@ export function changeText(count: number): {
   };
 }
 
-/** What the Slug field says after a slug conflict (see `withSlugConflict`). */
+/** What the Page address field says after a slug conflict (see `withSlugConflict`). */
 export const SLUG_TAKEN =
-  "This slug is taken: change it, or overwrite that recipe.";
+  "This address is taken: change it, or overwrite that recipe.";
 
 /** The same, for a slug another recipe was renamed away from. */
 export const SLUG_FORMER =
-  "This slug was another recipe's, and its old links still lead there: change it, or take it over.";
+  "This address was another recipe's, and its old links still lead there: change it, or take it over.";
 
 /**
  * The form state as the fields and the rail see it: a slug conflict is a
  * message and an Overwrite button from the server, with no field error —
- * so the Slug field gets one (43e1: "inline under fields + a rail
+ * so the Page address field gets one (43e1: "inline under fields + a rail
  * marker"), worded apart from the message so each is said once.
  */
 export function withSlugConflict<

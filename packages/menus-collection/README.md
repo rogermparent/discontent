@@ -33,6 +33,13 @@ interface Menu {
 | --------------------- | ---------------------------------------------------- |
 | `getMenuBySlug(slug)` | Reads and returns the `Menu` data for the given slug |
 
+### Writes
+
+| Export                         | Description                                                            |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| `writeMenu(slug, menu, opts?)` | Stores a menu, whole or not at all, and commits it in a git repository |
+| `removeMenu(slug, opts?)`      | Removes a menu the same way                                            |
+
 ### Server actions
 
 | Export                 | Description                                                    |

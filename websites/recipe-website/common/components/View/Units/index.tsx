@@ -131,7 +131,7 @@ const LABELS: Record<UnitMode, { label: string; name: string }> = {
  * for a food, or a drink with no oz lines; `parts` is offered only with two or more,
  * since a ratio needs something to be a ratio of.
  */
-export function UnitToggle() {
+export function UnitToggle({ big = false }: { big?: boolean }) {
   const { mode, setMode, ozCount } = useUnits();
   if (ozCount === 0) return null;
   const modes = UNIT_MODES.filter((m) => m !== "parts" || ozCount >= 2);
@@ -149,7 +149,8 @@ export function UnitToggle() {
           aria-pressed={mode === m}
           onClick={() => setMode(m)}
           className={cn(
-            "rounded-sm px-2.5 py-1 font-mono text-sm tabular-nums transition-colors",
+            "touch-tall rounded-sm px-2.5 py-1 font-mono text-sm tabular-nums transition-colors",
+            big && "min-h-10",
             mode === m
               ? "bg-card text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground",

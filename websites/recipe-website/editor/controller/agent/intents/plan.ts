@@ -47,6 +47,12 @@ import {
   type HolidayListRow,
 } from "../../curation/holidays";
 import { getRecipe, readAllRecipeRows } from "../../curation/recipes";
+import {
+  markRecent,
+  readRecentDishes,
+  recentNotes,
+} from "../../curation/recentDishes";
+import { PLAN_DAYS_MAX } from "recipe-website-common/util/planDays";
 import type { JudgeVerdict } from "../../llm/judge";
 import type { IntentRun } from "./runner";
 import {
@@ -220,6 +226,11 @@ export interface PlanOutcome {
   ambiguous: { dish: string; slug: string; others: string[] }[];
   /** Courses asked for that found no dish. */
   empty: string[];
+  /**
+   * 72a: what was left out as had lately, in words — the run's answer
+   * alone, never the saved plan.
+   */
+  lately?: string[];
   /** The group was created (or held); false when there was nothing to plan. */
   proposed: boolean;
   /**
@@ -906,6 +917,23 @@ export async function buildPlan(
     });
   }
 
+  /* 72a: what was had lately, picked only when nothing else fits — never
+   * where a holiday's menu picks: that is the same dishes every year. */
+  const lately = await readRecentDishes(run.ctx, {
+    start: run.now.toISOString().slice(0, 10),
+    days: PLAN_DAYS_MAX,
+  });
+  const marked = new Map(
+    markRecent(
+      bank,
+      lately.recent,
+      new Map(bank.map((recipe) => [recipe.slug, recipe.name])),
+    ).map((recipe) => [recipe.slug, recipe]),
+  );
+  const isRecent = (slug: string) => marked.get(slug)?.recent !== undefined;
+  /** The dishes a pick was made from, for the note. */
+  const considered = new Set<string>();
+
   /* 5. A dish per course asked. */
   const empty: string[] = [];
   const asked = new Map<Course, string | undefined>(
@@ -951,9 +979,12 @@ export async function buildPlan(
         query: `tag:${course}`,
         limit: PLAN_COURSE_CANDIDATES,
       });
-      candidates = rowsOf(searched.raw)
+      const rowSlugs = rowsOf(searched.raw)
         .map((row) => row.slug)
         .filter((slug) => !taken.has(slug) && !leaving.has(slug));
+      for (const slug of rowSlugs) considered.add(slug);
+      const fresh = rowSlugs.filter((slug) => !isRecent(slug));
+      candidates = fresh.length > 0 ? fresh : rowSlugs;
     }
     candidates = candidates.slice(0, PLAN_COURSE_CANDIDATES);
     if (candidates.length === 0) {
@@ -1006,10 +1037,16 @@ export async function buildPlan(
           : ask,
         candidates,
       );
-      const ranked = [
-        ...judged.verdicts.filter((verdict) => verdict.verdict === "fit"),
-        ...judged.verdicts.filter((verdict) => verdict.verdict === "maybe"),
-      ].slice(0, count);
+      for (const slug of candidates) considered.add(slug);
+      const ranked = (["fit", "maybe"] as const)
+        .flatMap((level) => {
+          const at = judged.verdicts.filter((each) => each.verdict === level);
+          return [
+            ...at.filter((each) => !isRecent(each.slug)),
+            ...at.filter((each) => isRecent(each.slug)),
+          ];
+        })
+        .slice(0, count);
       ranked.forEach((verdict, index) => {
         items.push({
           slug: verdict.slug,
@@ -1073,6 +1110,16 @@ export async function buildPlan(
       [holidaySlug, askedTag(ask)].filter((tag): tag is string => !!tag),
     ),
   ];
+  const notes = [
+    ...(considered.size > 0 ? lately.warnings : []),
+    ...recentNotes(
+      [...considered].flatMap((slug) => marked.get(slug) ?? []),
+      items.map((item) => item.slug),
+      new Set(
+        items.filter((item) => item.how === "named").map((item) => item.slug),
+      ),
+    ),
+  ];
   const outcome: PlanOutcome = {
     kind: "plan",
     ...(holidaySlug ? { holiday: holidaySlug } : {}),
@@ -1096,6 +1143,7 @@ export async function buildPlan(
     unresolved,
     ambiguous,
     empty,
+    ...(notes.length > 0 ? { lately: notes } : {}),
     proposed: false,
   };
   return { outcome, items, names };
@@ -1263,5 +1311,6 @@ export function planHeads(
   if (outcome.empty.length > 0) {
     heads.push(`No recipe found for: ${outcome.empty.join(", ")}.`);
   }
+  heads.push(...(outcome.lately ?? []));
   return heads;
 }

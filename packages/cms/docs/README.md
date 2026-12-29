@@ -1,6 +1,12 @@
 # The engine's docs
 
-[`incremental-regeneration.md`](incremental-regeneration.md) says how the engine refreshes as few pages as it can when something is saved. It is long because it is also the log of how that was built. Sections 1 to 9, about the first fifth, say how it works. The rest is history and measurements.
+- [`copies.md`](copies.md): several copies of one site, how they are joined without anyone losing a change, and reading a site as it was.
+- [`site-history.md`](site-history.md): the history page of a small site, putting a save back, and a backup.
+- [`incremental-regeneration.md`](incremental-regeneration.md): how a save refreshes as few pages as it can. The rest of this page is a guide to it.
+
+## Finding your way in `incremental-regeneration.md`
+
+That page is long because it is also the log of how that was built. Sections 1 to 9, about the first fifth, say how it works. The rest is history and measurements.
 
 | If you want to know                                         | Read                                                                                                                        |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |

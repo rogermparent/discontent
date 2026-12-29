@@ -43,6 +43,10 @@ shadcn/ui components such as `button`, `dialog`, `select`, `sheet` and `tabs`. S
 
 A theme is a few choices (accent hue, neutral, corner radius, fonts), and `deriveTheme` works out light and dark colors from them. `components/theming/` has the editor for it and the light and dark switch.
 
+## History (`components/History/`, `components/Rewind/`)
+
+`History` is the page that lists every save of a site, with what changed, a way to put it back, and a backup. `Rewind` is a strip along the bottom of a page to drag back through its past. Both show what the engine reads from git.
+
 ## Utilities (`lib/`)
 
 | Export          | Description                                                             |

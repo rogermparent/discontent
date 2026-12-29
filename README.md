@@ -24,10 +24,12 @@ The curator and some imports need an AI model, either Claude or one on your own 
 
 ## How a site is put together
 
-A site is usually two Next.js apps that share one content folder:
+A site with public pages is two Next.js apps that share one content folder:
 
 - **The editor** is where you sign in, write and upload pictures. It runs on your own computer or server.
 - **The export** turns the same folder into a static site. Visitors only ever see that, so there is no server to keep up for them.
+
+An app that is only for the people who use it, like the todo lists or the resume builder below, is just the first.
 
 ```text
 content/
@@ -37,7 +39,7 @@ content/
   uploads/recipe/bean-toast/      its pictures
 ```
 
-If the content folder is a git repository, saving a recipe commits the files it changed. The lists are kept in [LMDB](https://github.com/kriszyp/lmdb-js), a small database that lives in files, so there is no database server to run.
+If the content folder is a git repository, saving a recipe commits the files it changed. The lists are kept in [LMDB](https://github.com/kriszyp/lmdb-js), a small database that lives in files, so there is no database server to run. If you don't want git, the engine can keep what you write and the lists in SQLite instead, without the history pages and the syncing that git gives.
 
 You describe each kind of content once:
 
@@ -66,7 +68,7 @@ export const bookConfig: ContentTypeConfig<
 };
 ```
 
-From that the engine saves, renames and deletes books, keeps their list in order, takes uploads and makes the commits. Add a few lines and it also handles tags, numbered pages, and links between items that survive a rename. The forms and pages are yours to write, with the shared parts below. The smallest whole app is the [notes demo](packages/cms/demo).
+From that the engine saves, renames and deletes books, keeps their list in order, takes uploads and makes the commits. Add a few lines and it also handles tags, numbered pages, links between items that survive a rename, and a history page where an earlier save can be put back. The forms and pages are yours to write, with the shared parts below. The smallest whole app is the [notes demo](packages/cms/demo).
 
 ## Try it
 
@@ -89,33 +91,36 @@ Then open <http://localhost:3000>. To sign in, use the email and password you ga
 
 ## Packages
 
-| Package                                                           | What it does                                                                                                    |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [`@discontent/cms`](packages/cms)                                 | The engine: saves content as files, keeps sorted lists, tags and links between items, and commits to git        |
-| [`@discontent/component-library`](packages/component-library)     | React parts for editors and sites: form fields, a Markdown editor, dialogs, video and themes                    |
-| [`@discontent/auth`](packages/auth)                               | Password sign-in for an editor, built on Better Auth, with users kept as files and sessions kept apart          |
-| [`@discontent/url-guard`](packages/url-guard)                     | A `fetch` for addresses people type in, which refuses anything on the server's own machine or network           |
-| [`@discontent/next-static-image`](packages/next-static-image)     | Photos resized while a static Next.js site is built, which Next.js can't do for pictures it finds in a file     |
-| [`@discontent/projects-collection`](packages/projects-collection) | Ready-made portfolio projects: the content type, its form, its page and its tags                                |
-| [`@discontent/pages-collection`](packages/pages-collection)       | Ready-made plain pages, such as an About page: the content type, its form and its page                          |
-| [`@discontent/menus-collection`](packages/menus-collection)       | Navigation menus that are edited in the app                                                                     |
-| [`@discontent/content-tools`](packages/content-tools)             | The parts for giving a site a command line and an MCP server: list, read, create, copy and update, never delete |
-| [`@discontent/publish`](packages/publish)                         | Puts a finished site on Cloudflare Pages, and checks the public address it is built with                        |
+| Package                                                           | What it does                                                                                                         |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [`@discontent/cms`](packages/cms)                                 | The engine: saves content as files, keeps sorted lists, tags and links between items, and commits to git             |
+| [`@discontent/component-library`](packages/component-library)     | React parts for editors and sites: form fields, a Markdown editor, dialogs, video, themes and a history page         |
+| [`@discontent/auth`](packages/auth)                               | Password sign-in for an editor, built on Better Auth, with users kept as files, one-time invite links and API tokens |
+| [`@discontent/url-guard`](packages/url-guard)                     | A `fetch` for addresses people type in, which refuses anything on the server's own machine or network                |
+| [`@discontent/next-static-image`](packages/next-static-image)     | Photos resized while a static Next.js site is built, which Next.js can't do for pictures it finds in a file          |
+| [`@discontent/projects-collection`](packages/projects-collection) | Ready-made portfolio projects: the content type, its form, its page and its tags                                     |
+| [`@discontent/pages-collection`](packages/pages-collection)       | Ready-made plain pages, such as an About page: the content type, its form and its page                               |
+| [`@discontent/menus-collection`](packages/menus-collection)       | Navigation menus that are edited in the app                                                                          |
+| [`@discontent/todo-collection`](packages/todo-collection)         | Ready-made todo lists: shared, kept on each phone, and with a whole history to drag back through                     |
+| [`@discontent/timers`](packages/timers)                           | Timers that a whole home shares, and that ring on a locked phone                                                     |
+| [`@discontent/content-tools`](packages/content-tools)             | The parts for giving a site a command line and an MCP server: list, read, create, copy and update, never delete      |
+| [`@discontent/publish`](packages/publish)                         | Puts a finished site on Cloudflare Pages, and checks the public address it is built with                             |
 
 Only `@discontent/cms` is on npm, and that copy (1.1.0, from April 2026) is much older than this repository. For now, use the packages from a clone, the way the websites here do.
 
 ## Websites
 
-| Website                                     | What it is                                                                                         |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| [`recipe-website`](websites/recipe-website) | The recipe book above, and the most complete site here                                             |
-| [`portfolio`](websites/portfolio)           | A portfolio built around the list of your work, with search, four layouts and themes               |
-| [`resume-builder`](websites/resume-builder) | One resume per job you apply for, copied from a base one and printed to PDF. It has no public site |
+| Website                                     | What it is                                                                                                     |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [`recipe-website`](websites/recipe-website) | The recipe book above, and the most complete site here                                                         |
+| [`portfolio`](websites/portfolio)           | A portfolio built around the list of your work, with search, four layouts and themes                           |
+| [`resume-builder`](websites/resume-builder) | One resume per job you apply for, copied from a base one and printed to PDF. It has no public site             |
+| [`todo`](websites/todo)                     | Todo lists for a household, with tags, deadlines and timers, that remember every change. It has no public site |
 
 ## Reading further
 
-- [The engine's README](packages/cms) covers content types, tags, slugs, and saves that would overwrite a newer version.
-- [How pages stay up to date](packages/cms/docs) explains how a save refreshes as few pages as it can.
+- [The engine's README](packages/cms) covers content types, tags, slugs, what happens when a save fails or would overwrite a newer one, and SQLite.
+- [The engine's docs](packages/cms/docs) explain how a save refreshes as few pages as it can, how several copies of a site are kept the same, and how its history and backup work.
 - [The recipe website's docs](websites/recipe-website/docs) have a page for each larger feature. The `agent-epic-*` files there are logs of how it was built.
 
 ## Running the tests

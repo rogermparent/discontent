@@ -1,4 +1,13 @@
+import { join } from "node:path";
 import { cache } from "react";
+import { writeJsonAtomic } from "@discontent/cms/fs/atomicWrite";
+import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import {
+  commitContentChanges,
+  directoryIsGitRepo,
+} from "@discontent/cms/git/commit";
+import { OUTSIDE_CHANGES } from "@discontent/cms/git/keepHistory";
+import { withWriteLock } from "@discontent/cms/git/writeLock";
 import {
   getSettingsDirectory,
   readSettings as readSettingsGeneric,
@@ -83,6 +92,73 @@ export async function readSettingsFresh(): Promise<Settings> {
  */
 export const readSettings = cache(readSettingsFresh);
 
-export async function writeSettings(settings: Settings): Promise<void> {
-  return writeSettingsGeneric(settings);
+export async function writeSettings(
+  settings: Settings,
+  copy: SettingsCopyOptions = {},
+): Promise<void> {
+  await recordSettings(async () => {
+    await writeSettingsGeneric(settings);
+    return settings;
+  }, copy);
+}
+
+/**
+ * Run a write of the settings, and record both what it replaced and what it
+ * left. What it replaces may never have been recorded: the file edited by
+ * hand. A copy that isn't made is no failed save.
+ */
+export async function recordSettings(
+  write: () => Promise<Settings>,
+  copy: SettingsCopyOptions = {},
+): Promise<Settings> {
+  const failed = (error: unknown) =>
+    console.error("[history] site details weren't copied:", error);
+  await readSettingsFresh()
+    .then((before) =>
+      copySettings(before, { ...copy, commitMessage: OUTSIDE_CHANGES }),
+    )
+    .catch(failed);
+  const next = await write();
+  await copySettings(next, copy).catch(failed);
+  return next;
+}
+
+/** Where the content keeps its copy of the site details. */
+export const SETTINGS_COPY = {
+  directory: "site",
+  filename: "details.json",
+} as const;
+
+interface SettingsCopyOptions {
+  author?: { name: string; email: string };
+  commitMessage?: string;
+  /** Another content folder than the app's own. */
+  contentDirectory?: string;
+}
+
+/**
+ * The settings live beside the content, not in it, so its history and its
+ * backup would miss them. When there is a history, each save leaves a copy
+ * there. Nothing reads it but the history page. Whatever else writes the
+ * settings does it through `recordSettings`.
+ */
+export async function copySettings(
+  settings: Settings,
+  {
+    author,
+    commitMessage = "Update site details",
+    contentDirectory = getContentDirectory(),
+  }: SettingsCopyOptions = {},
+): Promise<void> {
+  if (Object.keys(settings).length === 0) return;
+  if (!(await directoryIsGitRepo(contentDirectory))) return;
+  const file = `${SETTINGS_COPY.directory}/${SETTINGS_COPY.filename}`;
+  await withWriteLock(contentDirectory, "copy site details", async () => {
+    await writeJsonAtomic(
+      join(/*turbopackIgnore: true*/ contentDirectory, file),
+      settings,
+      { spaces: 2 },
+    );
+    await commitContentChanges(commitMessage, author, [file], contentDirectory);
+  });
 }

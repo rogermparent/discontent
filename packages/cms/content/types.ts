@@ -1,4 +1,6 @@
-import type { Key, RootDatabase } from "lmdb";
+import type { RootDatabase } from "lmdb";
+import type { CommitAuthor } from "../git/commit";
+import type { Key } from "../store/types";
 import type {
   AggregateConfig,
   AggregateUpdateResult,
@@ -361,8 +363,8 @@ export interface CreateContentOptions<
   /** Optional content directory override */
   contentDirectory?: string;
 
-  /** Optional author for git commit */
-  author?: { name: string; email: string };
+  /** Optional author for git commit; `at`, when they did it, if not now. */
+  author?: CommitAuthor;
 
   /** Custom git commit message */
   commitMessage?: string;
@@ -453,8 +455,8 @@ export interface UpdateContentOptions<
   /** Optional content directory override */
   contentDirectory?: string;
 
-  /** Optional author for git commit */
-  author?: { name: string; email: string };
+  /** Optional author for git commit; `at`, when they did it, if not now. */
+  author?: CommitAuthor;
 
   /** Custom git commit message */
   commitMessage?: string;
@@ -579,8 +581,8 @@ export interface DeleteContentOptions<
   /** Optional content directory override */
   contentDirectory?: string;
 
-  /** Optional author for git commit */
-  author?: { name: string; email: string };
+  /** Optional author for git commit; `at`, when they did it, if not now. */
+  author?: CommitAuthor;
 
   /** Custom git commit message */
   commitMessage?: string;

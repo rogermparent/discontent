@@ -30,6 +30,8 @@
  * - **Seeded.** One seed gives one set, so Shuffle is a new seed and a test
  *   pins a set. Each pick is the best by a seeded draw plus what it meets,
  *   with a nudge away from a main ingredient already picked.
+ * - **Had lately** (72a): given the cook's recent dishes, it picks them only
+ *   when too few others fit.
  *
  * Pure, and safe in the browser.
  */
@@ -84,6 +86,12 @@ export interface SuggestOptions {
   weeknight: boolean;
   wishes: readonly SuggestWish[];
   seed: number;
+  /**
+   * 72a: what was had lately, by slug, 1 (just cooked) fading toward 0:
+   * picked again only when too few others fit. The signed-in cook's own;
+   * the export passes none.
+   */
+  recent?: ReadonlyMap<string, number>;
 }
 
 /** One picked recipe, and why. */
@@ -444,7 +452,14 @@ export function newSeed(): number {
   return Math.floor(Math.random() * 2 ** 31);
 }
 
+/**
+ * 72a: a dish had lately, times its weight: past every other reason to be
+ * picked together (the draw 1, a wish 0.6, a kind 0.5).
+ */
+const RECENT_PICK_COST = 10;
+
 interface Prepared {
+  recent?: ReadonlyMap<string, number>;
   pool: SuggestEntry[];
   kinds: KindAsk[];
   wishes: Array<{
@@ -493,7 +508,13 @@ function prepare(book: SuggestBook, options: SuggestOptions): Prepared {
     }
     return true;
   });
-  return { pool, kinds: readKinds(options.kinds, count), wishes, empty };
+  return {
+    pool,
+    kinds: readKinds(options.kinds, count),
+    wishes,
+    empty,
+    ...(options.recent ? { recent: options.recent } : {}),
+  };
 }
 
 export function isWeeknight(entry: SuggestEntry): boolean {
@@ -519,6 +540,7 @@ function score(
   families: ReadonlyMap<string, number>,
 ): number {
   let total = seededDraw(seed, entry.recipe.slug);
+  total -= RECENT_PICK_COST * (prepared.recent?.get(entry.recipe.slug) ?? 0);
   for (const { wish, matcher } of prepared.wishes) {
     if (matcher.without || wish.must) continue;
     const where = wishMeets(entry, matcher);

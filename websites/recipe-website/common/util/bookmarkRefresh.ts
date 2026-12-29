@@ -10,6 +10,9 @@ import type { MassagedRecipeEntry } from "../controller/data/read";
  * current corpus (`/search/all`):
  *
  * - **There, by slug (and date):** shown, and kept, as the corpus has it now.
+ * - **Gone by slug, which a recipe has as a former one:** followed. That is
+ *   the recipe's own word: it was renamed away from it, or the bookmarked
+ *   one was folded into it (`/duplicates`), whose date is another's.
  * - **Gone by slug, its date there:** a rename, followed — under strict
  *   conditions, because `date` is no identity. A recipe's `date` is its
  *   creation time and an update or a rename carries it
@@ -19,8 +22,8 @@ import type { MassagedRecipeEntry } from "../controller/data/read";
  *   another. So a rename is followed only for a bookmark that was seen
  *   current with a date no other recipe had (`dateShared: false`), whose
  *   date no other recipe has now either, and which no other gone bookmark
- *   asks for. Nothing records old slugs (52b rewrites links in place, and
- *   the old URL 404s), so this is the only thread there is.
+ *   asks for. For a rename from before recipes kept their old slugs, this
+ *   is the only thread there is.
  * - **Gone, and no rename to follow:** marked, with Remove — never dropped
  *   behind the person's back. "No longer in your recipes" only where a
  *   rename would have been found (`dateShared: false`); otherwise the
@@ -161,7 +164,9 @@ export function datesIn(
  */
 export function refreshBookmarks(
   saved: readonly BookmarkSnapshot[],
-  corpus: readonly BookmarkSnapshot[] | undefined,
+  corpus:
+    | readonly (BookmarkSnapshot & { formerSlugs?: readonly string[] })[]
+    | undefined,
   corpusAt?: number,
 ): BookmarkRefresh {
   if (!corpus) {
@@ -174,6 +179,11 @@ export function refreshBookmarks(
   const bySlug = new Map(corpus.map((recipe) => [recipe.slug, recipe]));
   const dates = datesIn(corpus);
   const savedSlugs = new Set(saved.map((recipe) => recipe.slug));
+  const byFormer = new Map(
+    corpus.flatMap((recipe) =>
+      (recipe.formerSlugs ?? []).map((former) => [former, recipe] as const),
+    ),
+  );
 
   const newer = (stored: BookmarkSnapshot) =>
     corpusAt !== undefined &&
@@ -198,6 +208,15 @@ export function refreshBookmarks(
   const renameTarget = (
     stored: BookmarkSnapshot,
   ): BookmarkSnapshot | undefined => {
+    const moved = bySlug.has(stored.slug)
+      ? undefined
+      : byFormer.get(stored.slug);
+    if (moved) {
+      /* Two saved copies folded into one recipe: it is shown once. */
+      if (savedSlugs.has(moved.slug)) return undefined;
+      savedSlugs.add(moved.slug);
+      return moved;
+    }
     if (!seeking(stored) || !hasDate(stored)) return undefined;
     /* Seen current with a date of its own, and that date is still one
      * recipe's only, asked for by this bookmark only. */

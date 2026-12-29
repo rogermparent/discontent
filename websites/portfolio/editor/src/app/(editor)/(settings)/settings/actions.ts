@@ -24,6 +24,8 @@ export interface PresetActionResult {
   message?: string;
 }
 
+const authorOf = (email: string) => ({ name: email, email });
+
 export async function updateSettings(
   _previousState: SettingsActionState | null,
   formData: FormData,
@@ -99,7 +101,7 @@ export async function updateSettings(
   }
 
   try {
-    await writeSettings(next);
+    await writeSettings(next, { author: authorOf(session.user.email) });
     // The theme and the posture are both read during layout render.
     revalidatePath("/", "layout");
     return { message: "Settings saved.", success: true };
@@ -135,7 +137,7 @@ export async function savePreset(
   };
 
   try {
-    await writeSettings(next);
+    await writeSettings(next, { author: authorOf(session.user.email) });
     revalidatePath("/", "layout");
     return { success: true };
   } catch {
@@ -157,7 +159,7 @@ export async function deletePreset(id: string): Promise<PresetActionResult> {
   };
 
   try {
-    await writeSettings(next);
+    await writeSettings(next, { author: authorOf(session.user.email) });
     revalidatePath("/", "layout");
     return { success: true };
   } catch {

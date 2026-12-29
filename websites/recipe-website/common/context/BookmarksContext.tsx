@@ -55,11 +55,20 @@ const getBookmarksSnapshot = () => localStorage.getItem(LOCAL_STORAGE_KEY);
 const getServerBookmarksSnapshot = () => null;
 
 const subscribeBookmarks = (callback: () => void) => {
+  /* And another window's, or a list from another device it wrote here. */
+  const onStorage = ({ key }: StorageEvent) => {
+    if (key === LOCAL_STORAGE_KEY || key === null) callback();
+  };
   window.addEventListener(BOOKMARKS_EVENT, callback);
+  window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener(BOOKMARKS_EVENT, callback);
+    window.removeEventListener("storage", onStorage);
   };
 };
+
+/** As stored this moment, which a render may be behind. */
+const storedNow = () => parseBookmarks(getBookmarksSnapshot());
 
 const saveBookmarks = (newBookmarks: BookmarkSnapshot[]) => {
   localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newBookmarks));
@@ -121,25 +130,25 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
   /* Keep the newer name and photo, the slug a rename moved to and what was
    * learned of its date: the snapshot is what offline shows, and what the
    * export's worker keeps (`SavedOffline` hears the event). `next` is
-   * undefined once stored, so this writes once per change. */
+   * undefined once stored, so this writes once per change; never over a list
+   * that changed since it was read. */
   useEffect(() => {
-    if (next) saveBookmarks(next);
-  }, [next]);
+    if (next && getBookmarksSnapshot() === storedBookmarks) saveBookmarks(next);
+  }, [next, storedBookmarks]);
 
   const toggleBookmark = useCallback(
     (recipe: MassagedRecipeEntry) => {
-      const index = bookmarks.findIndex((b) => b.slug === recipe.slug);
-      if (index >= 0) {
-        const newBookmarks = [...bookmarks];
-        newBookmarks.splice(index, 1);
-        saveBookmarks(newBookmarks);
+      const stored = storedNow();
+      /* By what the button shows: one that says Save saves. */
+      if (bookmarks.some((b) => b.slug === recipe.slug)) {
+        saveBookmarks(stored.filter((b) => b.slug !== recipe.slug));
         return;
       }
       /* Whether another recipe has its date, when the corpus has it: a
        * rename is only ever followed from a date of its own. */
       const known = corpus?.some((entry) => entry.slug === recipe.slug);
       saveBookmarks([
-        ...bookmarks,
+        ...stored.filter((b) => b.slug !== recipe.slug),
         bookmarkSnapshot({
           ...recipe,
           savedAt: Date.now(),
@@ -153,12 +162,9 @@ export function BookmarksProvider({ children }: { children: ReactNode }) {
     [bookmarks, corpus],
   );
 
-  const removeBookmark = useCallback(
-    (slug: string) => {
-      saveBookmarks(bookmarks.filter((b) => b.slug !== slug));
-    },
-    [bookmarks],
-  );
+  const removeBookmark = useCallback((slug: string) => {
+    saveBookmarks(storedNow().filter((b) => b.slug !== slug));
+  }, []);
 
   const isBookmarked = useCallback(
     (slug: string) => bookmarks.some((b) => b.slug === slug),

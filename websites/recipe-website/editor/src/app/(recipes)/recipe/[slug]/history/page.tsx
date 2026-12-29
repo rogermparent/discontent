@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { auth, redirectToLogin } from "@/auth";
 import { HistoryList } from "@/history/HistoryList";
 import { PutBack } from "@/history/PutBack";
-import { SavedAt } from "@/history/SavedAt";
+import { SavedAt } from "@discontent/component-library/components/History/SavedAt";
 import {
   PageHeading,
   PageMain,

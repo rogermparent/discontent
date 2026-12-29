@@ -6,7 +6,7 @@ import { expectNoViolations } from "../support/a11y";
 
 /*
  * 68s (Roger's f02): with no model set up, `/curator` is no longer a 404.
- * Its Ask step is the Build it panel's A week of dinners, and "Pick
+ * Its Ask step is A week of dinners, and "Pick
  * dinners" runs 67b's no-AI picker over the recipes' tags, times and
  * ingredients — on the server, as a run — whose plan is held on the same
  * plan card a model's plan is: nothing saves until Approve. No model is
@@ -119,13 +119,10 @@ test.describe("Curator with no model: the picker (68s)", () => {
       "No model is set up, so these are picked from your recipes' tags, times and ingredients.",
     );
     await expect(
-      page.getByLabel("What should the curator do?", { exact: true }),
+      page.getByLabel("What are you after?", { exact: true }),
     ).toHaveCount(0);
     await expect(page.getByTestId("curator-intents")).toHaveCount(0);
     await expect(page.getByText("Whole days", { exact: true })).toHaveCount(0);
-    await expect(
-      picker(page).getByRole("button", { name: "Close Build it" }),
-    ).toHaveCount(0);
 
     /* Two dinners for 2, fish twice: the ask it makes is said. */
     await stepTo(page, "curator-build-count", "dinners", 2);

@@ -14,6 +14,7 @@
     "git",
     "lmdb",
     "pagination",
+    "store",
     "taxonomies",
     "util",
     "tsconfig.json"

@@ -109,9 +109,8 @@ test.describe("Single Recipe View", () => {
       ).toBeVisible();
       await expect(page.getByTestId("step-uses")).toBeHidden();
 
-      // The sticky scale bar and the checklist Reset buttons are screen-only.
+      // The sticky scale bar is screen-only.
       await expect(page.getByLabel("Multiply")).toBeHidden();
-      await expect(page.getByRole("button", { name: "Reset" })).toHaveCount(0);
 
       await page.emulateMedia({ media: "screen" });
     });

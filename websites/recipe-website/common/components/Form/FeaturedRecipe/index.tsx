@@ -81,11 +81,12 @@ export default function FeaturedRecipeFields({
           onValueChange={(next) => next && setTarget(next as FeatureTarget)}
           variant="outline"
           size="sm"
+          className="max-sm:*:min-h-11"
           aria-label="Feature a"
           data-testid="featured-target"
         >
           <ToggleGroupItem value="recipe">Recipe</ToggleGroupItem>
-          <ToggleGroupItem value="group">Group</ToggleGroupItem>
+          <ToggleGroupItem value="group">Plan</ToggleGroupItem>
           <ToggleGroupItem value="term">Term</ToggleGroupItem>
         </ToggleGroup>
       </div>
@@ -125,7 +126,7 @@ export default function FeaturedRecipeFields({
         />
       ) : (
         <GroupSelectInput
-          label="Group"
+          label="Plan"
           name="group"
           id="featured-recipe-form-group"
           defaultValue={group}
@@ -150,7 +151,7 @@ export default function FeaturedRecipeFields({
         <summary className="text-sm font-semibold">Advanced</summary>
         <div className="flex flex-col flex-nowrap">
           <TextInput
-            label="Slug"
+            label="Page address"
             name="slug"
             id="featured-recipe-form-slug"
             defaultValue={slug}

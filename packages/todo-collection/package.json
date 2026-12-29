@@ -1,0 +1,32 @@
+{
+  "name": "@discontent/todo-collection",
+  "version": "1.0.0",
+  "description": "Todo lists that remember everything: shared lists, Rewind, and lists seen together",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rogermparent/discontent.git",
+    "directory": "packages/todo-collection"
+  },
+  "dependencies": {
+    "@discontent/cms": "^1.0.0",
+    "@discontent/component-library": "^1.0.0",
+    "@discontent/timers": "^1.0.0",
+    "fs-extra": "^11.4.1",
+    "lucide-react": "^1.94.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4"
+  }
+}

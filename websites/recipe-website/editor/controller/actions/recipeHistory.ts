@@ -4,17 +4,12 @@ import {
   ContentChangedError,
   ContentGoneError,
 } from "@discontent/cms/content/errors";
+import type { PutBackOutcome } from "@discontent/component-library/components/History/PutBackPanel";
 import { z } from "zod";
 import { curationContextFor } from "../apiContext";
 import { NotFoundError, toErrorObject } from "../curation/errors";
 import { putBackRecipe } from "../recipeHistory";
 import { authenticateUser } from "./shared";
-
-export type PutBackOutcome =
-  | { ok: true }
-  /** Something else saved the recipe since the page was read. */
-  | { changed: true }
-  | { error: string };
 
 const Input = z.strictObject({
   slug: z.string().min(1).max(300),

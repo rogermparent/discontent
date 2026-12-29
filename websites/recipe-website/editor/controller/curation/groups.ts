@@ -25,6 +25,7 @@ import type {
 } from "@discontent/cms/content/types";
 import { updateContent } from "@discontent/cms/content/updateContent";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
+import { readFormerSlugMap } from "@discontent/cms/content/formerSlugOwner";
 import { exists } from "fs-extra";
 import {
   keepOrProposeSlug,
@@ -52,6 +53,7 @@ import {
   groupUrl,
   type CurationContext,
 } from "./context";
+import { releaseDeletedPlan } from "./cooked";
 import {
   GroupCycleError,
   NotFoundError,
@@ -60,6 +62,7 @@ import {
   UnknownRecipeError,
   ValidationError,
 } from "./errors";
+import { followPlanRename, forgetLookBack } from "./lookBack";
 import { unfeatureTarget } from "./featured";
 import { withoutDanglingFrom } from "recipe-website-common/util/planDayItems";
 import {
@@ -76,6 +79,7 @@ import {
   groupHasRecipe,
   type GroupChoice,
 } from "recipe-website-common/util/groupChoices";
+import { copiedSlug, copySlugs } from "recipe-website-common/util/copySlugs";
 import { readVariations } from "recipe-website-common/util/readChoices";
 import {
   parsePickParam,
@@ -162,6 +166,47 @@ async function requireGroup(
   const group = await readGroup(ctx, slug);
   if (!group) throw new NotFoundError(`No group at slug "${slug}"`, slug);
   return group;
+}
+
+/** Whether a group is stored at `slug` now. */
+export function groupStoredAt(
+  ctx: Pick<CurationContext, "contentDirectory">,
+  slug: string,
+): Promise<boolean> {
+  return exists(
+    getContentItemDirectory(
+      /* The engine's own call sites widen the same way; the helper reads two
+       * string fields off the config and is generic in nothing. */
+      groupContentConfig as unknown as ContentTypeConfig,
+      slug,
+      ctx.contentDirectory,
+    ),
+  );
+}
+
+/**
+ * The first free address after a taken one (`copySlugs`): no group is there,
+ * and none was renamed away from it, but for `self`, whose own former slugs
+ * are its to go back to. Undefined when a hundred are taken.
+ */
+export async function freeGroupSlug(
+  ctx: Pick<CurationContext, "contentDirectory">,
+  slug: string,
+  self?: string,
+): Promise<string | undefined> {
+  const former = await readFormerSlugMap(
+    groupContentConfig,
+    ctx.contentDirectory,
+  );
+  const isTaken = async (candidate: string) =>
+    (Object.hasOwn(former, candidate) && former[candidate] !== self) ||
+    (await groupStoredAt(ctx, candidate));
+  const copied = copiedSlug(slug);
+  const counted = copied !== undefined && (await isTaken(copied.base));
+  for (const candidate of copySlugs(slug, counted)) {
+    if (!(await isTaken(candidate))) return candidate;
+  }
+  return undefined;
 }
 
 export async function getGroup(
@@ -756,15 +801,8 @@ async function updateGroupLocked(
   if (!slug) {
     throw new ValidationError(`"${patch.slug}" does not slugify to anything.`);
   }
-  if (slug !== currentSlug) {
-    const target = getContentItemDirectory(
-      /* The engine's own call sites widen the same way; the helper reads two
-       * string fields off the config and is generic in nothing. */
-      groupContentConfig as unknown as ContentTypeConfig,
-      slug,
-      ctx.contentDirectory,
-    );
-    if (await exists(target)) throw new SlugConflictError(slug);
+  if (slug !== currentSlug && (await groupStoredAt(ctx, slug))) {
+    throw new SlugConflictError(slug);
   }
 
   const date = patch.date ?? current.date ?? Date.now();
@@ -825,6 +863,7 @@ async function updateGroupLocked(
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage: `Update group: ${slug}`,
+    onRename: followPlanRename,
     ...(seat.alongside ? { alongside: seat.alongside } : {}),
     ...(reuseFormerSlug ? { reuseFormerSlug: true } : {}),
     ...batchOptions(ctx),
@@ -1173,5 +1212,8 @@ export async function deleteGroup(
     slug,
   });
   const unfeatured = await unfeatureTarget(ctx, { group: slug });
+  const plans = [slug, ...(current.formerSlugs ?? [])];
+  await releaseDeletedPlan(ctx, plans);
+  await forgetLookBack(ctx, plans);
   return { slug, deleted: true, unfeatured };
 }

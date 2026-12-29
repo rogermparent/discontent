@@ -156,3 +156,19 @@ export async function expectNoViolations(
   const results = await builder.analyze();
   expect(results.violations).toEqual([]);
 }
+
+/**
+ * `expectNoViolations` on a phone, wherever the page is scrolled: the pinned
+ * tab bar half covers whatever straddles the fold, which axe's target-size
+ * counts, so that rule alone runs with the chrome released (41f's Tf2).
+ */
+export async function expectNoViolationsScrolled(page: Page): Promise<void> {
+  await expectNoViolations(page, { disable: ["target-size"] });
+  await page.evaluate(() => {
+    document.documentElement.dataset.stickyChrome = "off";
+  });
+  await expectNoViolations(page, { only: ["target-size"] });
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.stickyChrome;
+  });
+}

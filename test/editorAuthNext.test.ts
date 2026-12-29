@@ -114,6 +114,27 @@ async function signInOn(host: string, fields: Record<string, string> = {}) {
   );
 }
 
+describe("a password reset by link", () => {
+  it("ends sign-ins from before it on every editor its file reaches", async () => {
+    const user = (signedOutBefore: number) =>
+      writeFile(
+        join(usersDir, "admin@nextmail.com"),
+        JSON.stringify({
+          email: "admin@nextmail.com",
+          password: FIXTURE_HASH,
+          signedOutBefore: new Date(signedOutBefore).toISOString(),
+        }),
+      );
+    await signInOn("uraninite:3000");
+    browserOn("uraninite:3000");
+    await user(Date.now() - 60_000);
+    expect((await helpers.auth())?.user.email).toBe("admin@nextmail.com");
+    expect((await helpers.listOwnSessions())?.sessions).toHaveLength(1);
+    await user(Date.now() + 1);
+    expect(await helpers.auth()).toBeNull();
+  });
+});
+
 describe("the /login action", () => {
   it.each([
     "127.0.0.1:3019",

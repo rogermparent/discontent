@@ -28,14 +28,20 @@
  * cancel is honoured only until the rebuild begins (`beyondCancel`): each
  * type ends in an atomic swap, and a rebuild stopped between two swaps
  * would leave the indexes from two trees and the stamp unwritten.
+ *
+ * `onlyChanged`: bring the indexes up to HEAD by reading only the records that
+ * moved since they were last right (`catchUpIndexes`), and rebuild them all
+ * when the engine says it can't. What a pull, a revert, a restore and a foreign
+ * HEAD move ask for; the Maintenance button, the CLI, `/api/reindex` and a new
+ * index version still rebuild everything.
  */
-import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
 import {
-  readHead,
-  readIndexFreshness,
-  writeIndexedHead,
-  writeIndexVersion,
-} from "@discontent/cms/git/indexStamp";
+  catchUpIndexes,
+  noteFullRebuild,
+} from "@discontent/cms/content/catchUpIndexes";
+import { rebuildIndex } from "@discontent/cms/content/rebuildIndex";
+import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
+import { readHead, readIndexFreshness } from "@discontent/cms/git/indexStamp";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { recipeContentTypes } from "../contentTypes";
 import { currentIndexVersion } from "../indexVersion";
@@ -46,6 +52,11 @@ import { NotFoundError } from "./errors";
 export interface ReindexResult {
   rebuilt: string[];
   timings?: Record<string, number>;
+  /**
+   * How many records of each type were read again, when only what changed was
+   * (`onlyChanged`). Absent after a full rebuild.
+   */
+  changed?: Record<string, number>;
   /** The job it ran as (epic 39, D2), when it ran as one. */
   job?: string;
   /**
@@ -71,6 +82,8 @@ export async function freshIndexes(
 }
 
 export interface ReindexOptions {
+  /** Read only what changed, where the engine can tell what that is. */
+  onlyChanged?: boolean;
   /** The job this rebuild runs in: per-type steps, and the cancel point. */
   job?: JobRun;
 }
@@ -95,13 +108,60 @@ function elapsed(start: number): number {
 export async function reindex(
   ctx: CurationContext,
   contentType?: string,
-  { job }: ReindexOptions = {},
+  { job, onlyChanged }: ReindexOptions = {},
 ): Promise<ReindexResult> {
   return withWriteLock(
     ctx.contentDirectory,
     contentType ? `reindex ${contentType}` : "reindex",
-    () => reindexLocked(ctx, contentType, job),
+    async () =>
+      (onlyChanged && !contentType && (await catchUp(ctx, job))) ||
+      reindexLocked(ctx, contentType, job),
   );
+}
+
+/** Undefined when it takes a full rebuild, with the reason in the job's log. */
+async function catchUp(
+  ctx: CurationContext,
+  run: JobRun | undefined,
+): Promise<ReindexResult | undefined> {
+  const job = jobContext(run);
+  const { contentDirectory } = ctx;
+  await job.beyondCancel?.(BEGUN);
+  const start = performance.now();
+  try {
+    /* Half a merge is in the files: what git calls changed is not all of it. */
+    await assertNoMergeInProgress(contentDirectory);
+    const result = await job.log.step("reindex.changed", () =>
+      catchUpIndexes({
+        types: recipeContentTypes,
+        contentDirectory,
+        version: currentIndexVersion(),
+      }),
+    );
+    if (!result.caughtUp) {
+      job.log.info("reindex.full", `reading every record: ${result.reason}`);
+      return undefined;
+    }
+    const changed = Object.fromEntries(
+      Object.entries(result.changed).map(([type, slugs]) => [
+        type,
+        slugs.length,
+      ]),
+    );
+    const total = elapsed(start);
+    return {
+      rebuilt: recipeContentTypes.map((config) => config.contentType),
+      changed,
+      timings: { total },
+    };
+  } catch (error) {
+    /* It can stop anywhere: the rebuild that follows doesn't build on it. */
+    job.log.info(
+      "reindex.full",
+      `reading every record: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return undefined;
+  }
 }
 
 async function reindexLocked(
@@ -149,9 +209,13 @@ async function reindexLocked(
     );
     timings[config.contentType] = elapsed(typeStart);
   }
-  await writeIndexedHead(ctx.contentDirectory, head);
-  /* After the loop and the HEAD: a rebuild that threw part-way claims neither. */
-  await writeIndexVersion(ctx.contentDirectory, currentIndexVersion());
+  /* After the loop: a rebuild that threw part-way claims nothing. */
+  await noteFullRebuild({
+    types: recipeContentTypes,
+    contentDirectory: ctx.contentDirectory,
+    version: currentIndexVersion(),
+    head,
+  });
   timings.total = elapsed(start);
   return {
     rebuilt: recipeContentTypes.map((config) => config.contentType),

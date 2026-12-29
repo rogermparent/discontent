@@ -180,7 +180,7 @@ describe("GET /api/shopping/events", () => {
     const nexts = vi.fn();
     process.on("SIGTERM", nexts);
     delete (globalThis as Record<symbol, unknown>)[
-      Symbol.for("recipe-editor/shoppingStreams")
+      Symbol.for("recipe-editor/versionStreams")
     ];
     const before = process.listeners("SIGTERM");
     try {

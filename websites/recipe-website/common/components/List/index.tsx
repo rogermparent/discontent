@@ -50,7 +50,7 @@ export function RecipeListItem({
 }) {
   return (
     <RecipeCard className="relative group">
-      <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
         <BookmarkButton recipe={{ slug, date, name, image }} />
       </div>
       <RecipeCardLink href={href}>

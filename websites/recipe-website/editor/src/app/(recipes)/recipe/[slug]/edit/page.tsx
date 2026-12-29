@@ -29,9 +29,15 @@ import {
   curationContextFor,
   readContext,
 } from "recipe-editor/controller/apiContext";
+import { isChangeId } from "recipe-editor/controller/curation/committedBefore";
 import { hasRecipeHistory } from "recipe-editor/controller/recipeHistory";
 
 export const dynamic = "force-dynamic";
+
+/** An edit kept on the device (`src/outbox/`): its id, as `?away=` names it. */
+function awayParam(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" && isChangeId(value) ? value : undefined;
+}
 
 /** A job id as `?fill=` may carry it: one value, the store's shape. */
 function fillJobParam(
@@ -52,10 +58,13 @@ export default async function Recipe({
   const { slug } = await params;
   const search = await searchParams;
   const fillJob = fillJobParam(search.fill);
+  const away = awayParam(search.away);
   const user = await auth();
   if (!user) {
     return redirectToLogin(
-      `/recipe/${slug}/edit${fillJob ? `?fill=${fillJob}` : ""}`,
+      `/recipe/${slug}/edit${
+        fillJob ? `?fill=${fillJob}` : away ? `?away=${away}` : ""
+      }`,
     );
   }
   /*
@@ -125,6 +134,7 @@ export default async function Recipe({
             ? undefined
             : `No model is set up in this editor, so none can be asked (${llmUnconfiguredMessage()}).`
         }
+        away={away}
         initialFillJob={fillSource ? fillJob : undefined}
         editModels={{
           ...(models.local ? { local: readerLabel(models.local) } : {}),

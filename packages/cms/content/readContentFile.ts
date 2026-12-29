@@ -1,4 +1,4 @@
-import { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { readContentFromFilesystem } from "./filesystem";
 import type { ContentTypeConfig, ReadContentFileOptions } from "./types";

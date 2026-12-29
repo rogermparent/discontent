@@ -15,8 +15,11 @@
  * - `page_inspect` (or an import's dry run) then `recipe_create` with the
  *   draft's label, in the editor's curator, reads the page once.
  *
- * It holds what code read off the page, never what a client sent: the
- * label stored is still only ever the page's own. Another process (the CLI
+ * It holds what code read off the page, never what a client says it read:
+ * the label stored is still only ever the page's own. One kind of page comes
+ * from the browser: the "Save recipe" bookmark's (`form-clip`), a page the
+ * editor may not be able to fetch. A site can send only its own pages that
+ * way (`readClip`). Another process (the CLI
  * after the editor's inspect) has its own memo and reads the page again.
  * Kept on `globalThis`, as `markGpuUsed` is, so the editor's route handlers
  * and server actions share one.

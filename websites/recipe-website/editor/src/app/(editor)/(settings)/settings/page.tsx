@@ -8,10 +8,15 @@ import {
 import { isMirror } from "recipe-website-common/config/role";
 import { MirrorSettingsNotice } from "../MirrorSettingsNotice";
 import {
+  DEFAULT_REGION,
+  parseRegion,
+} from "recipe-website-common/util/produceSeasons";
+import {
   parseTimeZone,
   systemTimeZone,
 } from "recipe-website-common/util/timeZone";
 import { SiteDetailsForm } from "./SiteDetailsForm";
+import { RegionForm } from "./RegionForm";
 import { TimeZoneForm } from "./TimeZoneForm";
 
 export default async function SettingsPage() {
@@ -31,6 +36,10 @@ export default async function SettingsPage() {
           timeZone={parseTimeZone(settings.timeZone)}
           machine={systemTimeZone()}
           zones={["UTC", ...Intl.supportedValuesOf("timeZone")]}
+          readOnly={mirror}
+        />
+        <RegionForm
+          region={parseRegion(settings.region) ?? DEFAULT_REGION}
           readOnly={mirror}
         />
       </PageSection>

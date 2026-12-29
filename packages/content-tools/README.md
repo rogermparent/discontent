@@ -3,7 +3,9 @@
 What a site's command line and MCP server are made of. The resume builder and the portfolio editor are built on it.
 
 - `collection.ts`: `list`, `get`, `create`, `copy`, `update` and `reindex` for one content type, through the engine's own writes. It never deletes.
-- `mcp.ts`: tools as data (`tool`), the server that offers them (`createServer`), and serving it over standard input and output (`serve`), which opens no port.
+- `mcp.ts`: tools as data (`tool`) and the server that offers them (`createServer`).
+- `stdio.ts`: serving it over standard input and output, which opens no port.
+- `http.ts`: serving it to a request that carries an API token. A read token is only offered the tools that read.
 - `cli.ts`: JSON in, JSON out, and the exit codes.
 - `target.ts`: which content folder, from a flag, the site's own variable or the app's setup. `CONTENT_DIRECTORY` in the shell is not read.
 - `errors.ts`: `{error: {code, message, …}}`, which never quotes what an item holds.

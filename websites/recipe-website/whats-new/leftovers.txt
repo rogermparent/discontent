@@ -1,0 +1,2 @@
+Keep track of leftovers in the fridge and the freezer, each with a day to eat it by.
+/leftovers

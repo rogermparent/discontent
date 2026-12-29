@@ -22,6 +22,7 @@ import type { Picks } from "./alternatives";
 import type { Fills } from "./fills";
 import { walkGroupRecipes } from "./groupShoppingWalk";
 import { parseScale } from "./scale";
+import { readAnyOrLine } from "./orLines";
 import { readVariations } from "./readChoices";
 import { expandRecipeLines, MAX_SUBRECIPE_DEPTH } from "./shoppingLines";
 import { canonicalShoppingItem, type ShoppingItem } from "./shoppingTypes";
@@ -288,7 +289,7 @@ export function linkedRecipeSlugs(text: string): string[] {
 function lineTexts(recipe: ShoppingRecipeSource): string[] {
   const texts = (recipe.ingredients ?? []).map(({ ingredient }) => ingredient);
   if (recipe.ingredients?.length) {
-    for (const choice of readVariations(recipe).lines ?? []) {
+    for (const choice of readVariations(recipe, readAnyOrLine).lines ?? []) {
       for (const line of choice.lines) texts.push(...line.texts);
     }
   }

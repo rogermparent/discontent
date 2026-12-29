@@ -27,6 +27,11 @@ export interface ShelfOffer {
   items: ShelfOfferItem[];
   /** Bought, and on hand already (or in every kitchen, like salt). */
   already: string[];
+  /**
+   * Of those, what the shelf holds by name, as the shelf spells it: bought
+   * again, so its day there starts over (`docs/use-first.md`).
+   */
+  again: string[];
 }
 
 /** A row's name as the shelf keeps it. */
@@ -51,7 +56,7 @@ export function shelfName(row: ShoppingRow): string {
  */
 function onShelf(
   name: string,
-  known: ReadonlySet<string>,
+  known: ReadonlyMap<string, string>,
   patterns: InventoryItem[],
   staples: InventoryItem[],
 ): boolean {
@@ -68,17 +73,22 @@ export function shelfOffer(
   inventory: readonly string[],
   staples: readonly string[] = DEFAULT_STAPLES,
 ): ShelfOffer {
-  const known = new Set(inventory.map((item) => shoppingNameOf(item).key));
+  const known = new Map(
+    inventory.map((item) => [shoppingNameOf(item).key, item]),
+  );
   const patterns = inventory.filter(matcherOf).map(parseInventoryItem);
   const stapleItems = staples.map(parseInventoryItem);
   const items = new Map<string, ShelfOfferItem>();
   const already: string[] = [];
+  const again = new Set<string>();
   for (const row of rows) {
     const name = shelfName(row);
     const key = inventoryKey(name);
     if (!key || name.length > MAX_ITEM_LENGTH || patternError(name)) continue;
     if (onShelf(name, known, patterns, stapleItems)) {
       already.push(name);
+      const held = known.get(shoppingNameOf(name).key);
+      if (held !== undefined && !matcherOf(held)) again.add(held);
     } else if (!items.has(key)) {
       items.set(key, {
         name,
@@ -86,5 +96,9 @@ export function shelfOffer(
       });
     }
   }
-  return { items: [...items.values()], already: dedupeItems(already) };
+  return {
+    items: [...items.values()],
+    already: dedupeItems(already),
+    again: [...again],
+  };
 }

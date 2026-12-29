@@ -8,6 +8,7 @@ import type {
   HealthResult,
 } from "../../controller/curation/health";
 import { HEALTH_KINDS } from "../../controller/curation/health";
+import { HALF_WORDS } from "recipe-website-common/util/recipeHalf";
 import type { CommandDef } from "./types";
 
 const TITLES: Record<HealthKind, string> = {
@@ -33,7 +34,7 @@ function size(bytes: number): string {
 }
 
 export function formatHealth(result: HealthResult): string {
-  const { scanned, problems, unused, withoutPhoto } = result;
+  const { scanned, problems, unused, withoutPhoto, halfRecipes } = result;
   const lines = [
     `Read ${count(scanned.recipes, "recipe")}, ${count(scanned.groups, "plan or collection", "plans and collections")}, ${count(scanned.featured, "homepage pick")} and ${count(scanned.terms, "tag")}.`,
     problems.length === 0
@@ -48,8 +49,17 @@ export function formatHealth(result: HealthResult): string {
       lines.push(`  ${name}: ${problem}`, `    ${fix}`);
     }
   }
-  if (unused.length > 0 || withoutPhoto.length > 0) {
+  if (unused.length > 0 || withoutPhoto.length > 0 || halfRecipes.length > 0) {
     lines.push("", "Not broken, but worth knowing");
+  }
+  if (halfRecipes.length > 0) {
+    lines.push(
+      `  ${count(halfRecipes.length, "recipe has", "recipes have")} only half ${halfRecipes.length === 1 ? "its" : "their"} text. "Re-read the page" on the edit page looks for the rest:`,
+      ...halfRecipes.flatMap(({ name, missing, source, fix }) => [
+        `    ${name}: no ${HALF_WORDS[missing]}${source ? "" : ", and no source link to read"}`,
+        `      ${fix}`,
+      ]),
+    );
   }
   if (withoutPhoto.length > 0) {
     lines.push(
@@ -80,10 +90,12 @@ export const healthCommand: CommandDef<HealthResult> = {
     "  plan rows and homepage picks that point at nothing, links to recipes, plans,\n" +
     "  tags and uploads of this site that lead nowhere, tags with no record, and\n" +
     "  files that can't be read, each with the page to fix it on. Then recipes with\n" +
-    "  no photo and uploads nothing shows, which break nothing. It changes nothing\n" +
+    "  no steps or no ingredients, recipes with no photo and uploads nothing shows,\n" +
+    "  which break nothing. It changes nothing\n" +
     "  and visits no other site. --json: {scanned: {recipes, groups, featured,\n" +
     "  terms}, problems: [{kind, type, slug, name, problem, renamedTo?, fix}],\n" +
-    "  unused: [{path, bytes}], withoutPhoto: [slug]}; kind is unreadable, photo,\n" +
+    "  unused: [{path, bytes}], withoutPhoto: [slug],\n" +
+    "  halfRecipes: [{slug, name, missing, source?, fix}]}; kind is unreadable, photo,\n" +
     "  video, plan-row, homepage, link or tag.",
   options: {},
   async run({ backend }) {

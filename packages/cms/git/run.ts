@@ -7,8 +7,9 @@
  * per write, so a thin `spawn` is both simpler and cheaper.
  */
 import { spawn } from "node:child_process";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { recordsOf } from "../store/records";
 
 export class GitCommandError extends Error {
   constructor(
@@ -48,19 +49,24 @@ function baseEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
 interface RunOptions {
   env?: Record<string, string>;
   input?: string;
+  /** Stop the command after this long: one that talks to another machine. */
+  timeoutMs?: number;
+  /** Exit codes besides 0 that are an answer and not a failure. */
+  accept?: readonly number[];
 }
 
 /** `runGit`'s output as it came: a stored file's bytes. */
 export function runGitBytes(
   cwd: string,
   args: string[],
-  { env, input }: RunOptions = {},
+  { env, input, timeoutMs, accept = [] }: RunOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", args, {
       cwd,
       env: baseEnv(env),
       stdio: ["pipe", "pipe", "pipe"],
+      ...(timeoutMs ? { timeout: timeoutMs } : {}),
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -68,7 +74,8 @@ export function runGitBytes(
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(out));
+      if (code === 0 || (code !== null && accept.includes(code)))
+        resolve(Buffer.concat(out));
       else
         reject(
           new GitCommandError(args, code, Buffer.concat(err).toString("utf8")),
@@ -89,8 +96,13 @@ export async function runGit(
   return (await runGitBytes(cwd, args, options)).toString("utf8");
 }
 
-/** Whether `contentDirectory` itself is a repository's top (has a `.git`). */
+/**
+ * Whether `contentDirectory` itself is a repository's top (has a `.git`), and
+ * its records are in it: one whose records are in a database is not kept with
+ * git (`store/records.ts`).
+ */
 export async function directoryIsGitRepo(contentDirectory: string) {
+  if (recordsOf(contentDirectory)) return false;
   try {
     await access(join(contentDirectory, ".git"));
     return true;
@@ -128,4 +140,37 @@ export function gitDirectory(contentDirectory: string): Promise<string> {
     gitDirs.set(contentDirectory, found);
   }
   return found;
+}
+
+/**
+ * HEAD's commit, or null on an unborn branch. Read from the ref's own file
+ * where it has one, since every write asks several times and starting git is
+ * most of what asking costs; git answers for packed refs, a linked worktree's
+ * branch and other ref formats.
+ */
+export async function readHeadCommit(
+  contentDirectory: string,
+): Promise<string | null> {
+  try {
+    const gitDir = await gitDirectory(contentDirectory);
+    const read = async (name: string) =>
+      /* A runtime path; getContentDirectory.ts says why the comment. */
+      (
+        await readFile(join(/*turbopackIgnore: true*/ gitDir, name), "utf8")
+      ).trim();
+    const at = await read("HEAD");
+    const commit = at.startsWith("ref: ") ? await read(at.slice(5)) : at;
+    if (/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) return commit;
+  } catch {
+    /* Not a loose ref: ask git. */
+  }
+  try {
+    return (
+      await runGit(contentDirectory, ["rev-parse", "--verify", "-q", "HEAD"])
+    ).trim();
+  } catch (error) {
+    /* `--verify -q` exits 1, silently, on an unborn branch. */
+    if (error instanceof GitCommandError && error.exitCode === 1) return null;
+    throw error;
+  }
 }

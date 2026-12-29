@@ -10,6 +10,7 @@ import {
   mkdtemp,
   outputFile,
   outputJson,
+  pathExists,
   readJson,
   readdir,
   rm,
@@ -25,11 +26,9 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
-import { portfolioTarget } from "../websites/portfolio/editor/controller/curation/portfolio";
-import {
-  createPortfolioServer,
-  TOOL_NAMES,
-} from "../websites/portfolio/editor/mcp/registry";
+import { portfolioTarget } from "../websites/portfolio/editor/cli/target";
+import { createPortfolioServer } from "../websites/portfolio/editor/mcp/local";
+import { TOOL_NAMES } from "../websites/portfolio/editor/mcp/registry";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TIMEOUT = 60_000;
@@ -385,6 +384,20 @@ describe("pages, the menu and the site's details", () => {
       "Add new page: about",
       "Add new project: alpha",
     ]);
+
+    /* The details aren't in that folder, so its history gets a copy, of what
+     * was edited by hand before too, and never in the app's own folder. */
+    vi.stubEnv("CONTENT_DIRECTORY", join(root, "elsewhere"));
+    await outputJson(join(settings, "settings.json"), { title: "By hand" });
+    await ok("site_set", { patch: { title: "By a tool" } });
+    const titles = await Promise.all(
+      ["HEAD^", "HEAD"].map(async (at) =>
+        JSON.parse(await git.show(`${at}:site/details.json`)),
+      ),
+    );
+    expect(titles).toEqual([{ title: "By hand" }, { title: "By a tool" }]);
+    expect((await git.log()).latest?.message).toBe("Update site details");
+    expect(await pathExists(join(root, "elsewhere"))).toBe(false);
   });
 });
 

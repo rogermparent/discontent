@@ -10,6 +10,9 @@
 #     pnpm deploy:pi --ship-indexes  deploy, with indexes built here instead
 #                                    of rebuilt on the Pi (the default)
 #     pnpm deploy:pi --rollback      run the previously deployed tag again
+#     pnpm deploy:pi --save-check    sign in, edit and save a recipe with the
+#                                    image the Pi runs, on a temporary copy
+#                                    (docs/save-check.md)
 #     pnpm deploy:pi --setup         one-time Pi bootstrap (idempotent)
 #
 # The durable doc is websites/recipe-website/docs/deploy-pi.md.
@@ -35,7 +38,7 @@
 #   RECIPE_PUSH_SUBJECT=mailto:…       how a push service reaches you
 set -euo pipefail
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 
 mode=deploy
 ship_indexes=0
@@ -47,6 +50,7 @@ for arg in "$@"; do
     --sync-index) mode=sync-index ;;
     --ship-indexes) ship_indexes=1 ;;
     --rollback) mode=rollback ;;
+    --save-check) mode=save-check ;;
     --setup) mode=setup ;;
     --allow-dirty) allow_dirty=1 ;;
     -h | --help) usage; exit 0 ;;
@@ -514,6 +518,17 @@ case "$mode" in
     push_pi_files
     index_and_switch "$previous"
     step "Rolled back to recipe-editor:$previous"
+    ;;
+
+  save-check)
+    # A container of its own, gone when it ends: no network, no sign-in, no
+    # settings, and the recipes read-only, so it can reach nothing but its copy.
+    current=$(running_tag)
+    [ -n "$current" ] || die "no recipe-editor container on the Pi"
+    step "Save check of recipe-editor:$current on the Pi"
+    pi "docker run --rm --init --network none --user \$(id -u):\$(id -g) \
+      -v $PI_CONTENT:/recipes:ro recipe-editor:$current \
+      node scripts/save-check.mjs --recipes /recipes"
     ;;
 
   setup)

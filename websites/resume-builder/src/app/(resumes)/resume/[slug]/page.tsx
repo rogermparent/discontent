@@ -81,6 +81,12 @@ export default async function Resume({
         >
           Copy
         </Link>
+        <Link
+          href={`/resume/${slug}/match`}
+          className="underline bg-slate-700 rounded-md text-sm py-1 px-2 mx-1"
+        >
+          Match a job ad
+        </Link>
       </div>
     </main>
   );

@@ -9,8 +9,9 @@
  * test pins that nothing under `common/` or `export/` names the file.
  *
  * Every write is one commit, like every other curation write — "Update
- * inventory: +Gnista" — through the engine's `commitContentChanges`, so the
- * list has a history `git_log` can show and `git_revert` can undo. The local
+ * inventory: +Gnista" — through the engine's `saveFiles`, so the list has a
+ * history `git_log` can show and `git_revert` can undo, and the list and its
+ * days are saved together or not at all. The local
  * CLI backend preflights the committer identity before calling in, exactly as
  * it does for `feature`.
  *
@@ -22,26 +23,19 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
+import type { FileChanges } from "@discontent/cms/content/saveFiles";
 import { readContentIndex } from "@discontent/cms/content/readContentIndex";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
   RecipeEntryKey,
   RecipeEntryValue,
 } from "recipe-website-common/controller/types";
-import {
-  dedupeItems,
-  inventoryKey,
-} from "recipe-website-common/util/inventoryText";
-import {
-  canonicalItem,
-  canonicalItems,
-} from "recipe-website-common/util/matchers";
+import { dedupeItems } from "recipe-website-common/util/inventoryText";
+import { canonicalItems } from "recipe-website-common/util/matchers";
+import { isCookedDay } from "recipe-website-common/util/cookedEntry";
+import { shelfKey } from "recipe-website-common/util/freshKeeps";
+import { dayKey } from "recipe-website-common/util/holidays";
+import { dayInZone, parseTimeZone } from "recipe-website-common/util/timeZone";
 import { readSettings } from "@discontent/cms/settings";
 import {
   featuredOfQuery,
@@ -63,9 +57,12 @@ import {
   requirementLabel,
 } from "recipe-website-common/util/makeable";
 import type { CurationContext } from "./context";
+import { NotFoundError } from "./errors";
 import { toRecipeRow, type RecipeRow } from "./recipes";
+import { saveFilesFor } from "./saveFilesFor";
 import {
   InventoryMakeQuerySchema,
+  InventoryDaySchema,
   InventoryPatchSchema,
   InventorySetSchema,
   parseInput,
@@ -75,6 +72,14 @@ import { readTagResolver } from "./tagResolver";
 
 /** Relative to the content directory — the path `git add` is given. */
 export const INVENTORY_FILE = path.join("inventory", "on-hand.json");
+
+/**
+ * The day each thing went on the list: `{"since": {"<key>": "YYYY-MM-DD"}}`,
+ * by `shelfKey`. A file of its own, so an editor from before it still reads
+ * the list and writes it (its changes only leave a day missing or stale).
+ * Read by the signed-in `/make` alone, for "Use first".
+ */
+export const INVENTORY_DAYS_FILE = path.join("inventory", "since.json");
 
 export interface InventoryResult {
   items: string[];
@@ -139,55 +144,145 @@ function describe(added: string[], removed: string[]): string {
 }
 
 /** Two spellings of one item share this key: a matcher's are canonical first. */
-function itemKey(item: string): string {
-  return inventoryKey(canonicalItem(item));
+const itemKey = shelfKey;
+
+type Days = Record<string, string>;
+
+/**
+ * The day each thing on the list went on it, by `shelfKey`. A thing put on
+ * before days were kept has none; a file that can't be read has none at all.
+ */
+export async function readInventoryDays(
+  ctx: Pick<CurationContext, "contentDirectory">,
+): Promise<Days> {
+  try {
+    const { since } = JSON.parse(
+      await readFile(
+        path.join(ctx.contentDirectory, INVENTORY_DAYS_FILE),
+        "utf8",
+      ),
+    ) as { since?: unknown };
+    if (!since || typeof since !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(since).filter(
+        (each): each is [string, string] =>
+          typeof each[1] === "string" && isCookedDay(each[1]),
+      ),
+    );
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === "ENOENT" ||
+      error instanceof SyntaxError
+    ) {
+      return {};
+    }
+    throw error;
+  }
 }
 
-/** Called under the write lock, which `patchInventory` / `setInventory` hold. */
+async function writeInventoryDays(
+  files: FileChanges,
+  days: Days,
+): Promise<void> {
+  const since = Object.fromEntries(
+    Object.entries(days).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+  await files.writeJson(INVENTORY_DAYS_FILE, { since }, { spaces: 2 });
+}
+
+/** Today on the cook's calendar (Settings' time zone). */
+async function today(): Promise<string> {
+  const { timeZone } = await readSettings<{ timeZone?: unknown }>();
+  return dayKey(dayInZone(Date.now(), parseTimeZone(timeZone)));
+}
+
+/** The list and its days, in the save `patchInventory` / `setInventory` make. */
 async function writeInventory(
   ctx: CurationContext,
+  files: FileChanges,
   items: string[],
-  message: string,
+  added: string[],
 ): Promise<void> {
-  /* Atomic (D8): a reader never sees half a list, a crash never leaves one. */
-  await writeFileAtomic(
-    inventoryPath(ctx),
-    `${JSON.stringify({ items }, null, 2)}\n`,
-  );
-  await commitContentChanges(
-    message,
-    ctx.author,
-    [INVENTORY_FILE],
-    ctx.contentDirectory,
-  );
+  /* What is new, or bought again, is there from today; what went takes its day with it. */
+  const held = await readInventoryDays(ctx);
+  const fresh = new Set(added.map(itemKey));
+  const now = await today();
+  const days: Days = {};
+  for (const key of items.map(itemKey)) {
+    const day = fresh.has(key) ? now : held[key];
+    if (day) days[key] = day;
+  }
+  await writeInventoryDays(files, days);
+  await files.writeJson(INVENTORY_FILE, { items }, { spaces: 2 });
+}
+
+/** Things bought again, alone: today's day for them, one commit, or none. */
+async function restartInventoryDays(
+  ctx: CurationContext,
+  files: FileChanges,
+  items: string[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const held = await readInventoryDays(ctx);
+  const now = await today();
+  const moved = items.filter((item) => held[itemKey(item)] !== now);
+  if (moved.length === 0) return;
+  files.message = `Inventory: ${moved.slice(0, 3).join(", ")}${
+    moved.length > 3 ? ` (+${moved.length - 3} more)` : ""
+  } from ${now}`;
+  await writeInventoryDays(files, {
+    ...held,
+    ...Object.fromEntries(moved.map((item) => [itemKey(item), now])),
+  });
+}
+
+/**
+ * Set the day one thing on the list is from: today for a new one ("Got
+ * more"), or the day it had, for an Undo. The list itself stays.
+ */
+export async function setInventoryDay(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<Days> {
+  const { item, day } = parseInput(InventoryDaySchema, raw);
+  return saveFilesFor(ctx, "inventory: day", async (files) => {
+    const { items } = await readInventory(ctx);
+    const key = itemKey(item);
+    if (!items.some((kept) => itemKey(kept) === key)) {
+      throw new NotFoundError(`${item} is not on the list.`);
+    }
+    const held = await readInventoryDays(ctx);
+    const next = { ...held, [key]: day ?? (await today()) };
+    if (next[key] === held[key]) return held;
+    files.message = `Inventory: ${item} from ${next[key]}`;
+    await writeInventoryDays(files, next);
+    return next;
+  });
 }
 
 /**
  * Remove first, then add; one commit, or none when nothing moved.
  *
- * The read, the diff, the write and the commit are one write-lock scope (34d,
- * epic 34 D6): a read-modify-write of one shared file, so two saves at once —
- * `/make` and an agent's `inventory_add` — must not both read the old list.
+ * With `bought` (Done shopping), a thing to add that is there already is a new
+ * one of it, so its day is today again. Without it, it stays as it is.
  */
 export async function patchInventory(
   ctx: CurationContext,
   raw: unknown,
+  { bought = false }: { bought?: boolean } = {},
 ): Promise<InventoryWriteResult> {
   const input = parseInput(InventoryPatchSchema, raw);
-  return withWriteLock(ctx.contentDirectory, "inventory: update", () =>
-    patchInventoryLocked(ctx, input),
+  return saveFilesFor(ctx, "inventory: update", (files) =>
+    patchInventoryLocked(ctx, files, input, bought),
   );
 }
 
 async function patchInventoryLocked(
   ctx: CurationContext,
+  files: FileChanges,
   input: ReturnType<typeof InventoryPatchSchema.parse>,
+  bought: boolean,
 ): Promise<InventoryWriteResult> {
-  /*
-   * Mid-merge, every engine commit refuses (`dirty_tree`); refuse before the
-   * file is written, not after, so a refusal leaves nothing behind.
-   */
-  await assertNoMergeInProgress(ctx.contentDirectory);
   const { items: current, path: file } = await readInventory(ctx);
 
   /*
@@ -199,9 +294,11 @@ async function patchInventoryLocked(
   const removed = current.filter((item) => removeKeys.has(itemKey(item)));
   const kept = current.filter((item) => !removeKeys.has(itemKey(item)));
   const keptKeys = new Set(kept.map(itemKey));
-  const added = dedupeItems(canonicalItems(input.add ?? [])).filter(
-    (item) => !keptKeys.has(itemKey(item)),
-  );
+  const asked = dedupeItems(canonicalItems(input.add ?? []));
+  const added = asked.filter((item) => !keptKeys.has(itemKey(item)));
+  const again = bought
+    ? asked.filter((item) => keptKeys.has(itemKey(item)))
+    : [];
   /* Removed and re-added in one patch: neither, as far as the list goes. */
   const readded = new Set(added.map(itemKey));
   const netRemoved = removed.filter((item) => !readded.has(itemKey(item)));
@@ -210,6 +307,7 @@ async function patchInventoryLocked(
   );
 
   if (netAdded.length === 0 && netRemoved.length === 0) {
+    await restartInventoryDays(ctx, files, again);
     return {
       items: current,
       path: file,
@@ -219,11 +317,8 @@ async function patchInventoryLocked(
     };
   }
   const items = sorted([...kept, ...added]);
-  await writeInventory(
-    ctx,
-    items,
-    `Update inventory: ${describe(netAdded, netRemoved)}`,
-  );
+  files.message = `Update inventory: ${describe(netAdded, netRemoved)}`;
+  await writeInventory(ctx, files, items, [...netAdded, ...again]);
   return {
     items,
     path: file,
@@ -243,20 +338,16 @@ export async function setInventory(
   raw: unknown,
 ): Promise<InventoryWriteResult> {
   const input = parseInput(InventorySetSchema, raw);
-  return withWriteLock(ctx.contentDirectory, "inventory: replace", () =>
-    setInventoryLocked(ctx, input),
+  return saveFilesFor(ctx, "inventory: replace", (files) =>
+    setInventoryLocked(ctx, files, input),
   );
 }
 
 async function setInventoryLocked(
   ctx: CurationContext,
+  files: FileChanges,
   input: ReturnType<typeof InventorySetSchema.parse>,
 ): Promise<InventoryWriteResult> {
-  /*
-   * Mid-merge, every engine commit refuses (`dirty_tree`); refuse before the
-   * file is written, not after, so a refusal leaves nothing behind.
-   */
-  await assertNoMergeInProgress(ctx.contentDirectory);
   const { items: current, path: file } = await readInventory(ctx);
   const items = sorted(dedupeItems(canonicalItems(input.items)));
   /* By `itemKey`, as `patchInventory` compares (42m2 review): `any bean`
@@ -268,11 +359,8 @@ async function setInventoryLocked(
   if (added.length === 0 && removed.length === 0) {
     return { items: current, path: file, added, removed, changed: false };
   }
-  await writeInventory(
-    ctx,
-    items,
-    `Replace inventory: ${items.length} ${items.length === 1 ? "item" : "items"}`,
-  );
+  files.message = `Replace inventory: ${items.length} ${items.length === 1 ? "item" : "items"}`;
+  await writeInventory(ctx, files, items, added);
   return { items, path: file, added, removed, changed: true };
 }
 
@@ -353,8 +441,9 @@ function toRow(match: RecipeMatch): MakeableRow {
 export type MakeRow = RecipeRow & MakeRecipe & { groups?: string[] };
 
 /**
- * The whole corpus, newest first: the search row plus the two 25c fields
- * `RecipeRow` leaves out — one read for the scope and the judge.
+ * The whole corpus, newest first: the search row plus the fields `RecipeRow`
+ * leaves out (the headings, links and alternates; the tools, which a scope's
+ * "slow cooker" and "no mixer" read, as the page's do) — one read for the scope and the judge.
  */
 export async function readMakeCorpus(ctx: CurationContext): Promise<MakeRow[]> {
   const { entries } = await readContentIndex<
@@ -370,6 +459,7 @@ export async function readMakeCorpus(ctx: CurationContext): Promise<MakeRow[]> {
       ingredientHeadings: value.ingredientHeadings,
       ingredientRecipeLinks: value.ingredientRecipeLinks,
       ingredientAlternates: value.ingredientAlternates,
+      tools: value.tools,
     }),
   });
   return entries;

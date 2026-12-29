@@ -1,6 +1,6 @@
 /**
  * The Suggestions builder's shared core (68s, Roger's f05): what the
- * editor's `/curator` Build it panel (66e, `askComposer.ts`) and the
+ * editor's `/curator` (66e, `askComposer.ts`) and the
  * export's no-model Suggestions (67b, `suggestPicker.ts`,
  * `export/src/suggest/`) both offer — the four kinds of dinner, how many
  * and for how many people, and a wish's words and caps. One copy, so the

@@ -16,7 +16,7 @@ import {
 import type { SecondList } from "../MakePage/InventoryPanel";
 import { GroupAppearsIn } from "./GroupAppearsIn";
 import { PlanPage } from "./PlanPage";
-import type { PlanEditor } from "./types";
+import type { PlanCooked, PlanEditor } from "./types";
 
 /*
  * Re-exported, not redeclared: `resolveGroupItems` is what produces these, and
@@ -40,6 +40,8 @@ export interface GroupDetailPageProps {
    * read-only.
    */
   editor?: PlanEditor;
+  /** 72a: the signed-in cook's log (`PlanPageProps.cooked`). */
+  cooked?: PlanCooked;
   /** From your shelf's second list (the saved one, or the export's house list). */
   second?: SecondList;
   /**
@@ -55,6 +57,8 @@ export interface GroupDetailPageProps {
   serverDay?: string;
   /** 66d2: the export's Shopping list panel (`PlanSlots.shoppingPanel`). */
   shoppingPanel?: ReactNode;
+  /** 72b: the editor's "How did it go?" (`PlanSlots.lookBack`). */
+  lookBack?: ReactNode;
   /** The editor's "Take it with me" (`PlanSlots.takeAway`). */
   takeAway?: ReactNode;
 }
@@ -75,10 +79,12 @@ export default async function GroupDetailPage({
   slug,
   items,
   editor,
+  cooked,
   second,
   mode,
   serverDay,
   shoppingPanel,
+  lookBack,
   takeAway,
 }: GroupDetailPageProps) {
   const data = await readPlanPage(group, slug, items);
@@ -119,8 +125,10 @@ export default async function GroupDetailPage({
           data={data}
           images={images}
           editor={editor}
+          cooked={cooked}
           second={second}
           shoppingPanel={shoppingPanel}
+          lookBack={lookBack}
           takeAway={takeAway}
           serverDay={serverDay}
           serverMode={

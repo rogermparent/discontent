@@ -9,9 +9,11 @@ import React, {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Fraction from "fraction.js";
+import { usePane } from "../../../context/PageAddress";
 import { parseScale } from "../../../util/scale";
 import { openingScale, recipeScale } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
+import type { ScaleHelp } from "../../../util/scaleHelp";
 
 interface MultiplierState {
   multiplier?: Fraction;
@@ -46,8 +48,19 @@ function readMultiplier(
  * pattern, scoped down to the one hook). A value `parseScale` refuses (zero, a
  * negative, junk) is ignored, and the page stays at 1×.
  */
-function ScaleLink({ onLink }: { onLink: (scale: string | null) => void }) {
-  const param = useSearchParams().get("scale");
+function WindowScaleLink({ onLink }: { onLink: OnLink }) {
+  return <ScaleLink param={useSearchParams().get("scale")} onLink={onLink} />;
+}
+
+type OnLink = (scale: string | null) => void;
+
+function ScaleLink({
+  param,
+  onLink,
+}: {
+  param: string | null;
+  onLink: OnLink;
+}) {
   const link = param !== null && parseScale(param) ? param.trim() : null;
   useLayoutEffect(() => onLink(link), [link, onLink]);
   return null;
@@ -60,6 +73,9 @@ function ScaleLink({ onLink }: { onLink: (scale: string | null) => void }) {
  */
 const DrinkBaseContext = React.createContext<number | undefined>(undefined);
 
+/** The recipe's pan and amounts, for "My pan" and "What I have". */
+const ScaleHelpContext = React.createContext<ScaleHelp | undefined>(undefined);
+
 /**
  * The recipe's scale. What the reader sets is the app's stored state
  * (`state/kinds.ts`, `recipeScale`), so it is there however the recipe is
@@ -69,12 +85,15 @@ export function MultiplierProvider({
   children,
   slug,
   drinkBase,
+  scaleHelp,
 }: {
   children: ReactNode;
   slug: string;
   drinkBase?: number;
+  scaleHelp?: ScaleHelp;
 }) {
   const [link, setLink] = useState<string | null>(null);
+  const pane = usePane();
   const [kept, keep] = useAppState(recipeScale, slug);
   const input = openingScale(kept, link);
 
@@ -91,10 +110,19 @@ export function MultiplierProvider({
   return (
     <MultiplierContext.Provider value={value}>
       <DrinkBaseContext.Provider value={drinkBase}>
-        <Suspense fallback={null}>
-          <ScaleLink onLink={setLink} />
-        </Suspense>
-        {children}
+        <ScaleHelpContext.Provider value={scaleHelp}>
+          {pane ? (
+            <ScaleLink
+              param={new URLSearchParams(pane.search).get("scale")}
+              onLink={setLink}
+            />
+          ) : (
+            <Suspense fallback={null}>
+              <WindowScaleLink onLink={setLink} />
+            </Suspense>
+          )}
+          {children}
+        </ScaleHelpContext.Provider>
       </DrinkBaseContext.Provider>
     </MultiplierContext.Provider>
   );
@@ -103,6 +131,11 @@ export function MultiplierProvider({
 /** The drink count at 1× when the scaler counts drinks (42c2). */
 export function useDrinkBase(): number | undefined {
   return React.useContext(DrinkBaseContext);
+}
+
+/** None on a drink, or with no amount to scale. */
+export function useScaleHelp(): ScaleHelp | undefined {
+  return React.useContext(ScaleHelpContext);
 }
 
 export function useMultiplier() {

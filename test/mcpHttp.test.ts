@@ -505,8 +505,7 @@ describe("the MCP registry over HTTP", () => {
       /*
        * The same write over HTTP gets past the guard — which is the whole point
        * of `inProcess` — and is then refused by git itself, *after*
-       * `createContent` has written the file. Whatever the code is, it is not
-       * the preflight's.
+       * `createContent` has written the file, which it puts back.
        */
       const repoCtx: CurationContext = {
         contentDirectory: repoDirectory,
@@ -520,13 +519,15 @@ describe("the MCP registry over HTTP", () => {
           name: "recipe_create",
           arguments: { recipe: cake },
         });
+        /* A machine whose hostname git takes for an identity commits. */
         if (result.isError === true) {
           const { error } = result.structuredContent as {
-            error: { code: string };
+            error: { code: string; message: string };
           };
           expect(error.code).not.toBe("no_git_identity");
+          expect(error.message).toMatch(/commit-tree .*nothing was saved/);
         }
-        expect(await pathExists(recipePath)).toBe(true);
+        expect(await pathExists(recipePath)).toBe(result.isError !== true);
       } finally {
         await httpClient.close();
       }

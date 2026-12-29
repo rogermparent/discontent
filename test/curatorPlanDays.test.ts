@@ -55,6 +55,8 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/transcript";
 import { heldCalls } from "../websites/recipe-website/editor/controller/agent/held";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
+import { addCooked } from "../websites/recipe-website/editor/controller/curation/cooked";
+import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
 import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
 import {
   jobLabel,
@@ -322,6 +324,27 @@ function standIn(answer: Record<string, unknown>) {
   return { chat, calls };
 }
 
+/*
+ * A run draws its plan by its own job's id (72a), so a random one is another
+ * week each time, and about one in sixty has an evening of leftovers where a
+ * test expects a cook. The jobs of a test are numbered instead.
+ */
+const jobIds = vi.hoisted(() => ({ made: 0, next: "" }));
+vi.mock("@discontent/cms/util/ulid", async (original) => {
+  const real = await original<typeof import("@discontent/cms/util/ulid")>();
+  return {
+    ...real,
+    ulid: (...given: Parameters<typeof real.ulid>) => {
+      const id = jobIds.next || real.ulid(...given);
+      jobIds.next = "";
+      return id;
+    },
+  };
+});
+beforeEach(() => {
+  jobIds.made = 0;
+});
+
 async function run(
   prompt: string,
   intent: AgentIntentChoice,
@@ -336,6 +359,8 @@ async function run(
     intent,
     ...extra,
   };
+  jobIds.made += 1;
+  jobIds.next = `01KDAYS${String(jobIds.made).padStart(19, "0")}`;
   const outcome = await runJob(
     {
       kind: "agent",
@@ -1567,5 +1592,70 @@ describe("68s: a days plan's cook scale (daysGroupItems)", () => {
     const over = scales(48);
     expect(over.get("c1")).toBe("2");
     expect(over.get("c2")).toBe("4");
+  });
+});
+
+describe("plan: what was had lately (72a)", () => {
+  /* Alike in calories, so only what was had tells them apart. */
+  const seedAlike = async () => {
+    for (const name of [
+      "Beef Bowls",
+      "Salmon Bake",
+      "Lamb Stew",
+      "Pork Chops",
+      "Duck Rice",
+      "Turkey Pie",
+    ]) {
+      await createRecipe(ctx, {
+        name,
+        tags: ["main"],
+        recipeYield: "4 servings",
+        ingredients: ["800 g ground beef", "300 g rice"],
+      });
+    }
+  };
+
+  it("leaves it out, says so in the answer, and never in the saved plan", async () => {
+    await seedAlike();
+    await addCooked(ctx, {
+      recipe: "beef-bowls",
+      date: new Date().toISOString().slice(0, 10),
+      note: "Too salty",
+    });
+    const ask = "Plan 3 days of dinners, no leftovers";
+    const start = readDaysWords(ask, new Date(), undefined, {}).start;
+    await createGroup(ctx, {
+      name: "Before",
+      kind: "meal-plan",
+      date: Date.parse(`${start}T00:00:00Z`) - 5 * 86_400_000,
+      items: [{ recipe: "salmon-bake" }],
+    });
+    const { chat } = standIn(DAYS_ANSWER);
+    const { result, records } = await run(ask, "plan", chat);
+    const outcome = result.outcome as PlanOutcome;
+    expect(outcome.items.map((item) => item.slug)).not.toContain("beef-bowls");
+    expect(outcome.items.map((item) => item.slug)).not.toContain("salmon-bake");
+    expect(result.text).toContain(
+      "I left out what you made or planned in the last 3 weeks: Beef Bowls, Salmon Bake.",
+    );
+    const held = JSON.stringify(heldCalls(records).map((call) => call.input));
+    expect(held).toContain("group");
+    expect(held).not.toMatch(/salty|lately|left out|made or planned/i);
+  });
+
+  it("draws another week when the same ask is asked again", async () => {
+    await seedAlike();
+    const weeks = new Set<string>();
+    for (let asked = 0; asked < 4; asked++) {
+      const { chat } = standIn(DAYS_ANSWER);
+      const { result } = await run("Plan 3 days of dinners", "plan", chat);
+      weeks.add(
+        (result.outcome as PlanOutcome).items
+          .map((item) => item.slug)
+          .sort()
+          .join(),
+      );
+    }
+    expect(weeks.size).toBeGreaterThan(1);
   });
 });

@@ -147,7 +147,7 @@ Roger's ask "plan dinners for next week for 2, with fish twice, a bean or lentil
 
 ### Decisions
 
-- **Dc1** The cap is on meals by servings per eater: `max(1, floor(2 × servings ÷ people))`. **Dc2** A page serving under 150 kcal is a piece. **Dc3** "Far below" is under half the page's calories, on a plain servings count and a page serving of one; the nutrients the page doesn't state are uncounted. **Dc4** A light main's extra is one starch, not any second side. **Dc5** The recipe page's own panel is unchanged (58c).
+- **Dc1** The cap is on meals by servings per eater: `max(1, floor(2 × servings ÷ people))`. **Dc2** A page serving under 150 kcal is a piece. **Dc3** "Far below" is under half the page's calories, on a plain servings count and a page serving of one; the nutrients the page doesn't state are uncounted. **Dc4** A light main's extra is one starch, not any second side. **Dc5** The recipe page's own panel is unchanged (58c; changed since, see "Roger to confirm" 2).
 
 ### Review findings fixed
 
@@ -170,7 +170,7 @@ Roger's ask "plan dinners for next week for 2, with fish twice, a bean or lentil
 ### Roger to confirm
 
 1. The scale cap: twice the servings per eater in meals, one meal always; a cook budget lifts it.
-2. A recipe with no yield takes its servings from its page's label (150 kcal or more a serving). Only the plan reads it so; should the recipe page's panel and scaling too?
+2. A recipe with no yield takes its servings from its page's label (150 kcal or more a serving). Only the plan reads it so; should the recipe page's panel and scaling too? **Yes, and built since:** the rule is in `servingsOf` (`common/util/servings.ts`), so the recipe page's Nutrition panel, the edit page's Servings step (whose Keep as the yield writes it down), a plan's day totals and `recipes nutrition` count as the plan does, and the panel says the count is the page's. With alternatives every pick keeps the count of the recipe as written.
 3. A light main (under 450 kcal) may take one starch as well as its side.
 4. "Far below the page" is under half its calories; 27 dishes today.
 5. Plans with no wishes still lean on meat mains; a variety weight by main ingredient is the next lever if wanted.

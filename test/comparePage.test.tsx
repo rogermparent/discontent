@@ -106,6 +106,24 @@ describe("/compare", () => {
     expect(row("heavy cream")).toBeInTheDocument();
   });
 
+  it("offers the owner a fold, for two and no more", () => {
+    show("r=pie,creamy-pie");
+    expect(screen.queryByTestId("compare-twins")).toBeNull();
+    cleanup();
+
+    show("r=pie,creamy-pie", { canFold: true });
+    expect(screen.getByRole("link", { name: "Same recipe?" })).toHaveAttribute(
+      "href",
+      "/duplicates?keep=pie&fold=creamy-pie",
+    );
+    cleanup();
+
+    const three = { ...READ, soup: read("soup", "Onion Soup", "1 cup") };
+    show("r=pie,creamy-pie,soup", { canFold: true, read: three });
+    expect(screen.getAllByTestId("compare-summary")).toHaveLength(2);
+    expect(screen.queryByTestId("compare-twins")).toBeNull();
+  });
+
   it("changes the order, and takes one out", async () => {
     show("r=pie,creamy-pie");
     await userEvent.click(

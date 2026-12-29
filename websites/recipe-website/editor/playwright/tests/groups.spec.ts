@@ -944,7 +944,7 @@ test.describe("Groups", () => {
       ).toHaveText(["First Recipe", "Second Recipe"]);
 
       /* The count names both kinds, and only when there is a second one. */
-      await expect(page.getByText("1 recipe, 1 group")).toBeVisible();
+      await expect(page.getByText("1 recipe, 1 plan")).toBeVisible();
 
       /*
        * The featured-card silhouette wraps its whole body in one link and
@@ -993,7 +993,7 @@ test.describe("Groups", () => {
       await expect(cards.nth(2)).toContainText("Weeknight Favourites");
 
       await expect(cards.nth(0).getByTestId("group-item-count")).toHaveText(
-        "1 recipe, 1 group",
+        "1 recipe, 1 plan",
       );
 
       /*
@@ -1049,11 +1049,11 @@ test.describe("Groups", () => {
        */
       const groupRow = page.getByTestId("group-item-group-row");
       await expect(groupRow).toHaveCount(1);
-      await expect(groupRow.getByLabel("Group 1", { exact: true })).toHaveValue(
+      await expect(groupRow.getByLabel("Plan 1", { exact: true })).toHaveValue(
         "week-of-may-4",
       );
       await expect(
-        page.getByRole("button", { name: "Remove group 1" }),
+        page.getByRole("button", { name: "Remove plan 1" }),
       ).toBeVisible();
 
       await groupRow.getByLabel("Label").clear();
@@ -1075,7 +1075,7 @@ test.describe("Groups", () => {
       await fillSignInForm(page);
       await markdownEditorReady(page, "description");
 
-      await page.getByRole("button", { name: "Remove group 1" }).click();
+      await page.getByRole("button", { name: "Remove plan 1" }).click();
       await expect(page.getByTestId("group-item-group-row")).toHaveCount(0);
       await page.getByRole("button", { name: "Submit", exact: true }).click();
 
@@ -1089,7 +1089,7 @@ test.describe("Groups", () => {
   });
 
   /*
-   * "Add group" (epic 31): the form can nest a group, and the server action
+   * "Add plan" (epic 31): the form can nest a group, and the server action
    * runs the curation seat's cycle check before the generic write.
    */
   test.describe("adding a sub-group from the form", () => {
@@ -1103,10 +1103,10 @@ test.describe("Groups", () => {
       await markdownEditorReady(page, "description");
 
       await page.getByLabel("Name").fill("Summer Menus");
-      await page.getByRole("button", { name: "Add group" }).click();
+      await page.getByRole("button", { name: "Add plan" }).click();
       const groupRow = page.getByTestId("group-item-group-row");
       await expect(groupRow).toHaveCount(1);
-      const picker = groupRow.getByLabel("Group 2", { exact: true });
+      const picker = groupRow.getByLabel("Plan 2", { exact: true });
       await expect(
         picker.locator("option", { hasText: "Week of May 4" }),
       ).toHaveCount(1);
@@ -1120,6 +1120,32 @@ test.describe("Groups", () => {
       );
     });
 
+    test("a name another plan has is offered a free address (R42)", async ({
+      page,
+      baseURL,
+    }) => {
+      await page.goto("/group/new?recipe=first-recipe");
+      await fillSignInForm(page);
+      await markdownEditorReady(page, "description");
+      await page.getByLabel("Name").fill("Week of May 4");
+      await page.getByRole("button", { name: "Submit", exact: true }).click();
+
+      await expect(page.locator("#missing-fields-error")).toHaveText(
+        'A plan already exists at "week-of-may-4".',
+      );
+      await page
+        .getByRole("button", { name: "Save it at /group/week-of-may-4-2" })
+        .click();
+      await expect(page).toHaveURL(baseURL + "/group/week-of-may-4-2");
+      /* What was typed and picked came along. */
+      await expect(
+        page.getByRole("heading", { name: "Week of May 4" }),
+      ).toBeVisible();
+      await expect(page.getByTestId("group-item")).toContainText(
+        "First Recipe",
+      );
+    });
+
     test("refuses a group that would contain itself", async ({
       page,
       baseURL,
@@ -1129,7 +1155,7 @@ test.describe("Groups", () => {
       await fillSignInForm(page);
       await markdownEditorReady(page, "description");
 
-      await page.getByRole("button", { name: "Add group" }).click();
+      await page.getByRole("button", { name: "Add plan" }).click();
       const picker = page
         .getByTestId("group-item-group-row")
         .last()
@@ -1141,7 +1167,7 @@ test.describe("Groups", () => {
       await page.getByRole("button", { name: "Submit", exact: true }).click();
 
       await expect(
-        page.getByText(/put a group inside itself/).first(),
+        page.getByText(/put a plan inside itself/).first(),
       ).toBeVisible();
       await expect(page).toHaveURL(baseURL + "/group/week-of-may-4/edit");
     });
@@ -1162,7 +1188,7 @@ test.describe("Groups", () => {
       await signIn(page);
 
       await openPlanMenu(page);
-      await deleteWithConfirm(page, "group");
+      await deleteWithConfirm(page, "plan");
 
       await expect(page).toHaveURL(baseURL + "/groups");
       await expect(page.getByText("Week of May 4")).toHaveCount(0);

@@ -602,7 +602,7 @@ export function NoResults({
               >
                 {root.label}{" "}
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {root.terms} {root.terms === 1 ? "term" : "terms"}
+                  {root.terms} {root.terms === 1 ? "tag" : "tags"}
                 </span>
               </Link>
             ))}

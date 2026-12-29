@@ -1,0 +1,2 @@
+Invite someone with a link, or send one to somebody who forgot their password. They choose their own password.
+/settings/people

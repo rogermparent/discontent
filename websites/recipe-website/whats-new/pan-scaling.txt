@@ -1,0 +1,2 @@
+Have another pan, or less of one ingredient? A recipe works out how much to make, and scales to it.
+public

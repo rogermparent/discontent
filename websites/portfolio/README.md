@@ -82,7 +82,7 @@ pnpm install
 
 ```bash
 pnpm run create-user      # create the first user
-echo "AUTH_SECRET=$(openssl rand -base64 32)" >> .env.local   # signs the sign-in cookies
+echo "AUTH_SECRET=$(openssl rand -base64 33)" > .env.local   # signs the sessions
 pnpm run seed             # starter content (see below) — optional
 pnpm run dev              # development server
 ```
@@ -165,6 +165,31 @@ The same fourteen are MCP tools, served over standard input and output by `pnpm 
 - **Which folders:** `--content-dir` or `PORTFOLIO_CONTENT_DIRECTORY`, else the `CONTENT_DIRECTORY` in this editor's own `.env.local` or `.env`, else `editor/content`. The site's details live outside that folder: name a content folder by hand and `site_get` and `site_set` refuse until `PORTFOLIO_SETTINGS_DIRECTORY` names theirs. `CONTENT_DIRECTORY` in the shell is not read, since the recipe site's tools use it.
 
 The fields are written down once, in `editor/controller/curation/schema.ts`. The tests are `test/portfolioTools.test.ts` at the repo root.
+
+### From another machine
+
+`POST /api/mcp` on the running editor serves the same tools to a client that sends an API token. Until you make one, nobody gets in. Being signed in to the editor doesn't count there, so no other site your browser has open can use it.
+
+```bash
+cd editor
+pnpm token create -e you@example.com -n laptop   # --read-only for one that can't write
+pnpm token list -e you@example.com
+pnpm token revoke -e you@example.com --id 1a2b3c4d
+
+claude mcp add --transport http portfolio https://your-editor.example/api/mcp \
+  --header "Authorization: Bearer $PORTFOLIO_API_TOKEN"
+```
+
+A token acts as the user it was made for, and its changes carry their email in the git history. It is shown once; the user's file keeps only a hash. Send it over HTTPS, since plain HTTP shows it to the network. Pictures can't be set this way, because the tool takes a path on the editor's own machine. Tests: `test/portfolioMcpHttp.test.ts`.
+
+## History and a backup
+
+**Settings → History → Keep history** makes the content folder a git
+repository. Every save of a project, page, menu or the site details is then
+listed with what it changed, and can be put back, a deleted one included. The
+same page sends a private copy to a place you name: a folder on another disk or
+an empty private repository. See
+[the engine's notes](../../packages/cms/docs/site-history.md).
 
 ## Theming
 

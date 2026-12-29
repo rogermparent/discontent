@@ -274,6 +274,13 @@ describe("a clash loses nothing", () => {
       await send(
         { id: id(), change: pieIn("week") },
         { id: id(), change: { kind: "share", text: "Grandma's soup" } },
+        {
+          id: id(),
+          change: {
+            kind: "share",
+            url: "https://cook.example/list#t=Cabin&i=4+lemons&n=1",
+          },
+        },
         { id: id(), change: { ...madePie, date: "yesterday" } },
         { id: id(), change: { kind: "bake" } as unknown as AwayChange },
         { id: kept, change: pieOn("main", "Main list") },
@@ -281,6 +288,10 @@ describe("a clash loses nothing", () => {
     ).toMatchObject([
       { state: "refused", why: "The plan has been deleted." },
       { state: "refused", why: "There is no link in it to import." },
+      {
+        state: "refused",
+        why: expect.stringContaining("a shopping list. Open it"),
+      },
       { state: "refused", why: "A date is YYYY-MM-DD" },
       { state: "refused", why: "This can't be read." },
       { state: "done" },

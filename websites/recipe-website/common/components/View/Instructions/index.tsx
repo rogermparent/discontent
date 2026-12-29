@@ -27,7 +27,6 @@ import {
 } from "../Choices";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { VideoTime } from "./VideoTime";
-import { Button } from "@discontent/component-library/components/ui/button";
 import { INSTRUCTIONS_ID } from "../JumpLinks";
 import { IngredientLineText } from "../Ingredients";
 import type { StepLines } from "../../../util/stepIngredients";
@@ -38,11 +37,8 @@ import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { linkNoteRefs } from "../../../util/recipeNotes";
 import { useSwapLines } from "../Swaps";
 import { TickBox, useCookAbout } from "../Ticks";
-import {
-  changeProgress,
-  stepElsewhere,
-  stepTicks,
-} from "../Ticks/cookProgress";
+import { ClearTicks } from "../Ticks/ClearTicks";
+import { stepTicks } from "../Ticks/cookProgress";
 
 /** How many notes the recipe has (47j): a step's "(Note 2)" links to one. */
 const NoteCount = createContext(0);
@@ -374,25 +370,21 @@ export function Instructions({
       )}
     >
       {/* 39c: the jump row's target; the margin clears the masthead. */}
-      <h2
-        id={INSTRUCTIONS_ID}
-        className="mb-2 flex scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] flex-row flex-nowrap items-center text-xl font-bold"
-      >
-        Instructions
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          className="ml-2 print:hidden"
-          onClick={() =>
-            changeProgress(about, (kept) =>
-              stepElsewhere({ ...kept, done: [] }),
-            )
-          }
+      <div className="mb-2 flex min-h-8 flex-row flex-wrap items-center gap-2">
+        <h2
+          id={INSTRUCTIONS_ID}
+          className="scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] text-xl font-bold"
         >
-          Reset
-        </Button>
-      </h2>
+          Instructions
+        </h2>
+        <ClearTicks
+          about={about}
+          list="done"
+          ticks={ticks.flat()}
+          of="steps"
+          size="sm"
+        />
+      </div>
       <NoteCount.Provider value={noteCount}>
         <TicksAbout.Provider value={about}>
           <ol className={stepListStyle}>{items}</ol>

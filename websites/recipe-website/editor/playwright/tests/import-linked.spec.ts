@@ -232,7 +232,7 @@ test.describe("Linked recipes on import (50e, 62a)", () => {
     ).toBe(404);
   });
 
-  test("saves the pears under the site's suffix when another source has their slug, and Change the slug moves them and the lines (e06)", async ({
+  test("saves the pears under the site's suffix when another source has their slug, and Change the address moves them and the lines (e06)", async ({
     page,
     baseURL,
     request,
@@ -269,10 +269,10 @@ test.describe("Linked recipes on import (50e, 62a)", () => {
     );
 
     await renamed
-      .getByRole("button", { name: "Change the slug", exact: true })
+      .getByRole("button", { name: "Change the address", exact: true })
       .click();
     await renamed
-      .getByLabel("New slug for Linked Poached Pears", { exact: true })
+      .getByLabel("New address for Linked Poached Pears", { exact: true })
       .fill("zoe-poached-pears");
     await renamed.getByRole("button", { name: "Rename", exact: true }).click();
     await expect(renamed).toContainText(

@@ -11,6 +11,9 @@
 /* The installed app's tab strip and its resume (70c, 70e, 70f); the editor
  * imports the same file. */
 @import "../../node_modules/recipe-website-common/components/AppShell/shell.css";
+/* A page's width where two are side by side, not the window's; the editor imports
+ * the same file. */
+@import "../../node_modules/recipe-website-common/components/AppShell/panes.css";
 @source "../../node_modules/recipe-website-common/components";
 @source "../../node_modules/@discontent/component-library/components";
 
@@ -125,30 +128,6 @@ body {
   .markdown-body,
   li {
     break-inside: avoid;
-  }
-}
-
-/*
- * A page that prints dark on white whatever the theme (the export only: it is
- * dark by default). A browser leaves out the page's dark fill but keeps its
- * pale hairlines, which vanish on paper, and with "Background graphics" on it
- * prints the whole sheet dark. The theme's colours are set here on the page's
- * own element, so a theme of the reader's is covered too.
- */
-@media print {
-  .print-paper {
-    --background: #fff;
-    --foreground: #000;
-    --card: #fff;
-    --card-foreground: #000;
-    --muted: #eee;
-    --muted-foreground: #444;
-    --border: #bbb;
-    color: #000;
-    color-scheme: light;
-  }
-  body:has(.print-paper) {
-    background: #fff;
   }
 }
 

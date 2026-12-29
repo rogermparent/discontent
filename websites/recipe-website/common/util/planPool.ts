@@ -23,12 +23,13 @@
  * **Servings and the page's label** (65c, Roger's f06 and f07). A recipe
  * whose yield reads as nothing gets its servings guessed from its calories
  * at ~550 a main (`servingsOf`), so a light main always reads as one
- * dinner's share and is cooked ×4 for two people's two meals. When its
+ * dinner's share and is cooked ×4 for two people's two meals. So when its
  * source page gave a label of one serving (no serving size, or "1
  * serving" — never pieces or grams: `servingSizeIsOne`) of at least
  * `PAGE_SERVING_KCAL_MIN` kcal (under it, a page's "serving" is a piece),
- * its counted calories are divided by the page's instead
- * (`pageServings`); with no such label the guess is marked
+ * its counted calories are divided by the page's instead, here as on the
+ * recipe's own page (`servingsOf`; `pageServings` keeps the guess it
+ * replaced); with no such label the guess is marked
  * (`servingsEstimate`) and the scale cap leaves it alone. And a dish whose
  * yield is a plain count of servings ("Serves 8", never "12 egg rolls"),
  * whose own count comes to under `UNDER_WEIGHED_SHARE` of the page's
@@ -54,7 +55,12 @@ import { fold } from "./fold";
 import { stripMarkup } from "./ingredientNames";
 import { recipeNutrition, type NutritionTables } from "./nutrition";
 import { NUTRIENTS } from "./nutritionBank";
-import { countedPieces, yieldReading } from "./servings";
+import {
+  countedPieces,
+  servingSizeIsOne,
+  servingsOf,
+  yieldReading,
+} from "./servings";
 import {
   PLAN_COVERAGE_MIN,
   type PlanNutrient,
@@ -67,12 +73,6 @@ import { subRecipeLink } from "./shoppingLines";
 
 /** A breakfast or snack making this many servings is a batch cook (De14). */
 export const BATCH_SERVINGS_MIN = 6;
-
-/**
- * 65c (f06): a page's serving under this many kcal is a piece (a dumpling,
- * a kofta, a slice of a sheet pizza), not a serving to divide a recipe by.
- */
-export const PAGE_SERVING_KCAL_MIN = 150;
 
 /**
  * 65c (f07): a dish whose worked-out calories a serving are under this
@@ -234,7 +234,7 @@ export function planPoolDish(
   let per: PlanNutrients = { ...label.exact.perServing };
   let counted =
     label.coverage.counted > 0 && label.coverage.byWeight >= PLAN_COVERAGE_MIN;
-  let servings = label.servings.count;
+  const servings = label.servings.count;
   const page = recipe.nutrition?.perServing;
   const pageKcal = page?.kcal !== undefined && page.kcal > 0 ? page.kcal : 0;
   /* The page's serving is one serving, not a piece or a weight. */
@@ -243,23 +243,14 @@ export function planPoolDish(
    * a loaf or a 9x13 pan is read as whole items, not guessed). */
   const yieldRead = yieldReading(recipe.recipeYield);
   const guessed = label.servings.estimate && yieldRead === undefined;
-  const total = label.exact.total.kcal ?? 0;
   let pageServings: PoolDish["pageServings"];
   let pageLabel: PoolDish["pageLabel"];
   let uncountedFor: PlanNutrient[] | undefined;
-  if (
-    guessed &&
-    counted &&
-    onePageServing &&
-    pageKcal >= PAGE_SERVING_KCAL_MIN
-  ) {
-    /* f06: no yield — the page's serving, not ~550 a main. */
-    const count = Math.round(total / pageKcal);
-    if (count >= 1 && count !== servings) {
-      pageServings = { from: servings, page: pageKcal };
-      per = dividedBy(label.exact.total, count);
-      servings = count;
-    }
+  if (label.servings.fromPage) {
+    /* f06: no yield — the page's serving, not ~550 a main (`servingsOf`).
+     * Said in the notes only where the two differ. */
+    const from = servingsOf(recipe, label.exact.total.kcal).count;
+    if (from !== servings) pageServings = { from, page: pageKcal };
   } else if (
     /* f07, only on a plain count of servings ("Serves 8"): a yield in
      * pieces ("12 egg rolls") or a page serving of pieces or grams
@@ -321,28 +312,4 @@ export function planPoolDish(
     ...(pageLabel ? { pageLabel } : {}),
     ...(uncountedFor && uncountedFor.length > 0 ? { uncountedFor } : {}),
   };
-}
-
-/**
- * 65c: the page's serving is one serving — none named, or "1 serving" /
- * "1 portion" / "1 bowl" — not a count of pieces ("2 rolls") or a weight
- * ("100 g"), which a recipe's own servings can't be measured by.
- */
-export function servingSizeIsOne(size: string | undefined): boolean {
-  if (!size || !size.trim()) return true;
-  return /^(?:1|one|a)?\s*(?:serving|portion|plate|bowl|person)s?\b/i.test(
-    fold(size).trim(),
-  );
-}
-
-/** A whole recipe's nutrients over `count` servings. */
-function dividedBy(total: PlanNutrients, count: number): PlanNutrients {
-  const out: PlanNutrients = {};
-  for (const [key, value] of Object.entries(total) as [
-    PlanNutrient,
-    number,
-  ][]) {
-    out[key] = value / count;
-  }
-  return out;
 }

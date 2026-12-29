@@ -54,6 +54,8 @@ export interface AuthStorage extends SecondaryStorage {
    * with that id is left alone.
    */
   revokeUserSession(userId: string, sessionId: string): Promise<boolean>;
+  /** Every live text value whose key starts with `prefix` (the account links'). */
+  valuesUnder(prefix: string): Promise<string[]>;
   /** Remove every expired row now (normally done at most once a minute). */
   prune(): Promise<number>;
   /**
@@ -335,6 +337,19 @@ export function lmdbSecondaryStorage(
         }
       });
       return true;
+    },
+
+    async valuesUnder(prefix) {
+      const store = database();
+      const at = now();
+      const found: string[] = [];
+      for (const { key, value } of store.getRange({ start: prefix })) {
+        if (!key.startsWith(prefix)) break;
+        if (isLive(value, at) && typeof value.v === "string") {
+          found.push(value.v);
+        }
+      }
+      return found;
     },
 
     prune,

@@ -62,4 +62,14 @@ export async function register() {
   } catch (error) {
     console.error("[push] timer clock failed to start:", error);
   }
+  /*
+   * A bar left open for guests (`docs/drinks-menu.md`) answers again, on the
+   * code they have. Nothing listens when none is open.
+   */
+  try {
+    const { resumeBar } = await import("../controller/bar");
+    await resumeBar();
+  } catch (error) {
+    console.error("[bar] failed to open again:", error);
+  }
 }

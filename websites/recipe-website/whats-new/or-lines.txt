@@ -1,0 +1,2 @@
+On a meal plan, picking a side of "chicken or beef stock" says chicken stock, not just chicken.
+/groups

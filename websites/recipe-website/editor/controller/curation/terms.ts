@@ -52,6 +52,7 @@
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
 import { createContent } from "@discontent/cms/content/createContent";
 import { deleteContent } from "@discontent/cms/content/deleteContent";
+import { assertVersion } from "@discontent/cms/content/expectVersion";
 import { getContentItemDirectory } from "@discontent/cms/content/filesystem";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { readContentIndex } from "@discontent/cms/content/readContentIndex";
@@ -1120,6 +1121,12 @@ export async function getTerm(
 export interface TermWriteOptions {
   /** Beats `imageImportUrl` — and, on an update, a clear — as the forms do. */
   imageFile?: File;
+  /**
+   * On an update, the version the caller read (`contentVersion`): over any
+   * other the write is refused with `ContentChangedError`, or with
+   * `ContentGoneError` when the record is gone. The term form's.
+   */
+  expectVersion?: string;
 }
 
 /**
@@ -1283,16 +1290,30 @@ export async function updateTerm(
   ctx: CurationContext,
   slug: string,
   rawPatch: unknown,
-  { imageFile: uploaded }: TermWriteOptions = {},
+  { imageFile: uploaded, expectVersion }: TermWriteOptions = {},
 ): Promise<TermWriteResult> {
   const patch = parseInput(TermPatchSchema, rawPatch);
+  /* Again under the lock; here so a stale form downloads no picture. */
+  const assertOpened = () =>
+    assertVersion(
+      tagTermContentConfig,
+      slug,
+      expectVersion,
+      ctx.contentDirectory,
+    );
+  await assertOpened();
   await requireTerm(ctx, slug);
   /* The picture first (the network, never under the lock), then the read,
    * the checks and the write in one lock scope: a patch laid over the record
    * as it was before the wait would undo what landed meanwhile. */
   const image = await termImageFile(uploaded, patch.imageImportUrl);
-  return withWriteLock(ctx.contentDirectory, `update term ${slug}`, () =>
-    updateTermLocked(ctx, slug, patch, image),
+  return withWriteLock(
+    ctx.contentDirectory,
+    `update term ${slug}`,
+    async () => {
+      await assertOpened();
+      return updateTermLocked(ctx, slug, patch, image);
+    },
   );
 }
 

@@ -15,6 +15,7 @@ import {
   groupPrefillHref,
   type GroupPrefill,
 } from "../../controller/groupPrefill";
+import { nextPlanHref } from "../../util/planLookBack";
 import type { FeastCourse } from "../../controller/homepageFeasts";
 import type { PlanEntry, PlanYears } from "../../controller/homepageDay";
 import { datedEntry } from "../../controller/homepagePlans";
@@ -46,6 +47,8 @@ export interface PlanView {
   /** Its day and its last day (a whole-day plan's), `YYYY-MM-DD`, UTC. */
   start: string;
   end: string;
+  /** 72b, editor only: what the next plan made from it starts with. */
+  again?: { line: string; asked: boolean };
   /** Its lines, for the pictures; only where the page may show them. */
   lines?: Array<{ href: string; name: string; slug?: string }>;
 }
@@ -285,30 +288,102 @@ function PlanList({
  * under an earlier holiday) — the year of its next occurrence, on the
  * browser's day. It opens what "Start a plan from the menu" opens, named
  * for the year ("Christmas 2026"), since last year's plan likely took the
- * bare name.
+ * bare name. 72b: before it, the last plan as the start (`StartFromLast`).
  */
 function StartYearPlan({
   feast,
+  plans,
   years,
 }: {
   feast: FeastView;
+  /** The plans listed; with none this year, the past ones are among them. */
+  plans: PlanView[];
   years: PlanYears;
 }) {
   const page = useHomeDay();
   if (!feast.startPlan || !page?.known || years.thisYear) return null;
+  const past = plans.filter(
+    (plan) => plan.again && !years.later.includes(plan.slug),
+  );
+  const last = past.find((plan) => plan.again?.asked) ?? past[0];
+  const whose =
+    years.pastYear === years.year - 1 ? "last year" : String(years.pastYear);
   return (
-    <Button asChild variant="outline" size="sm">
-      <Link
-        href={groupPrefillHref({
-          ...feast.startPlan,
-          name: `${feast.label} ${years.year}`,
-        })}
-        data-testid="feast-plan-start-year"
-      >
+    <>
+      {last?.again && (
+        <StartFromLast
+          title={`${feast.label} ${years.year}`}
+          whose={whose}
+          plan={last}
+          again={last.again}
+          year={years.year}
+          /* Several: say which. */
+          named={plans.length > 1}
+        />
+      )}
+      <Button asChild variant="outline" size="sm">
+        <Link
+          href={groupPrefillHref({
+            ...feast.startPlan,
+            name: `${feast.label} ${years.year}`,
+          })}
+          data-testid="feast-plan-start-year"
+        >
+          <CalendarPlusIcon aria-hidden />
+          Start a {years.year} plan
+        </Link>
+      </Button>
+    </>
+  );
+}
+
+/**
+ * 72b: the last plan as this year's start. Once looked back on ("How did it
+ * go?") it says what changes; without that it is the plan as it was, one
+ * button beside the other.
+ */
+function StartFromLast({
+  title,
+  whose,
+  plan,
+  again,
+  year,
+  named,
+}: {
+  title: string;
+  /** "last year", or the year. */
+  whose: string;
+  plan: PlanView;
+  again: { line: string; asked: boolean };
+  year: number;
+  named: boolean;
+}) {
+  const from = `Start from ${named ? plan.name : `${whose}\u2019s`}`;
+  const button = (
+    <Button
+      asChild
+      size="sm"
+      variant={again.asked ? "default" : "outline"}
+      className={again.asked ? "self-start" : undefined}
+    >
+      <Link href={nextPlanHref(plan.slug, year)} data-testid="feast-plan-again">
         <CalendarPlusIcon aria-hidden />
-        Start a {years.year} plan
+        {from}
       </Link>
     </Button>
+  );
+  if (!again.asked) return button;
+  return (
+    <div
+      className="flex w-full max-w-xl flex-col gap-2.5 rounded-lg border border-border bg-background p-3.5"
+      data-testid="feast-plan-look-back"
+    >
+      <p className="font-semibold">{title}</p>
+      <p className="text-sm break-words">
+        {from}: {again.line}.
+      </p>
+      {button}
+    </div>
   );
 }
 
@@ -456,7 +531,7 @@ function NextUp({
       {plans.length > 0 ? (
         <div className="flex flex-col items-start gap-2">
           <PlanList feast={feast} plans={plans} years={years} folded={folded} />
-          <StartYearPlan feast={feast} years={years} />
+          <StartYearPlan feast={feast} plans={plans} years={years} />
         </div>
       ) : feast.startPlan ? (
         <div
@@ -548,7 +623,7 @@ function ThenCard({
           <PlanList feast={feast} plans={plans} years={years} folded={folded} />
           <Thumbs label={`On ${lead.name}`} items={planThumbs(lead, page)} />
           <div className="mt-auto flex flex-row flex-wrap gap-2">
-            <StartYearPlan feast={feast} years={years} />
+            <StartYearPlan feast={feast} plans={plans} years={years} />
             {/* One plan: its shopping list. Several: each plan's page has
                 its own, and a button here couldn't say which. */}
             {showShopping && plans.length === 1 && (

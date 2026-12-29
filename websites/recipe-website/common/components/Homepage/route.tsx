@@ -53,6 +53,14 @@ import {
   type CalendarDay,
 } from "../../util/holidays";
 import { planPrep, rowDays } from "../../util/planCalendar";
+import {
+  LOOK_BACK_HOME_DAYS,
+  lookBackOf,
+  lookBackRows,
+  nextPlanLine,
+  planOverDay,
+  type PlanLookBack,
+} from "../../util/planLookBack";
 import { readPrepSteps } from "../../util/prepSteps";
 import { recipeOnPath } from "../../util/readChoices";
 import { readPlanHoliday } from "../../controller/data/readPlanPage";
@@ -60,6 +68,7 @@ import Homepage from ".";
 import { BROWSE_CHILD_LIMIT } from "./BrowseTerms";
 import type { FeaturedStripEntry } from "./FeaturedPanel";
 import type { FeastView, PlanView } from "./Feasts";
+import type { AskedPlan } from "./HomeLookBack";
 import type { NewRecipe } from "./NewInCollection";
 import type { PlanLine } from "./PlanPanel";
 import { RecipeThumb } from "./RecipeThumb";
@@ -225,6 +234,29 @@ async function readHomePrep(
   return [...tasks.values()];
 }
 
+/** What a plan made from this one starts with (72b), and whether that is the
+ * cook's answers or the plan as it stands. */
+function againLine(
+  { slug, date }: Pick<GroupListEntry, "slug" | "date">,
+  { group, resolved }: { group: Group; resolved: ResolvedGroupItem[] },
+  lookBacks: readonly PlanLookBack[],
+): { line: string; asked: boolean } {
+  const lookBack = lookBackOf(
+    lookBacks,
+    { slug, formerSlugs: group.formerSlugs },
+    planDay(date),
+  );
+  const names = Object.fromEntries(
+    resolved.flatMap(({ item, recipe }) =>
+      item.recipe && recipe ? [[item.recipe, recipe.name]] : [],
+    ),
+  );
+  return {
+    line: nextPlanLine(group.items, lookBack, names),
+    asked: lookBack !== undefined,
+  };
+}
+
 /** What the editor's page adds to the reader's (48e: "editor only"). */
 export interface HomepageEditor {
   /** A signed-in editor: plan prompts and the shopping list. */
@@ -239,6 +271,37 @@ export interface HomepageEditor {
    * band went: the search bar's Ask hands curation asks to `/curator`.
    */
   waiting?: ReactNode;
+  /** 72b: the plans looked back on ("How did it go?"), the cook's own. */
+  lookBacks?: PlanLookBack[];
+}
+
+/**
+ * The holidays' plans that may be asked about around the server's day (72b):
+ * over, with dishes of their own and no answers yet. The browser's day says
+ * which are (`HomeLookBack`).
+ */
+async function readHowItWent(
+  plans: ReadonlyArray<{ row: GroupListEntry; read: { group: Group } }>,
+  lookBacks: readonly PlanLookBack[],
+  serverDay: CalendarDay,
+): Promise<AskedPlan[]> {
+  const from = dayKey(addDays(serverDay, -LOOK_BACK_HOME_DAYS - 1));
+  const to = dayKey(addDays(serverDay, 1));
+  const found = await Promise.all(
+    plans.map(async ({ row, read: { group } }) => {
+      if (lookBackRows(group.items).length === 0) return [];
+      const rule = (await readPlanHoliday(group.tags))?.rule;
+      if (!rule) return [];
+      const over = planOverDay({ date: row.date, rule }, group.items);
+      if (!over || over < from || over > to) return [];
+      const { slug, name } = row;
+      const { formerSlugs } = group;
+      return lookBackOf(lookBacks, { slug, formerSlugs }, over)
+        ? []
+        : [{ slug, name, over }];
+    }),
+  );
+  return found.flat().sort((a, b) => b.over.localeCompare(a.over));
 }
 
 /**
@@ -505,12 +568,19 @@ export async function homepageRoute({
   const prep = editor.signedIn
     ? await readHomePrep(datedFound, serverToday)
     : [];
+  const howItWent = editor.lookBacks
+    ? await readHowItWent(datedFound, editor.lookBacks, serverToday)
+    : [];
 
   /* Every plan the page may show, by slug: name, count, days and lines. */
   const planViews: Record<string, PlanView> = {};
   const viewOf = (
     row: GroupListEntry,
-    read?: { group: Group; lines: PlanLine[] },
+    read?: {
+      group: Group;
+      lines: PlanLine[];
+      resolved: ResolvedGroupItem[];
+    },
   ): PlanView => {
     const span = read
       ? planSpan(row.date, read.group.items)
@@ -527,6 +597,9 @@ export async function homepageRoute({
         row.groupCount ?? 0,
       ),
       ...span,
+      ...(read && editor.lookBacks
+        ? { again: againLine(row, read, editor.lookBacks) }
+        : {}),
       ...(read
         ? {
             lines: read.lines.slice(0, 6).map((line) => ({
@@ -668,6 +741,7 @@ export async function homepageRoute({
       planLines={planLines}
       showShopping={showShopping}
       prep={prep}
+      howItWent={howItWent}
       recipes={recipes}
       batches={freshBatches(freshRows, termTree)}
       cuisines={freshCuisines(freshRows, termTree)}

@@ -104,6 +104,7 @@ function MissingBookmark({
         <Button
           variant="outline"
           size="sm"
+          className="max-sm:h-11"
           onClick={onRemove}
           aria-label={`Remove ${recipe.name}`}
         >

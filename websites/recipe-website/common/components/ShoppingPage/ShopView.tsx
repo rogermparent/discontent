@@ -34,6 +34,7 @@ import {
   lineCount,
   syncLabel,
 } from "./parts";
+import { EmptyList, type EmptyListNext } from "./EmptyList";
 import { ExportList } from "./ExportList";
 import { ProposalsLine } from "./MergeProposals";
 import {
@@ -387,6 +388,7 @@ export function ShopView({
   mode,
   setMode,
   exportTitle,
+  next,
   listName,
 }: {
   list: ShoppingList;
@@ -408,6 +410,8 @@ export function ShopView({
   setMode(mode: ShoppingMode): void;
   /** What the exported text is headed: the list's name. */
   exportTitle: string;
+  /** Where an empty list points. */
+  next: EmptyListNext;
   /** 50d: which list this is, said once there is more than one. */
   listName?: string;
 }) {
@@ -643,12 +647,16 @@ export function ShopView({
     if (!asks) focusNext.current = UNDO_CLEAR;
     list.startClear(
       checkedIds,
-      () =>
+      () => {
         setDone((current) => {
           const next = { ...current };
           delete next[scope];
           return next;
-        }),
+        });
+        /* Bought again: its day on the shelf starts over (`use-first.md`),
+         * once the lines are gone for good and Undo can't take it back. */
+        if (bought.again.length > 0) list.shelve(bought.again);
+      },
       { wait: asks },
     );
     if (asks) putAway.ask(bought);
@@ -794,13 +802,7 @@ export function ShopView({
       />
 
       <div data-testid="shopping-list" className="flex flex-col">
-        {total === 0 && (
-          <p className="py-6 text-center text-muted-foreground">
-            {view.counts.items === 0
-              ? "The list is empty. Add lines below, or add a recipe or a meal plan from its page."
-              : "Nothing left to buy."}
-          </p>
-        )}
+        {total === 0 && <EmptyList view={view} add="below" {...next} />}
         {split.ticked.length > 0 && (
           <TickedList
             groups={split.ticked}
