@@ -72,6 +72,26 @@ to leave the run one short. Now the run looks for another dish in its place
 The cards also list the pages left out as not what was asked for (`offAsk`),
 each with why, which only the answer's text said before.
 
+## The kinds of dish an ask names
+
+"4 lentil soups, stews or curries" is a choice between three kinds, and any one
+will do. The search read the choice from the model's short name for the ask, and
+qwen3.5:9b drops the comma and the "or" ("black bean or chickpea burger taco
+bowl", all six runs of case z13 on 2026-12-29). With no choice left to read, a
+bean side and a bake were held for a burger, taco or bowl.
+
+- `askForms` (`intents/onlinePicks.ts`) reads the list from the ask's own words,
+  and `withAskForms` puts it back in the subject. A list a dish only comes with
+  ("soup with bread or rolls"), is for ("toppings for burgers or tacos") or is
+  ruled out is no choice of dish. A follow-up is left alone: it may have dropped
+  a kind on purpose.
+- A page whose name ends on another kind is left out by code, as before. One
+  whose name says none ("Mexican Black Beans", but also "Minestrone") doesn't
+  count towards enough, and one short model call says which of the kinds it is,
+  or none. It is asked only when there is such a page, and a page it says
+  nothing of stays.
+- An ask that names no kinds, or one the model read whole, runs as it did.
+
 ## Plans that use up what's on hand
 
 "Plan 5 dinners that use up what's on hand", "a week from what I have", "plan

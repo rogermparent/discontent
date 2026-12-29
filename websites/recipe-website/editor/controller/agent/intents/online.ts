@@ -238,7 +238,9 @@ import {
   titleNamesFood,
 } from "./onlineSearch";
 import {
+  ONLINE_KIND_SYSTEM,
   ONLINE_PICK_SAME_LINE,
+  checkKinds,
   checkSame,
   choiceFit,
   choiceQueries,
@@ -247,9 +249,13 @@ import {
   kindMusts,
   listPageUrl,
   offWords,
+  onlineKindSchema,
+  pageChoices,
+  restatesForms,
   sameDishCore,
   twinAllowed,
   subjectChoices,
+  withAskForms,
   withSameField,
   type ChoiceFit,
 } from "./onlinePicks";
@@ -2735,11 +2741,13 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
   });
   const answer = isObject(read) ? read : {};
   /* 63b review: a weeknight is a wish, never a word of the dish. */
-  const subject = withoutTimeWords(
+  const asRead = withoutTimeWords(
     cleanText(answer.subject, 80)
       ?.replace(/\brecipes?\b/gi, "")
       .trim() || fallbackSubject(run.prompt),
   );
+  /* The kinds of dish the ask chose between, where the read lost them. */
+  const subject = withAskForms(asRead, run.prompt);
   /* 62j: a count split by kind ("at least two standard and two
    * non-standard") is their sum, or a larger total the ask states. */
   const split = splitCount(run.prompt);
@@ -2762,7 +2770,10 @@ async function readAsk(run: IntentRun): Promise<OnlineRead> {
       askText: run.prompt,
     };
   }
-  const readList = cleanList(answer.constraints, { count: 4, max: 60 });
+  const readList = cleanList(answer.constraints, { count: 4, max: 60 }).filter(
+    /* Put back in the subject, they are no wish beside it. */
+    (text) => subject === asRead || !restatesForms(text, subject),
+  );
   /* 63b review: a time the ask states that the read left in the subject
    * or dropped ("weeknight", "under 30 minutes") is a wish all the same
    * (`askTimeWish`), as 58h and 60b read the ask's own words. */
@@ -2973,6 +2984,14 @@ export async function runOnline(run: IntentRun): Promise<{
    * fish", "black bean or chickpea burger, taco or bowl") — each searched,
    * each page checked against them, and the picks covering each. */
   const choices = equipment ? undefined : subjectChoices(subject);
+  /* …and what each page read is checked against: with a subject that names
+   * no choice the code can read, the kinds of dish the ask names. A
+   * follow-up may have dropped one, so only its subject counts. */
+  const pageKinds = equipment
+    ? undefined
+    : follow
+      ? choices
+      : pageChoices(subject, askText);
   /* The alternatives the picks cover: the foods, else the forms. */
   const cover = choices
     ? choices.foods.length > 0
@@ -3515,13 +3534,13 @@ export async function runOnline(run: IntentRun): Promise<{
   let offRowsSaid = 0;
   const sayOffRows = () => {
     const fresh = [...offRows.values()].slice(offRowsSaid);
-    if (fresh.length === 0 || !choices) return;
+    if (fresh.length === 0 || !pageKinds) return;
     offRowsSaid = offRows.size;
     const sites = [...new Set(fresh)];
     run.say(
       `Left ${fresh.length} search result${fresh.length === 1 ? "" : "s"} unread: not ${[
-        choices.foods,
-        choices.forms,
+        pageKinds.foods,
+        pageKinds.forms,
       ]
         .filter((options) => options.length > 0)
         .map((options) => choiceWords(options))
@@ -3601,7 +3620,7 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 63c (F14): a row whose title says it is another dish than the
        * alternatives asked for ("Southwest Chicken Bowls" for "black bean
        * or chickpea …") is left unread. */
-      if (choices && choiceFit({ name: dish }, choices).off?.is) {
+      if (pageKinds && choiceFit({ name: dish }, pageKinds).off?.is) {
         offRows.set(item.url, site);
         continue;
       }
@@ -3720,10 +3739,18 @@ export async function runOnline(run: IntentRun): Promise<{
   const otherChecked = [...checks.keys()].filter(
     (index) => !ingredientAsks.some((item) => item.index === index),
   );
+  /** Whether a page's own name leaves open which of the forms asked for it
+   * is ("Mexican Black Beans" for "burger, taco or bowl"). */
+  const formOpen = (page: OnlineCandidate) =>
+    !!pageKinds &&
+    pageKinds.forms.length > 0 &&
+    fits.get(page.url)?.forms.length === 0;
   const fitting = () =>
     good.filter(
       (page) =>
         fitsChecks(page, checks.values()) &&
+        /* Not counted until the model says it is one: the reads go on. */
+        !formOpen(page) &&
         /* 58h (Dh1): nor a page whose own label misses a must nutrient
          * number — the reads go on for one that meets it. */
         !wishes.some((index) => labelVerdict(index, page)?.meets === false),
@@ -4001,10 +4028,10 @@ export async function runOnline(run: IntentRun): Promise<{
      * main food and its form both — "Southwest Chicken Bowls" is a chicken
      * dish, "Chickpea and Black Bean Salad" no burger, taco or bowl. One
      * that is surely neither is left out, said, and its read given back. */
-    if (choices) {
+    if (pageKinds) {
       const fit = choiceFit(
         { name, lines: draftIngredientLines(draft) },
-        choices,
+        pageKinds,
       );
       if (fit.off) {
         offAsk.push({
@@ -4409,7 +4436,7 @@ export async function runOnline(run: IntentRun): Promise<{
         /* 63c (F7, F14): a list's link to another list, or to another
          * dish than the alternatives asked for, is no page to read. */
         if (listPageUrl(url, name)) continue;
-        if (choices && choiceFit({ name }, choices).off?.is) continue;
+        if (pageKinds && choiceFit({ name }, pageKinds).off?.is) continue;
         const candidate: OnlineCandidate = { url, title: name, site };
         if (setAsideAlike(candidate, name, { byTitle: true })) continue;
         reads += 1;
@@ -4433,11 +4460,11 @@ export async function runOnline(run: IntentRun): Promise<{
    * The first round leaves a name that doesn't say to the judge.
    */
   const namesChoice = (page: OnlineCandidate) => {
-    if (!choices) return true;
-    const own = choiceFit({ name: page.name ?? page.title }, choices);
+    if (!pageKinds) return true;
+    const own = choiceFit({ name: page.name ?? page.title }, pageKinds);
     return (
-      (choices.foods.length === 0 || own.foods.length > 0) &&
-      (choices.forms.length === 0 || own.forms.length > 0)
+      (pageKinds.foods.length === 0 || own.foods.length > 0) &&
+      (pageKinds.forms.length === 0 || own.forms.length > 0)
     );
   };
   const lookAgain = async (wanted: number): Promise<OnlineCandidate[]> => {
@@ -4486,6 +4513,60 @@ export async function runOnline(run: IntentRun): Promise<{
   const setAsideUrls = () =>
     new Set(asides.map((aside) => aside.candidate.url));
 
+  /** The pages as the judge reads them, numbered from 1. */
+  const pageLines = (
+    pages: readonly OnlineCandidate[],
+    showIngredients: boolean,
+  ) =>
+    pages.map(
+      (candidate, index) =>
+        `${index + 1}. ${candidate.name} — ${candidate.site}${candidate.video ? " (a video)" : ""}${candidate.facts ? ` (${candidate.facts})` : ""}${candidate.description ? `\n   ${candidate.description}` : ""}${showIngredients && candidate.ingredients ? `\n   Ingredients: ${candidate.ingredients}` : ""}`,
+    );
+  /** Whether an extra round met the run's limit or a full GPU, not a Cancel:
+   * what was found before it stands. */
+  const extraStopped = (error: unknown) =>
+    error instanceof GpuFullError ||
+    (error instanceof IntentStop && error.stopReason !== "cancelled");
+  /* Pages whose names don't say which of the forms asked for they are: the
+   * model reads each one's lines, and one that is none of them is left out.
+   * A page it says nothing of stays, as before. */
+  const open = good.filter(formOpen);
+  if (pageKinds && open.length > 0) {
+    const kinds = choiceWords(pageKinds.forms);
+    try {
+      const said = checkKinds(
+        await run.json("check what kind of dish the pages are", {
+          system: ONLINE_KIND_SYSTEM,
+          user: [
+            `Kinds: ${pageKinds.forms.join(", ")}`,
+            "",
+            ...pageLines(open, true),
+          ].join("\n"),
+          schema: onlineKindSchema(pageKinds.forms),
+          schemaName: "intent_online_kind",
+        }),
+        open.length,
+        pageKinds.forms,
+      );
+      open.forEach((page, index) => {
+        const form = said.get(index + 1);
+        if (form === undefined) return;
+        if (form >= 0) {
+          fits.set(page.url, { ...fits.get(page.url)!, forms: [form] });
+          return;
+        }
+        good.splice(good.indexOf(page), 1);
+        const why = `it is not ${/^[aeiou]/.test(kinds) ? "an" : "a"} ${kinds}`;
+        offAsk.push({ url: page.url, name: page.name ?? page.title, why });
+        run.say(`Leaving out “${page.name}” from ${page.site}: ${why}.`);
+      });
+    } catch (error) {
+      /* An extra: the run's limit, a full GPU or an answer that can't be
+       * read leaves the pages as they were. A Cancel stops the run. */
+      if (error instanceof IntentStop && !extraStopped(error)) throw error;
+    }
+  }
+
   /* 6. The model picks N. */
   let order: {
     candidate: OnlineCandidate;
@@ -4528,15 +4609,6 @@ export async function runOnline(run: IntentRun): Promise<{
   const weighing = must.length > 0 && good.length > 0;
   /* How many the judge numbers: every page when it sorts them by quota. */
   const pickCount = grouping ? good.length : choosing ? count : good.length;
-  /** The pages as the judge reads them, numbered from 1. */
-  const pageLines = (
-    pages: readonly OnlineCandidate[],
-    showIngredients: boolean,
-  ) =>
-    pages.map(
-      (candidate, index) =>
-        `${index + 1}. ${candidate.name} — ${candidate.site}${candidate.video ? " (a video)" : ""}${candidate.facts ? ` (${candidate.facts})` : ""}${candidate.description ? `\n   ${candidate.description}` : ""}${showIngredients && candidate.ingredients ? `\n   Ingredients: ${candidate.ingredients}` : ""}`,
-    );
   /** What each page must meet, as the judge reads it. */
   const mustLines = () => [
     "",
@@ -4883,9 +4955,7 @@ export async function runOnline(run: IntentRun): Promise<{
       } catch (error) {
         /* The run's limit, or a full GPU, met on this extra round: what was
          * found and judged before it stands. A Cancel stops the run. */
-        const budget =
-          error instanceof IntentStop && error.stopReason !== "cancelled";
-        if (!budget && !(error instanceof GpuFullError)) throw error;
+        if (!extraStopped(error)) throw error;
         run.say(
           `I stopped looking for another dish (${(error as Error).message}), and kept what I had.`,
         );

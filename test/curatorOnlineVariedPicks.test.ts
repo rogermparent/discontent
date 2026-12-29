@@ -44,6 +44,8 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import {
   ONLINE_PICK_SAME_LINE,
+  askForms,
+  checkKinds,
   checkSame,
   choiceFit,
   differInMethod,
@@ -51,6 +53,9 @@ import {
   choiceQueries,
   coverOrder,
   dishCore,
+  pageChoices,
+  restatesForms,
+  withAskForms,
   kindMusts,
   listPageUrl,
   offWords,
@@ -745,6 +750,75 @@ describe("cases z9–z13 and their pick rules (63c)", () => {
   });
 });
 
+describe("the kinds of dish an ask names, in its own words", () => {
+  it("reads a list joined by or, and nothing a dish comes with", () => {
+    for (const [ask, forms] of [
+      ["Find 2 lentil soups, stews or curries", "soups stews curries"],
+      ["recipes for soup or stew, please", "soup stew"],
+      ["4 wraps/sandwiches/bowls for lunch", "wraps sandwiches bowls"],
+      ["soup, salad, or sandwich ideas", "soup salad sandwich"],
+      ["I want turkey chili or a big grain bowl", "chili bowl"],
+      [
+        "fritters, patties or a hash that use leftovers",
+        "fritters patties hash",
+      ],
+      ["3 salmon or white fish dinners", ""],
+      ["fish tacos", ""],
+      ["soup with bread or rolls", ""],
+      ["toppings for burgers or tacos", ""],
+      ["burger or taco toppings", ""],
+      ["no soup or stew, just salads", ""],
+      ["something with pasta or noodles", ""],
+    ]) {
+      expect(askForms(ask).join(" "), ask).toBe(forms);
+    }
+  });
+
+  it("puts them back in a subject that lost them, and in no other", () => {
+    const ask = "2 lentil soups, stews or curries";
+    const whole = "lentil soups, stews or curries";
+    expect(withAskForms("lentil soup stew curry", ask)).toBe(whole);
+    expect(withAskForms("lentil", ask)).toBe(whole);
+    expect(withAskForms("lentil soup or stew", ask)).toBe(whole);
+    /* Read whole, or another dish: as it was. */
+    expect(withAskForms("lentil curry, soup or stew", ask)).toBe(
+      "lentil curry, soup or stew",
+    );
+    expect(withAskForms("lentil salad", ask)).toBe("lentil salad");
+    expect(withAskForms("pulled pork", "3 pulled pork recipes")).toBe(
+      "pulled pork",
+    );
+    expect(restatesForms("a soup, stew or curry", whole)).toBe(true);
+    expect(restatesForms("a spicy soup", whole)).toBe(false);
+  });
+
+  it("checks pages against them when the subject can't hold them", () => {
+    const ask = "4 vegetarian wraps, sandwiches or bowls";
+    expect(pageChoices("vegetarian wrap sandwich bowl", ask)).toEqual({
+      foods: [],
+      forms: ["wrap", "sandwich", "bowl"],
+    });
+    expect(pageChoices("caesar salad", ask)).toBeUndefined();
+    expect(
+      pageChoices("salmon or white fish dinner", "salmon or white fish"),
+    ).toEqual(subjectChoices("salmon or white fish dinner"));
+  });
+
+  it("takes only a kind asked for, or none, from the check", () => {
+    const pages = [
+      { n: 1, kind: "Stew" },
+      { n: 2, kind: "none" },
+      { n: 3, kind: "salad" },
+      { n: 9, kind: "soup" },
+    ];
+    expect([...checkKinds({ pages }, 4, ["soup", "stew"])]).toEqual([
+      [1, 1],
+      [2, -1],
+    ]);
+    expect(checkKinds("no", 4, ["soup"]).size).toBe(0);
+  });
+});
+
 describe("the answer names what was left out as not asked for (63c)", () => {
   it("lists each page with why", () => {
     const outcome: OnlineOutcome = {
@@ -1351,6 +1425,133 @@ describe("online: an ask of alternatives (63c, F5 and F14)", () => {
         result.text,
       ),
     ).toEqual([]);
+  });
+
+  describe("the kinds of dish the ask names, when the read loses them", () => {
+    /* What each page is, as the kind check says it: by name, or none. */
+    const kindsOf =
+      (kinds: Record<string, string>) => (request: ChatJsonRequest) => ({
+        pages: [...request.user.matchAll(/^(\d+)\. (.*?) — /gm)].flatMap(
+          ([, n, name]) =>
+            name in kinds ? [{ n: Number(n), kind: kinds[name] }] : [],
+        ),
+      });
+    /** A run over `pages`, all found by the subject's own search. */
+    async function runOver(
+      ask: string,
+      read: { subject: string; count: number; constraints?: string[] },
+      pages: Record<string, string[]>,
+      kinds?: Record<string, string>,
+    ) {
+      const rows = await Promise.all(
+        Object.entries(pages).map(async ([name, lines]) => ({
+          title: `${name} - Site`,
+          url: await site(recipePage(name, lines)),
+        })),
+      );
+      const asked = await searchOf((key) => (/#|^best /.test(key) ? [] : rows));
+      const { chat, calls } = standInChat({
+        intent_online_ask: { constraints: [], ...read },
+        ...(kinds ? { intent_online_kind: kindsOf(kinds) } : {}),
+      });
+      const { result } = await run(ask, chat);
+      expect(result.stopReason).toBe("done");
+      const outcome = result.outcome as OnlineOutcome;
+      return {
+        asked,
+        calls,
+        outcome,
+        held: outcome.proposed.map((item) => item.name).sort(),
+      };
+    }
+
+    it("puts them back, and holds no other dish", async () => {
+      const { asked, calls, outcome, held } = await runOver(
+        "4 lentil soups, stews or curries I don't already have",
+        /* As qwen3.5:9b read z13: the comma and the "or" gone. */
+        { subject: "lentil soup stew curry", count: 4 },
+        {
+          "Smoky Red Lentil Stew": ["2 cups red lentils"],
+          "Lentil and Sweet Potato Bake": ["1 cup lentils", "2 sweet potatoes"],
+          "Marinated Lentils": ["1 cup lentils", "3 tbsp vinegar"],
+          "Coconut Curried Lentils": ["1 cup split lentils", "1 tsp cumin"],
+        },
+        { "Marinated Lentils": "none", "Coconut Curried Lentils": "curry" },
+      );
+      expect(outcome.subject).toBe("lentil soups, stews or curries");
+      expect(asked).toEqual(
+        expect.arrayContaining([
+          "lentil soups recipe",
+          "lentil stews recipe",
+          "lentil curries recipe",
+        ]),
+      );
+      /* Any one of the kinds will do: a stew alone, and a curry alone. */
+      expect(held).toEqual([
+        "Coconut Curried Lentils",
+        "Smoky Red Lentil Stew",
+      ]);
+      const check = calls.find(
+        (call) => call.schemaName === "intent_online_kind",
+      )!;
+      /* Asked only of the two whose names don't say. */
+      expect(check.user).toContain("Kinds: soup, stew, curry");
+      expect(check.user).not.toContain("Smoky Red Lentil Stew");
+      expect(outcome.offAsk?.map(({ name, why }) => [name, why])).toEqual(
+        expect.arrayContaining([
+          ["Marinated Lentils", "it is not a soup, stew or curry"],
+        ]),
+      );
+    });
+
+    it("reads them as a wish the read made of them, once", async () => {
+      const { outcome, held } = await runOver(
+        "2 pork or chicken tacos, bowls or wraps",
+        {
+          subject: "pork or chicken dinner",
+          count: 2,
+          constraints: ["tacos, bowls or wraps"],
+        },
+        {
+          "Pulled Pork Tacos": ["2 lb pork"],
+          "Chicken Pot Pie": ["1 lb chicken"],
+          "Chicken Shawarma Bowls": ["1 lb chicken"],
+        },
+      );
+      expect(outcome.subject).toBe("pork or chicken tacos, bowls or wraps");
+      expect(outcome.constraints ?? []).toEqual([]);
+      expect(held).toEqual(["Chicken Shawarma Bowls", "Pulled Pork Tacos"]);
+    });
+
+    it("keeps a page the check says nothing of", async () => {
+      const { held } = await runOver(
+        "2 mushroom risottos or pastas",
+        { subject: "mushroom", count: 2 },
+        {
+          "Mushroom Risotto": ["1 lb mushrooms"],
+          "Creamy Mushroom Orzo": ["1 lb mushrooms", "1 cup orzo"],
+        },
+        {},
+      );
+      expect(held).toEqual(["Creamy Mushroom Orzo", "Mushroom Risotto"]);
+    });
+
+    it("asks nothing more of an ask that names no kinds", async () => {
+      const { asked, calls, outcome, held } = await runOver(
+        "2 salmon or white fish dinners I don't already have",
+        { subject: "salmon or white fish dinner", count: 2 },
+        {
+          "Easy Salmon Florentine": SALMON,
+          "Lemon Butter Cod": ["4 cod fillets"],
+        },
+      );
+      expect(calls.map((call) => call.schemaName)).toEqual([
+        "intent_online_ask",
+      ]);
+      expect(outcome.subject).toBe("salmon or white fish dinner");
+      expect(asked).toContain("salmon dinner recipe");
+      expect(held).toEqual(["Easy Salmon Florentine", "Lemon Butter Cod"]);
+    });
   });
 
   it("z9: reads on for the alternative no page is yet, and holds one of each", async () => {
