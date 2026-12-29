@@ -20,6 +20,7 @@ import {
 } from "recipe-website-common/util/menuLink";
 import { qrCode } from "recipe-website-common/util/qr";
 import { DrinkFinder } from "./DrinkFinder";
+import { MenuCard } from "./MenuCard";
 import { PublicAddress } from "./PublicAddress";
 import { QrImage } from "./QrImage";
 import { useLiveDrinks, type LiveState } from "./useLiveDrinks";
@@ -327,6 +328,15 @@ export function MenuMaker({
             setting={siteAddress}
             onChange={setOwnAddress}
           />
+          {drinks.length > 0 && (
+            <p className="m-0 text-sm text-muted-foreground">
+              Guests show you what they picked. At home,{" "}
+              <Link href="/drinks/bar" className="underline">
+                the bar
+              </Link>{" "}
+              has a code of its own that sends you their orders.
+            </p>
+          )}
           {code && url && address ? (
             <>
               <QrImage
@@ -393,30 +403,14 @@ export function MenuMaker({
         </section>
       </div>
 
-      {/* The card for the bar: all that prints. */}
       {code && (
-        <div
-          aria-hidden
-          data-testid="menu-card"
-          className="hidden flex-col items-center gap-6 pt-8 text-center text-black print:flex"
-        >
-          <p className="m-0 font-display text-5xl font-bold">{title}</p>
-          <QrImage code={code} label="" className="w-[9cm]" />
-          <p className="m-0 text-xl">
-            Scan to see what&apos;s in each one, and pick yours
-          </p>
-          <ul className="m-0 flex max-w-[15cm] list-none flex-wrap justify-center gap-x-5 gap-y-1 p-0 text-lg">
-            {drinks.map((drink) => (
-              <li key={drink.slug}>
-                {drink.menuName}
-                {drink.zeroProof && " (zero-proof)"}
-              </li>
-            ))}
-          </ul>
-          {draft.also.trim() && (
-            <p className="m-0 text-lg">Also: {draft.also.trim()}</p>
-          )}
-        </div>
+        <MenuCard
+          code={code}
+          title={title}
+          also={draft.also}
+          drinks={drinks}
+          says="Scan to see what's in each one, and pick yours"
+        />
       )}
     </>
   );

@@ -42,6 +42,7 @@ import {
   remainingMs,
   removeTimer,
   resumeTimer,
+  sharedTimers,
   startTimer,
   stepTimerId,
   timerKey,
@@ -58,8 +59,10 @@ import {
   formatCountdown,
 } from "../../../util/timeText";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
+import type { TimerShareHost } from "../../../util/kitchenLink";
 import { useKeptState } from "../../../context/PageKeeper";
 import { CookingStrip, useCookingDishes } from "../../CookingNow";
+import { ElsewhereOffer, useElsewhereOffer } from "../../CookingNow/Elsewhere";
 import {
   cookHref,
   dishPage,
@@ -151,6 +154,22 @@ export interface TimerEvents {
 }
 
 export const TimerEventsContext = createContext<TimerEvents | undefined>(
+  undefined,
+);
+
+/**
+ * The timers of the person's other screens (`util/kitchenLink.ts`), for the
+ * host above every page alone. It is told of each change here, and tells of
+ * theirs. Absent (the public site, a guest), each screen has its own.
+ */
+export interface TimerShare {
+  attach(host: TimerShareHost): () => void;
+  timersChanged(): void;
+  /** The app's session is about to put these back. */
+  restored(ids: readonly string[]): void;
+}
+
+export const TimerShareContext = createContext<TimerShare | undefined>(
   undefined,
 );
 
@@ -253,6 +272,8 @@ function TimersHost({
   everywhere?: boolean;
 }) {
   const events = useContext(TimerEventsContext);
+  const elsewhere = useContext(TimerShareContext);
+  const share = everywhere ? elsewhere : undefined;
   const [timers, setTimers] = useState<readonly KitchenTimer[]>([]);
   const [cancelled, setCancelled] = useState<readonly KitchenTimer[]>([]);
   const [heldUndo, setHeldUndo] = useState<string>();
@@ -360,6 +381,7 @@ function TimersHost({
         ({ id }) => !here.some((timer) => timer.id === id),
       );
       if (more.length === 0) return;
+      share?.restored(more.map(({ id }) => id));
       const back = [...here, ...more];
       timersRef.current = back;
       setTimers(back);
@@ -367,7 +389,7 @@ function TimersHost({
       /* One that ended meanwhile says so now. */
       check();
     },
-    [check],
+    [check, share],
   );
   useKeptState("timers", everywhere ? timers : null, restore, {
     scope: "window",
@@ -430,6 +452,39 @@ function TimersHost({
     },
     [events, recipe],
   );
+
+  /* What another screen of the cook's did with them. */
+  useEffect(
+    () =>
+      share?.attach({
+        timers: () => timersRef.current,
+        apply(changes) {
+          const at = Date.now();
+          setNow(at);
+          for (const { id, timer } of changes) {
+            /* Gone or paused there: its alert and its notification go here. */
+            if (timer?.status !== "running") stopped(id);
+          }
+          timersRef.current = sharedTimers(timersRef.current, changes);
+          setTimers((current) => sharedTimers(current, changes));
+          const taken = changes.flatMap(({ timer }) => timer ?? []);
+          setCancelled((current) =>
+            current.filter(({ id }) => !taken.some((one) => one.id === id)),
+          );
+          for (const timer of taken) {
+            if (timer.status === "running" && timer.endsAt !== undefined) {
+              tell(timer, timer.endsAt);
+            }
+          }
+          /* The tap that carried on here lets them sound. */
+          if (taken.length > 0 && navigator.userActivation?.isActive) {
+            primeAudio();
+          }
+        },
+      }),
+    [share, stopped, tell, primeAudio],
+  );
+  useEffect(() => share?.timersChanged(), [share, timers]);
 
   const forget = useCallback(
     (id: string) =>
@@ -835,6 +890,8 @@ function Tray({
     : [];
   const all = context?.timers ?? [];
   const now = context?.now ?? 0;
+  /* Going on another of the cook's screens; a cook view has its own. */
+  const offered = Boolean(useElsewhereOffer()) && strip && !context?.hosted;
   const lead = leadDish(away, all, now);
   const leadTimer = lead && dishTimer(lead, all, now);
   const onStrip = leadTimer?.status === "running" ? leadTimer : undefined;
@@ -851,7 +908,11 @@ function Tray({
       : [];
   const shown = Boolean(
     context &&
-    (timers.length > 0 || cancelled.length > 0 || lead || lost.length > 0),
+    (timers.length > 0 ||
+      cancelled.length > 0 ||
+      lead ||
+      offered ||
+      lost.length > 0),
   );
   /* The dialog with an announcer in it (the cook view) has its own tray. */
   const ringing = anyRinging(context?.timers ?? []);
@@ -909,6 +970,7 @@ function Tray({
         className,
       )}
     >
+      {offered && <ElsewhereOffer />}
       {lost.length > 0 && (
         <p
           data-testid="timer-lost"

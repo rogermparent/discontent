@@ -1,0 +1,42 @@
+{
+  "name": "todo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "next build --webpack",
+    "start": "next start -H 127.0.0.1 --port 3005",
+    "dev": "next dev -H 127.0.0.1 --port 3005",
+    "typecheck": "next typegen && tsc --noEmit",
+    "two-copies": "tsx ./scripts/two-copies.ts",
+    "e2e-dev": "playwright test",
+    "e2e-start": "PLAYWRIGHT_BUILD=1 playwright test"
+  },
+  "dependencies": {
+    "@discontent/auth": "^1.0.0",
+    "@discontent/cms": "^1.0.0",
+    "@discontent/component-library": "^1.0.0",
+    "@discontent/timers": "^1.0.0",
+    "@discontent/todo-collection": "^1.0.0",
+    "@fontsource-variable/rethink-sans": "^5.2.7",
+    "@tailwindcss/postcss": "^4.3.5",
+    "fs-extra": "^11.4.1",
+    "lmdb": "^3.5.12",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tw-animate-css": "^1.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

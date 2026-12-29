@@ -136,6 +136,10 @@ function server(slot: number) {
        * no spec ever reaches a real SearXNG.
        */
       RECIPE_SEARCH_URL: "",
+      /* The bar's own server (`controller/bar/`) stays on this machine, on
+       * any free port: several of these editors run side by side. */
+      RECIPE_BAR_HOST: "127.0.0.1",
+      RECIPE_BAR_PORT: "0",
       /*
        * 46a: the importer's SSRF guard refuses loopback, so the fixture
        * pages this server serves itself (`/uploads/*.html`) are let through

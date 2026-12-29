@@ -219,7 +219,7 @@ export async function buildPlanPage(
           if (item.group !== undefined) {
             return child
               ? { item, group: await subPlanView(item.group, child, reads) }
-              : { item, missing: `Group not found: ${item.group}` };
+              : { item, missing: `Plan not found: ${item.group}` };
           }
           if (!recipe) {
             return { item, missing: `Recipe not found: ${item.recipe}` };

@@ -20,6 +20,8 @@ import {
   saveCurrentShoppingList,
   shoppingListHref,
 } from "../../util/shoppingLists";
+import type { ShoppingPlanAhead } from "../../util/shoppingPlansAhead";
+import type { EmptyListNext } from "./EmptyList";
 import { ListSwitcher, type ShoppingListsSurface } from "./ListSwitcher";
 import { findShoppingProposals } from "../../util/shoppingConsolidate";
 import { gramsPerCupTable, gramsTableOf } from "../../util/gramsBank";
@@ -28,9 +30,14 @@ import {
   buildShoppingView,
   subRecipeGroups,
   viewForStore,
+  type ShoppingView,
 } from "../../util/shoppingView";
 import { PlanView } from "./PlanView";
 import { ShopView } from "./ShopView";
+import type { LaterTrip } from "./Trips";
+import { useToday } from "../Homepage/useToday";
+import { splitTrips, tripDayName } from "../../util/shoppingTrips";
+import type { ShoppingItem } from "../../util/shoppingTypes";
 import type { RowHandlers } from "./ShoppingRowView";
 import { useShoppingMode, type ShoppingMode } from "./shopState";
 import {
@@ -40,6 +47,7 @@ import {
 } from "./useShoppingList";
 import { useShoppingAsk, type ShoppingAskSurface } from "./useShoppingAsk";
 import type { ShoppingTidySurface } from "./Tidy";
+import { useUsuals, usualHandler, type ShoppingUsualsSurface } from "./Usuals";
 
 export type { ShoppingPageActions, ShoppingListState };
 export type {
@@ -48,6 +56,7 @@ export type {
 } from "./useShoppingAsk";
 export type { ShoppingTidySurface, TidyModelControlProps } from "./Tidy";
 export type { ShoppingListsSurface, ShoppingListAnswer } from "./ListSwitcher";
+export type { ShoppingUsualsSurface } from "./Usuals";
 
 const STORE_KEY = "shopping-store";
 
@@ -118,11 +127,13 @@ export function ShoppingPage({
   initial,
   actions,
   owner,
+  usuals: usualsSurface,
   reachable,
   ask,
   tidy,
   lists,
   listNamed = true,
+  plansAhead,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -131,6 +142,8 @@ export function ShoppingPage({
    * signed-in user's id); another account's are dropped, never sent.
    */
   owner?: string;
+  /** What is bought most weeks, added with one tap (Plan). */
+  usuals?: ShoppingUsualsSurface;
   /** Is the editor there? The editor's shared probe (69c); else a GET. */
   reachable?: () => Promise<boolean>;
   /**
@@ -147,6 +160,8 @@ export function ShoppingPage({
    * the list this browser used last (Dd5), when that is another one.
    */
   listNamed?: boolean;
+  /** The dated meal plans an empty list may point at. */
+  plansAhead?: ShoppingPlanAhead[];
 }) {
   const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
@@ -184,6 +199,11 @@ export function ShoppingPage({
   /* A shared text says "Main list" to nobody else: that one is the list. */
   const exportTitle =
     current.id === MAIN_SHOPPING_LIST ? "Shopping list" : current.name;
+  const next: EmptyListNext = {
+    listId: current.id,
+    lists: knownLists,
+    ahead: plansAhead,
+  };
   const asker = useShoppingAsk(list.canMerge ? ask : undefined);
   const [store, setStore] = useStoreChoice();
   const [mode, saveMode] = useShoppingMode();
@@ -223,30 +243,20 @@ export function ShoppingPage({
     () => (bank?.length ? gramsPerCupTable(gramsTableOf(bank)) : undefined),
     [bank],
   );
-  const fullView = useMemo(
-    () =>
-      asWritten
-        ? buildShoppingView(
-            list.items,
-            list.settings,
-            list.inventory,
-            DEFAULT_STAPLES,
-            [],
-            undefined,
-            grams,
-          )
-        : buildShoppingView(
-            list.items,
-            list.settings,
-            list.inventory,
-            DEFAULT_STAPLES,
-            list.merges,
-            { layers: list.layers, rules: list.rules },
-            grams,
-          ),
+  const today = useToday(null);
+  const build = useCallback(
+    (items: ShoppingItem[]) =>
+      buildShoppingView(
+        items,
+        list.settings,
+        list.inventory,
+        DEFAULT_STAPLES,
+        asWritten ? [] : list.merges,
+        asWritten ? undefined : { layers: list.layers, rules: list.rules },
+        grams,
+      ),
     [
       asWritten,
-      list.items,
       list.settings,
       list.inventory,
       list.merges,
@@ -254,6 +264,35 @@ export function ShoppingPage({
       list.rules,
       grams,
     ],
+  );
+  /*
+   * Two trips (`shoppingTrips.ts`): `fullView` is this one, `later` what
+   * waits for its day, `whole` both, for what counts a plan's lines.
+   */
+  const trips = useMemo(
+    () =>
+      splitTrips(list.items, today, {
+        layers: list.layers,
+        merges: list.merges,
+      }),
+    [list.items, today, list.layers, list.merges],
+  );
+  const fullView = useMemo(() => build(trips.now), [build, trips]);
+  const later = useMemo<LaterTrip | undefined>(
+    () =>
+      trips.day
+        ? {
+            day: trips.day,
+            name: tripDayName(trips.day, today),
+            ids: trips.later.map((item) => item.id),
+            view: build(trips.later),
+          }
+        : undefined,
+    [build, trips, today],
+  );
+  const whole = useMemo(
+    () => (later ? build(list.items) : fullView),
+    [build, later, list.items, fullView],
   );
   /* The bottom bar's Shopping says what this page says, once it is left. */
   const left = asWritten ? undefined : fullView.counts.remaining;
@@ -276,10 +315,15 @@ export function ShoppingPage({
   const storesOn = list.settings.features.stores;
   const known = fullView.stores.some((each) => each.store?.id === store);
   const chosen = storesOn && known ? store : "all";
-  const view = useMemo(
-    () => (chosen !== "all" ? viewForStore(fullView, chosen) : fullView),
-    [fullView, chosen],
-  );
+  const view = useMemo(() => {
+    const inStore = (all: ShoppingView) =>
+      chosen !== "all" ? viewForStore(all, chosen) : all;
+    const now = inStore(fullView);
+    if (!later) return now;
+    /* Between the trips the list isn't empty: what waits is on it too. */
+    const items = now.counts.items + inStore(later.view).counts.items;
+    return { ...now, counts: { ...now.counts, items } };
+  }, [fullView, later, chosen]);
   /* Rows with a tick not yet saved (38d: the "Done shopping" count). */
   const held = useMemo(
     () => rowsHolding(fullView, list.pending),
@@ -331,14 +375,19 @@ export function ShoppingPage({
     }
   }, [splitFocus]);
 
+  const usuals = useUsuals(usualsSurface, mode);
   const handlers: RowHandlers = {
     tick: list.tick,
     update: (patch) => void list.update(patch),
     saveSettings: (patch) => void list.saveSettings(patch),
     /* 64d (D1): merges and the model need the editor — not offline. */
+    ...(later && !list.offline
+      ? { trip: { day: later.day, name: later.name } }
+      : {}),
     ...(list.canMerge && !list.offline
       ? { split: (id: string) => void split(id) }
       : {}),
+    ...(usuals && !list.offline ? { usual: usualHandler(usuals, list) } : {}),
     /* 49b: a merged row's "Ask the model about this", at home (Plan). */
     ...(asker.available && mode === "plan" && !list.offline
       ? { askAbout: (id: string) => asker.askAbout(id) }
@@ -362,8 +411,13 @@ export function ShoppingPage({
         <PlanView
           list={list}
           fullView={fullView}
+          whole={whole}
+          today={today}
+          build={build}
+          {...(later ? { later } : {})}
           view={view}
           exportTitle={exportTitle}
+          next={next}
           held={held}
           expired={expired}
           subRecipes={subRecipes}
@@ -379,11 +433,13 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           {...(switcher ? { switcher } : {})}
+          {...(usuals ? { usuals } : {})}
         />
       ) : (
         <ShopView
           list={list}
           fullView={fullView}
+          {...(later ? { later } : {})}
           view={view}
           held={held}
           expired={expired}
@@ -395,6 +451,7 @@ export function ShoppingPage({
           mode={mode}
           setMode={setMode}
           exportTitle={exportTitle}
+          next={next}
           {...(listName ? { listName } : {})}
         />
       )}

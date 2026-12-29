@@ -10,6 +10,7 @@ import {
   SearchIcon,
   ShoppingCartIcon,
 } from "lucide-react";
+import { IN_SEASON_HREF } from "../InSeason/shared";
 
 /**
  * The site's own destinations (usability pass, U2 — the design's new
@@ -79,6 +80,7 @@ export const SITE_NAV: SiteNavItem[] = [
 const IN_EXPORT = process.env.NEXT_PUBLIC_RECIPE_APP !== "editor";
 
 /**
+ * In season (`/in-season`), which the editor links from Plans, and
  * 67b: Suggestions without a model (`/suggest`), the export's own page — in
  * its footer only: the masthead's row is full at `md` and a new entry would
  * move every full-page baseline (66b's Db4). The editor's footer has none
@@ -89,7 +91,12 @@ export const SUGGEST_HREF = "/suggest";
 export function exportFooterItems(
   inExport: boolean = IN_EXPORT,
 ): Array<{ name: string; href: string }> {
-  return inExport ? [{ name: "Suggestions", href: SUGGEST_HREF }] : [];
+  return inExport
+    ? [
+        { name: "In season", href: IN_SEASON_HREF },
+        { name: "Suggestions", href: SUGGEST_HREF },
+      ]
+    : [];
 }
 
 /**

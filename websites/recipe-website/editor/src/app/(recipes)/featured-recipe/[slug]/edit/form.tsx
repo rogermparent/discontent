@@ -1,71 +1,56 @@
 "use client";
 
 import CreateFeaturedRecipeFields from "recipe-website-common/components/Form/FeaturedRecipe/Create";
-import { featureFromFields } from "recipe-website-common/components/Form/FeaturedRecipe";
 import {
-  DraftBar,
-  draftAttributes,
-} from "recipe-website-common/components/Form/DraftBar";
-import { useFieldsDraft } from "recipe-website-common/components/Form/useFieldsDraft";
-import { savesDraft } from "recipe-website-common/state/draftKeeper";
-import { useDraftKeeper } from "recipe-website-common/state/useDraft";
-import type { FormFields } from "@discontent/cms/forms/readFormFields";
-import { useActionState, useRef } from "react";
+  FEATURE_FORM,
+  featureOf,
+  type FeatureValues,
+} from "recipe-website-common/components/Form/FeaturedRecipe/featureMerge";
+import {
+  FormAnswer,
+  useVersionedForm,
+} from "recipe-website-common/components/Form/useVersionedForm";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
-import { FeaturedRecipeFormState } from "recipe-website-common/controller/featuredRecipeFormState";
+import type { FeaturedRecipeFormState } from "recipe-website-common/controller/featuredRecipeFormState";
 import { updateFeaturedRecipe } from "recipe-editor/controller/actions/featuredRecipes";
-import { FeaturedRecipe } from "recipe-website-common/controller/types";
+import type { FeaturedRecipe } from "recipe-website-common/controller/types";
 
 export default function EditFeaturedRecipeForm({
   featuredRecipe,
   slug,
+  version,
 }: {
   featuredRecipe: FeaturedRecipe;
   slug: string;
+  /** `contentVersion` of `featuredRecipe`: a save is refused over any other. */
+  version: string;
 }) {
-  const initialState = { message: "", errors: {} } as FeaturedRecipeFormState;
-  const keeper = useDraftKeeper<FormFields>();
-  const [state, dispatch] = useActionState(
-    savesDraft(
-      updateFeaturedRecipe.bind(null, featuredRecipe.date, slug),
-      keeper.finish,
-    ),
-    initialState,
-  );
-  const formRef = useRef<HTMLFormElement>(null);
-  const drafts = useFieldsDraft(keeper, formRef, {
-    item: `feature/${slug}`,
-    over: true,
-    title: "recipe",
-    answer: state,
-  });
-  const kept = drafts.fields && featureFromFields(drafts.fields);
+  const { formProps, head, values, valuesKey, over, answer, note } =
+    useVersionedForm<FeaturedRecipe, FeatureValues, FeaturedRecipeFormState>(
+      FEATURE_FORM,
+      {
+        first: { item: featuredRecipe, slug, version },
+        save: ({ item, slug }) =>
+          updateFeaturedRecipe.bind(null, item.date, slug),
+        draft: `feature/${slug}`,
+        title: "recipe",
+      },
+    );
 
   return (
-    <form
-      id="featured-recipe-form"
-      ref={formRef}
-      className="m-2 w-full"
-      action={dispatch}
-      onSubmit={drafts.onSubmit}
-      {...draftAttributes(drafts.view)}
-    >
+    <form id="featured-recipe-form" className="m-2 w-full" {...formProps}>
       <h2 className="font-bold text-2xl mb-2">
-        Editing Featured Recipe: {slug}
+        Editing Featured Recipe: {over.slug}
       </h2>
-      <DraftBar keeper={keeper} view={drafts.view} noun="feature" />
+      {head}
       <div className="flex flex-col flex-nowrap">
         <CreateFeaturedRecipeFields
-          key={drafts.fieldsKey}
-          state={state}
-          featuredRecipe={kept ?? featuredRecipe}
-          slug={kept ? kept.slug : slug}
+          key={valuesKey}
+          state={answer}
+          featuredRecipe={featureOf(values)}
+          slug={values.slug}
         />
-        <div id="missing-fields-error" aria-live="polite" aria-atomic="true">
-          {state.message && (
-            <p className="mt-2 text-sm text-destructive">{state.message}</p>
-          )}
-        </div>
+        <FormAnswer message={answer.message} note={note} />
         <div className="my-1">
           <SubmitButton>Submit</SubmitButton>
         </div>

@@ -30,14 +30,15 @@ function yearOf(date: number): string {
   return String(new Date(date).getUTCFullYear());
 }
 
-function IndexRow({
+export function IndexRow({
   project,
   query,
   onFocus,
 }: {
   project: ProjectIndexEntry;
   query: string;
-  onFocus: () => void;
+  /** The Index posture swaps its plate on this; History has none. */
+  onFocus?: () => void;
 }) {
   return (
     <Link

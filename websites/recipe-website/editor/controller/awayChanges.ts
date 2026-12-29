@@ -6,17 +6,19 @@
  *
  * **Once each.** A device sends again when it never heard the answer. A
  * change's id names what it writes (a shopping line's id, a cooked entry's
- * file, a link batch's record), and a recipe already on a plan is not added
- * again. One request at a time (`inTurn`): a second sending never overtakes
- * the first.
+ * file, a link batch's record, an edit's commit), and a recipe already on a
+ * plan is not added again. One request at a time (`inTurn`): a second sending
+ * never overtakes the first.
  *
  * **Clashes lose nothing.** What has been renamed since is followed. A
  * shopping list deleted since gives way to the main one, and the answer says
  * so. A change whose recipe or plan is gone is refused with the reason, and
- * the device keeps it for the person.
+ * the device keeps it for the person, and so is an edit to a line that was
+ * changed at home too (`awayEdit.ts`).
  */
 import { z } from "zod";
 import { sharedLink } from "@/pwa/shareTarget";
+import { listFromLink } from "recipe-website-common/util/listLink";
 import {
   AWAY_CHANGES_MAX,
   SHARE_PART_MAX,
@@ -30,6 +32,7 @@ import {
   shoppingListHref,
 } from "recipe-website-common/util/shoppingLists";
 import { movedGroupSlug, movedRecipeSlug } from "./formerSlugs";
+import { saveAwayEdit } from "./awayEdit";
 import { jobsDirectory } from "./jobs/location";
 import { startLinkBatch } from "./linkBatch";
 import { isChangeId } from "./curation/committedBefore";
@@ -50,7 +53,7 @@ const Id = z.string().refine(isChangeId, "Not a change's id");
 const Slug = z.string().min(1).max(300);
 const Part = z.string().max(SHARE_PART_MAX).optional();
 
-/** Names are the device's own business: they are not read here. */
+/** What only the device reads (most names, an edit's draft) is dropped here. */
 const ChangeSchema = z.object({
   id: Id,
   change: z.discriminatedUnion("kind", [
@@ -71,6 +74,13 @@ const ChangeSchema = z.object({
       recipe: Slug,
       date: z.string(),
       note: z.string().optional(),
+    }),
+    z.object({
+      kind: z.literal("edit"),
+      recipe: Slug,
+      name: z.string().max(1000).optional(),
+      base: z.record(z.string(), z.unknown()),
+      form: z.array(z.tuple([z.string(), z.string()])).max(10_000),
     }),
   ]),
 });
@@ -296,7 +306,25 @@ export async function makeAwayChanges(
         if (change.kind === "share") {
           const link = sharedLink(change);
           if (!link) throw new Refused("There is no link in it to import.");
+          /* Its row then has "Open it": the lines are picked by a person. */
+          if (listFromLink(link)) {
+            throw new Refused(
+              "It’s a shopping list. Open it to pick what goes on yours.",
+            );
+          }
           shares.push({ id, link });
+          continue;
+        }
+        if (change.kind === "edit") {
+          results.push({
+            id,
+            ...(await saveAwayEdit(
+              ctx,
+              id,
+              change,
+              async () => (await recipeNow(ctx, change.recipe)).slug,
+            )),
+          });
           continue;
         }
         const done =

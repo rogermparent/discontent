@@ -289,10 +289,15 @@ export function isAppWindow(win: Window): boolean {
   );
 }
 
+/** Set on `<html>` while the title bar is the app's: the tabs are in it. */
+export const TITLE_BAR = "data-title-bar";
+
 /**
  * Runs before the page paints, so the strip's room (`shell.css`) is there
- * from the first frame and the page doesn't move as the shell starts.
+ * from the first frame and the page doesn't move as the shell starts. The
+ * title bar is the person's to give and take back while the app runs
+ * (`docs/title-bar.md`), so that one is followed.
  */
 export function appWindowPrePaintScript(): string {
-  return `try{if(${JSON.stringify(APP_MODES)}.some(function(m){return matchMedia("(display-mode: "+m+")").matches}))document.documentElement.setAttribute("${APP_WINDOW}","")}catch(e){}`;
+  return `try{(function(){var h=document.documentElement;if(${JSON.stringify(APP_MODES)}.some(function(m){return matchMedia("(display-mode: "+m+")").matches}))h.setAttribute("${APP_WINDOW}","");var b=matchMedia("(display-mode: window-controls-overlay)");var f=function(){h.toggleAttribute("${TITLE_BAR}",b.matches)};f();b.addEventListener("change",f)})()}catch(e){}`;
 }

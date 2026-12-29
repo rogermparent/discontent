@@ -35,15 +35,15 @@ async function expectControls(
 }
 
 test.describe("Guest controls (43a)", () => {
-  test("a recipe page offers Delete, Edit, Copy, Feature and Group only when signed in", async ({
+  test("a recipe page offers Delete, Edit, Copy, Feature and Add to plan only when signed in", async ({
     page,
     resetData,
   }) => {
     await resetData("three-recipes-groups");
     const controls = {
       links: ["Edit", "Copy", "Feature"],
-      /* 51: Group is the picker's button once the page has hydrated. */
-      buttons: ["Group"],
+      /* 51: Add to plan is the picker's button once the page has hydrated. */
+      buttons: ["Add to plan"],
       deleteButton: true,
     };
     await page.goto("/recipe/first-recipe");

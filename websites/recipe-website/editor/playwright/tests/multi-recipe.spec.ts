@@ -159,7 +159,7 @@ test.describe("Several recipes in one video", () => {
     const results = page.getByTestId("batch-results");
     await expect(results.locator("li")).toHaveCount(4);
     await expect(results).toContainText(
-      'a recipe already has the slug "stuffing" — give this one another slug below',
+      'a recipe already has the address "stuffing" — give this one another below',
     );
     /* Everything tried is unticked; the failed row offers the channel's slug. */
     const stuffing = page.getByLabel("2. Stuffing", { exact: true });

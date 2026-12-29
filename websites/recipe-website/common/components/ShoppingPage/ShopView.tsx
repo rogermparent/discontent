@@ -13,6 +13,7 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
   aisleIsDone,
+  allRows,
   markAisle,
   rowsHolding,
   shopAisles,
@@ -33,6 +34,7 @@ import {
   lineCount,
   syncLabel,
 } from "./parts";
+import { EmptyList, type EmptyListNext } from "./EmptyList";
 import { ExportList } from "./ExportList";
 import { ProposalsLine } from "./MergeProposals";
 import {
@@ -43,6 +45,7 @@ import {
 } from "./PutAway";
 import { ScreenPill } from "./ScreenPill";
 import type { RowHandlers } from "./ShoppingRowView";
+import { WaitingRows, type LaterTrip } from "./Trips";
 import { useDoneAisles, type ShoppingMode } from "./shopState";
 import type { ShoppingList } from "./useShoppingList";
 
@@ -373,6 +376,7 @@ function DoneAisle({
 export function ShopView({
   list,
   fullView,
+  later,
   view,
   held,
   expired,
@@ -384,10 +388,13 @@ export function ShopView({
   mode,
   setMode,
   exportTitle,
+  next,
   listName,
 }: {
   list: ShoppingList;
   fullView: ShoppingView;
+  /** What waits for a second trip: folded under this one. */
+  later?: LaterTrip;
   /** The list at the chosen store (or all of it). */
   view: ShoppingView;
   held: number;
@@ -403,6 +410,8 @@ export function ShopView({
   setMode(mode: ShoppingMode): void;
   /** What the exported text is headed: the list's name. */
   exportTitle: string;
+  /** Where an empty list points. */
+  next: EmptyListNext;
   /** 50d: which list this is, said once there is more than one. */
   listName?: string;
 }) {
@@ -513,9 +522,10 @@ export function ShopView({
         const fresh = list.items.filter(
           (item) => wanted.has(item.id) && !item.checked,
         );
-        const label = aisles
-          .flatMap((aisle) => aisle.rows)
-          .find((each) => each.ids.some((id) => wanted.has(id)))?.label;
+        const label = [
+          ...aisles.flatMap((aisle) => aisle.rows),
+          ...(later ? allRows(later.view) : []),
+        ].find((each) => each.ids.some((id) => wanted.has(id)))?.label;
         setLastTick(
           fresh.length > 0
             ? { ids: fresh.map((item) => item.id), label: label ?? "the line" }
@@ -637,12 +647,16 @@ export function ShopView({
     if (!asks) focusNext.current = UNDO_CLEAR;
     list.startClear(
       checkedIds,
-      () =>
+      () => {
         setDone((current) => {
           const next = { ...current };
           delete next[scope];
           return next;
-        }),
+        });
+        /* Bought again: its day on the shelf starts over (`use-first.md`),
+         * once the lines are gone for good and Undo can't take it back. */
+        if (bought.again.length > 0) list.shelve(bought.again);
+      },
       { wait: asks },
     );
     if (asks) putAway.ask(bought);
@@ -701,6 +715,7 @@ export function ShopView({
             store={store}
             title={exportTitle}
             compact={storesOn}
+            {...(later ? { later } : {})}
           />
           {!storesOn && total > 0 && <ScreenPill className="ml-auto" />}
           {storesOn && (
@@ -787,13 +802,7 @@ export function ShopView({
       />
 
       <div data-testid="shopping-list" className="flex flex-col">
-        {total === 0 && (
-          <p className="py-6 text-center text-muted-foreground">
-            {view.counts.items === 0
-              ? "The list is empty. Add lines below, or add a recipe or a meal plan from its page."
-              : "Nothing left to buy."}
-          </p>
-        )}
+        {total === 0 && <EmptyList view={view} add="below" {...next} />}
         {split.ticked.length > 0 && (
           <TickedList
             groups={split.ticked}
@@ -862,6 +871,15 @@ export function ShopView({
             )}
           </section>
         ))}
+        {later && (
+          <WaitingRows
+            later={later}
+            store={store}
+            list={list}
+            handlers={handlers}
+            shop
+          />
+        )}
       </div>
 
       <div

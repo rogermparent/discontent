@@ -99,8 +99,10 @@ async function useModels(request: APIRequestContext, on: boolean) {
   expect(response.ok()).toBe(true);
 }
 
-test.afterEach(async ({ request }) => {
+test.afterEach(async ({ request, resetData }) => {
   await useModels(request, false);
+  /* Who answers was saved: the next spec starts from nothing saved. */
+  await resetData();
   await rm(DRM, { recursive: true, force: true });
 });
 
@@ -109,7 +111,7 @@ const FIRST_VISIT = 30_000;
 const RUN = 30_000;
 
 const askBox = (page: Page) =>
-  page.getByLabel("What should the curator do?", { exact: true });
+  page.getByLabel("What are you after?", { exact: true });
 const status = (page: Page) => page.getByTestId("curator-status");
 
 test("a local run the GPU had no room for goes on with Claude (62i)", async ({
@@ -125,25 +127,34 @@ test("a local run the GPU had no room for goes on with Claude (62i)", async ({
   await page.goto("/");
   await signIn(page);
   await expect(page.getByRole("button", { name: "Sign Out" })).toBeAttached();
-  await page.goto("/curator", { timeout: FIRST_VISIT });
-
-  /* The local model answers by default; Claude is offered beside it. */
+  /* Claude answers where it is set up; the local model once Settings says. */
+  await page.goto("/settings/tools", { timeout: FIRST_VISIT });
   const models = page.getByTestId("curator-models");
   await expect(
-    models.getByRole("radio", { name: /qwen3:8b on this machine/ }),
-  ).toBeChecked();
-  await expect(
     models.getByRole("radio", { name: /Claude Sonnet 5 through the API/ }),
-  ).not.toBeChecked();
+  ).toBeChecked();
+  const local = models.getByRole("radio", { name: /qwen3:8b on this machine/ });
+  await expectHydrated(local);
+  await local.check();
+  await page
+    .getByTestId("curator-model-setting")
+    .getByRole("button", { name: "Save" })
+    .click();
+  await expect(page.getByTestId("curator-model-status")).toHaveText(
+    "Saved: qwen3:8b answers the curator from now on.",
+  );
+  await page.goto("/curator?job=ask", { timeout: FIRST_VISIT });
 
   await expectHydrated(askBox(page));
   await askBox(page).fill(ASK);
-  const anything = page
-    .getByTestId("curator-intents")
-    .getByRole("button", { name: "Anything", exact: true });
-  await anything.click();
-  await expect(anything).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const which = page.getByTestId("curator-which");
+  await expect(which.or(page.getByTestId("curator-run"))).toBeVisible({
+    timeout: FIRST_VISIT,
+  });
+  if (await which.isVisible()) {
+    await which.getByRole("button", { name: "Something else" }).click();
+  }
   await expect(page).toHaveURL(/\/curator\?run=[0-9A-Z]{26}$/, {
     timeout: FIRST_VISIT,
   });

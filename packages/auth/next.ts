@@ -13,7 +13,7 @@ import {
 } from "./limits";
 import { loginPath, safeRedirectPath } from "./redirect";
 import { authRequest, requestHost } from "./request";
-import { readStoredUser } from "./userFiles";
+import { readStoredUser, sessionStands } from "./userFiles";
 import type { StoredSession } from "./storage";
 
 /**
@@ -101,7 +101,8 @@ export function createNextAuthHelpers({
    * so the layout, the footer and the page share one lookup.
    *
    * A session whose user file has gone (the user was removed from `users/`)
-   * is not a session: deleting the file signs that person out everywhere.
+   * is not a session: deleting the file signs that person out everywhere. Nor
+   * is one from before a password reset by link (`sessionStands`).
    */
   const auth = cache(async (): Promise<OwnerSession | null> => {
     const requestHeaders = await headers();
@@ -119,7 +120,9 @@ export function createNextAuthHelpers({
     }
     if (!result) return null;
     const stored = await readStoredUser(usersDirectory(), result.user.id);
-    if (!stored) return null;
+    if (!stored || !sessionStands(stored, result.session.createdAt)) {
+      return null;
+    }
     return {
       user: { id: stored.id, email: stored.email },
       session: {
@@ -270,7 +273,10 @@ export function createNextAuthHelpers({
   } | null> {
     const owner = await auth();
     if (!owner) return null;
-    const sessions = await getAuth().storage.listUserSessions(owner.user.id);
+    const stored = await readStoredUser(usersDirectory(), owner.user.id);
+    const sessions = (
+      await getAuth().storage.listUserSessions(owner.user.id)
+    ).filter(({ createdAt }) => !stored || sessionStands(stored, createdAt));
     return { currentId: owner.session.id, sessions };
   }
 

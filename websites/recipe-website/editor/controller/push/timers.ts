@@ -367,6 +367,18 @@ export class TimerClock {
     });
   }
 
+  /** Whether this run of a timer still waits, or rings. */
+  async has(
+    device: string,
+    timer: string,
+    url: string,
+    run: string,
+  ): Promise<boolean> {
+    return (await this.read()).some(
+      (entry) => sameTimer(entry, { device, timer, url }) && entry.run === run,
+    );
+  }
+
   /**
    * Take what is due out of the schedule (and every timer of a device no
    * longer stored), putting back one that keeps ringing for its next time, arm the clock for the next, and answer what to send:

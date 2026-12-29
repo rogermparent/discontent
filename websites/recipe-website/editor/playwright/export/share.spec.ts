@@ -56,6 +56,10 @@ test.describe("A shared link's preview", () => {
       mark,
     );
     expect(await (await request.get("/")).text()).not.toMatch(mark);
+    /* And which recipe it was built from, photo and all (`recipeMark.ts`). */
+    const said = tags(await (await request.get("/recipe/salt-brine")).text());
+    expect(said["recipe-version"]).toMatch(/^[0-9a-z]+$/);
+    expect(Number(said["recipe-photo"])).toBeGreaterThan(0);
     const gone = await request.get("/recipe/not-a-recipe");
     expect(gone.status()).toBe(404);
   });

@@ -1,9 +1,11 @@
-import type { Key, RootDatabase } from "lmdb";
-import { dirname, resolve } from "path";
+import type { RootDatabase } from "lmdb";
+import { resolve } from "path";
 import type { ContentTypeConfig } from "../content/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { openCachedEnvironment } from "../lmdb/environmentCache";
 import { hashValue } from "../pagination/hash";
+import { aggregateSpace } from "../store/indexes";
+import type { Key } from "../store/types";
 import type { AggregateConfig, AggregateRecord } from "./types";
 
 /**
@@ -34,6 +36,12 @@ export function keyedEntryKey(key: string): Key[] {
   return [KEYED_ENTRY_PREFIX, key];
 }
 
+/** Every key's record, and nothing else. */
+export const KEYED_ENTRIES = {
+  start: [KEYED_ENTRY_PREFIX],
+  end: [KEYED_ENTRY_PREFIX + 1],
+};
+
 /**
  * Where an aggregate lives: `<type>/aggregates/<name>/`, a sibling of the
  * `<type>/pagination/<name>/` convention.
@@ -48,20 +56,20 @@ export function getAggregateDirectory(
   contentDirectory?: string,
 ): string {
   const baseDir = contentDirectory || getContentDirectory();
-  return resolve(
-    baseDir,
-    dirname(config.indexDirectory),
-    "aggregates",
-    aggregateConfig.name,
-  );
+  return resolve(baseDir, aggregateSpace(config, aggregateConfig));
 }
 
+/**
+ * One aggregate as its LMDB environment, for a test or a measuring script,
+ * with the readers at the end of this file; the engine goes through
+ * `indexesOf` (see `getContentDatabase`).
+ */
 export function getAggregateDatabase<TValue = unknown>(
   config: Pick<ContentTypeConfig, "indexDirectory">,
   aggregateConfig: Pick<AggregateConfig, "name">,
   contentDirectory?: string,
 ): RootDatabase<TValue, Key[]> {
-  return openCachedEnvironment<TValue>(
+  return openCachedEnvironment<TValue, Key[]>(
     getAggregateDirectory(config, aggregateConfig, contentDirectory),
   );
 }
@@ -122,10 +130,7 @@ export function readKeyedEntries<TEntry = unknown>(
   db: RootDatabase<any, Key[]>,
 ): Record<string, TEntry> {
   const entries: Record<string, TEntry> = {};
-  for (const { key, value } of db.getRange({
-    start: [KEYED_ENTRY_PREFIX],
-    end: [KEYED_ENTRY_PREFIX + 1],
-  })) {
+  for (const { key, value } of db.getRange(KEYED_ENTRIES)) {
     entries[String((key as Key[])[1])] = value as TEntry;
   }
   return entries;

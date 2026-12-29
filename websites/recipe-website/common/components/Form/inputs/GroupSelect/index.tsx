@@ -85,10 +85,10 @@ export function GroupSelectInput({
         value={value}
         onChange={(event) => setValue(event.target.value)}
       >
-        <option value="">Select a group…</option>
+        <option value="">Select a plan…</option>
         {missing && (
           <option value={value} data-testid="group-select-missing">
-            {value} (group not found)
+            {value} (plan not found)
           </option>
         )}
         {groups.map((group) => (

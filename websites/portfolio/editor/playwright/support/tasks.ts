@@ -1,4 +1,4 @@
-import { copy, outputJSON, remove, writeFile } from "fs-extra";
+import { copy, outputJSON, readJSON, remove, writeFile } from "fs-extra";
 import { resolve } from "node:path";
 import { simpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
@@ -38,6 +38,29 @@ export async function resetData(fixture?: string): Promise<void> {
     await copy(fixturePath("test-content", fixture), testContentDir);
   }
   await copy(fixturePath("users"), resolve(testContentDir, "users"));
+}
+
+/**
+ * Put one of `fixtures/clips` in a project's uploads, and a line of Markdown
+ * at the end of its case study.
+ */
+export async function addToCaseStudy(
+  slug: string,
+  line: string,
+  files: string[] = [],
+): Promise<void> {
+  for (const file of files) {
+    await copy(
+      fixturePath("clips", file),
+      resolve(testContentDir, "uploads", "project", slug, "uploads", file),
+    );
+  }
+  const path = resolve(testContentDir, "projects/data", slug, "project.json");
+  const project = await readJSON(path);
+  await outputJSON(path, {
+    ...project,
+    content: `${project.content}\n\n${line}\n`,
+  });
 }
 
 /** Snapshot the current test content back into a named fixture. */

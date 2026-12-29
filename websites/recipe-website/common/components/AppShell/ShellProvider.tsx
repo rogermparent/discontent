@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useSyncExternalStore,
+  type ComponentType,
   type ReactNode,
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -17,6 +18,7 @@ import { installAutoscroll } from "../../autoscroll/autoscroll";
 import { appShell } from "../../shell/appShell";
 import { APP_WINDOW } from "../../shell/capture";
 import { watchPhotoMoves, type PhotoMoves } from "../../photoMove/photoMove";
+import { SideBySide, type BesidePageProps } from "./Beside";
 
 const subscribe = (listener: () => void) =>
   appShell()?.subscribe(listener) ?? (() => undefined);
@@ -55,7 +57,14 @@ function PhotoMove() {
  * outlive the page they were started on. In a browser tab nothing is kept,
  * and the timers last as long as the tab's document.
  */
-export function ShellProvider({ children }: { children: ReactNode }) {
+export function ShellProvider({
+  BesidePage,
+  children,
+}: {
+  /** What draws a page beside another; none, and there are never two. */
+  BesidePage?: ComponentType<BesidePageProps>;
+  children: ReactNode;
+}) {
   const keeper = useSyncExternalStore(
     subscribe,
     () => appShell()?.getKeeper() ?? null,
@@ -83,7 +92,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       <KitchenTimers>
         {/* After an update, what changed: above the page, on every page. */}
         <WhatsNew />
-        <Fragment key={turn}>{children}</Fragment>
+        <SideBySide Page={BesidePage}>
+          <Fragment key={turn}>{children}</Fragment>
+        </SideBySide>
       </KitchenTimers>
     </PageKeeperContext>
   );

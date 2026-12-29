@@ -17,8 +17,10 @@ import {
   TIME_ZONE_ENV,
   YEAR_PAGES_ENV,
 } from "recipe-website-common/config/yearPages";
+import { PRODUCE_REGION_ENV } from "recipe-website-common/config/produceRegion";
 import { SITE_ADDRESS_ENV } from "recipe-website-common/config/siteAddress";
 import { HOUSE_INVENTORY_ENV } from "recipe-website-common/controller/secondaryInventory";
+import { parseRegion } from "recipe-website-common/util/produceSeasons";
 import {
   parseTimeZone,
   systemTimeZone,
@@ -36,6 +38,8 @@ export interface ExportEnvSettings {
   shareYearOnExport?: boolean;
   /** The owner's time zone; this machine's without it. */
   timeZone?: string;
+  /** Whose seasons `/in-season` shows; the default region without it. */
+  region?: string;
 }
 
 export async function exportBuildEnv(
@@ -59,5 +63,6 @@ export async function exportBuildEnv(
   /* Always set, for the same reason. */
   env[YEAR_PAGES_ENV] = settings.shareYearOnExport === true ? "1" : "";
   env[TIME_ZONE_ENV] = parseTimeZone(settings.timeZone) ?? systemTimeZone();
+  env[PRODUCE_REGION_ENV] = parseRegion(settings.region) ?? "";
   return env;
 }

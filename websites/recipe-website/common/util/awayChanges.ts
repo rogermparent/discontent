@@ -1,3 +1,6 @@
+import type { RecipeDraft } from "../components/Form/recipeDraft";
+import type { Recipe } from "../controller/types";
+
 /**
  * Changes made while the editor is out of reach (`docs/away-changes.md`): what
  * the device keeps, what it asks the editor for, and what the editor answers.
@@ -51,7 +54,23 @@ export interface Made {
   note?: string;
 }
 
-export type AwayChange = ListAdd | PlanAdd | Share | Made;
+/** A recipe's edit form, saved. */
+export interface Edit {
+  kind: "edit";
+  /** The address the form was opened at. */
+  recipe: string;
+  /** Its name, as typed. */
+  name: string;
+  /** The recipe the form was opened on, and its version. */
+  base: Recipe;
+  over: string;
+  /** What the form posted: words, never a file. */
+  form: [name: string, value: string][];
+  /** The form to open again when the editor has to ask; the device's own. */
+  draft: Omit<RecipeDraft, "base" | "away">;
+}
+
+export type AwayChange = ListAdd | PlanAdd | Share | Made | Edit;
 
 export interface KeptChange {
   id: string;
@@ -62,6 +81,8 @@ export interface KeptChange {
   change: AwayChange;
   /** Why the editor couldn't make it: it waits for the person. */
   why?: string;
+  /** The page where the person settles it. */
+  open?: string;
 }
 
 /** A change that reached the editor, kept a while to say how it went. */
@@ -88,7 +109,7 @@ export const SHARE_PART_MAX = 4000;
  */
 export type AwayResult =
   | { id: string; state: "done"; said: string; href?: string }
-  | { id: string; state: "refused"; why: string }
+  | { id: string; state: "refused"; why: string; open?: string }
   | { id: string; state: "later" };
 
 /** "Pie on Main list", "Pie ×2 on Main list". */

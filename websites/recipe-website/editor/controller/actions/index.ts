@@ -31,11 +31,13 @@ import { join } from "node:path";
 import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
 import {
+  CHANGE_ID_FIELD,
   SAVE_AS_FIELD,
   type RecipeFormData,
   type RecipeFormState,
 } from "recipe-website-common/controller/formState";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
+import { keptDetails } from "recipe-website-common/util/keptDetails";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
   Recipe,
@@ -52,6 +54,7 @@ import {
   ImportError,
   UrlRefusedError,
 } from "../curation/errors";
+import { changeNote } from "../curation/committedBefore";
 import { labelForWrite, othersCiting } from "../curation/pageLabel";
 import { followRecipeRename } from "../curation/recipeRenamed";
 import { fetchImageFilePaced } from "../imageImport";
@@ -273,7 +276,11 @@ async function buildRecipeData(
       currentRecipeData.source?.url === source?.url
     : parsed.pageVideo;
 
+  /* What the form has no field for stays as it is stored. */
+  const kept = keptDetails(currentRecipeData);
+
   const data: Recipe = {
+    ...kept,
     name,
     description,
     ingredients,
@@ -293,7 +300,8 @@ async function buildRecipeData(
     notes,
     /* 58c: the page's label — a create's from the import, an update's
      * kept; 59b: either checked against the source page (`savedLabel`). */
-    nutrition: await savedLabel(parsed, currentRecipeData, where),
+    nutrition:
+      (await savedLabel(parsed, currentRecipeData, where)) ?? kept.nutrition,
   };
 
   /* A textarea submits `\r\n`; store `\n` (28d). */
@@ -384,6 +392,8 @@ const recipeEditorConfig: EditorContentConfig<
    * log in its own commit. */
   onRename: followRecipeRename,
 
+  commitNote: (formData) => changeNote(formData.get(CHANGE_ID_FIELD)),
+
   /* Slug refs: a tag no term has yet gets its record in the same commit. */
   alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
 
@@ -394,6 +404,14 @@ const recipeEditorConfig: EditorContentConfig<
     } catch {
       return false;
     }
+  },
+
+  async keepFromOverwritten(data, slug, contentDirectory) {
+    const replaced = await getRecipeBySlug({ slug, contentDirectory }).catch(
+      () => undefined,
+    );
+    const kept = keptDetails(replaced);
+    return { ...kept, ...data, nutrition: data.nutrition ?? kept.nutrition };
   },
 
   async deleteConflictingContent(slug, contentDirectory, email) {
@@ -536,6 +554,9 @@ const remoteSchema = z.object({
 });
 
 export async function rebuildRecipeIndex() {
+  /* A server action is a public POST: the button's page is signed in, a
+   * request need not be. */
+  if (!(await authenticateUser())) return;
   const contentDirectory = getContentDirectory();
   /* Under the write lock (34d): see `lockedRebuild`. Busy: nothing moved. */
   const rebuilt = await lockedRebuild(contentDirectory, "rebuild recipes", () =>
@@ -607,12 +628,20 @@ export async function rebuildRecipeIndex() {
  * (`jobs/repo.ts`: waiting there for a sync that waits for the lock would
  * be a deadlock).
  */
-export async function rebuildAllIndexes() {
+export async function rebuildAllIndexes({
+  onlyChanged,
+}: {
+  /** After a pull or a merge: read only the records it changed. */
+  onlyChanged?: boolean;
+} = {}) {
+  /* Every caller has checked already; a request naming this action hasn't. */
+  if (!(await authenticateUser())) throw new Error("Authentication required");
   const { runSpec } = await import("../jobs/kinds");
   await runSpec({
     kind: "reindex",
     contentDirectory: getContentDirectory(),
     trigger: "editor",
+    ...(onlyChanged ? { onlyChanged } : {}),
   });
   /* One call over the whole registry: everything moved, so everything expires. */
   revalidateDerivedState(recipeContentTypes);
@@ -772,7 +801,9 @@ export async function branchCommandAction(
       `branch ${command} ${branch}`,
       async () => {
         await commandHandler({ git, branch });
-        if (command === "checkout") await rebuildAllIndexes();
+        if (command === "checkout") {
+          await rebuildAllIndexes({ onlyChanged: true });
+        }
       },
     );
   } catch (e) {

@@ -71,10 +71,10 @@ async function readShelf(): Promise<Shelf> {
   };
 }
 
-function shelf(): Promise<Shelf> {
+async function shelf(): Promise<Shelf> {
   /* Before the reads: a write that lands during them is read next time. */
   const stamp = JSON.stringify(
-    readContentStamps([recipeContentConfig, tagTermContentConfig]),
+    await readContentStamps([recipeContentConfig, tagTermContentConfig]),
   );
   if (kept?.stamp === stamp) return kept.shelf;
   const entry = { stamp, shelf: readShelf() };

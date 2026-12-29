@@ -33,6 +33,7 @@ import { COOK_VIEW_PARAM } from "../../util/cookViewParam";
 import {
   LabelHeading,
   Mosaic,
+  NextTime,
   RowVariation,
   SubPlanList,
   Thumb,
@@ -46,8 +47,8 @@ import {
   shelfCaption,
 } from "./PlanRail";
 import type { PlanPrep } from "./planPrepState";
-import { useMadeCount, useMadeTicks } from "./planState";
-import type { PlanEditor } from "./types";
+import { useMadeCount, usePlanTicks, type TickNotice } from "./planState";
+import type { PlanCooked, PlanEditor } from "./types";
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -112,9 +113,25 @@ export function Tick({
   );
 }
 
-/** "2 made" on a sub-plan row: the child plan's own ticks, in this browser. */
-function SubPlanMade({ slug }: { slug: string }) {
-  const made = useMadeCount(slug);
+/** What became of a tick, when there is something to say (72a). */
+export function TickSaid({ notice }: { notice?: TickNotice }) {
+  return (
+    <p
+      role="status"
+      className={cn(
+        "text-sm empty:hidden",
+        notice?.failed ? "text-destructive" : "text-muted-foreground",
+      )}
+      data-testid="plan-tick-said"
+    >
+      {notice?.text}
+    </p>
+  );
+}
+
+/** "2 made" on a sub-plan row: the child plan's own ticks. */
+function SubPlanMade({ slug, cooked }: { slug: string; cooked?: PlanCooked }) {
+  const made = useMadeCount(slug, cooked?.ticks[slug]);
   return made > 0 ? <> · {made} made</> : null;
 }
 
@@ -126,6 +143,7 @@ function CookRow({
   images,
   onToggle,
   highlight,
+  cooked,
 }: {
   row: PlanRowView;
   number: number;
@@ -133,6 +151,7 @@ function CookRow({
   images: Record<string, ReactNode>;
   onToggle?: () => void;
   highlight?: boolean;
+  cooked?: PlanCooked;
 }) {
   const [open, setOpen] = useState(false);
   const scale = row.recipe ? row.item.scale : undefined;
@@ -204,12 +223,13 @@ function CookRow({
               <>
                 {number} · plan · {row.group.recipes.length}{" "}
                 {row.group.recipes.length === 1 ? "recipe" : "recipes"}
-                <SubPlanMade slug={row.group.slug} />
+                <SubPlanMade slug={row.group.slug} cooked={cooked} />
               </>
             ) : (
               String(number)
             )}
           </p>
+          {!done && <NextTime row={row} before={cooked?.before} />}
         </div>
         {row.group ? (
           <Button
@@ -254,12 +274,14 @@ function UpNext({
   total,
   images,
   onMade,
+  cooked,
 }: {
   row: PlanRowView;
   number: number;
   total: number;
   images: Record<string, ReactNode>;
   onMade: () => void;
+  cooked?: PlanCooked;
 }) {
   const recipe = row.recipe;
   const scale = recipe ? row.item.scale : undefined;
@@ -315,6 +337,7 @@ function UpNext({
           </p>
         )}
       </div>
+      <NextTime row={row} before={cooked?.before} />
       {notes.length > 0 && (
         <div className="flex items-start gap-2.5 rounded-md bg-accent px-3 py-2.5 text-sm text-accent-foreground">
           <Clock aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -417,13 +440,15 @@ function LineRow({
  * Cook mode (canvas B's phone): how far through the plan this browser is,
  * the next thing to make with its way in, then what's left and what's made
  * — or, for a plan with labels (a week), the rows under their day headings
- * with the ticks inline. Ticks stay in this browser (D5).
+ * with the ticks inline. A guest's ticks stay in this browser (D5); the
+ * signed-in cook's are the Made it log's (72a, `usePlanTicks`).
  */
 export function CookList({
   slug,
   rows,
   images,
   editor,
+  cooked,
   shelf,
   makeAhead,
   prep,
@@ -432,11 +457,12 @@ export function CookList({
   rows: PlanRowView[];
   images: Record<string, ReactNode>;
   editor?: PlanEditor;
+  cooked?: PlanCooked;
   shelf: Makeable;
   makeAhead: MakeAhead;
   prep: PlanPrep;
 }) {
-  const { made, toggle, clear } = useMadeTicks(slug);
+  const { made, toggle, clear, notice } = usePlanTicks(slug, rows, cooked);
   const keys = tickKeys(rows.map((row) => row.item));
   const countable = rows
     .map((row, index) => ({ row, index, key: keys[index] }))
@@ -458,8 +484,10 @@ export function CookList({
             {madeLine(done, total)}
           </span>
           <span className="font-mono text-xs text-muted-foreground">
-            {subPlans ? "the sub-plan counts as one · " : ""}ticks stay on this
-            phone
+            {subPlans ? "the sub-plan counts as one · " : ""}
+            {cooked
+              ? "ticks go in your Made it log"
+              : "ticks stay on this phone"}
           </span>
         </div>
         <div
@@ -484,6 +512,7 @@ export function CookList({
             Start over
           </button>
         )}
+        <TickSaid notice={notice} />
       </div>
 
       {byLabel ? (
@@ -517,6 +546,7 @@ export function CookList({
                       number={index + 1}
                       done={made.has(keys[index])}
                       images={images}
+                      cooked={cooked}
                       highlight={index === next?.index}
                       onToggle={
                         row.missing ? undefined : () => toggle(keys[index])
@@ -553,6 +583,7 @@ export function CookList({
               number={next.index + 1}
               total={rows.length}
               images={images}
+              cooked={cooked}
               onMade={() => toggle(next.key)}
             />
           ) : total > 0 ? (
@@ -583,6 +614,7 @@ export function CookList({
                       number={index + 1}
                       done={false}
                       images={images}
+                      cooked={cooked}
                       onToggle={
                         row.missing ? undefined : () => toggle(keys[index])
                       }
@@ -606,6 +638,7 @@ export function CookList({
                       number={index + 1}
                       done
                       images={images}
+                      cooked={cooked}
                       onToggle={() => toggle(keys[index])}
                     />
                   ) : null,

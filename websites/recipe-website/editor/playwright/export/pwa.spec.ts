@@ -27,6 +27,7 @@ test.describe("The export as an installed app (66d1)", () => {
       start_url: "/",
       scope: "/",
       display: "standalone",
+      display_override: ["window-controls-overlay"],
       name: "Recipe Book",
       short_name: "Recipe Book",
     });

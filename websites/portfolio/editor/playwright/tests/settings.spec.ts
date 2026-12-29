@@ -102,16 +102,49 @@ test.describe("Settings", () => {
       await expect(page.getByText("Settings saved.")).toBeVisible();
     });
 
-    test("the export page offers Build and no Deploy", async ({ page }) => {
-      // Deploy was removed: the export has no deploy script, so it could only
-      // fail. This asserts Build is present and wired, not that a build runs.
+    test("the export page offers Build, and a Deploy that a test can't use", async ({
+      page,
+    }) => {
+      // Build is present and wired; this doesn't run one. Deploy answers, and
+      // refuses in test mode, so no suite can publish anything.
       await page.goto("/export");
       await expect(
         page.getByRole("button", { name: "Build", exact: true }),
       ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Deploy", exact: true }),
-      ).toHaveCount(0);
+      const deploy = page.getByRole("button", { name: "Deploy", exact: true });
+      await expect(async () => {
+        await deploy.click();
+        await expect(page.getByText(/^Not deployed: .*test mode/)).toBeVisible({
+          timeout: 1000,
+        });
+      }).toPass();
+    });
+
+    test("the site address is checked, then kept", async ({ page }) => {
+      await page.goto("/export");
+      const form = page
+        .locator("form")
+        .filter({ has: page.getByLabel("Address") });
+      const address = form.getByLabel("Address");
+
+      await expect(async () => {
+        await address.fill("localhost:3000");
+        await form.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(form.getByRole("status")).toContainText(
+          "only works on this network",
+          { timeout: 1000 },
+        );
+      }).toPass();
+      await expect(address).toHaveValue("localhost:3000");
+      await expect(address).toHaveAttribute("aria-invalid", "true");
+
+      await address.fill("portfolio.example.com");
+      await form.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(form.getByRole("status")).toHaveText("Settings saved.");
+      await page.reload();
+      await expect(page.getByLabel("Address")).toHaveValue(
+        "https://portfolio.example.com",
+      );
     });
   });
 });

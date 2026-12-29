@@ -1,7 +1,7 @@
 import { test, expect } from "../support/test";
 
 /*
- * The three postures.
+ * The postures.
  *
  * The guarantee worth testing is not that each one looks a certain way — it is
  * that they are the *same site*: same corpus, same search, same accessible
@@ -32,7 +32,7 @@ test.describe("Postures", () => {
     const count = page.getByText(/works ·/);
     await expect(count).toHaveAttribute("aria-live", "polite");
 
-    // Same promise in all three: the shell owns these rather than each posture
+    // Same promise in all of them: the shell owns these rather than each posture
     // carrying its own copy, which is how two of them would drift.
     await page.getByLabel("Filter works").fill("recipe");
     await expect(page.getByText(/^1 work/)).toBeVisible();

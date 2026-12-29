@@ -84,6 +84,127 @@ const MAPPED = {
   source: { url: "https://example.com/p", name: "Blog" },
 };
 
+/** A page whose recipe data has the ingredients and no steps. */
+describe("half a recipe in the page's data", () => {
+  const half = {
+    name: "Pancakes",
+    description: "The page's own.",
+    ingredients: [{ ingredient: "1 cup flour" }, { ingredient: "1 egg" }],
+  };
+  const listed = `<h2>Ingredients</h2><ul><li>1 cup flour</li><li>1 egg</li></ul>
+    <h2>Method</h2><ol><li>Whisk everything until smooth.</li><li>Fry them in a hot pan.</li></ol>`;
+  const loose = `<h2>Ingredients</h2><ul><li>1 cup flour</li><li>1 egg</li></ul>
+    <h2>Method</h2><p>Whisk everything until smooth.</p><p>Fry them in a hot pan.</p>`;
+
+  it("reads the page's own list, asking no model", async () => {
+    const fetchStub = stubAnswer([]);
+    for (const mode of ["auto", "off"] as const) {
+      const { recipe, llm, warnings } = await applyLlm({
+        source: { html: listed },
+        mapped: half,
+        mode,
+        config: CONFIG,
+      });
+      expect(recipe).toEqual({
+        ...half,
+        instructions: [
+          { text: "Whisk everything until smooth." },
+          { text: "Fry them in a hot pan." },
+        ],
+      });
+      expect(llm).toBeUndefined();
+      expect(warnings).toEqual([
+        "The page's recipe data has no steps, so they were read from the list on the page (2).",
+      ]);
+    }
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it("asks the model when no list is plain, and takes only the steps", async () => {
+    stubAnswer(
+      ["1 cup flour", "1 egg"],
+      ["Whisk everything until smooth.", "Fry them in a hot pan."],
+    );
+    const { recipe, llm, warnings } = await applyLlm({
+      source: { html: loose },
+      mapped: half,
+      config: CONFIG,
+    });
+    expect(recipe).toMatchObject({
+      ...half,
+      instructions: [
+        { text: "Whisk everything until smooth." },
+        { text: "Fry them in a hot pan." },
+      ],
+    });
+    expect(recipe?.ingredients).toBe(half.ingredients);
+    expect(llm).toMatchObject({ found: true });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("2 of 2 found on it");
+  });
+
+  it("leaves out steps the page does not have, and says there are none", async () => {
+    stubAnswer(
+      ["1 cup flour", "1 egg"],
+      ["Separate the yolks carefully.", "Chill overnight before serving."],
+    );
+    const { recipe, llm, warnings } = await applyLlm({
+      source: { html: loose },
+      mapped: half,
+      config: CONFIG,
+    });
+    expect(recipe).toBe(half);
+    expect(llm?.discarded).toBe(true);
+    expect(warnings[0]).toMatch(/^No steps found: /);
+    expect(warnings[1]).toContain("only 0 of 2 are on the page");
+  });
+
+  it("hands on a page's longer list, and takes it only for a half recipe", async () => {
+    const page = `<h2>Ingredients</h2><ul><li>1 cup flour</li><li>1 egg</li>
+        <li>2 lemons</li><li>3 tbsp sugar</li><li>150 g cheese</li></ul>
+      <h2>Method</h2><ol><li>Whisk everything until smooth.</li><li>Fry them in a hot pan.</li></ol>`;
+    const whole = {
+      ...half,
+      instructions: [
+        { text: "Whisk everything until smooth." },
+        { text: "Fry them in a hot pan." },
+      ],
+    };
+    const kept = await applyLlm({
+      source: { html: page },
+      mapped: whole,
+      mode: "off",
+    });
+    expect(kept.recipe).toBe(whole);
+    expect(kept.fuller?.ingredients).toHaveLength(5);
+    expect(kept.warnings).toEqual([
+      'The page lists 3 more ingredients than its recipe data. "Re-read the page" on the recipe\'s edit page shows them.',
+    ]);
+    const taken = await applyLlm({
+      source: { html: page },
+      mapped: half,
+      mode: "off",
+    });
+    expect(taken.recipe?.ingredients).toHaveLength(5);
+    expect(taken.recipe?.instructions).toHaveLength(2);
+    expect(taken.fuller).toBeUndefined();
+    expect(taken.warnings).toHaveLength(2);
+  });
+
+  it("says so in plain words when no model reads it", async () => {
+    const { recipe, llm, warnings } = await applyLlm({
+      source: { html: loose },
+      mapped: half,
+      mode: "off",
+    });
+    expect(recipe).toBe(half);
+    expect(llm).toBeUndefined();
+    expect(warnings).toEqual([
+      "No steps found: the page's recipe data has only the ingredients, and no list on the page could be read as its steps. Open the page to check, and add them by hand if it has them.",
+    ]);
+  });
+});
+
 describe("applyLlm (36b)", () => {
   it("keeps exactly half, and drops anything under it", async () => {
     expect(GROUNDED_FLOOR).toBe(0.5);
@@ -136,8 +257,11 @@ describe("applyLlm (36b)", () => {
     const schema = {
       name: "Pancakes",
       ingredients: [{ ingredient: "1 cup flour" }],
+      instructions: [{ text: "Whisk everything and fry." }],
     };
     expect(autoWantsModel(schema)).toBe(false);
+    /* Half a recipe is not one: its steps are still to be found. */
+    expect(autoWantsModel({ ingredients: schema.ingredients })).toBe(true);
     expect(autoWantsModel(MAPPED)).toBe(true);
     expect(autoWantsModel(undefined)).toBe(true);
     expect(

@@ -9,7 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AppWindowIcon, LinkIcon, XIcon } from "lucide-react";
+import { AppWindowIcon, Columns2Icon, LinkIcon, XIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
   AlertDialog,
@@ -26,7 +26,9 @@ import {
   type PaletteAction,
 } from "../CommandPalette/actionSlot";
 import { appShell } from "../../shell/appShell";
+import { NOTHING_YET } from "../../shell/beside";
 import { copyLink, LinkMenu } from "./LinkMenu";
+import { closeBeside, openBeside, useSideBySide } from "./useBeside";
 import { tabName, useDesktop, useShell } from "./useShell";
 
 /**
@@ -66,6 +68,9 @@ export function AppShell({ session }: { session: string | null }) {
   }, [pathname, search]);
 
   const here = shell !== null;
+  const pair = useSideBySide();
+  const canSplit = pair !== null;
+  const split = canSplit && pair.beside !== null;
   const actions = useMemo<PaletteAction[]>(() => {
     if (!here) return [];
     /* An app's window has no address bar to copy it from. */
@@ -83,8 +88,19 @@ export function AppShell({ session }: { session: string | null }) {
       icon: AppWindowIcon,
       run: () => appShell()?.openWindow(),
     };
-    return desktop ? [openWindow, copy] : [copy];
-  }, [here, desktop]);
+    const sideBySide: PaletteAction = {
+      value: "action:side-by-side",
+      name: split ? "Close the page beside" : "Side by side",
+      keywords: ["side by side", "split", "two pages", "beside", "half"],
+      icon: Columns2Icon,
+      run: () => (split ? closeBeside() : openBeside(NOTHING_YET)),
+    };
+    return [
+      ...(canSplit ? [sideBySide] : []),
+      ...(desktop ? [openWindow] : []),
+      copy,
+    ];
+  }, [here, desktop, canSplit, split]);
   useRegisterPaletteActions(actions);
 
   if (!shell) return null;

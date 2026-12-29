@@ -151,7 +151,11 @@ describe.each(Object.entries(SENDERS))("sent by the %s", (_name, sender) => {
     await keepChange("me", pie);
     editor((_id, change) =>
       change.kind === "made"
-        ? { state: "refused", why: "The recipe has been deleted." }
+        ? {
+            state: "refused",
+            why: "The recipe has been deleted.",
+            open: "/recipe/tart",
+          }
         : { state: "done", said: "Pie is in Week." },
     );
     await sender()();
@@ -159,6 +163,7 @@ describe.each(Object.entries(SENDERS))("sent by the %s", (_name, sender) => {
       {
         change: { note: "Grandma's way: bake it longer" },
         why: "The recipe has been deleted.",
+        open: "/recipe/tart",
       },
     ]);
     fetchStub.mockClear();

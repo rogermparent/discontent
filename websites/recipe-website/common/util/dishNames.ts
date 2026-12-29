@@ -61,6 +61,15 @@ export function sameDish(a: string, b: string): boolean {
   const x = dishWords(a);
   const y = dishWords(b);
   if (x.size === 0 || y.size === 0) return fold(a).trim() === fold(b).trim();
+  return sameDishWords(x, y);
+}
+
+/** `sameDish` on words already read (`dishWords`); none is no dish. */
+export function sameDishWords(
+  x: ReadonlySet<string>,
+  y: ReadonlySet<string>,
+): boolean {
+  if (x.size === 0 || y.size === 0) return false;
   let both = 0;
   for (const word of x) if (y.has(word)) both++;
   return both / (x.size + y.size - both) >= SAME_DISH_JACCARD;

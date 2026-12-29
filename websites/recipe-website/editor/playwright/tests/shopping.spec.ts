@@ -82,6 +82,19 @@ test.describe("Shopping list", () => {
     ).toHaveCount(0);
   });
 
+  test("an empty list says where to go next", async ({ page }) => {
+    await openList(page);
+    const next = page.getByRole("navigation", { name: "Where to go next" });
+    await expect(
+      next.getByRole("link", { name: "Find a recipe" }),
+    ).toHaveAttribute("href", "/search");
+    await next.getByRole("link", { name: "Pick a meal plan" }).click();
+    await expect(page).toHaveURL(/\/groups$/);
+    await expect(
+      page.getByRole("link", { name: "Week of Oct 19" }).first(),
+    ).toBeVisible();
+  });
+
   test("adds a meal plan from its page, merged by aisle, in one commit", async ({
     page,
     getContentGitLog,

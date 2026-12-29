@@ -58,7 +58,7 @@ export async function readShoppingLeft(
   const body = gone
     ? undefined
     : ((await response.json()) as {
-        items: { id: string }[];
+        items: { id: string; buyOn?: string }[];
         view: ShoppingView;
         list?: { archived?: true };
       });

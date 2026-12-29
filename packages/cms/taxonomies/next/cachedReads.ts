@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../../store/types";
 import { createCachedAggregateRead } from "../../aggregates/next/cachedReads";
 import { byTermAggregate, termsAggregate } from "../aggregates";
 import type { TaxonomyReadOptions } from "../read";

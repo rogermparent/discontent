@@ -19,7 +19,7 @@ test.describe("Fixture Generation", () => {
     await fillSignInForm(page);
 
     await page.getByLabel("Name").fill("Existing Recipe");
-    await page.getByLabel("Slug").fill("existing-recipe");
+    await page.getByLabel("Page address").fill("existing-recipe");
     await page.getByText("Submit").click();
 
     await expect(
@@ -40,7 +40,7 @@ test.describe("Fixture Generation", () => {
 
     await page.getByLabel("Name").fill("First Recipe");
     await page.getByLabel("Description").fill("This is the first recipe.");
-    await page.getByLabel("Slug").fill("first-recipe");
+    await page.getByLabel("Page address").fill("first-recipe");
     await page.getByText("Submit").click();
     await expect(
       page.getByRole("heading", { level: 1, name: "First Recipe" }),
@@ -49,7 +49,7 @@ test.describe("Fixture Generation", () => {
     await page.goto("/new-recipe");
     await page.getByLabel("Name").fill("Second Recipe");
     await page.getByLabel("Description").fill("This is the second recipe.");
-    await page.getByLabel("Slug").fill("second-recipe");
+    await page.getByLabel("Page address").fill("second-recipe");
     await page.getByText("Submit").click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Second Recipe" }),
@@ -58,7 +58,7 @@ test.describe("Fixture Generation", () => {
     await page.goto("/new-recipe");
     await page.getByLabel("Name").fill("Third Recipe");
     await page.getByLabel("Description").fill("This is the third recipe.");
-    await page.getByLabel("Slug").fill("third-recipe");
+    await page.getByLabel("Page address").fill("third-recipe");
     await page.getByText("Submit").click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Third Recipe" }),
@@ -82,7 +82,7 @@ test.describe("Fixture Generation", () => {
     await fillSignInForm(page);
 
     await page.getByLabel("Name").fill("Featured Recipe");
-    await page.getByLabel("Slug").fill("featured-recipe");
+    await page.getByLabel("Page address").fill("featured-recipe");
     await page.getByText("Submit").click();
     await expect(
       page.getByRole("heading", { level: 1, name: "Featured Recipe" }),
@@ -119,8 +119,8 @@ test.describe("Fixture Generation", () => {
     for (let i = 1; i <= 15; i++) {
       await page.goto("/new-recipe");
       await page.getByLabel("Name").fill(`Recipe ${i}`);
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill(`recipe-${i}`);
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill(`recipe-${i}`);
       await page.getByText("Submit").click();
       await expect(
         page.getByRole("heading", { level: 1, name: `Recipe ${i}` }),
@@ -193,8 +193,8 @@ test.describe("Fixture Generation", () => {
 
       await page.goto(`/recipe/recipe-${number}`);
       await page.getByText("Feature").click();
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill(`feature-${number}`);
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill(`feature-${number}`);
       await page.getByLabel("Date (UTC)").fill(`${date}T12:00`);
       await page.getByText("Submit").click();
       await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
@@ -245,8 +245,8 @@ test.describe("Fixture Generation", () => {
       await page.goto("/new-recipe");
       await page.getByLabel("Name").first().clear();
       await page.getByLabel("Name").first().fill(`Recipe ${number}`);
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill(`recipe-${number}`);
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill(`recipe-${number}`);
       await page.getByLabel("Date (UTC)").fill(`${date}T12:00`);
       await page.getByText("Submit").click();
       await expect(
@@ -332,8 +332,8 @@ test.describe("Fixture Generation", () => {
       await page.goto("/new-recipe");
       await page.getByLabel("Name").first().clear();
       await page.getByLabel("Name").first().fill(recipe.name);
-      await page.getByLabel("Slug").clear();
-      await page.getByLabel("Slug").fill(recipe.slug);
+      await page.getByLabel("Page address").clear();
+      await page.getByLabel("Page address").fill(recipe.slug);
       if (recipe.date) await page.getByLabel("Date (UTC)").fill(recipe.date);
       if (recipe.prepTime) await setDuration("Prep Time", recipe.prepTime);
       if (recipe.cookTime) await setDuration("Cook Time", recipe.cookTime);

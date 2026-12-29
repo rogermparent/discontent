@@ -14,7 +14,7 @@ import {
   writeJsonAtomic,
   writeStreamAtomic,
 } from "@discontent/cms/fs/atomicWrite";
-import { ATOMIC_TEMP } from "@discontent/cms/git/writeLock";
+import { ATOMIC_TEMP } from "@discontent/cms/git/journal";
 
 let dir: string;
 beforeEach(async () => {

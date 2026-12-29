@@ -44,6 +44,11 @@ import { MultiplierInput } from "../Multiplier";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import { Multiplyable } from "../Multiplier/Multiplyable";
 import { HALF_DAY_MS, useKeptState } from "../../../context/PageKeeper";
+import {
+  usePageAddress,
+  usePane,
+  type PageAddress,
+} from "../../../context/PageAddress";
 import { appState } from "../../../state/appState";
 import {
   cookProgress,
@@ -54,10 +59,13 @@ import { useAppState } from "../../../state/useAppState";
 import { DishSwitch, useTimersOnChips } from "../../CookingNow";
 import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
 import { PrepDone, PrepGroups, PrepToggle, usePrepList } from "../Prep";
+import { AlsoCooking, ElsewhereOffer } from "../../CookingNow/Elsewhere";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
+import { LineSides } from "../Choices/LineSides";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
+import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
 import {
   cookPicks,
   hasChoices,
@@ -275,6 +283,7 @@ function KeptDish({
   uses,
   open,
 }: FocusViewProps & { open: boolean }) {
+  const address = usePageAddress();
   const { steps, about, progress } = useCook({
     slug,
     ingredients,
@@ -291,14 +300,14 @@ function KeptDish({
         slug,
         name,
         about,
-        query: dishQuery(window.location.search),
+        query: dishQuery(address.read().search),
         step: current,
         of: steps.length,
         started: current > 0 || kept.done.length + kept.gathered.length > 0,
       },
       { open, finished: done.has(steps.length - 1), now: Date.now() },
     );
-  }, [name, slug, about, steps, progress, open]);
+  }, [name, slug, about, steps, progress, open, address]);
   return null;
 }
 
@@ -414,6 +423,7 @@ function IngredientChecklist({
                   checked={prep.ticked(tick)}
                   onToggle={() => prep.onToggle(tick)}
                 />
+                <LineSides line={line} className="mt-2 pl-10" />
               </li>
             )}
           />
@@ -448,6 +458,7 @@ function IngredientChecklist({
               checked={gathered.has(i)}
               onToggle={() => onToggle(i)}
             />
+            <LineSides line={i} className="mt-2 pl-10" />
           </li>
         ),
       )}
@@ -597,15 +608,20 @@ function FocusOverlay({
     path,
   );
 
-  useCloseOnBack(true, onClose);
+  /* Beside another page it covers its own side alone, and the page in front
+   * goes on: Back is that one's, and so is Escape pressed there. */
+  const frame = usePane()?.frame;
+  useCloseOnBack(!frame, onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       /* Prevented: a pop-up over the view has taken it. */
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (frame && !frame.contains(event.target as Node)) return;
       event.preventDefault();
       onClose();
     };
     document.addEventListener("keydown", onKey);
+    if (frame) return () => document.removeEventListener("keydown", onKey);
     /* The page underneath should not scroll behind the overlay. */
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -613,7 +629,7 @@ function FocusOverlay({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = overflow;
     };
-  }, [onClose]);
+  }, [onClose, frame]);
 
   const { done, current } = cookPlace(progress, steps);
   const gathered = ticked(progress.gathered, lineTicks);
@@ -710,14 +726,32 @@ function FocusOverlay({
           },
         ];
 
+  const aloud = useReadAloud(
+    layout === "step" && step
+      ? {
+          number: current + 1,
+          of: steps.length,
+          name: step.name,
+          text: fillStep(step.text),
+          lines: stepLines.map((index) => pathLines[index].ingredient),
+        }
+      : undefined,
+    `${about} ${current}`,
+  );
+
   return (
     <div
       role="dialog"
-      aria-modal="true"
+      aria-modal={frame ? undefined : "true"}
       aria-label={`${label}: ${name}`}
       data-testid="focus-view"
       data-layout={layout}
-      className="fixed inset-0 z-50 overflow-y-auto bg-background text-foreground print:hidden"
+      className={cn(
+        "z-50 overflow-y-auto bg-background text-foreground print:hidden",
+        frame
+          ? "absolute inset-0"
+          : "fixed inset-0 top-[var(--title-bar-height,0px)]",
+      )}
     >
       <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-4 px-4 pt-6">
         <div className="flex flex-row items-start justify-between gap-4">
@@ -729,6 +763,7 @@ function FocusOverlay({
               )}
             </p>
             <h2 className="text-3xl font-bold sm:text-4xl">{name}</h2>
+            <AlsoCooking />
           </div>
           <Button
             type="button"
@@ -740,6 +775,8 @@ function FocusOverlay({
             Close
           </Button>
         </div>
+
+        <ElsewhereOffer slug={slug} />
 
         <DishSwitch
           slug={slug}
@@ -806,6 +843,7 @@ function FocusOverlay({
                   <AlarmClockPlus aria-hidden="true" className="size-5" />
                 </Button>
               )}
+              {layout === "step" && <ReadAloudToggle aloud={aloud} />}
               {small?.supported && (
                 <Button
                   type="button"
@@ -979,6 +1017,7 @@ function FocusOverlay({
                               checked={isGathered(tick)}
                               onToggle={() => toggleTick(tick)}
                             />
+                            <LineSides line={line} className="mt-2 pl-10" />
                           </li>
                         ))}
                       </ul>
@@ -1080,43 +1119,59 @@ function FocusOverlay({
         {layout === "step" && step && (
           <nav
             aria-label="Steps"
-            className="sticky bottom-0 -mx-4 mt-auto grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2 border-t border-border bg-card px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
+            className="sticky bottom-0 -mx-4 mt-auto border-t border-border bg-card px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3"
           >
-            <Button
-              type="button"
-              variant="outline"
-              className="h-14 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={!canGoBack || undefined}
-              onClick={back}
-            >
-              <ArrowLeft aria-hidden="true" />
-              Back
-            </Button>
-            <Button
-              type="button"
-              className="h-14 min-w-0 justify-between gap-3 px-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={!canFinish || undefined}
-              onClick={finish}
-              data-testid="cook-done"
-            >
-              <span className="flex min-w-0 flex-col items-start text-left leading-tight">
-                {/* Full strength: at 85% the small line missed 4.5:1 on
-                    the primary fill (axe, 42c2). */}
-                <span className="text-xs">
-                  {next
-                    ? `Done · step ${current + 2}`
-                    : done.has(current)
-                      ? "Last step done"
-                      : "Done · last step"}
-                </span>
-                {next && (
-                  <span className="max-w-full truncate text-[0.95rem] font-semibold">
-                    {stepPreview(next)}
+            {aloud.on ? (
+              <BigTaps
+                text={fillStep(step.text)}
+                number={current + 1}
+                timerKey={step.timerKey}
+                doneLabel={
+                  next ? "Done, next" : canFinish ? "Done" : "Last step done"
+                }
+                aloud={aloud}
+                onBack={canGoBack ? back : undefined}
+                onDone={canFinish ? finish : undefined}
+              />
+            ) : (
+              <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-14 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-disabled={!canGoBack || undefined}
+                  onClick={back}
+                >
+                  <ArrowLeft aria-hidden="true" />
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  className="h-14 min-w-0 justify-between gap-3 px-4 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-disabled={!canFinish || undefined}
+                  onClick={finish}
+                  data-testid="cook-done"
+                >
+                  <span className="flex min-w-0 flex-col items-start text-left leading-tight">
+                    {/* Full strength: at 85% the small line missed 4.5:1 on
+                        the primary fill (axe, 42c2). */}
+                    <span className="text-xs">
+                      {next
+                        ? `Done · step ${current + 2}`
+                        : done.has(current)
+                          ? "Last step done"
+                          : "Done · last step"}
+                    </span>
+                    {next && (
+                      <span className="max-w-full truncate text-[0.95rem] font-semibold">
+                        {stepPreview(next)}
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-              <ArrowRight aria-hidden="true" className="size-5" />
-            </Button>
+                  <ArrowRight aria-hidden="true" className="size-5" />
+                </Button>
+              </div>
+            )}
           </nav>
         )}
       </div>
@@ -1126,11 +1181,9 @@ function FocusOverlay({
 
 const noSubscription = () => () => {};
 
-function askedForCookView(): boolean {
+function askedForCookView(address: PageAddress): boolean {
   try {
-    return (
-      new URLSearchParams(window.location.search).get(COOK_VIEW_PARAM) === "1"
-    );
+    return address.read().searchParams.get(COOK_VIEW_PARAM) === "1";
   } catch {
     return false;
   }
@@ -1150,9 +1203,11 @@ export function FocusViewButton({
   ...props
 }: FocusViewProps & { isDrink?: boolean }) {
   const [opened, setOpen] = useState<boolean | null>(null);
+  const address = usePageAddress();
+  const pane = usePane();
   const asked = useSyncExternalStore(
     noSubscription,
-    askedForCookView,
+    () => askedForCookView(address),
     () => false,
   );
   const open = opened ?? asked;
@@ -1168,17 +1223,35 @@ export function FocusViewButton({
   );
   const close = useCallback(() => {
     setOpen(false);
-    if (!askedForCookView()) return;
+    if (!askedForCookView(address)) return;
     try {
-      const url = new URL(window.location.href);
+      const url = address.read();
       url.searchParams.delete(COOK_VIEW_PARAM);
-      window.history.replaceState(window.history.state, "", url);
+      address.replace(url);
     } catch {
       /* Closed all the same; the address keeps its parameter. */
     }
-  }, []);
+  }, [address]);
   const bar = Boolean(isDrink || props.drink);
   const label = bar ? "Bar view" : "Cook view";
+  const frame = pane?.frame;
+  /* Focus starts on Close, stays in the view and goes back to where it was.
+     Out of the row's flow, and `absolute`: `fixed` would hold the view's own
+     z-index in, under the page's bars. */
+  const view = open && (
+    <FocusScope
+      loop={!frame}
+      trapped={!frame}
+      className={frame ? "contents" : "absolute outline-none"}
+    >
+      <FocusOverlay
+        {...props}
+        label={label}
+        defaultLayout={bar ? "list" : "step"}
+        onClose={close}
+      />
+    </FocusScope>
+  );
   return (
     <>
       <Button
@@ -1191,19 +1264,7 @@ export function FocusViewButton({
         {label}
       </Button>
       {!bar && <KeptDish {...props} open={open} />}
-      {open && (
-        /* Focus starts on Close, stays in the view and goes back to where it
-           was. Out of the row's flow, and `absolute`: `fixed` would hold the
-           view's own z-index in, under the page's bars. */
-        <FocusScope loop trapped className="absolute outline-none">
-          <FocusOverlay
-            {...props}
-            label={label}
-            defaultLayout={bar ? "list" : "step"}
-            onClose={close}
-          />
-        </FocusScope>
-      )}
+      {view && (frame ? createPortal(view, frame) : view)}
     </>
   );
 }

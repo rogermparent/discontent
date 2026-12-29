@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import type { ContentTypeConfig } from "../content/types";
 
 /**

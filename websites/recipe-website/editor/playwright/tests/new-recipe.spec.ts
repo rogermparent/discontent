@@ -1822,37 +1822,37 @@ Sprinkle`,
         await expect(page.locator('[name="name"]')).toHaveValue(
           "Pork Carnitas",
         );
-        await expect(page.getByLabel("Slug")).toHaveAttribute(
+        await expect(page.getByLabel("Page address")).toHaveAttribute(
           "placeholder",
           "pork-carnitas",
         );
 
         await page.locator('[name="name"]').fill("Pork Carnitas 2");
-        await expect(page.getByLabel("Slug")).toHaveAttribute(
+        await expect(page.getByLabel("Page address")).toHaveAttribute(
           "placeholder",
           "pork-carnitas-2",
         );
 
         await page.locator('[name="name"]').clear();
-        await expect(page.getByLabel("Slug")).toHaveAttribute(
+        await expect(page.getByLabel("Page address")).toHaveAttribute(
           "placeholder",
           "",
         );
 
         await page.locator('[name="name"]').fill("Pulled");
-        await expect(page.getByLabel("Slug")).toHaveAttribute(
+        await expect(page.getByLabel("Page address")).toHaveAttribute(
           "placeholder",
           "pulled",
         );
 
         await page.locator('[name="name"]').fill("Pulled Pork");
-        await expect(page.getByLabel("Slug")).toHaveAttribute(
+        await expect(page.getByLabel("Page address")).toHaveAttribute(
           "placeholder",
           "pulled-pork",
         );
 
         await page.locator('[name="name"]').clear();
-        await expect(page.getByLabel("Slug")).toHaveAttribute(
+        await expect(page.getByLabel("Page address")).toHaveAttribute(
           "placeholder",
           "",
         );

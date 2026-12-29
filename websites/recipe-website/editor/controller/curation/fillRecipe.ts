@@ -69,6 +69,11 @@ export interface FillOptions {
    * false: a stored list is a person's, and is left alone).
    */
   usesAll?: boolean;
+  /**
+   * "Re-read the page": the source's reading alone, for the form to compare
+   * with what it holds. Nothing is estimated and no step's uses are asked for.
+   */
+  reread?: boolean;
 }
 
 /** What the model read each step as using (47g). */
@@ -109,6 +114,11 @@ export interface FillResult {
   slug: string;
   /** The link that was read. */
   url: string;
+  /**
+   * The page was read again to compare (`FillOptions.reread`): the form shows
+   * where it differs from the recipe, and takes only what is picked.
+   */
+  reread?: true;
   /**
    * What the source offers, as fields a fill may take — the form fills its
    * own current values from it (`fillGaps` again), so nothing typed before
@@ -329,9 +339,10 @@ export async function fillRecipe(
   ctx: CurationContext,
   slug: string,
   {
-    estimate = true,
+    reread = false,
+    estimate = !reread,
     llm = "auto",
-    uses: askUses,
+    uses: askUses = reread ? false : undefined,
     usesAll = false,
   }: FillOptions = {},
   run?: JobRun,
@@ -346,7 +357,10 @@ export async function fillRecipe(
     );
   }
   const imported = await importFromUrl(url, { llm, asOne: true }, job);
-  const source = fillable(imported.recipe);
+  /* A re-read compares with all the page shows, not only its data's part. */
+  const source = fillable(
+    reread ? { ...imported.recipe, ...imported.fuller } : imported.recipe,
+  );
   const warnings = [...imported.warnings];
   const { recipe: filledRecipe, filled } = fillGaps(stored, source);
   log.info(
@@ -412,6 +426,7 @@ export async function fillRecipe(
   return {
     slug,
     url,
+    ...(reread ? { reread: true as const } : {}),
     source,
     filled,
     ...(estimated ? { estimated } : {}),

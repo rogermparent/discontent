@@ -33,6 +33,7 @@ import { headSha } from "../jobs/steps";
 import type { ApplyLlmResult } from "../llm/importWithLlm";
 import { usedModel } from "../llm/importWithLlm";
 import type { CurationContext } from "./context";
+import { HALF_WORDS, missingHalf } from "recipe-website-common/util/recipeHalf";
 import {
   ImportError,
   UrlRefusedError,
@@ -225,6 +226,21 @@ async function importLink(
         code: "partial",
         reason:
           "no recipe data on the page — only its title, description and image; fill in the rest",
+      },
+      name,
+      draft,
+      hints,
+    );
+  }
+
+  /* Half a recipe is not saved unasked: the page's data had no steps (or no
+   * ingredients), and nothing found them on the page. */
+  const half = missingHalf(recipe);
+  if (half) {
+    return held(
+      {
+        code: "partial",
+        reason: `no ${HALF_WORDS[half]} found on the page; add them before you save it`,
       },
       name,
       draft,

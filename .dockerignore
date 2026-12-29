@@ -18,6 +18,7 @@ node_modules
 # .env.local stays excluded above, which is why the container needs AUTH_SECRET
 # injected at `docker run`.
 websites/resume-builder
+websites/todo
 websites/recipe-website/*/content
 websites/recipe-website/*/test-content
 websites/recipe-website/*/test-settings

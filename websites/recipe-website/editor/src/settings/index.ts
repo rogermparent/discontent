@@ -10,6 +10,11 @@ import type {
   ThemedSettings,
 } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import {
+  DEFAULT_REGION,
+  parseRegion,
+  type RegionKey,
+} from "recipe-website-common/util/produceSeasons";
 import { parseTimeZone } from "recipe-website-common/util/timeZone";
 
 /**
@@ -59,6 +64,14 @@ export interface Settings extends ThemedSettings {
    */
   curatorClaudeSearch?: boolean;
   /**
+   * Settings › Tools › "Who answers the curator": the model `/curator`'s own
+   * asks run on (`claude`, `local` or `import`), and Claude's newer web tools
+   * unless exactly `false`. Absent: Claude where it is set up, else the
+   * editor's own model. Per instance (`curatorModelSetting.ts`).
+   */
+  curatorModel?: string;
+  curatorNewerWebTools?: boolean;
+  /**
    * 61a: Settings › Tools › "AI model for imports" — `auto` (the GPU when
    * it is free, Claude when it is busy), `local` or `claude`: what an
    * import reads with when the request doesn't say. Absent: `auto`.
@@ -97,6 +110,12 @@ export interface Settings extends ThemedSettings {
    * (`siteSettings.ts`), since a mirror's container may run on UTC.
    */
   timeZone?: string;
+  /**
+   * Whose seasons `/in-season` shows: a key of `REGIONS`
+   * (`common/util/produceSeasons.ts`). Absent: `DEFAULT_REGION`. Sent to
+   * mirrors, and baked into the public site's Build.
+   */
+  region?: string;
   /** Owner social/contact links rendered in the footer brand block (PR 13). */
   contact?: ContactLinks;
   /**
@@ -128,10 +147,16 @@ export interface Settings extends ThemedSettings {
   /**
    * The published site's own address (Settings › Export › Site address),
    * baked into the next Build: a shared link's picture, the canonical links
-   * and the sitemap need it. Absent: they are left out. Per instance, like
-   * the switch above.
+   * and the sitemap need it. Absent: they are left out. Sent to the mirrors
+   * (`SITE_KEYS`), whose Share and drinks menu link to it too.
    */
   siteAddress?: string;
+  /**
+   * Where the owner's other devices open this editor (the Export page), for
+   * Share's link to it. Absent: the address it is open at, which on the
+   * machine it runs on may be `localhost`. Per instance, and never sent to a mirror.
+   */
+  editorAddress?: string;
   /**
    * 38a: `/make`'s "Assume I always have" list as the signed-in owner last
    * saved it (`make-settings-v1.staples` in the browser), so a new browser
@@ -191,6 +216,11 @@ export async function readSettingsChecked(): Promise<Settings> {
 /** The owner's time zone, or `undefined` for this machine's. */
 export async function readTimeZone(): Promise<string | undefined> {
   return parseTimeZone((await readSettings()).timeZone);
+}
+
+/** The region `/in-season` is for: the owner's, or the default. */
+export async function readRegion(): Promise<RegionKey> {
+  return parseRegion((await readSettings()).region) ?? DEFAULT_REGION;
 }
 
 export async function writeSettings(settings: Settings): Promise<void> {

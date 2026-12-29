@@ -10,8 +10,8 @@
  * - "none": not handled at all. The browser asks the network as if no worker
  *   were there; nothing is kept. Every `/api/*` route, `/search/version` and
  *   anything under `/search/` that is not a document below, the manifest,
- *   the worker's own scripts, `Range` requests, anything not GET, anything
- *   cross-origin, and every other file (uploads, icons).
+ *   the worker's own scripts, `Range` requests, anything not GET but a share,
+ *   anything cross-origin, and every other file (uploads, icons).
  * - "static": `/_next/static/*`, content-hashed, so cache first.
  * - "page": a navigation to one of the five pages kept for offline use:
  *   `/`, `/bookmarks`, `/recipe/<slug>`, `/shopping` and (71a) `/search`.
@@ -30,6 +30,8 @@
  *   network's; with the editor out of reach an error at once, which makes
  *   Next load the page in full: it comes back here as a navigation.
  * - "library" (72a): `/__library__`, the kept library, for `/away` to read.
+ * - "share": the form another app's share posts to `/share`: `sw-share.js`
+ *   answers it itself, with where the app goes next.
  */
 (function (scope) {
   /**
@@ -115,12 +117,14 @@
 
   /**
    * How the worker answers a request: "none", "static", "page", "navigate",
-   * "search", "photo", "soft" or "library" (above). `request` is `{method,
+   * "search", "photo", "soft", "library" or "share" (above). `request` is `{method,
    * url, mode, range, rsc}`: `range` and `rsc` say whether those headers are
    * present; `origin` is the worker's own.
    */
   function route(request, origin) {
-    if (request.method !== "GET") return "none";
+    /* What another app shares in is posted; every other POST is the editor's. */
+    const posted = request.method === "POST" && request.mode === "navigate";
+    if (request.method !== "GET" && !posted) return "none";
     if (request.range) return "none";
     let url;
     try {
@@ -129,6 +133,7 @@
       return "none";
     }
     if (url.origin !== origin) return "none";
+    if (posted) return url.pathname === SHARE_PATH ? "share" : "none";
     if (
       SEARCH_DOCUMENTS.includes(url.pathname) &&
       request.mode !== "navigate"

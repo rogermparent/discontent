@@ -143,6 +143,9 @@ const UNIT_WORDS: Readonly<Record<string, string>> = {
   large: "large",
 };
 
+/** The units as `lineWords` spells them. */
+export const UNITS: ReadonlySet<string> = new Set(Object.values(UNIT_WORDS));
+
 /** A stored line or step as plain text: markup undone, spaces collapsed. */
 export function plainText(text: string): string {
   return readableLine(text).replace(/\s+/g, " ").trim();

@@ -36,6 +36,7 @@ import {
 } from "@discontent/component-library/components/ui/select";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { GroupItem, GroupItemRef } from "../../controller/types";
+import type { CookedBefore } from "../../util/planCooked";
 import {
   draftChanges,
   draftItems,
@@ -57,7 +58,7 @@ import {
   type PlanRowView,
 } from "../../util/planPage";
 import { useAllGroups, useAllRecipes } from "../SearchForm/searchCorpus";
-import type { PlanEditor } from "./types";
+import type { PlanCooked, PlanEditor } from "./types";
 import { PlanMerge } from "./PlanMerge";
 
 const FOCUS =
@@ -180,6 +181,32 @@ export function HeadsUp({ row }: { row: PlanRowView }) {
   );
 }
 
+/**
+ * "Next time: less salt" under a dish made before (72a): the newest note
+ * left on it, read while the plan is made, shopped for and cooked.
+ */
+export function NextTime({
+  row,
+  before,
+}: {
+  row: PlanRowView;
+  before?: Record<string, CookedBefore>;
+}) {
+  const note =
+    row.recipe &&
+    !(row.item.from && !row.item.cook) &&
+    before?.[row.recipe.slug]?.note;
+  if (!note) return null;
+  return (
+    <p
+      className="border-l-2 border-primary pl-2 text-sm break-words whitespace-pre-line"
+      data-testid="plan-next-time"
+    >
+      <b className="font-semibold">Next time:</b> {note}
+    </p>
+  );
+}
+
 /** A square crop of the row's picture (server-rendered, 42c1's images). */
 export function Thumb({
   node,
@@ -295,11 +322,13 @@ function RowBody({
   scale,
   expanded,
   onToggle,
+  before,
 }: {
   row: PlanRowView;
   scale?: string;
   expanded?: boolean;
   onToggle?: () => void;
+  before?: Record<string, CookedBefore>;
 }) {
   if (row.missing) {
     return (
@@ -379,6 +408,7 @@ function RowBody({
         </p>
       )}
       <HeadsUp row={row} />
+      <NextTime row={row} before={before} />
       {row.item.note && (
         <p className="text-sm text-muted-foreground">{row.item.note}</p>
       )}
@@ -403,7 +433,7 @@ function ScaleSelect({
         size="sm"
         aria-label={`Scale for ${name}: ${badge}`}
         data-testid={scaleBadge(value) ? "group-item-scale" : undefined}
-        className="min-w-16 font-mono tabular-nums"
+        className="min-w-16 font-mono tabular-nums max-sm:data-[size=sm]:h-11"
       >
         {/* The badge's own words, for the read-only row's text (32-D4). */}
         <span className="sr-only">Scale </span>
@@ -411,7 +441,11 @@ function ScaleSelect({
       </SelectTrigger>
       <SelectContent>
         {scaleOptions(value).map((option) => (
-          <SelectItem key={option.value} value={option.value}>
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            className="max-sm:min-h-11"
+          >
             {option.label}
           </SelectItem>
         ))}
@@ -436,7 +470,7 @@ function RowMenu({
 }) {
   const [open, setOpen] = useState(false);
   const item = cn(
-    "flex min-h-9 w-full items-center rounded-md px-2.5 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50 disabled:hover:bg-transparent",
+    "flex min-h-9 w-full items-center rounded-md px-2.5 max-sm:min-h-11 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50 disabled:hover:bg-transparent",
     FOCUS,
   );
   const act = (run: () => void) => () => {
@@ -449,6 +483,7 @@ function RowMenu({
         <Button
           variant="ghost"
           size="icon-sm"
+          className="max-sm:size-11"
           aria-label={`Move or remove ${name}`}
         >
           <Ellipsis aria-hidden className="size-4" />
@@ -613,14 +648,18 @@ function AddField({
             placeholder="Add a recipe or a plan by name"
             autoComplete="off"
             aria-describedby={`${id}-hint`}
-            className="h-10 pl-9"
+            className="h-10 pl-9 max-sm:h-11"
             onChange={(event) => {
               setText(event.target.value);
               setMessage(undefined);
             }}
           />
         </div>
-        <Button type="submit" disabled={blocked || busy} className="h-10">
+        <Button
+          type="submit"
+          disabled={blocked || busy}
+          className="h-10 max-sm:h-11"
+        >
           Add
         </Button>
       </form>
@@ -644,6 +683,7 @@ function AddField({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="max-sm:h-11"
                 disabled={busy}
                 onClick={() => void add(candidate)}
               >
@@ -686,11 +726,14 @@ export function PlanList({
   rows,
   images,
   editor,
+  before,
 }: {
   slug: string;
   rows: PlanRowView[];
   images: Record<string, ReactNode>;
   editor?: PlanEditor;
+  /** Each dish made before, for the note left on it (72a). */
+  before?: PlanCooked["before"];
 }) {
   const router = useRouter();
   const items = useMemo(() => rows.map((row) => row.item), [rows]);
@@ -818,6 +861,7 @@ export function PlanList({
               type="button"
               variant="outline"
               size="sm"
+              className="max-sm:h-11"
               disabled={busy}
               onClick={() => {
                 setDraft(initialDraft(rows.length));
@@ -829,6 +873,7 @@ export function PlanList({
             <Button
               type="button"
               size="sm"
+              className="max-sm:h-11"
               disabled={busy}
               onClick={() => void save()}
             >
@@ -968,6 +1013,7 @@ export function PlanList({
                       <RowBody
                         row={row}
                         scale={scale}
+                        before={before}
                         expanded={isOpen}
                         onToggle={row.group ? () => toggle(index) : undefined}
                       />

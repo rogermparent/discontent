@@ -56,6 +56,17 @@ export async function fixWidth(
   });
 }
 
+/**
+ * "Ready by" left out of a picture that is about something else on the
+ * page. `ready-by.spec.ts` covers what it says, where it sits and how it fits.
+ */
+export async function withoutReadyBy(page: Page): Promise<void> {
+  await expect(page.getByTestId("ready-by")).toBeVisible();
+  await page.addStyleTag({
+    content: "[data-testid='ready-by'] { display: none !important; }",
+  });
+}
+
 function defaultMasks(page: Page): Locator[] {
   return [
     page.locator("time"),
@@ -96,7 +107,13 @@ export async function snapshotPage(
 export async function snapshotLocator(
   locator: Locator,
   name: string,
-  opts: Omit<SnapshotOptions, "fullPage" | "clip"> = {},
+  opts: Omit<SnapshotOptions, "fullPage" | "clip"> & {
+    /**
+     * Go on after a picture that differs, so what the test checks next is
+     * checked too. The test still fails.
+     */
+    soft?: boolean;
+  } = {},
 ): Promise<void> {
   await waitForReady(locator.page());
   const options: Record<string, unknown> = {
@@ -104,5 +121,8 @@ export async function snapshotLocator(
   };
   if (opts.maxDiffPixels !== undefined)
     options.maxDiffPixels = opts.maxDiffPixels;
-  await expect(locator).toHaveScreenshot(name, options);
+  await (opts.soft ? expect.soft(locator) : expect(locator)).toHaveScreenshot(
+    name,
+    options,
+  );
 }

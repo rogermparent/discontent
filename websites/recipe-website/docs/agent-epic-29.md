@@ -14,7 +14,19 @@
 Status vocabulary: ✅ done · 🟡 next / in progress · ⏸️ deferred · ⤴️ superseded
 · 📝 proposed.
 
-**Now:** epic 29 is **closed at 29a** (2026-10-09). The batched atomic
+**2026-12-25:** 29b and 29c are **built**, as the third step of the content
+core's plan and not because the Pi passed the trigger: catching up after a pull
+is what drafts, sync for every site and a build of one revision stand on.
+`packages/cms/content/catchUpIndexes.ts` and `reindex(…, {onlyChanged})`; the
+engine README's "After a pull" says how. It differs from the plan below in three
+ways: the "writes since" marker names the commits and records
+(`git/indexedSince.ts`) rather than flagging the stamp, it is written before a
+list is touched so a stop half way is picked up, and the write lock is the only
+lock. D6 holds: a rebuild someone asks for is a full one. Made-up recipes on a
+cloud computer, median of five, with 3 changed: 800 recipes 305 ms → 166 ms,
+3,000 recipes 679 ms → 234 ms. The Pi is not measured.
+
+**Before that:** epic 29 was **closed at 29a** (2026-10-09). The batched atomic
 rebuild (#182) is deployed on the Pi (`a23a488c`, the same tree as merge
 9a888d64). A full reindex there went from 13.5 s to 2.5 s (warm median; the
 deploy's own cold rebuild 4.1 s), and on tourmaline to 0.46–0.64 s. Both are
@@ -129,8 +141,8 @@ someone asks for a rebuild, they get one.
 | 29-plan  | This doc, CLAUDE.md entry                                     | `agent/29-plan`         | ✅ #181      |
 | 29a      | Batched atomic full rebuild (D2), timings, measure/dump tools | `agent/29a-batched`     | ✅ #182      |
 | 29-close | Pi measured, decision recorded, docs                          | `agent/29-close`        | ✅ (this PR) |
-| 29b      | Engine incremental API, index version (D5) — if go            | `agent/29b-incremental` | ⏸️           |
-| 29c      | Editor seat `reindexChanged`, wiring, index lock — if go      | `agent/29c-seat`        | ⏸️           |
+| 29b      | Engine incremental API, index version (D5) — if go            | `agent/29b-incremental` | ✅ 2026-12   |
+| 29c      | Editor seat `reindexChanged`, wiring, index lock — if go      | `agent/29c-seat`        | ✅ 2026-12   |
 | 29d      | Revalidation, docs, Pi drill — if go                          | `agent/29d-close`       | ⏸️           |
 
 Each phase is its own PR off `origin/main`, merged on green CI under the

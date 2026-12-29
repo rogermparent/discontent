@@ -13,6 +13,7 @@ import {
   Wrench,
   ListChecks,
   UserRound,
+  UsersRound,
   Weight,
   CalendarDays,
   Bell,
@@ -78,6 +79,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
         icon: Wrench,
         workstationOnly: true,
       },
+      /* Who has an account, invites and password reset links. */
+      { name: "People", href: "/settings/people", icon: UsersRound },
     ],
   },
   {

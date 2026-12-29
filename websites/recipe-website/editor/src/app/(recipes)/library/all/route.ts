@@ -18,9 +18,9 @@ export const dynamic = "force-dynamic";
  */
 let kept: { version: string; body: ReturnType<typeof readLibrary> } | undefined;
 
-function version(): string | undefined {
+async function version(): Promise<string | undefined> {
   try {
-    return currentContentVersion();
+    return await currentContentVersion();
   } catch (error) {
     console.error("[library] content version unavailable:", error);
     return undefined;
@@ -29,7 +29,7 @@ function version(): string | undefined {
 
 export async function GET() {
   const asked = Date.now();
-  const now = version();
+  const now = await version();
   if (now !== undefined && kept?.version === now) {
     return versionedResponse({ ...(await kept.body), asOf: asked }, now);
   }

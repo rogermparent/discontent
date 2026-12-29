@@ -1,74 +1,39 @@
-import type { CuratorModelOption } from "recipe-editor/controller/agent/curator";
-import {
-  SUGGEST_WHATS,
-  type BuildChoices,
-} from "recipe-editor/controller/agent/askComposer";
 import {
   isAgentIntent,
   type AgentIntent,
 } from "recipe-editor/controller/agent/intents/guess";
+import type { JobId } from "./jobs";
 
 /** The ask as the installed app keeps it (70c). */
 export interface KeptAsk {
   draft: string;
-  choices?: BuildChoices;
-  buildOpen: boolean;
-  setAside: string | null;
-  intent?: AgentIntent;
   handed?: { prompt: string; intent: AgentIntent };
-  model?: CuratorModelOption["id"];
-  newerWebTools: boolean;
+  /**
+   * The job it was typed for. Never read back (the address says it): it makes
+   * a change of job a change of what is kept, so words carried from one job
+   * to the next are kept at that address too.
+   */
+  job?: JobId;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object";
 
-/** Every field the panel reads, as it reads it. */
-function isChoices(value: unknown): value is BuildChoices {
-  if (!isObject(value)) return false;
-  const { what, plan, counts, people, onHand, weeknight, wishes, kinds } =
-    value;
-  return (
-    SUGGEST_WHATS.some((known) => known === what) &&
-    (plan === "week" || plan === "days") &&
-    isObject(counts) &&
-    SUGGEST_WHATS.every(
-      (known) => known === "tonight" || typeof counts[known] === "number",
-    ) &&
-    typeof people === "number" &&
-    typeof onHand === "boolean" &&
-    typeof weeknight === "boolean" &&
-    Array.isArray(wishes) &&
-    wishes.every(
-      (wish) =>
-        isObject(wish) &&
-        typeof wish.text === "string" &&
-        typeof wish.kind === "string",
-    ) &&
-    Array.isArray(kinds) &&
-    kinds.every((kind) => typeof kind === "string")
-  );
-}
-
-/** What was kept, checked: another version of the app may have written it. */
+/**
+ * What was kept, checked: another version of the app may have written it.
+ * One from before "Just ask" may hold its builder's choices too: the words
+ * in the box are what comes back. Who answers is a setting since 2026-12-26,
+ * so a model kept with an older ask is left out too.
+ */
 export function readKeptAsk(kept: unknown): KeptAsk | null {
   if (!isObject(kept) || typeof kept.draft !== "string") return null;
-  const intent = (value: unknown) =>
-    typeof value === "string" && isAgentIntent(value) ? value : undefined;
   const handed = isObject(kept.handed) ? kept.handed : undefined;
-  const handedAs = intent(handed?.intent);
   return {
     draft: kept.draft,
-    ...(isChoices(kept.choices) ? { choices: kept.choices } : {}),
-    buildOpen: kept.buildOpen === true,
-    setAside: typeof kept.setAside === "string" ? kept.setAside : null,
-    intent: intent(kept.intent),
-    ...(typeof handed?.prompt === "string" && handedAs
-      ? { handed: { prompt: handed.prompt, intent: handedAs } }
+    ...(typeof handed?.prompt === "string" &&
+    typeof handed.intent === "string" &&
+    isAgentIntent(handed.intent)
+      ? { handed: { prompt: handed.prompt, intent: handed.intent } }
       : {}),
-    ...(typeof kept.model === "string"
-      ? { model: kept.model as CuratorModelOption["id"] }
-      : {}),
-    newerWebTools: kept.newerWebTools === true,
   };
 }

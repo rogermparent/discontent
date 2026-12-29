@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import Fraction from "fraction.js";
+import { usePane } from "../../../context/PageAddress";
 import { parseScale } from "../../../util/scale";
 import { openingScale, recipeScale } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
@@ -47,8 +48,19 @@ function readMultiplier(
  * pattern, scoped down to the one hook). A value `parseScale` refuses (zero, a
  * negative, junk) is ignored, and the page stays at 1×.
  */
-function ScaleLink({ onLink }: { onLink: (scale: string | null) => void }) {
-  const param = useSearchParams().get("scale");
+function WindowScaleLink({ onLink }: { onLink: OnLink }) {
+  return <ScaleLink param={useSearchParams().get("scale")} onLink={onLink} />;
+}
+
+type OnLink = (scale: string | null) => void;
+
+function ScaleLink({
+  param,
+  onLink,
+}: {
+  param: string | null;
+  onLink: OnLink;
+}) {
   const link = param !== null && parseScale(param) ? param.trim() : null;
   useLayoutEffect(() => onLink(link), [link, onLink]);
   return null;
@@ -81,6 +93,7 @@ export function MultiplierProvider({
   scaleHelp?: ScaleHelp;
 }) {
   const [link, setLink] = useState<string | null>(null);
+  const pane = usePane();
   const [kept, keep] = useAppState(recipeScale, slug);
   const input = openingScale(kept, link);
 
@@ -98,9 +111,16 @@ export function MultiplierProvider({
     <MultiplierContext.Provider value={value}>
       <DrinkBaseContext.Provider value={drinkBase}>
         <ScaleHelpContext.Provider value={scaleHelp}>
-          <Suspense fallback={null}>
-            <ScaleLink onLink={setLink} />
-          </Suspense>
+          {pane ? (
+            <ScaleLink
+              param={new URLSearchParams(pane.search).get("scale")}
+              onLink={setLink}
+            />
+          ) : (
+            <Suspense fallback={null}>
+              <WindowScaleLink onLink={setLink} />
+            </Suspense>
+          )}
           {children}
         </ScaleHelpContext.Provider>
       </DrinkBaseContext.Provider>

@@ -3,7 +3,9 @@
  * What is still kept elsewhere, and should come here: `docs/app-state.md`.
  */
 import { HALF_DAY_MS } from "../context/PageKeeper";
+import type { ReadyPlan } from "../util/readyBy";
 import type { PartyPlan } from "../util/partyAmounts";
+import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
 /** The scale a reader set on a recipe, by slug. */
@@ -133,6 +135,32 @@ export const planStarted = defineState<string[]>({
       : undefined,
 });
 
+/** "How did it go?" on a finished plan (`planLookBack.ts`), not saved yet. */
+export interface LookBackDraft {
+  /** "Not now": this device stops asking about it. */
+  later?: true;
+  /** By row (`tickKeys`). */
+  answers?: Record<string, DishAnswer>;
+  /** And what each was before it was touched: another device may save since. */
+  was?: Record<string, DishAnswer>;
+}
+
+/** By plan slug, for as long as a plan's page asks. */
+export const lookBackDraft = defineState<LookBackDraft>({
+  name: "look-back",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { later, answers, was } = value as Partial<LookBackDraft>;
+    return {
+      ...(later === true ? { later } : {}),
+      ...(typeof answers === "object" && answers !== null ? { answers } : {}),
+      ...(typeof was === "object" && was !== null ? { was } : {}),
+    };
+  },
+});
+
 /** A meal on the clock ("Eat at", `dinnerClock.ts`). */
 export interface DinnerPlan {
   /** Minutes past midnight of the day it is eaten; past 1440 when it slid. */
@@ -181,6 +209,33 @@ export const dinnerPlan = defineState<DinnerPlan>({
   },
 });
 
+/** When one recipe should be ready ("Ready by", `readyBy.ts`), by recipe and
+ * path (`cookAbout`), since a step's number is its path's. */
+export const readyBy = defineState<ReadyPlan>({
+  name: "ready-by",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read(value) {
+    const { ready, longer, started } = (value ?? {}) as Partial<ReadyPlan>;
+    return typeof ready === "number" &&
+      Number.isFinite(ready) &&
+      (started === undefined ||
+        (isRecord(started) &&
+          Object.values(started).every(
+            (each) =>
+              isRecord(each) &&
+              typeof each.at === "number" &&
+              typeof each.due === "number",
+          )))
+      ? {
+          ready,
+          ...(longer === true ? { longer } : {}),
+          ...(started ? { started } : {}),
+        }
+      : undefined;
+  },
+});
+
 /** A dish on the go in the cook view (`components/CookingNow`). */
 export interface CookingDish {
   slug: string;
@@ -219,6 +274,49 @@ export const cookingNow = defineState<CookingDish[]>({
             Date.now() - dish.at < HALF_DAY_MS,
         )
       : undefined,
+});
+
+/** The cook view reads each step aloud: this screen's, for as long as it is
+ * today's cooking. */
+export const readAloud = defineState<boolean>({
+  name: "read-aloud",
+  forMs: HALF_DAY_MS,
+  read: (value) => (value === true ? true : undefined),
+});
+
+/** What this screen shares of its cooking with the others
+ * (`util/kitchenLink.ts`). */
+export interface CookingScreen {
+  /** Names this screen to the editor. */
+  id: string;
+  /** The kitchen it cooks in, and whether another screen has too. */
+  kitchen?: string;
+  shared?: boolean;
+  /** What that kitchen was last known to have. */
+  keys?: string[];
+  /** Changed here and not yet sent. */
+  unsent?: string[];
+  /** Kitchens answered "Not now". */
+  notNow?: string[];
+}
+
+export const cookingScreen = defineState<CookingScreen>({
+  name: "cooking-screen",
+  personal: true,
+  read(value) {
+    const { id, kitchen, shared, keys, unsent, notNow } = (value ??
+      {}) as Partial<CookingScreen>;
+    return typeof id === "string" && id.length >= 8
+      ? {
+          id,
+          ...(typeof kitchen === "string" ? { kitchen } : {}),
+          ...(shared === true ? { shared } : {}),
+          keys: words(keys),
+          unsent: words(unsent),
+          notNow: words(notNow),
+        }
+      : undefined;
+  },
 });
 
 /** The drinks menu being made for guests (`/drinks/menu`): slugs, not names,
@@ -311,10 +409,16 @@ export const drinkParty = defineState<PartyPlan>({
 });
 
 /** Where guests open the public site, when this device was told otherwise
- * than Settings › Export › Site address (a mirror has no such setting). The
- * drinks menu's code and "Send this recipe" both go by it. */
+ * than Settings › Export › Site address, which a mirror gets from the
+ * workstation. The drinks menu's code and "Send this recipe" go by it. */
 export const publicAddress = defineState<string>({
   name: "public-address",
+  read: (value) => (typeof value === "string" ? value : undefined),
+});
+
+/** Where this device's todo app is, for "To my todo app" on a list's Export. */
+export const todoAddress = defineState<string>({
+  name: "todo-address",
   read: (value) => (typeof value === "string" ? value : undefined),
 });
 
@@ -417,4 +521,12 @@ export const newsSeen = defineState<NewsSeen>({
       ? { seen: words(seen), at }
       : undefined;
   },
+});
+
+/** How much of the window the page beside another has, in per cent: this
+ * device's (`docs/side-by-side.md`). */
+export const besideShare = defineState<number>({
+  name: "beside-share",
+  read: (value) =>
+    typeof value === "number" && value >= 25 && value <= 75 ? value : undefined,
 });

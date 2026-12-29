@@ -10,6 +10,7 @@ import { appState } from "recipe-website-common/state/appState";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
 import { useEditorBack } from "./editorBack";
+import { refreshOvernight } from "./overnight";
 import { timersRunning } from "./timersRunning";
 import {
   SESSION_KEY,
@@ -95,6 +96,8 @@ function keptAtLabel(at: number): string {
  * - A few seconds after a load, and when the app comes back into view, it
  *   asks the worker to keep what `/search` and ⌘K need offline
  *   ("keep-search", 71a).
+ * - It asks the browser to wake the worker about once a day, to bring the kept
+ *   copies up to date with the app closed (`overnight.ts`).
  * - A page that is a kept copy (served offline) says so: "Saved copy from
  *   <time>", and "The editor is back" once it answers (72a).
  * - It tells the worker the public site's address (72a), which the worker
@@ -227,6 +230,14 @@ export function ServiceWorker({
   useEffect(() => {
     if (back) markKeptCopy(false);
   }, [back]);
+
+  /* Each time a worker has heard the session: the first load's comes late. */
+  useEffect(() => {
+    const arrange = () => void refreshOvernight(until !== null);
+    arrange();
+    window.addEventListener(WORKER_SESSION_EVENT, arrange);
+    return () => window.removeEventListener(WORKER_SESSION_EVENT, arrange);
+  }, [until]);
 
   /* 72a: a purge forgets the address with everything else, so it is said
    * again each time the worker has heard the session. */
