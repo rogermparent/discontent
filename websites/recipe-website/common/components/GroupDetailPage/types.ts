@@ -3,8 +3,7 @@ import type { GroupItem, GroupItemRef } from "../../controller/types";
 import type { AddToList, CreateList } from "../ShoppingPage/AddToShopping";
 import type { ShoppingListSummary } from "../../util/shoppingLists";
 import type { SecondList } from "../MakePage/InventoryPanel";
-import type { InsteadPick } from "../../util/planInstead";
-import type { DishYield } from "../../util/planMove";
+import type { PlanInstead } from "../../util/planInstead";
 import type { PlanPageData } from "../../util/planPage";
 import type { PlanDocket } from "../../util/planSheet";
 import type { CookedBefore, LoggedTick } from "../../util/planCooked";
@@ -12,18 +11,6 @@ import type { PlanMode } from "./planState";
 
 /** A write's answer, as the page's server actions give it. */
 export type PlanWriteResult = { ok: true } | { error: string };
-
-/** A recipe offered in a dish's place, and both yields, to scale it by. */
-export type InsteadOffer = InsteadPick & {
-  yields?: DishYield;
-  /** The dish's it would replace. */
-  was?: DishYield;
-};
-
-/** What to cook instead of a row's dish (`planInstead.ts`), best first. */
-export interface PlanInstead {
-  picks: InsteadOffer[];
-}
 
 /** The plan's lines on the shopping list (the editor, signed in). */
 export interface PlanShoppingSummary {

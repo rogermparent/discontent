@@ -5,7 +5,7 @@
  */
 import type { GroupItem } from "../controller/types";
 import { slotOf } from "./goesWith";
-import { eatersOf, mealOf } from "./planMove";
+import { eatersOf, mealOf, type DishYield } from "./planMove";
 import { planRoles } from "./planPool";
 import {
   seededDraw,
@@ -19,6 +19,18 @@ export interface InsteadPick {
   minutes?: number;
   /** Had lately: offered only because too little else fits. */
   lately?: true;
+}
+
+/** A recipe offered in a dish's place, and both yields, to scale it by. */
+export type InsteadOffer = InsteadPick & {
+  yields?: DishYield;
+  /** The dish's it would replace. */
+  was?: DishYield;
+};
+
+/** What to cook instead of a row's dish (`planInstead.ts`), best first. */
+export interface PlanInstead {
+  picks: InsteadOffer[];
 }
 
 /** Main ingredients worth not having twice in a week. */

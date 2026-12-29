@@ -37,7 +37,8 @@ import {
 import { usePageTime, useToday } from "../Homepage/useToday";
 import { useMadeTicks, usePlanTicks } from "./planState";
 import type { GroupItem } from "../../controller/types";
-import type { InsteadOffer, PlanCooked, PlanEditor } from "./types";
+import type { InsteadOffer } from "../../util/planInstead";
+import type { PlanCooked, PlanEditor } from "./types";
 
 const UNREACHABLE =
   "Couldn't reach the editor — check the connection and try again.";

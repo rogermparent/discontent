@@ -54,7 +54,7 @@ import {
   readGroupChoices,
   setItems,
 } from "../curation/groups";
-import type { PlanInstead } from "recipe-website-common/components/GroupDetailPage/types";
+import type { PlanInstead } from "recipe-website-common/util/planInstead";
 import { retickCooked } from "../curation/cooked";
 import { followPlanRename } from "../curation/lookBack";
 import { planInstead } from "../curation/planInstead";

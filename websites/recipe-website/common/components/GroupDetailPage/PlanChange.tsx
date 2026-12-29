@@ -15,7 +15,8 @@ import { cn } from "@discontent/component-library/lib/utils";
 import { MAIN_SHOPPING_LIST, shoppingListHref } from "../../util/shoppingLists";
 import { formatTotalTime, type PlanRowView } from "../../util/planPage";
 import type { DishChanges, PlanChanges, PlannedChange } from "./planChange";
-import type { InsteadOffer, PlanEditor } from "./types";
+import type { InsteadOffer } from "../../util/planInstead";
+import type { PlanEditor } from "./types";
 
 /** Opens a dish's choices, from Cook mode. */
 export function ChangeButton({

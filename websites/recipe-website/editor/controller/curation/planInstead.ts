@@ -2,11 +2,11 @@
  * "Something else" on a planned dish (docs/plan-changes.md): the book read, and
  * what was had lately, for `insteadOf`. Only reads.
  */
-import type {
-  InsteadOffer,
-  PlanInstead,
-} from "recipe-website-common/components/GroupDetailPage/types";
-import { insteadOf } from "recipe-website-common/util/planInstead";
+import {
+  insteadOf,
+  type InsteadOffer,
+  type PlanInstead,
+} from "recipe-website-common/util/planInstead";
 import type { DishYield } from "recipe-website-common/util/planMove";
 import {
   PLAN_CHANGED,
