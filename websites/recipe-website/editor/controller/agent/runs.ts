@@ -67,6 +67,7 @@ import { READ_ONLY_CLAUDE_WHY } from "../llm/aiModels";
 import { readTranscript, readableRecord, transcriptSize } from "./transcript";
 import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
+import { listFollowAsk } from "./intents/listRef";
 import { onlineChain } from "./intents/onlineFollow";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
@@ -599,8 +600,15 @@ export async function startAgentRun(
       const asked = picked ? picked.intent : input.intent;
       const askedWishes = picked ? picked.wishes : wishes;
       /* 57d (Dd1): as the job will decide it (`runAgentJob`). */
+      /* "Put them on my list" is the list's, never the search or the plan
+       * again. */
+      const listed =
+        follows !== undefined &&
+        (asked === undefined || asked === "auto" || asked === "shopping") &&
+        listFollowAsk(prompt);
       const followsOnline =
         follows !== undefined &&
+        !listed &&
         (asked === undefined || asked === "auto" || asked === "online")
           ? (await onlineChain(dir, follows)) !== undefined
           : false;
@@ -609,6 +617,7 @@ export async function startAgentRun(
       const planChained =
         follows !== undefined &&
         !followsOnline &&
+        !listed &&
         (asked === undefined || asked === "auto" || asked === "plan")
           ? await planChain(dir, follows)
           : undefined;

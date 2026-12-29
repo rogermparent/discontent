@@ -38,6 +38,7 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
   ONLINE_PICK_MEETS_SCHEMA,
+  ONLINE_REPLACE_READS,
   onlineAnswer,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
@@ -1181,6 +1182,7 @@ afterEach(async () => {
 });
 
 /** The stand-in's answers by schema name; every request it saw. */
+/** An answer that is a function answers by the request it was asked. */
 function standInChat(answers: Record<string, unknown>) {
   const calls: ChatJsonRequest[] = [];
   const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
@@ -1188,8 +1190,12 @@ function standInChat(answers: Record<string, unknown>) {
     if (!(request.schemaName! in answers)) {
       throw new Error(`no stand-in answer for ${request.schemaName}`);
     }
+    const answer = answers[request.schemaName!];
     return {
-      data: answers[request.schemaName!],
+      data:
+        typeof answer === "function"
+          ? (answer as (request: ChatJsonRequest) => unknown)(request)
+          : answer,
       model: "qwen3.5:9b",
       durationMs: 2,
       promptTokens: 50,
@@ -1483,12 +1489,161 @@ describe("online: an ask of alternatives (63c, F5 and F14)", () => {
           name: "Easy Salmon Florentine",
           site: expect.any(String),
         },
+        /* R39: it looked for another, and there was none to find. */
+        looked: true,
       },
     ]);
     expect(result.text).toContain("**The same dish as one above** (left out):");
     expect(result.text).toContain(
-      "I found 2 of the 3 you asked for that you don't already have, each a different dish: 1 more page was the same dish as one of these.",
+      "I found 2 of the 3 you asked for that you don't already have, each a different dish: 1 more page was the same dish as one of these. I looked for another dish in place of what I left out, and found none that fits.",
     );
+  });
+
+  describe("another dish in a near twin's place (R39)", () => {
+    const subject = "salmon dinner";
+    const SPINACH = [
+      "4 salmon fillets",
+      "2 cups baby spinach",
+      "1/2 cup heavy cream",
+    ];
+    /* A salmon florentine, its twin under another name, and what the later
+     * searches give. */
+    async function pages(later: Record<string, string>) {
+      const florentine = await site(
+        recipePage("Easy Salmon Florentine", SALMON),
+      );
+      const creamy = await site(
+        recipePage(
+          "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+          SPINACH,
+        ),
+      );
+      const asked = await searchOf((key) =>
+        !key.startsWith(subject)
+          ? []
+          : key.includes("#")
+            ? Object.entries(later).map(([title, url]) => ({ title, url }))
+            : [
+                { title: "Easy Salmon Florentine - Fitness", url: florentine },
+                {
+                  title: "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+                  url: creamy,
+                },
+              ],
+      );
+      return { florentine, creamy, asked };
+    }
+    /* The judge: page 2 is page 1's dish; a second check says what `again`
+     * does of the page found, the last one shown. */
+    const judge = (again: Record<string, unknown>) => {
+      let checks = 0;
+      return () => {
+        checks += 1;
+        return checks === 1
+          ? {
+              picks: [
+                { n: 1, why: "Creamy spinach.", meets: ["A"], same: 0 },
+                { n: 2, why: "The same.", meets: ["A"], same: 1 },
+              ],
+            }
+          : {
+              picks: [
+                { n: 1, why: "Creamy spinach.", meets: ["A"] },
+                { n: 2, why: "Found.", ...again },
+              ],
+            };
+      };
+    };
+    const ask = "2 kid friendly salmon dinners I don't already have";
+    const read = { subject, count: 2, constraints: ["kid friendly"] };
+
+    it("finds one, has it judged beside the page kept, and says whose place it takes", async () => {
+      const cakes = await site(
+        recipePage("Crispy Salmon Cakes with Dill", [
+          "1 lb salmon",
+          "1 cup breadcrumbs",
+          "dill",
+        ]),
+      );
+      const { florentine, creamy } = await pages({
+        "Crispy Salmon Cakes with Dill - Cakes Site": cakes,
+      });
+      const { chat, calls } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: judge({ meets: ["A"] }),
+      });
+      const { result, records } = await run(ask, chat);
+      const outcome = result.outcome as OnlineOutcome;
+      expect(heldUrls(records)).toEqual([florentine, cakes]);
+      expect(outcome.proposed[1]).toMatchObject({
+        name: "Crispy Salmon Cakes with Dill",
+        meets: ["kid friendly"],
+        inPlaceOf: {
+          name: "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+          like: "Easy Salmon Florentine",
+        },
+      });
+      expect(outcome.alike).toMatchObject([
+        { url: creamy, looked: true, by: { url: cakes } },
+      ]);
+      const checks = calls.filter(
+        (call) => call.schemaName === "intent_online_pick",
+      );
+      expect(checks).toHaveLength(2);
+      expect(checks[1].user).toContain("1. Easy Salmon Florentine");
+      expect(checks[1].user).toContain("2. Crispy Salmon Cakes with Dill");
+      expect(checks[1].user).not.toContain("Creamy Spinach and Tomatoes");
+      expect(result.text).toContain(
+        "In its place: “Crispy Salmon Cakes with Dill”",
+      );
+      expect(result.text).not.toContain("I found 1 of the 2");
+    });
+
+    it("never puts a second near twin in the first one's place", async () => {
+      const skillet = await site(recipePage("Tuscan Skillet Salmon", SPINACH));
+      const { florentine } = await pages({
+        "Tuscan Skillet Salmon - Third Site": skillet,
+      });
+      const { chat } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: judge({ meets: ["A"], same: 1 }),
+      });
+      const { result, records } = await run(ask, chat);
+      const outcome = result.outcome as OnlineOutcome;
+      expect(heldUrls(records)).toEqual([florentine]);
+      expect(outcome.alike).toHaveLength(2);
+      expect(result.text).toContain("found none that fits");
+    });
+
+    it("reads no more than its own few pages", async () => {
+      /* Pages with no recipe: each is a read that gives nothing. */
+      const later: Record<string, string> = {};
+      for (let index = 0; index < 9; index += 1) {
+        later[`Fish Supper Number ${index}`] = await site(
+          "<html><body><p>No recipe here.</p></body></html>",
+        );
+      }
+      const { asked } = await pages(later);
+      const { chat, calls } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: judge({ meets: ["A"] }),
+      });
+      const { result, records } = await run(ask, chat);
+      expect(result.stopReason).toBe("done");
+      expect(heldUrls(records)).toHaveLength(1);
+      /* Nothing found, so nothing to judge again. */
+      expect(
+        calls.filter((call) => call.schemaName === "intent_online_pick"),
+      ).toHaveLength(1);
+      const reads = records.filter(
+        (record) =>
+          record.type === "message" &&
+          record.message.role === "tool" &&
+          record.message.name === "page_inspect",
+      );
+      expect(reads.length).toBeLessThanOrEqual(2 + ONLINE_REPLACE_READS);
+      expect(asked.length).toBeLessThan(8);
+    });
   });
 
   it("sets a soup aside as its stew's twin, and calls the Times' beans close to yours", async () => {

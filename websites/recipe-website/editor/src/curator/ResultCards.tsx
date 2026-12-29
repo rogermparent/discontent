@@ -13,11 +13,15 @@ import {
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
+  AddPlanToList,
   AddRecipeToList,
   type AddToList,
   type CreateList,
 } from "recipe-website-common/components/ShoppingPage/AddToShopping";
-import type { ShoppingListSummary } from "recipe-website-common/util/shoppingLists";
+import {
+  MAIN_SHOPPING_LIST_NAME,
+  type ShoppingListSummary,
+} from "recipe-website-common/util/shoppingLists";
 import { siteOf } from "recipe-editor/controller/agent/conversation";
 import {
   AUTO_APPROVED_WORDS,
@@ -56,6 +60,11 @@ import {
   ReplacePlanResult,
   replaceCallIds,
 } from "./ReplacePlanCard";
+import {
+  listReplacedOf,
+  ReplaceListCard,
+  replaceListCallIds,
+} from "./ReplaceListCard";
 import { PlanNameSave } from "./PlanNameSave";
 import { ReadyParts } from "./ReadyCard";
 import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
@@ -67,6 +76,65 @@ export interface CuratorShopping {
   add: AddToList;
   createList?: CreateList;
   lists?: ShoppingListSummary[];
+  /**
+   * The plans with lines on a list already, and that list's name; `null` for
+   * one this run holds an add of (`withPlansOf`).
+   */
+  plans?: Readonly<Record<string, string | null>>;
+}
+
+/**
+ * `shopping` with what this run's own adds did since the page was read: a
+ * plan whose held add was saved is on the list, and one whose add still waits
+ * has its own card, so neither is offered a second time.
+ */
+export function withPlansOf(
+  shopping: CuratorShopping | undefined,
+  review: CuratorReview | undefined,
+): CuratorShopping | undefined {
+  if (!shopping || !review) return shopping;
+  const plans: Record<string, string | null> = { ...shopping.plans };
+  for (const call of review.calls) {
+    if (call.tool !== "shopping_add") continue;
+    const input = call.input as { group?: unknown; list?: unknown } | undefined;
+    const waits = call.held.afterPlan?.call;
+    const slug = waits
+      ? review.calls.find((each) => each.id === waits)?.savedAs?.slug
+      : input?.group;
+    if (typeof slug !== "string") continue;
+    if (call.state === "pending") plans[slug] ??= null;
+    if (call.state === "applied") {
+      plans[slug] =
+        shopping.lists?.find((list) => list.id === input?.list)?.name ??
+        MAIN_SHOPPING_LIST_NAME;
+    }
+  }
+  return { ...shopping, plans };
+}
+
+/** A saved plan's way onto a shopping list, under its card's state line. */
+export function PlanToList({
+  plan,
+  shopping,
+}: {
+  /** The plan as saved; nothing shows until it is. */
+  plan: { slug: string; name: string } | undefined;
+  shopping?: CuratorShopping;
+}) {
+  if (!plan || !shopping) return null;
+  const listed = shopping.plans?.[plan.slug];
+  /* "Put them on my list" holds it already: that card's Save does it. */
+  if (listed === null) return null;
+  return (
+    <AddPlanToList
+      plan={plan.slug}
+      name={plan.name}
+      {...(listed ? { onList: listed } : {})}
+      add={shopping.add}
+      {...(shopping.lists ? { lists: shopping.lists } : {})}
+      {...(shopping.createList ? { createList: shopping.createList } : {})}
+    />
+  );
 }
 
 /**
@@ -167,6 +235,8 @@ export function cardCallIds(
       const call = changeCallFor(review, change);
       if (call) ids.add(call.id);
     }
+    /* A list to replace: its two choices are its card's. */
+    for (const id of replaceListCallIds(outcome, review)) ids.add(id);
   } else if (outcome.kind === "online") {
     /* 57d: a follow-up's cards hold the picks shown before, too. */
     for (const item of [
@@ -407,6 +477,7 @@ function HeldActions({
   stateId,
   named,
   queues = false,
+  waitsFor,
 }: {
   call: CuratorReviewCall | undefined;
   name: string;
@@ -434,6 +505,8 @@ function HeldActions({
    * Imported, or Failed), and a failed Import has Retry.
    */
   queues?: boolean;
+  /** Why it can't be saved yet: another card goes first. */
+  waitsFor?: string;
 }) {
   const error = call ? decider.errors[call.id] : undefined;
   const lineRef = useRef<HTMLParagraphElement>(null);
@@ -609,6 +682,15 @@ function HeldActions({
           {takenWords(call.taken.slug, call.taken, call.offerSlug)}, or skipped.
         </p>
       )}
+      {call?.state === "pending" && waitsFor && (
+        <p
+          id={`${stateId}-waits`}
+          data-testid="curator-waits"
+          className="border-l-2 border-border pl-2 text-sm"
+        >
+          {waitsFor}
+        </p>
+      )}
       {call?.state === "pending" && (
         <div className="flex flex-wrap gap-2 pt-1">
           {call.offerSlug && call.taken && (
@@ -650,12 +732,15 @@ function HeldActions({
               disabled={
                 live ||
                 waiting ||
+                waitsFor !== undefined ||
                 (call.offerSlug !== undefined && call.taken !== undefined)
               }
               aria-label={`${applyWords} ${name}`}
               {...(call.offerSlug && call.taken
                 ? { "aria-describedby": `${stateId}-taken` }
-                : {})}
+                : waitsFor
+                  ? { "aria-describedby": `${stateId}-waits` }
+                  : {})}
               onClick={() => void decider.decide(call.id, true, stateId, queue)}
             >
               {sending && !(call.offerSlug && call.taken)
@@ -978,6 +1063,16 @@ function OnlineResults({
         {item.why && (
           <p className="text-sm text-muted-foreground">{item.why}</p>
         )}
+        {/* R39: found in place of a near twin the pick left out. */}
+        {item.inPlaceOf && (
+          <p
+            data-testid="curator-in-place-of"
+            className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
+          >
+            In place of “{item.inPlaceOf.name}”, the same dish as “
+            {item.inPlaceOf.like}”.
+          </p>
+        )}
         {/* 62j: the quota of the ask it is held for. */}
         {item.group && (
           <p
@@ -1178,7 +1273,29 @@ function OnlineResults({
           <ul className="flex flex-col gap-1">
             {outcome.alike?.slice(0, 5).map((item) => (
               <li key={item.url} className="[overflow-wrap:anywhere]">
-                {item.name}, like “{item.like.name}” from {item.like.site}{" "}
+                {item.name}, like “{item.like.name}” from {item.like.site}
+                {item.by
+                  ? `. In its place: “${item.by.name}”.`
+                  : item.looked
+                    ? ". I looked for another in its place and found none that fits."
+                    : ""}{" "}
+                <PageLink url={item.url} name={item.name} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(outcome.offAsk?.length ?? 0) > 0 && (
+        /* 63c: pages read that are not what was asked for, each with why. */
+        <div
+          className="flex flex-col gap-1 text-sm"
+          data-testid="curator-off-ask"
+        >
+          <p className="font-semibold">Not what you asked for, left out:</p>
+          <ul className="flex flex-col gap-1">
+            {outcome.offAsk?.slice(0, 5).map((item) => (
+              <li key={item.url} className="[overflow-wrap:anywhere]">
+                {item.name}: {item.why}.{" "}
                 <PageLink url={item.url} name={item.name} />
               </li>
             ))}
@@ -1383,6 +1500,7 @@ function PlanResult({
   live,
   headsUps,
   known,
+  shopping,
 }: {
   id: string;
   outcome: PlanOutcome;
@@ -1393,6 +1511,7 @@ function PlanResult({
   live: boolean;
   headsUps: string[];
   known: LinkKnown;
+  shopping?: CuratorShopping;
 }) {
   const decider = useDecide(id, cardReview);
   const stateId = useId();
@@ -1548,6 +1667,13 @@ function PlanResult({
           decider={decider}
           stateId={stateId}
         />
+        <PlanToList
+          plan={
+            saved ??
+            (written ? { slug: outcome.slug, name: outcome.name } : undefined)
+          }
+          {...(shopping ? { shopping } : {})}
+        />
       </article>
     </div>
   );
@@ -1663,6 +1789,11 @@ function ChangeCard({
         blocked={cardReview.blocked === true}
         decider={decider}
         stateId={stateId}
+        {...(call?.waitsFor
+          ? {
+              waitsFor: `Save the plan${call.waitsFor.name ? ` “${call.waitsFor.name}”` : ""} first. This puts it on the list as you save it.`,
+            }
+          : {})}
       />
     </li>
   );
@@ -1680,7 +1811,8 @@ export function saveAllCalls(
 ): string[] {
   const pending = changes.flatMap((change) => {
     const call = changeCallFor(review, change);
-    return call?.state === "pending" ? [call] : [];
+    /* One that waits for another card's Save is saved after it. */
+    return call?.state === "pending" && !call.waitsFor ? [call] : [];
   });
   const ids = new Set(pending.map((call) => call.id));
   /* 58e2 review 2: of two versions of one plan, the newer. */
@@ -1869,6 +2001,7 @@ function ChangesResult({
   inPart?: boolean;
 }) {
   const made = outcome.changes.filter((change) => change.proposed);
+  const replaces = listReplacedOf(outcome);
   const headings = CHANGE_HEADINGS[outcome.kind];
   const read = outcome.makeable ?? outcome.shown;
   /* 56a: two or more held changes are one list with "Save all". */
@@ -1881,7 +2014,18 @@ function ChangesResult({
       data-testid="curator-changes"
       data-kind={outcome.kind}
     >
-      {(made.length > 0 || !read) && (
+      {replaces && (
+        <ReplaceListCard
+          id={id}
+          replaced={replaces}
+          {...(review ? { review } : {})}
+          cardReview={cardReview}
+          held={held}
+          model={model}
+          live={live}
+        />
+      )}
+      {(made.length > 0 || !read) && !replaces && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <GroupHeading>
             {outcome.lines !== undefined && made.length === 0
@@ -2293,6 +2437,7 @@ function OneResult({
           live={live}
           headsUps={headsUps}
           known={known}
+          {...(shopping ? { shopping } : {})}
         />
       ) : (
         <PlanResult
@@ -2305,6 +2450,7 @@ function OneResult({
           live={live}
           headsUps={headsUps}
           known={known}
+          {...(shopping ? { shopping } : {})}
         />
       )}
     </>
@@ -2407,12 +2553,15 @@ function PartsResult({
 export function ResultCards({
   outcome,
   headsUps,
-  ...props
+  shopping: given,
+  ...rest
 }: ResultProps & {
   outcome: IntentOutcome;
   /** The answer's heads-ups (the plan's go on its card; a part's on its own). */
   headsUps: string[];
 }) {
+  const shopping = withPlansOf(given, rest.review);
+  const props = { ...rest, ...(shopping ? { shopping } : {}) };
   return (
     <section
       aria-label="Results"

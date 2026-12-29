@@ -46,6 +46,7 @@ import {
   kindFamily,
   readPlanKind,
 } from "recipe-website-common/util/planKinds";
+import { readUseUp } from "recipe-website-common/util/planUseUp";
 import type { SavedPlan } from "../held";
 import {
   activeWishes,
@@ -94,6 +95,7 @@ import { planRoles } from "recipe-website-common/util/planPool";
 import { planItemKeys } from "./planDiff";
 import { newPlanName, rowsNow } from "./planReplace";
 import type { IntentRun } from "./runner";
+import { readUseUpFoods } from "./useUp";
 import { readAllRecipeRows } from "../../curation/recipes";
 import { markRecent, readRecentDishes } from "../../curation/recentDishes";
 import { rawObject } from "./lists";
@@ -158,6 +160,8 @@ export function planWishChanges(
      * replaces "fish twice". */
     const kind = readPlanKind(text);
     const families = new Set((kind?.kinds ?? []).map(kindFamily));
+    /* R15: a food to use up replaces nothing but itself. */
+    const useUp = readUseUp(text) !== undefined;
     const sameKind = (wish: Wish) =>
       (readPlanKind(wish.text)?.kinds ?? []).some((each) =>
         families.has(kindFamily(each)),
@@ -166,7 +170,11 @@ export function planWishChanges(
       (wish) =>
         !drops.has(wish.id) &&
         !replaced.has(wish.id) &&
-        (kind ? sameKind(wish) : sameSubject(wish, words)),
+        (kind
+          ? sameKind(wish)
+          : !useUp &&
+            readUseUp(wish.text) === undefined &&
+            sameSubject(wish, words)),
     );
     if (old) {
       if (wishKey(old.text) !== wishKey(text)) replaced.set(old.id, text);
@@ -820,9 +828,11 @@ export async function runPlanFollowUp(
       leaveOut: follow.saved ? [follow.saved.slug] : [],
     }),
   ]);
+  /* R15: the foods to use up, the shelf as it is now. */
+  const useUp = await readUseUpFoods(run.ctx, active);
   const candidates = markRecent(
     usualOnlyDishes(
-      pool3.pool,
+      useUp.mark(pool3.pool),
       nightSlugs,
       (slug) =>
         basis.components.some((each) => each.slug === slug) ||
@@ -908,7 +918,7 @@ export async function runPlanFollowUp(
     ...only,
   ];
 
-  const kindsNow = planKindWishes(active, shape);
+  const kindsNow = [...planKindWishes(active, shape), ...useUp.wishes];
   const input = (pinned: PlanPin[], iterations?: number): DaysInput => ({
     days: shape.days,
     start: basis.start,
@@ -945,10 +955,11 @@ export async function runPlanFollowUp(
   const earlierWishes = activeWishes(before.wishes);
   const changedKinds = kindsNow.filter((wish) => {
     if (wish.kind === "nice") return false;
-    const now = active.find((each) => each.id === wish.id);
+    const now = active.find((each) => each.id === (wish.food?.wish ?? wish.id));
     return !earlierWishes.some(
       (old) =>
-        wishKey(old.text) === wishKey(wish.text) && old.kind === now?.kind,
+        wishKey(old.text) === wishKey(now?.text ?? wish.text) &&
+        old.kind === now?.kind,
     );
   });
   if (changedKinds.length > 0) {
@@ -1021,6 +1032,7 @@ export async function runPlanFollowUp(
     unresolved: [],
     assumed: [
       ...heads,
+      ...useUp.notes,
       ...pool3.warnings,
       ...lately.warnings,
       ...unweighedNiceWords(wishes),

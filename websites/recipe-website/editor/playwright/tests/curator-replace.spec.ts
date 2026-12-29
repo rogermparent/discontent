@@ -189,7 +189,11 @@ test.describe("Curator: replace a plan (56c)", () => {
     await expect(state).toContainText("Replaced.");
     await expect(state).toBeFocused();
     await expect(card.getByTestId("curator-chip")).toHaveText("Replaced");
-    await expect(card.getByRole("button")).toHaveCount(0);
+    /* Decided, and what comes next: its ingredients on the list. */
+    await expect(card.getByRole("button")).toHaveCount(1);
+    await expect(
+      card.getByRole("button", { name: "Put it on my shopping list" }),
+    ).toBeVisible();
 
     /* Written: the plan's items are the new list; no new plan. */
     const plan = await planItems(request, "week-of-may-4");

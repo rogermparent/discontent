@@ -42,6 +42,8 @@ import { webSearchConfigured } from "./tools/webSearch";
 import { readMyDays, type MyDays } from "./myDays";
 import { readUsualWeek } from "./usualWeek";
 import type { UsualWeek } from "recipe-website-common/util/usualWeek";
+import { thingsBefore } from "./intents/before";
+import { listFollowAsk } from "./intents/listRef";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { createLocalBackend } from "../../cli/backend/local";
@@ -76,7 +78,7 @@ import {
   claudeSystemPrompt,
   localSystemPrompt,
 } from "./prompt";
-import { agentTools, recipeAgentTools } from "./tools";
+import { agentTools, curatorOnlyTools, recipeAgentTools } from "./tools";
 import type { AgentToolName } from "./tools/names";
 import {
   PLANNED_INTENTS,
@@ -560,7 +562,8 @@ export const INTENT_HELD_ONLY_TOOLS = [
  * same bridge — held when the run holds (48b) — and SearXNG's `web_search`
  * when `RECIPE_SEARCH_URL` is set, for every model (the plan calls it, not
  * Claude's server search). No `web_fetch`: no step reads a page as text.
- * A held run adds `INTENT_HELD_ONLY_TOOLS` (56c), held.
+ * A held run adds `INTENT_HELD_ONLY_TOOLS` (56c) and the two shopping-list
+ * writes no model is offered (`curatorOnlyTools`), held.
  *
  * 63g (F15): with `claudeSearch` — the run's Claude API config — that
  * `web_search` is Anthropic's (`claudeSearchTool`), SearXNG behind it as
@@ -609,6 +612,7 @@ export function intentToolset(
       hold: true,
       ...guard,
     }),
+    ...curatorOnlyTools(ctx, { hold: true }),
     ...tools,
   ];
 }
@@ -798,8 +802,17 @@ export async function runAgentJob(
   const follows = spec.pickUp ? spec.pickUp.follows : spec.continues;
   /* 57d (Dd1): a follow-up to an online run searches again — unless it
    * asked for the open loop (`any`). */
+  /* "Put them on my list": the plan or the recipes the conversation gave
+   * last, on the shopping list. */
+  const listed =
+    follows !== undefined &&
+    (spec.intent === undefined ||
+      spec.intent === "auto" ||
+      spec.intent === "shopping") &&
+    listFollowAsk(prompt);
   const chain =
     follows &&
+    !listed &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
       spec.intent === "online")
@@ -811,6 +824,7 @@ export async function runAgentJob(
    * decides it the same way for the page. */
   const planChained =
     follows &&
+    !listed &&
     !chain &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
@@ -1080,6 +1094,11 @@ export async function runAgentJob(
             ),
           }
         : undefined;
+    /* What "them" is, in a follow-up for the shopping list. */
+    const gave =
+      listed && planned === "shopping"
+        ? await thingsBefore(dir, follows!)
+        : undefined;
     const ran = await runIntentPlan(planned!, {
       ctx,
       prompt,
@@ -1093,6 +1112,7 @@ export async function runAgentJob(
       ...(followUp ? { followUp } : {}),
       /* 58e2: the whole-day plan a follow-up plans again. */
       ...(planFollow && planned === "plan" ? { planFollowUp: planFollow } : {}),
+      ...(gave ? { before: gave } : {}),
       ...(myDays ? { myDays } : {}),
       ...(usualWeek ? { usualWeek } : {}),
       ...(wishes ? { wishes } : {}),

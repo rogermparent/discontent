@@ -60,6 +60,7 @@ import type { OnlineOutcome } from "./intents/online";
 import { closeTo, type NamedRecipe } from "./intents/text";
 import { heldCallTools, placedImportInput, runHeldCall } from "./review";
 import { readDecisions, recordDecisions, withReviewLock } from "./reviewStore";
+import { noteTrackRecord } from "./trackRecord";
 import { readTranscriptText, transcriptRecords } from "./transcript";
 
 /** One proposed import the curator tried to approve itself (the outcome's). */
@@ -410,6 +411,7 @@ export async function autoApproveImports({
             ...(ran.renamedFrom ? { renamedFrom: ran.renamedFrom } : {}),
           };
           await recordDecisions(dir, call.job, { [call.id]: decision });
+          await noteTrackRecord(dir, [call]);
           step.set({
             ...(slug ? { slug } : {}),
             ...(commit ? { commit } : {}),
