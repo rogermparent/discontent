@@ -81,6 +81,78 @@ test.describe("Made it (71f)", () => {
     await expect(log(page).getByText(/^Made once/)).toHaveCount(0);
   });
 
+  test("a note becomes a change of the recipe, and is undone", async ({
+    page,
+  }) => {
+    await page.getByTestId("made-it").click();
+    await page.getByLabel("Note for next time (optional)").fill("Less salt");
+    await log(page).getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("next-time")).toBeVisible(FAR);
+
+    const change = log(page).getByRole("button", { name: "Change the recipe" });
+    await change.click();
+    const form = page.getByTestId("note-changes");
+    await expect(form.getByText("Now: 1 1/2 tsp salt")).toBeVisible();
+    const after = form.getByLabel("It would say");
+    await expect(after).toHaveValue("1 tsp salt");
+    await form.getByRole("button", { name: "3/4 tsp" }).click();
+    await expect(after).toHaveValue("3/4 tsp salt");
+    await expectNoViolations(page);
+    /* Back on a phone leaves the form, not the recipe. */
+    await pressPhoneBack(page);
+    await expect(form).toHaveCount(0);
+    await change.click();
+    await form.getByRole("button", { name: "Save to the recipe" }).click();
+
+    /* The recipe has it, and the note asks no more. */
+    const line = page.getByRole("checkbox", { name: /tsp salt$/ }).first();
+    await expect(log(page)).toContainText("1 line changed", FAR);
+    await expect(line).toHaveAccessibleName("1 tsp salt");
+    await expect(page.getByTestId("next-time")).toHaveCount(0);
+
+    await log(page).getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByTestId("next-time")).toBeVisible(FAR);
+    await expect(line).toHaveAccessibleName("1 1/2 tsp salt");
+  });
+
+  test("a note the lines can't answer goes to the edit page", async ({
+    page,
+  }) => {
+    await page.getByTestId("made-it").click();
+    await page
+      .getByLabel("Note for next time (optional)")
+      .fill("Use the big pan");
+    await log(page).getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("next-time")).toBeVisible(FAR);
+    await log(page).getByRole("button", { name: "Change the recipe" }).click();
+    const form = page.getByTestId("note-changes");
+    await expect(
+      form.getByRole("link", { name: "Open the edit page with this note" }),
+    ).toHaveAttribute("href", /\/recipe\/recipe-6\/edit\?note=\w{26}$/);
+    await form.getByRole("checkbox", { name: /Stop showing/ }).click();
+    await form.getByRole("button", { name: "Stop showing it" }).click();
+    await expect(page.getByTestId("next-time")).toHaveCount(0, FAR);
+    await page.reload();
+    await expect(log(page)).toContainText("Made once");
+    await expect(page.getByTestId("next-time")).toHaveCount(0);
+  });
+
+  test("how long it took is kept, beside the recipe's own time", async ({
+    page,
+  }) => {
+    await page.getByTestId("made-it").click();
+    await page.getByLabel("Hours").fill("1");
+    await page.getByLabel("Minutes").fill("20");
+    await expectNoViolations(page);
+    await log(page).getByRole("button", { name: "Save" }).click();
+    await expect(page.getByTestId("took-you")).toHaveText(
+      "Took you 1 hr 20 min.",
+      FAR,
+    );
+    await page.reload();
+    await expect(page.getByTestId("took-you")).toBeVisible();
+  });
+
   test("the cook view asks once the last step is done", async ({ page }) => {
     await page.getByRole("button", { name: "Cook view" }).click();
     const view = page.getByTestId("focus-view");

@@ -7,8 +7,9 @@
 Save, and Undo in the same place. Scaling, shopping and nutrition read the
 recipe, so they follow.
 
-**Not on the page yet.** The save, its rules and the sheet are here and tested;
-nothing opens the sheet. What is left:
+**The sheet is not on the page yet.** The save, its rules and the sheet are here
+and tested; nothing opens the sheet. A Made it note's changes are saved by the
+same rules, several lines at once (`docs/made-it.md`). What is left:
 
 1. A way in: hold a line or a step, on the recipe page and in the cook view,
    and pick "Change this" (`View/Ingredients`, `View/Instructions`,

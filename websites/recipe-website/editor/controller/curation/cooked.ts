@@ -49,6 +49,7 @@ import type {
   RecipeEntryValue,
 } from "recipe-website-common/controller/types";
 import {
+  COOKED_MINUTES_MAX,
   COOKED_NOTE_MAX,
   COOKED_PHOTO,
   COOKED_ROW_MAX,
@@ -90,18 +91,25 @@ export const CookedNoteSchema = z
   .trim()
   .max(COOKED_NOTE_MAX, `A note is at most ${COOKED_NOTE_MAX} characters`);
 
+const CookedMinutesSchema = z
+  .int("Minutes are whole")
+  .min(1, "It took at least a minute")
+  .max(COOKED_MINUTES_MAX, "That is over two days");
+
 export const CookedAddSchema = z.strictObject({
   /** A device's own: `logCookedOnce`'s (`cookedOnce.ts`). */
   id: z.string().refine(isChangeId, "Not an entry's id").optional(),
   recipe: z.string().min(1),
   date: CookedDaySchema,
   note: CookedNoteSchema.optional(),
+  minutes: CookedMinutesSchema.optional(),
 });
 
-/** Both are optional: what is absent stays, an empty note goes. */
+/** All optional: what is absent stays; an empty note and `null` minutes go. */
 export const CookedUpdateSchema = z.strictObject({
   date: CookedDaySchema.optional(),
   note: CookedNoteSchema.optional(),
+  minutes: CookedMinutesSchema.nullable().optional(),
 });
 
 const PlanRowSchema = z.strictObject({
@@ -128,6 +136,8 @@ const StoredEntrySchema = z.object({
   ticked: z.literal(true).optional().catch(undefined),
   /* A name that is none is no photo; the entry stands. */
   photo: z.string().regex(COOKED_PHOTO).optional().catch(undefined),
+  applied: z.string().refine(isCookedDay).optional().catch(undefined),
+  minutes: CookedMinutesSchema.optional().catch(undefined),
 });
 
 /** An entry's file, relative to the content directory. */
@@ -149,6 +159,8 @@ export function serializeCooked({
   row,
   ticked,
   photo,
+  applied,
+  minutes,
 }: CookedEntry): string {
   const stored = {
     recipe,
@@ -157,6 +169,9 @@ export function serializeCooked({
     ...(note ? { note } : {}),
     ...(plan && row ? { plan, row, ...(ticked ? { ticked } : {}) } : {}),
     ...(photo ? { photo } : {}),
+    /* It is about the note, so it goes with it. */
+    ...(note && applied ? { applied } : {}),
+    ...(minutes ? { minutes } : {}),
   };
   return `${JSON.stringify(stored, null, 2)}\n`;
 }
@@ -344,7 +359,8 @@ export function byHand({
 /**
  * Log one cooking of a recipe that exists. A dish ticked off a plan and then
  * logged from its own page the same day is one cooking (72a): the plan's
- * entry takes the note and the photo, and is the cook's own from then on.
+ * entry takes the note, the photo and the time, and is the cook's own from
+ * then on.
  */
 export async function addCooked(
   ctx: CurationContext,
@@ -360,15 +376,17 @@ export async function addCooked(
         each.date === input.date &&
         each.plan &&
         !each.note &&
-        !(each.photo && photo),
+        !(each.photo && photo) &&
+        !(each.minutes && input.minutes),
     );
     const added = {
       ...(input.note ? { note: input.note } : {}),
       ...(photo ? { photo: photo.name } : {}),
+      ...(input.minutes ? { minutes: input.minutes } : {}),
     };
     const photos = photo ? photoAdded(photo) : [];
     if (ticked) {
-      if (!input.note && !photo && !ticked.ticked) return ticked;
+      if (Object.keys(added).length === 0 && !ticked.ticked) return ticked;
       const noted = { ...byHand(ticked), ...added };
       await commitEntry(
         ctx,
@@ -458,7 +476,7 @@ const PlanRowsSchema = z.strictObject({
 /**
  * Take a plan's tick back, or all of them. One row unticked was ticked by
  * mistake, so the entry it made goes — unless the cook logged it by hand,
- * changed it or left a note or a photo: that entry stays in the log and only
+ * changed it or left a note, a photo or a time: that entry stays in the log and only
  * leaves the plan. "Start over" is the plan cooked again, so every entry stays
  * and leaves the plan. One commit.
  */
@@ -483,7 +501,11 @@ export async function untickCooked(
       void _plan;
       void _row;
       const goes =
-        tick !== undefined && entry.ticked && !entry.note && !entry.photo;
+        tick !== undefined &&
+        entry.ticked &&
+        !entry.note &&
+        !entry.photo &&
+        !entry.minutes;
       return {
         file: cookedFile(entry.id),
         before: serializeCooked(entry),
@@ -519,7 +541,8 @@ export async function releaseDeletedPlan(
   );
 }
 
-async function existing(
+/** The entry, or a `NotFoundError`. Inside the caller's write lock. */
+export async function existingCooked(
   ctx: CurationContext,
   id: string,
 ): Promise<CookedEntry> {
@@ -533,7 +556,7 @@ async function existing(
 }
 
 /**
- * Change an entry's day, note or photo (`null` takes the photo off). No commit
+ * Change an entry's day, note, time or photo (`null` takes either off). No commit
  * when nothing moved.
  */
 export async function updateCooked(
@@ -545,12 +568,15 @@ export async function updateCooked(
   const input = parseInput(CookedUpdateSchema, raw);
   return withWriteLock(ctx.contentDirectory, "cooked: update", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
-    const current = await existing(ctx, id);
-    const { note: _note, photo: had, ...rest } = current;
+    const { applied, ...current } = await existingCooked(ctx, id);
+    const { note: _note, photo: had, minutes: took, ...rest } = current;
     void _note;
     const has = photo === undefined ? had : photo?.name;
     const note = input.note === undefined ? current.note : input.note;
+    const minutes =
+      input.minutes === undefined ? took : (input.minutes ?? undefined);
     const changed =
+      minutes !== took ||
       (input.date ?? current.date) !== current.date ||
       (note || undefined) !== current.note ||
       has !== had;
@@ -559,8 +585,14 @@ export async function updateCooked(
       date: input.date ?? current.date,
       ...(note ? { note } : {}),
       ...(has ? { photo: has } : {}),
+      /* Other words are a new wish. */
+      ...(applied && note === current.note ? { applied } : {}),
+      ...(minutes ? { minutes } : {}),
     };
-    const before = serializeCooked(current);
+    const before = serializeCooked({
+      ...current,
+      ...(applied ? { applied } : {}),
+    });
     const after = serializeCooked(next);
     if (before !== after) {
       await commitEntry(
@@ -585,7 +617,7 @@ export async function removeCooked(
 ): Promise<CookedEntry> {
   return withWriteLock(ctx.contentDirectory, "cooked: remove", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
-    const entry = await existing(ctx, id);
+    const entry = await existingCooked(ctx, id);
     await commitEntry(
       ctx,
       id,

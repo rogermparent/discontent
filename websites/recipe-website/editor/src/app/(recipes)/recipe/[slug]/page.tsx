@@ -44,6 +44,13 @@ import { OfflineGate } from "@/pwa/OfflineGate";
 import { readRecipeMark } from "recipe-website-common/controller/data/readRecipeMark";
 import { markMetadata } from "recipe-website-common/library/recipeMark";
 import { readCooked } from "recipe-editor/controller/curation/cooked";
+import { newestNoted } from "recipe-website-common/util/cookedEntry";
+import { stepNumbers } from "recipe-website-common/util/stepNumbers";
+import {
+  readNoteChanges,
+  type NoteWish,
+} from "recipe-website-common/util/noteChanges";
+import type { Recipe } from "recipe-website-common/controller/types";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 import { readLeftoverViews } from "recipe-editor/controller/curation/leftovers";
 import { RecipeLeftovers } from "@/leftovers/RecipeLeftovers";
@@ -71,6 +78,16 @@ export async function generateMetadata({
      * the public site has, for Share (`docs/send-recipe.md`). */
     other: markMetadata(await readRecipeMark(slug, recipe)),
   };
+}
+
+/** A note that can't be read must not take the recipe's page with it. */
+function wishesOf(note: string, recipe: Recipe): NoteWish[] {
+  try {
+    return readNoteChanges(note, recipe);
+  } catch (error) {
+    console.warn("A Made it note could not be read", error);
+    return [];
+  }
 }
 
 export default async function RecipePage({
@@ -120,6 +137,17 @@ export default async function RecipePage({
         recipe.formerSlugs,
       ).catch(() => undefined)
     : undefined;
+  /* What the note up for next time asks of the recipe, line by line. */
+  const noted = cooked && newestNoted(cooked);
+  const wishes = noted && !noted.applied ? wishesOf(noted.note, recipe) : [];
+
+  /* How long it says it takes, for the cook's own time beside it. */
+  const says =
+    recipe.totalTime || (recipe.prepTime ?? 0) + (recipe.cookTime ?? 0);
+  const pace = {
+    steps: stepNumbers(recipe.instructions).flat().length,
+    ...(says ? { says } : {}),
+  };
 
   /* What is left of it, as private as the log; never asked of a drink. An
      entry synced in after a rename still names the old slug. */
@@ -207,6 +235,8 @@ export default async function RecipePage({
                       recipe={slug}
                       name={recipe.name}
                       entries={cooked}
+                      wishes={wishes}
+                      pace={pace}
                     />
                     {/* Leftovers come after cooking it: a dish never made, with
                         none put away, has no more on its page than before. */}
@@ -222,7 +252,11 @@ export default async function RecipePage({
                   </>
                 ),
                 afterCooking: (
-                  <MadeItAfterCooking recipe={slug} name={recipe.name} />
+                  <MadeItAfterCooking
+                    recipe={slug}
+                    name={recipe.name}
+                    pace={pace}
+                  />
                 ),
               }
             : {})}
