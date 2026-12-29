@@ -22,7 +22,7 @@ import { TimersProvider } from "recipe-website-common/components/View/Timers";
 import { UnitProvider } from "recipe-website-common/components/View/Units";
 import type { Recipe } from "recipe-website-common/controller/types";
 import { appState } from "recipe-website-common/state/appState";
-import { cookProgress } from "recipe-website-common/state/kinds";
+import { cookClock, cookProgress } from "recipe-website-common/state/kinds";
 import { readVariations } from "recipe-website-common/util/readChoices";
 
 /*
@@ -165,6 +165,7 @@ describe("a recipe's ticks", () => {
 
   const clear = (of: string) =>
     screen.queryByRole("button", { name: `Clear ticks, ${of}` });
+  const clockOf = () => appState().get(cookClock, "rolls");
   const undo = (of: string) =>
     screen.queryByRole("button", { name: `Undo, ${of}` });
 
@@ -181,6 +182,21 @@ describe("a recipe's ticks", () => {
     expect(isTicked(box("3 cups flour"))).toBe(false);
     /* Nothing ticked, nothing kept. */
     expect(appState().all(cookProgress)).toEqual([]);
+  });
+
+  it("come back with Undo to the time they were made", () => {
+    open();
+    fireEvent.click(box("3 cups flour"));
+    fireEvent.click(box("Mix the dough."));
+    const { ticks } = clockOf()!;
+    expect(ticks).toHaveLength(2);
+    fireEvent.click(clear("steps")!);
+    expect(clockOf()).toBeUndefined();
+    fireEvent.click(undo("steps")!);
+    expect(clockOf()).toEqual({ ticks });
+    fireEvent.click(clear("ingredients")!);
+    fireEvent.click(undo("ingredients")!);
+    expect(clockOf()).toEqual({ ticks });
   });
 
   it("come back with Undo, the cook view's place too, until the next tick", () => {

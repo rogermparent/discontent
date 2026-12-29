@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { GroupItem } from "recipe-website-common/controller/types";
 import {
   carryTicks,
-  insteadOf,
   planSlots,
   pushMeal,
   replaceDish,
@@ -10,6 +9,7 @@ import {
   swapMeals,
   tickRenames,
 } from "recipe-website-common/util/planMove";
+import { insteadOf } from "recipe-website-common/util/planInstead";
 import { planLinkProblem } from "recipe-website-common/util/planDayItems";
 import { tickKeys } from "recipe-website-common/util/planPage";
 import {

@@ -93,6 +93,7 @@ import {
   stepTicks,
   toggled,
 } from "../Ticks/cookProgress";
+import { markOpened } from "../Ticks/cookClock";
 
 /**
  * Bar view / Cook view (27c; one step at a time since 42c2, canvas B): the
@@ -301,6 +302,9 @@ function KeptDish({
     instructions,
     uses,
   });
+  useEffect(() => {
+    if (open) markOpened(about);
+  }, [open, about]);
   useEffect(() => {
     if (steps.length === 0) return;
     /* Read now: a page the server rendered first draws with nothing kept. */

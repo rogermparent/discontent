@@ -7,7 +7,7 @@
  *
  *   pnpm --filter recipe-editor exec tsx scripts/agent-measure.ts \
  *     --content-dir /scratch/content-clone --model qwen3:8b[,qwen3.5:9b] \
- *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] \
+ *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] [--repeat-misses] \
  *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
  *
@@ -17,6 +17,10 @@
  * repeats and the median run time (`summarizeRuns`, `formatSummary`) —
  * and writes them as JSON to `--summary`, else beside `--out`
  * (`runs.jsonl` → `runs.summary.json`). Each run's line is unchanged.
+ *
+ * `--repeat N` runs every ask N times. With `--repeat-misses` an ask that
+ * passes its first run is done, and only one that misses gets the other
+ * N - 1 (`measureRepeats.ts`), so its score is `1/1` or `x/N`.
  *
  * `--intent` (51b) runs every ask with that intent (`auto`: guessed, as the
  * curator page will); unset, the open loop as before. A line then carries
@@ -146,6 +150,7 @@ import {
   type CuratorCase,
   type ImportedRecipe,
 } from "./agentMeasure";
+import { runAgain } from "./measureRepeats";
 
 const run = promisify(execFile);
 const EDITOR = path.resolve(__dirname, "..");
@@ -876,7 +881,7 @@ async function main() {
   const models = modelList(flag("model"), flag("models"));
   if (!given || models.length === 0) {
     fail(
-      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--verbose]",
+      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--repeat-misses] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--verbose]",
     );
   }
   const contentDirectory = await checkedContentDirectory(given);
@@ -945,6 +950,9 @@ async function main() {
   }
   const repeat = positiveInt(flag("repeat") ?? "1", 100);
   if (repeat === undefined) fail("--repeat takes a whole number from 1 to 100");
+  const missesOnly = has("repeat-misses");
+  if (missesOnly && repeat < 2)
+    fail("--repeat-misses needs --repeat 2 or more: the runs a miss gets");
   const maxTurnsText = flag("max-turns");
   /* Ec7: a caller may lower E3's 40 turns, never raise them. */
   const maxTurns =
@@ -1013,7 +1021,9 @@ async function main() {
         `agent-measure: ${config.api} ${config.model}, num_ctx ${numCtx}, think ${has("think") ? "on" : "off"}; ${contentDirectory} at ${start.slice(0, 8)}; jobs in ${jobsDir}; fixture ${origin}${FIXTURE_PATH}`,
       );
       for (const ask of asks) {
-        for (let index = 0; index < repeat; index += 1) {
+        const done: RunLine[] = [];
+        while (runAgain(done, { repeat, missesOnly })) {
+          const index = done.length;
           let line: Record<string, unknown>;
           const skipped = cases.has(ask)
             ? undefined
@@ -1041,7 +1051,9 @@ async function main() {
           console.log(text);
           if (out) await appendFile(out, `${text}\n`);
           /* Keyed by the model asked for, whatever the line's says. */
-          lines.push({ ...(line as unknown as RunLine), model });
+          const scored = { ...(line as unknown as RunLine), model };
+          done.push(scored);
+          lines.push(scored);
         }
       }
     }
@@ -1067,6 +1079,7 @@ async function main() {
             at: new Date().toISOString(),
             contentStart: start,
             repeat,
+            ...(missesOnly ? { repeatMisses: true } : {}),
             ...(intent ? { intent } : {}),
             ...summary,
           },

@@ -15,10 +15,9 @@
  * - **What a cook makes is not quietly rescaled** when fewer eat from it:
  *   `spare` says how much would be over.
  *
- * Pure, and safe in the browser.
+ * What to cook instead is `planInstead.ts`. Pure, and safe in the browser.
  */
 import type { GroupItem } from "../controller/types";
-import { slotOf } from "./goesWith";
 import {
   hasPlanDays,
   isLeftoverRow,
@@ -26,13 +25,7 @@ import {
   withoutDanglingFrom,
 } from "./planDayItems";
 import { readLabel, scaleNumber, tickKeys } from "./planPage";
-import { planRoles } from "./planPool";
 import { servingsScale } from "./servingsScale";
-import {
-  seededDraw,
-  type SuggestBook,
-  type SuggestEntry,
-} from "./suggestPicker";
 
 // --- when a row is eaten ---------------------------------------------------------
 
@@ -71,7 +64,8 @@ const dayNumber = (label: string | undefined): number | undefined => {
   return n >= 1 && n <= PLAN_DAY_MAX ? n : undefined;
 };
 
-function mealOf(item: GroupItem): string {
+/** The meal a row is for; dinner where it says none. */
+export function mealOf(item: GroupItem): string {
   if (item.meal?.trim()) return item.meal.trim().toLowerCase();
   const label = (item.label ?? "").toLowerCase();
   return (
@@ -502,7 +496,7 @@ function spareOf(
 }
 
 /** The rows that eat from `row`'s cook, by whether it is the same dish. */
-function eatersOf(items: readonly GroupItem[], row: number) {
+export function eatersOf(items: readonly GroupItem[], row: number) {
   const { cook, recipe } = items[row];
   const eaters =
     cook === undefined
@@ -671,125 +665,4 @@ export function carryTicks(
     const now = renames.has(key) ? renames.get(key) : key;
     return now === undefined ? [] : [now];
   });
-}
-
-// --- what to cook instead -----------------------------------------------------------
-
-export interface InsteadPick {
-  slug: string;
-  name: string;
-  minutes?: number;
-  /** Had lately: offered only because too little else fits. */
-  lately?: true;
-}
-
-/** Main ingredients worth not having twice in a week. */
-const FAMILIES = [
-  "seafood",
-  "beans",
-  "chicken",
-  "beef",
-  "pork",
-  "turkey",
-  "tofu",
-  "eggs",
-  "pasta",
-];
-
-/** The part a recipe plays in a meal. */
-function partOf(entry: SuggestEntry, meal: string): string | undefined {
-  const { food, dish, dinner, tags, recipe } = entry;
-  if (!food) return "drink";
-  if (!dish) return "sauce";
-  if (/breakfast|brunch/.test(meal)) {
-    if (planRoles(recipe.tags).includes("breakfast")) return "breakfast";
-  }
-  if (tags.has("dessert")) return "dessert";
-  const beside = slotOf(entry);
-  if (beside) return beside;
-  if (dinner) return "dinner";
-  return ["breakfast", "bread", "snack", "salad", "side"].find((tag) =>
-    tags.has(tag),
-  );
-}
-
-/** Near enough in time: this many minutes, or a quarter of a long one's. */
-const NEAR_MINUTES = 15;
-
-/**
- * Up to three of the cook's recipes for the row's place: the same part of the
- * meal, taking no longer than about as long, not on the plan already, and not
- * had lately (`recent`, 1 just cooked fading toward 0) while others fit. A
- * vegetarian dish is replaced by one when the plan's dinners all are, and fish is
- * not offered for a cook that later meals eat from.
- */
-export function insteadOf(
-  book: SuggestBook,
-  items: readonly GroupItem[],
-  row: number,
-  {
-    seed,
-    recent = new Map(),
-    leaveOut = new Set(),
-    count = 3,
-  }: {
-    seed: number;
-    recent?: ReadonlyMap<string, number>;
-    /** Offered already. */
-    leaveOut?: ReadonlySet<string>;
-    count?: number;
-  },
-): InsteadPick[] {
-  const entries = new Map(book.map((entry) => [entry.recipe.slug, entry]));
-  const slug = items[row].recipe;
-  const old = slug === undefined ? undefined : entries.get(slug);
-  if (!old) return [];
-  const meal = mealOf(items[row]);
-  const part = partOf(old, meal);
-  if (!part) return [];
-  const planned = items.flatMap(({ recipe }) => {
-    const entry = recipe === undefined ? undefined : entries.get(recipe);
-    return entry ? [entry] : [];
-  });
-  const noMeat = ({ tags }: SuggestEntry) =>
-    tags.has("vegetarian") || tags.has("vegan");
-  const vegetarian =
-    noMeat(old) && planned.filter(({ dinner }) => dinner).every(noMeat);
-  const others = new Set(
-    planned
-      .filter(({ recipe }) => recipe.slug !== slug)
-      .flatMap(({ kinds }) => kinds),
-  );
-  const keeps = eatersOf(items, row).leftovers.length > 0;
-  const onPlan = new Set(planned.map(({ recipe }) => recipe.slug));
-  const near = old.minutes && Math.max(NEAR_MINUTES, old.minutes / 4);
-
-  return book
-    .flatMap((entry) => {
-      const { recipe, minutes, tags, kinds } = entry;
-      if (onPlan.has(recipe.slug) || leaveOut.has(recipe.slug)) return [];
-      if (partOf(entry, meal) !== part) return [];
-      if (vegetarian && !noMeat(entry)) return [];
-      if (keeps && tags.has("seafood")) return [];
-      const longer = minutes && old.minutes ? minutes - old.minutes : 0;
-      if (near && longer > near) return [];
-      const had = recent.get(recipe.slug) ?? 0;
-      /* The draw (under 1) orders what is otherwise as good. */
-      const cost =
-        10 * had +
-        (near && !minutes ? 2 : near && -longer > near ? 1 : 0) +
-        (FAMILIES.some((kind) => kinds.includes(kind) && others.has(kind))
-          ? 1
-          : 0) -
-        seededDraw(seed, recipe.slug);
-      return [{ recipe, minutes, had, cost }];
-    })
-    .sort((a, b) => a.cost - b.cost)
-    .slice(0, count)
-    .map(({ recipe, minutes, had }) => ({
-      slug: recipe.slug,
-      name: recipe.name,
-      ...(minutes ? { minutes } : {}),
-      ...(had > 0 ? { lately: true as const } : {}),
-    }));
 }

@@ -1,0 +1,1 @@
+An import started in a terminal sends an alert when it is done, as one started here does.

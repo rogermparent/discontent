@@ -111,7 +111,7 @@ function EatAt({
   children?: ReactNode;
 }) {
   const id = useId();
-  const { meals, meal, pick, plan, set } = clock;
+  const { meals, meal, pick, plan, set, setTime } = clock;
   return (
     <div className="flex flex-col gap-3">
       {meals.length > 1 && (
@@ -145,7 +145,7 @@ function EatAt({
           onChange={(event) => {
             const at = readClock(event.target.value);
             /* Half typed is no time: the last one stays. */
-            if (at !== undefined) set({ ...plan, at });
+            if (at !== undefined) setTime(at);
           }}
           className="h-11 w-[9.5rem] bg-background font-mono text-lg md:text-lg"
         />
@@ -161,7 +161,43 @@ function EatAt({
         )}
         {children}
       </div>
+      <AlertsLine clock={clock} />
     </div>
+  );
+}
+
+/** Whether this device says when to start each step, and the way to change it. */
+function AlertsLine({ clock: { alerts } }: { clock: DinnerClock }) {
+  if (!alerts) return null;
+  const { on, state, turn } = alerts;
+  return (
+    <p
+      data-testid="dinner-alerts"
+      /* Its line is there before the editor answers. */
+      className="min-h-6 text-sm text-muted-foreground"
+    >
+      {!on ? (
+        <button type="button" className={LINK} onClick={() => turn(true)}>
+          Alert me when to start each step
+        </button>
+      ) : state === "set" ? (
+        <>
+          This device tells you when to start each step.{" "}
+          <button type="button" className={LINK} onClick={() => turn(false)}>
+            Don&rsquo;t
+          </button>
+        </>
+      ) : state === "off" ? (
+        <>
+          <Link href="/settings/notifications" className={LINK}>
+            Turn on notifications
+          </Link>{" "}
+          with Timers, and this device tells you when to start each step.
+        </>
+      ) : state === "lost" ? (
+        "No alerts yet: the editor can’t be reached. It is asked again while this is open."
+      ) : null}
+    </p>
   );
 }
 

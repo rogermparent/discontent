@@ -27,6 +27,9 @@ sheet over its line.
 
 ## What a change is
 
+A Made it note's changes are saved by the same rules, several lines at once
+(`docs/made-it.md`).
+
 One line, one commit ("Change an ingredient: soup"), with nothing else in it.
 It names the line it was read as, so a page left open all afternoon can't write
 over somebody else's edit:

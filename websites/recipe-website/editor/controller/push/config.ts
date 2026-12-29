@@ -16,8 +16,9 @@
  *
  * Without all three, `pushConfig()` is undefined: no push UI shows, the API
  * answers 404 and nothing is sent. The CLI's `editor/.env` allow-list
- * (`cli/editorEnv.ts`) leaves them out, so only the editor process sends —
- * a CLI or MCP import run in its own process alerts no one.
+ * (`cli/editorEnv.ts`) leaves them out, so only the editor process sends: a
+ * CLI or MCP import run in its own process is told by the editor that shares
+ * its jobs directory (`terminalImports.ts`).
  *
  * Dependency-free: `controller/jobs/run.ts` asks `pushEnabled()` after
  * every job, before it loads anything of push's.

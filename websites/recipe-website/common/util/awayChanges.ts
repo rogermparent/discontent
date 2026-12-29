@@ -44,7 +44,7 @@ export interface Share {
   url?: string;
 }
 
-/** "Made it", with the day and the note for next time. */
+/** "Made it", with the day, the note for next time and how long it took. */
 export interface Made {
   kind: "made";
   recipe: string;
@@ -52,6 +52,8 @@ export interface Made {
   /** YYYY-MM-DD, the cook's own day. */
   date: string;
   note?: string;
+  /** How long it took. */
+  minutes?: number;
 }
 
 /** A recipe's edit form, saved. */

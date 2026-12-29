@@ -79,6 +79,35 @@ export const cookProgress = defineState<CookProgress>({
   },
 });
 
+/** When a recipe was being cooked, by recipe and path
+ * (`View/Ticks/cookClock.ts`), in milliseconds. */
+export interface CookClock {
+  /** The cook view opened with nothing ticked yet. */
+  opened?: number;
+  /** Each tick, the first one first. */
+  ticks: number[];
+  /** Begun on another screen: this one can't say how long it took. */
+  partial?: true;
+}
+
+/** As long as the ticks it is read from. */
+export const cookClock = defineState<CookClock>({
+  name: "cook-clock",
+  forMs: HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { opened, ticks, partial } = value as Partial<CookClock>;
+    return {
+      ...(typeof opened === "number" ? { opened } : {}),
+      ticks: Array.isArray(ticks)
+        ? ticks.filter((each) => typeof each === "number")
+        : [],
+      ...(partial ? { partial: true } : {}),
+    };
+  },
+});
+
 /**
  * What is used instead today, by recipe ("Out of it?", `View/Swaps`): the
  * line's name among the recipe's lines (`tickKeys`) → the swap's id. 12
@@ -135,6 +164,17 @@ export const planStarted = defineState<string[]>({
       : undefined,
 });
 
+/** What of a plan's shared chopping is done, by plan slug (`CutJob.key`). */
+export const planChopped = defineState<string[]>({
+  name: "plan-chopped",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read: (value) =>
+    Array.isArray(value) && value.every((key) => typeof key === "string")
+      ? value
+      : undefined,
+});
+
 /** "How did it go?" on a finished plan (`planLookBack.ts`), not saved yet. */
 export interface LookBackDraft {
   /** "Not now": this device stops asking about it. */
@@ -171,6 +211,11 @@ export interface DinnerPlan {
   today?: string[];
   /** By `stepKey`: when it was started, and when it was due (ms). */
   started?: Record<string, { at: number; due: number }>;
+  /**
+   * This device says when to start each step of the meal eaten then (ms), as it
+   * was set here; another day's with the same time says nothing by itself.
+   */
+  alerts?: number | "off";
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -182,7 +227,8 @@ export const dinnerPlan = defineState<DinnerPlan>({
   forMs: 31 * 24 * 60 * 60_000,
   personal: true,
   read(value) {
-    const { at, shifts, today, started } = (value ?? {}) as Partial<DinnerPlan>;
+    const { at, shifts, today, started, alerts } = (value ??
+      {}) as Partial<DinnerPlan>;
     return typeof at === "number" &&
       Number.isFinite(at) &&
       (shifts === undefined ||
@@ -204,6 +250,7 @@ export const dinnerPlan = defineState<DinnerPlan>({
           ...(shifts ? { shifts } : {}),
           ...(today ? { today } : {}),
           ...(started ? { started } : {}),
+          ...(alerts === "off" || typeof alerts === "number" ? { alerts } : {}),
         }
       : undefined;
   },

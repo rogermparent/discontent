@@ -21,6 +21,7 @@ import {
   formatYield,
   type PlanTimes,
 } from "./planTimes";
+import type { ChopView } from "./prepOnce";
 import type { PrepStep } from "./prepSteps";
 import type { ClockRecipe } from "./dinnerSteps";
 
@@ -98,6 +99,8 @@ export interface PlanPageData {
   /** 58e1: the plan by day, when its rows carry `day` (`planDaysView`). */
   days?: Pick<PlanDaysView, "days" | "cooking">;
   rows: PlanRowView[];
+  /** What its dishes can have chopped in one go (`prepOnce.ts`). */
+  chop?: ChopView[];
 }
 
 // --- labels ----------------------------------------------------------------

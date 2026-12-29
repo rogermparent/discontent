@@ -289,7 +289,11 @@ export async function saveLookBack(
             !entry.plan &&
             mergedNote(entry.note, note, was?.note).length <= COOKED_NOTE_MAX,
         );
-      const { note: said, ...entry }: CookedEntry = loose ?? {
+      const {
+        note: said,
+        applied,
+        ...entry
+      }: CookedEntry = loose ?? {
         id: ulid().toLowerCase(),
         recipe,
         name: (await cookedRecipe(ctx, recipe)).name,
@@ -309,6 +313,7 @@ export async function saveLookBack(
         plan,
         row,
         ...(words ? { note: words } : {}),
+        ...(applied && words === said ? { applied } : {}),
       });
       if (before !== after) {
         changes.push({ file: cookedFile(entry.id), before, after });

@@ -169,7 +169,7 @@ describe("the recipe page's controls", () => {
     expect(await kinds()).toEqual(["plan"]);
   });
 
-  it("keep a dish made, with its note", async () => {
+  it("keep a dish made, with its note and how long it took", async () => {
     show(<CookedLog recipe="pie" name="Pie" entries={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Made it" }));
     fireEvent.change(screen.getByLabelText(/Day you made it/), {
@@ -177,6 +177,9 @@ describe("the recipe page's controls", () => {
     });
     fireEvent.change(screen.getByLabelText(/Note for next time/), {
       target: { value: "Less sugar" },
+    });
+    fireEvent.change(screen.getByLabelText("Minutes"), {
+      target: { value: "45" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(
@@ -189,6 +192,7 @@ describe("the recipe page's controls", () => {
       name: "Pie",
       date: "2026-12-24",
       note: "Less sugar",
+      minutes: 45,
     });
   });
 

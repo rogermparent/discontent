@@ -11,12 +11,20 @@ import { simpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import type { RecentDish } from "recipe-website-common/util/planDays";
+import {
+  PLAN_CHANGED,
+  planItemsKey,
+} from "recipe-website-common/util/planPage";
 
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
 import { addCooked } from "../websites/recipe-website/editor/controller/curation/cooked";
 import { createGroup } from "../websites/recipe-website/editor/controller/curation/groups";
-import { createRecipe } from "../websites/recipe-website/editor/controller/curation/recipes";
+import {
+  createRecipe,
+  updateRecipe,
+} from "../websites/recipe-website/editor/controller/curation/recipes";
+import { planInstead } from "../websites/recipe-website/editor/controller/curation/planInstead";
 import {
   markRecent,
   readRecentDishes,
@@ -53,6 +61,53 @@ afterEach(async () => {
 });
 
 const START = "2026-12-14";
+
+describe("planInstead", () => {
+  const ask = async (over: object = {}) => {
+    const items = [{ recipe: "pie", label: "Mon" }];
+    return planInstead(ctx, {
+      slug: "week",
+      row: 0,
+      base: planItemsKey(items),
+      leaveOut: [],
+      seed: 1,
+      today: START,
+      ...over,
+    });
+  };
+  beforeEach(async () => {
+    await updateRecipe(ctx, "pie", { recipeYield: "4 servings" });
+    await updateRecipe(ctx, "soup", { recipeYield: "2 servings" });
+    await createGroup(ctx, {
+      name: "Week",
+      kind: "meal-plan",
+      items: [{ recipe: "pie", label: "Mon" }],
+    });
+  });
+
+  it("offers what isn't on the plan, with both yields, lately had last", async () => {
+    await addCooked(ctx, { recipe: "curry", date: "2026-12-13" });
+    const found = await ask();
+    if ("error" in found) throw new Error(found.error);
+    expect(found.picks.map(({ slug }) => slug).sort()).toEqual([
+      "curry",
+      "soup",
+      "stew",
+    ]);
+    expect(found.picks.at(-1)).toMatchObject({ slug: "curry", lately: true });
+    expect(found.picks.find(({ slug }) => slug === "soup")).toMatchObject({
+      yields: { servings: 2, pieces: false },
+      was: { servings: 4, pieces: false },
+    });
+  });
+
+  it("leaves out what was offered, and asks again of a changed plan", async () => {
+    expect(await ask({ leaveOut: ["soup", "stew", "curry"] })).toEqual({
+      picks: [],
+    });
+    expect(await ask({ base: "[]" })).toEqual({ error: PLAN_CHANGED });
+  });
+});
 
 describe("readRecentDishes", () => {
   it("reads nothing where nothing was made or planned", async () => {

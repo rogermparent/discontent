@@ -6,12 +6,10 @@ import { useAppState } from "../../state/useAppState";
 import {
   MINUTE,
   clashFix,
-  layOut,
+  layMeal,
   lateness,
   mealMoment,
   ovenClashes,
-  ovenDials,
-  ovenStretches,
   type ClockDish,
   type Lateness,
   type OvenClash,
@@ -22,6 +20,7 @@ import { planMeals, type Meal } from "../../util/dinnerMeal";
 import { dayKey, localDay } from "../../util/holidays";
 import type { PlanPageData } from "../../util/planPage";
 import { usePageTime } from "../Homepage/useToday";
+import { useDinnerAlerts, type DinnerAlerts } from "./dinnerAlerts";
 
 /*
  * One clock for the page, read every quarter of a minute while something on
@@ -69,6 +68,10 @@ export interface DinnerClock {
   pick: (key: string) => void;
   plan: DinnerPlan | undefined;
   set: (plan: DinnerPlan | undefined) => void;
+  /** "Eat at" this many minutes past midnight, said by this device. */
+  setTime: (at: number) => void;
+  /** Whether this device says when to start each step; none where it can't. */
+  alerts?: DinnerAlerts;
   /** Now, in ms; 0 until the browser's clock is known. */
   now: number;
   /** The rest is worked out once a time is set. */
@@ -105,10 +108,8 @@ export function useDinnerClock(data: PlanPageData): DinnerClock | undefined {
     /* The one being cooked: today's or the next, else the first. */
     meals.find(({ day }) => day !== undefined && day >= today) ??
     meals[0];
-  const [plan, set] = useAppState(
-    dinnerPlan,
-    meal?.key ? `${data.slug}~${meal.key}` : data.slug,
-  );
+  const about = meal?.key ? `${data.slug}~${meal.key}` : data.slug;
+  const [plan, set] = useAppState(dinnerPlan, about);
   /* Once a minute is enough to lay a meal out again. */
   const minute =
     now === undefined ? undefined : Math.floor(now / MINUTE) * MINUTE;
@@ -133,9 +134,11 @@ export function useDinnerClock(data: PlanPageData): DinnerClock | undefined {
     const startedAt = Object.fromEntries(
       Object.entries(started).map(([key, { at }]) => [key, at]),
     );
-    const placed = layOut(dishes, eat, startedAt);
-    const stretches = ovenStretches(placed, dishes, startedAt).filter(
-      ({ end }) => end > minute,
+    const { placed, stretches, dials } = layMeal(
+      dishes,
+      eat,
+      minute,
+      startedAt,
     );
     return {
       eat,
@@ -148,11 +151,33 @@ export function useDinnerClock(data: PlanPageData): DinnerClock | undefined {
         ...clash,
         fix: clashFix(clash, dishes, eat, minute, startedAt),
       })),
-      dials: ovenDials(stretches).filter(
-        ({ key }) => startedAt[key] === undefined,
-      ),
+      dials,
     };
   }, [meal, plan, minute]);
+  const alerts = useDinnerAlerts(
+    about,
+    `/group/${data.slug}?mode=cook`,
+    plan,
+    timed,
+    set,
+  );
   if (!meal) return undefined;
-  return { meals, meal, pick: setPicked, plan, set, now: now ?? 0, timed };
+  const setTime = (at: number) =>
+    set({
+      ...plan,
+      at,
+      alerts:
+        plan?.alerts === "off" ? "off" : mealMoment(at, Date.now(), meal.day),
+    });
+  return {
+    meals,
+    meal,
+    pick: setPicked,
+    plan,
+    set,
+    setTime,
+    now: now ?? 0,
+    timed,
+    ...(alerts ? { alerts } : {}),
+  };
 }

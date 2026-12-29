@@ -185,6 +185,8 @@ function useTicks(key: string): {
   made: ReadonlySet<string>;
   toggle: (key: string) => void;
   clear: () => void;
+  /** All of them at once: a plan's rows changed places. */
+  set: (ticks: readonly string[]) => void;
 } {
   const raw = useSyncExternalStore(
     subscribe,
@@ -205,7 +207,12 @@ function useTicks(key: string): {
     [key],
   );
   const clear = useCallback(() => write(key, null), [key]);
-  return { made, toggle, clear };
+  const set = useCallback(
+    (ticks: readonly string[]) =>
+      write(key, ticks.length > 0 ? JSON.stringify(ticks) : null),
+    [key],
+  );
+  return { made, toggle, clear, set };
 }
 
 /** The rows this browser has marked made on plan `slug` (D5). */

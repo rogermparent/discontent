@@ -36,7 +36,9 @@ import {
 } from "recipe-editor/controller/actions/cooked";
 import {
   addPlanItem,
+  changePlanItems,
   deleteGroup,
+  readPlanInstead,
   readPlanItems,
   savePlanItems,
 } from "recipe-editor/controller/actions/groups";
@@ -341,6 +343,14 @@ export default async function GroupPage({
       saveItems: async (next: GroupItem[], base: string) => {
         "use server";
         return savePlanItems(slug, next, base);
+      },
+      changeItems: async (next, base, ticks) => {
+        "use server";
+        return changePlanItems(slug, next, base, ticks);
+      },
+      readInstead: async (row, base, leaveOut) => {
+        "use server";
+        return readPlanInstead(slug, row, base, leaveOut);
       },
       readItems: async () => {
         "use server";

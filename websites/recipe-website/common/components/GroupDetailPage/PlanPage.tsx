@@ -4,9 +4,12 @@ import { useMemo } from "react";
 import { hasRunSheet } from "../../util/planSheet";
 import { isLeftoverRow } from "../../util/planDayItems";
 import { StartToday } from "../PlanPrep";
+import { ChopOncePanel } from "./ChopOnce";
 import { CookList } from "./CookList";
 import { DinnerClockList, DinnerClockPanel } from "./DinnerClock";
 import { useDinnerClock } from "./dinnerClockState";
+import { usePlanChanges } from "./planChange";
+import { ChangeAnswer, PlanChangeDialog } from "./PlanChange";
 import { PlanDays } from "./PlanDays";
 import { PlanHead } from "./PlanHead";
 import { PlanList } from "./PlanList";
@@ -68,6 +71,7 @@ export function PlanPage({
   const makeAhead = useMakeAhead(data.rows);
   const prep = usePlanPrep(data, serverDay);
   const clock = useDinnerClock(cooking);
+  const changes = usePlanChanges(data, editor, cooked, serverDay);
   return (
     <div
       className="flex flex-col gap-6 pt-4 pb-8 sm:pt-7 sm:pb-12"
@@ -85,6 +89,15 @@ export function PlanPage({
       {takeAway}
       <StartToday tasks={prep.due} className="max-w-xl" />
       {lookBack}
+      {changes && !changes.open && (
+        <ChangeAnswer
+          changes={changes}
+          editor={editor}
+          page
+          className="max-w-xl"
+        />
+      )}
+      {changes && <PlanChangeDialog changes={changes} editor={editor} />}
       {mode === "plan" ? (
         <div className="flex flex-wrap items-start gap-8">
           {/* 58e1: a plan by day leads with its days, a whole line. */}
@@ -99,6 +112,7 @@ export function PlanPage({
             images={images}
             editor={editor}
             before={cooked?.before}
+            changes={changes}
           />
           <aside
             aria-label="What this plan needs"
@@ -127,6 +141,7 @@ export function PlanPage({
               prep={prep}
               canEdit={Boolean(editor)}
             />
+            {data.chop && <ChopOncePanel slug={data.slug} jobs={data.chop} />}
           </aside>
         </div>
       ) : mode === "sheet" ? (
@@ -150,6 +165,8 @@ export function PlanPage({
             shelf={shelf}
             makeAhead={makeAhead}
             prep={prep}
+            chop={data.chop}
+            changes={changes}
           />
         </div>
       )}
