@@ -71,7 +71,7 @@ export function indexesOf(contentDirectory?: string): IndexStore {
  * already open is let go of, and a new store starts with no lists until a
  * reindex writes them.
  */
-export function useIndexes(open: OpenIndexes = lmdbIndex): void {
+export function setIndexStore(open: OpenIndexes = lmdbIndex): void {
   registry.open = open;
   registry.stores.clear();
 }

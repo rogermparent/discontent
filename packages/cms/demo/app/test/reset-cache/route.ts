@@ -2,6 +2,7 @@ import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateD
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { releaseContentWrites } from "@discontent/cms/fs/writeGate";
 import { demoContentTypes } from "@/lib/contentTypes";
+import { loadFixture } from "./loadFixture";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export const dynamic = "force-dynamic";
  * What it buys is that the third demo content type cannot be forgotten here.
  */
 export async function POST(request: Request) {
+  await loadFixture(getContentDirectory());
   /*
    * The end of a reset (41b): `?hold=<id>` releases the hold `hold-writes`
    * answered `id` for. `released` is false when that hold had already ended

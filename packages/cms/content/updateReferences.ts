@@ -1,11 +1,10 @@
 import type { Key } from "../store/types";
-import { readdir } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { contentSpace, indexesOf } from "../store/indexes";
 import {
   getContentFilePath,
-  getDataDirectory,
   readContentFromFilesystem,
+  storedSlugs,
   writeContentToFilesystem,
 } from "./filesystem";
 import { createReferenceResolver, resolveReferences } from "./references";
@@ -109,18 +108,11 @@ async function updateReferencesViaFileScan<
 
   /* `indexField` alone means the same field name lives in both. */
   const dataFieldName = (dataField || indexField)!;
-  const dataDirectory = getDataDirectory(
-    config as ContentTypeConfig,
-    contentDirectory,
-  );
-
-  let slugDirectories: string[];
-  try {
-    slugDirectories = await readdir(dataDirectory);
-  } catch {
-    // Directory doesn't exist, no references to update
-    return result;
-  }
+  // None, or none that can be read: no references to update
+  const slugDirectories =
+    (await storedSlugs(config as ContentTypeConfig, contentDirectory).catch(
+      () => undefined,
+    )) ?? [];
 
   /* Written in one batch after the loop (29a), not one commit each. */
   const indexWrites: { key: TReferencingKey; value: TReferencingIndexValue }[] =

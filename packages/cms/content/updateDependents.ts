@@ -1,12 +1,12 @@
-import { pathExists, readdir } from "fs-extra";
 import type { IndexOp, IndexStore, Key } from "../store/types";
 import { hashValue } from "../pagination/hash";
 import { syncPaginationItems } from "../pagination/syncContentItems";
 import type { SyncPaginationItem } from "../pagination/types";
 import { LISTED, contentSpace, indexesOf } from "../store/indexes";
 import {
-  getDataDirectory,
+  hasStoredRecords,
   readContentFromFilesystem,
+  storedSlugs,
   writeContentToFilesystem,
 } from "./filesystem";
 import { NewerRecordError } from "./errors";
@@ -200,7 +200,7 @@ async function updateDependentsForSpec(options: {
    * It is also the cheap half of F18. A corpus with no featured recipes now
    * costs a `stat` per recipe write instead of an environment open and a scan.
    */
-  if (!(await pathExists(getDataDirectory(dependentConfig, contentDirectory)))) {
+  if (!(await hasStoredRecords(dependentConfig, contentDirectory))) {
     return { touchedPaths: [] };
   }
 
@@ -379,13 +379,9 @@ async function findViaDataFiles(
   targetSlug: string,
   contentDirectory: string,
 ): Promise<Candidate[]> {
-  let slugs: string[];
-  try {
-    slugs = await readdir(getDataDirectory(config, contentDirectory));
-  } catch {
-    /* No data directory means no dependents. */
-    return [];
-  }
+  /* None, or none that can be read, means no dependents. */
+  const slugs =
+    (await storedSlugs(config, contentDirectory).catch(() => undefined)) ?? [];
 
   const candidates: Candidate[] = [];
   for (const slug of slugs) {
@@ -420,12 +416,8 @@ async function findViaRewrite(
   newSlug: string,
   contentDirectory: string,
 ): Promise<Candidate[]> {
-  let slugs: string[];
-  try {
-    slugs = await readdir(getDataDirectory(config, contentDirectory));
-  } catch {
-    return [];
-  }
+  const slugs =
+    (await storedSlugs(config, contentDirectory).catch(() => undefined)) ?? [];
 
   const candidates: Candidate[] = [];
   for (const slug of slugs.sort()) {

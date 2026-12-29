@@ -9,6 +9,7 @@
 import { spawn } from "node:child_process";
 import { access, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { recordsOf } from "../store/records";
 
 export class GitCommandError extends Error {
   constructor(
@@ -95,8 +96,13 @@ export async function runGit(
   return (await runGitBytes(cwd, args, options)).toString("utf8");
 }
 
-/** Whether `contentDirectory` itself is a repository's top (has a `.git`). */
+/**
+ * Whether `contentDirectory` itself is a repository's top (has a `.git`), and
+ * its records are in it: one whose records are in a database is not kept with
+ * git (`store/records.ts`).
+ */
 export async function directoryIsGitRepo(contentDirectory: string) {
+  if (recordsOf(contentDirectory)) return false;
   try {
     await access(join(contentDirectory, ".git"));
     return true;

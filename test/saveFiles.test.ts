@@ -22,8 +22,8 @@ import {
   commitTestHooks,
   MergeInProgressError,
 } from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { FILE_SAVES } from "./support/fileSaves";
+import { leftBehind, nextWrite } from "./support/leftBehind";
 
 const TSX = resolve(
   __dirname,
@@ -154,13 +154,15 @@ describe.each(Object.keys(FILE_SAVES))("a %s stopped part-way", (name) => {
         const directory = copyOfSite();
         if (await interrupt(directory, name, n, how)) over = true;
         if (how === "kill") {
-          await withWriteLock(directory, "the next write", async () => {});
+          await nextWrite(directory);
         }
         const state = stateOf(directory).join("\n");
         if (state === before.join("\n")) seen.before++;
         else if (state === after.join("\n")) seen.after++;
         else wrong.push(`${n}: ${state}`);
-        if (leftovers(directory).length > 0) wrong.push(`${n}: a journal`);
+        if (await leftBehind(directory, leftovers, stateOf)) {
+          wrong.push(`${n}: a journal`);
+        }
         rmSync(directory, { recursive: true });
       };
       for (let n = 1; !over && n < 200; n += 4 * EVERY) {

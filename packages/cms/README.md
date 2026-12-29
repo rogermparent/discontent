@@ -189,7 +189,7 @@ its own, as the term form's, answers with `staleState` (`content/staleState.ts`)
 ## All or nothing
 
 `createContent`, `updateContent` and `deleteContent` land whole or leave
-nothing, in a git repository. A save is several steps (uploads, a folder
+nothing, in a git repository or a database. A save is several steps (uploads, a folder
 renamed, the record, its rows in the lists, the records that name it, the
 commit), and each notes how to undo it first (`git/journal.ts`).
 
@@ -294,16 +294,17 @@ in named spaces, written in batches that land whole or not at all.
 
 | Export                         | Description                                                                                                                               |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `indexesOf(contentDirectory?)` | The `IndexStore` of a content directory. LMDB unless `useIndexes` said otherwise.                                                         |
-| `useIndexes(open)`             | Keep this process's lists in another store, before anything reads. No argument goes back to LMDB.                                         |
+| `indexesOf(contentDirectory?)` | The `IndexStore` of a content directory. LMDB unless `setIndexStore` said otherwise.                                                      |
+| `setIndexStore(open)`          | Keep this process's lists in another store, before anything reads. No argument goes back to LMDB.                                         |
 | `updateSpace(store, space, …)` | Read, work out a change, and write it only if nothing else wrote meanwhile; start over if something did.                                  |
 | `lmdbIndex(directory)`         | The default: one LMDB environment per space, at the paths `getIndexDirectory`, `getPaginationDirectory` and `getAggregateDirectory` name. |
+| `sqliteIndex({ file })`        | Every list in one SQLite file (below).                                                                                                    |
 | `memoryIndex()`                | Lists in memory, for a test, a one-off script or a host with no disk of its own. Empty until a `rebuildIndex`.                            |
 
 An adapter can't filter or join; the engine plans every list. What each one
 promises is in `store/types.ts`, and `test/indexStores.test.ts` holds each to
 it. `test/indexesElsewhere.test.ts` runs the recipe site's types with their
-lists in memory and in LMDB and expects the same of both.
+lists in memory, in SQLite and in LMDB and expects the same of each.
 
 A batch may name the state it was made over (`expect`, from `stamp`), and is
 refused over another. That is what replaced reading inside a write
@@ -317,6 +318,64 @@ another process has just committed, and the next write would replace it.
 `openCachedEnvironment` and every batch check for that and mend it
 (`lmdb/writeCounter.ts`). Never open and close an environment's `lock.mdb` from
 a process that has it open: closing any handle drops LMDB's own locks.
+
+#### SQLite
+
+A site that doesn't want git can keep everything in SQLite, which ships with
+Node (`node:sqlite`; Node 22.13 or later, which still calls it experimental):
+
+```ts
+// instrumentation.ts of a Next app, or the first line of a script
+import { keepInSqlite } from "@discontent/cms/store/sqlite";
+keepInSqlite();
+```
+
+The content types, pages and calls stay as they are. What changes is where a
+save goes:
+
+- **`content.sqlite`** in the content directory has the records, and every
+  version each has had, with the message and author a commit would carry
+  (`recordsIn(dir).versions("notes/data", slug)`). This is the file to back up:
+  copy the content directory while the site isn't running, or use SQLite's own
+  `VACUUM INTO`.
+- **`lists.sqlite`** has the lists. It can be deleted while nothing runs;
+  `freshenIndexes` or `rebuildIndex` makes it again.
+- **`.discontent/`** has the write lock and the undo notes, which work as they
+  do in a repository: one writer at a time, all of a save or none of it.
+- **Uploads, menus and settings stay files** in the content directory.
+- **There is no git**, so nothing that needs it: history screens, sync between
+  machines, restoring an old version. Keep both files on this machine's own
+  disk, not a network drive.
+
+`setIndexStore(listsIn)` alone keeps only the lists there, and records in git.
+
+| Export                                 | Description                                                                                                           |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `keepInSqlite()`                       | Records and lists in SQLite, for every content directory. Called once, before anything reads or writes.               |
+| `setRecordStore(open)`                 | Keep records in another database: `open(dir)` answers its `RecordStore`, or `undefined` for files, which is the rule. |
+| `copyContent({ from, to, types })`     | Copy every record of `types` in one save, then read each back and compare. Refuses where there are records already.   |
+| `fileRecords(contentDirectory, types)` | A directory's records as files, to copy from or to.                                                                   |
+
+To move a site, and to move back, run this once and then `rebuildIndex` for
+each type:
+
+```ts
+await copyContent({
+  from: fileRecords(contentDirectory, types),
+  to: recordsIn(contentDirectory),
+  types,
+});
+```
+
+It only reads the old records, so going back at once is only taking
+`keepInSqlite()` out again. Their history stays where they came from.
+
+An adapter for another database is the four calls of `RecordStore`
+(`store/types.ts`), none of which holds a transaction open: a save's changes
+wait in the engine and arrive together. `test/recordStores.test.ts` holds an
+adapter to what it promises, `test/sqliteSite.test.ts` runs the recipe site's
+types on it and stops saves at every step, and the demo's whole browser suite
+runs on SQLite in CI (`pnpm e2e-sqlite`).
 
 `getContentDatabase`, `getPaginationDatabase` and `getAggregateDatabase` still
 open the LMDB environments themselves, for tests and measuring scripts. Engine

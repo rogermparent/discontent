@@ -784,6 +784,9 @@ jobs:
   # Cost is the build: ~50s on top of a suite that is *faster* in prod than in
   # dev (no per-route compilation), well inside the 20-minute timeout, and it
   # runs beside recipe's shards rather than ahead of them.
+  #
+  # `sqlite` is the prod cell again with DEMO_STORE=sqlite: every test, on a
+  # site with its records and lists in SQLite and no git.
   demo:
     name: CMS demo (${{ matrix.mode }})
     needs: changes
@@ -793,7 +796,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [dev, prod]
+        mode: [dev, prod, sqlite]
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     steps:
@@ -843,7 +846,8 @@ jobs:
         env:
           # Empty on the dev cell: playwright.config.ts reads this as
           # `!!process.env.PLAYWRIGHT_BUILD`, and "" is falsy.
-          PLAYWRIGHT_BUILD: ${{ matrix.mode == 'prod' && '1' || '' }}
+          PLAYWRIGHT_BUILD: ${{ matrix.mode != 'dev' && '1' || '' }}
+          DEMO_STORE: ${{ matrix.mode == 'sqlite' && 'sqlite' || '' }}
         run: pnpm exec playwright test --project=e2e
 
       # A failed attempt's trace (the config retains them on CI), flaky ones

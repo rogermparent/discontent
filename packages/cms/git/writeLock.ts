@@ -1,6 +1,6 @@
 /**
  * One exclusive, cross-process write lock per content repository (epic 34,
- * D6).
+ * D6), or per database a site's records are in (`home.ts`).
  *
  * Every engine write — files, LMDB indexes, `.pagination-changes.json`, the
  * commit — runs inside `withWriteLock`, so two writers (the editor, the CLI,
@@ -25,7 +25,8 @@
  * - **Waits** with jittered backoff up to `DISCONTENT_WRITE_LOCK_TIMEOUT_MS`
  *   (default 30 s), then throws `RepositoryBusyError` naming the holder.
  * - **Released** only while the file still holds this write's id.
- * - Not a repository (no `.git`): `fn` just runs, as a commit no-ops there.
+ * - A plain folder (no `.git`, no database): `fn` just runs, as a commit
+ *   no-ops there.
  *
  * Lock order: the sync's repo lock (`instance/lock.ts`) first, then this
  * one. Writes never take the repo lock.
@@ -45,6 +46,7 @@ import { realpathSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { outsideContentWrite, trackContentWrite } from "../fs/writeGate";
+import { recordsOf } from "../store/records";
 import { ulid } from "../util/ulid";
 import {
   LockTimeoutError,
@@ -62,7 +64,8 @@ import {
   recoverJournals,
   withJournal,
 } from "./journal";
-import { directoryIsGitRepo, gitDirectory, runGit } from "./run";
+import { homeOf } from "./home";
+import { runGit } from "./run";
 
 export const WRITE_LOCK_NAME = "discontent-write.lock";
 const GIT_DIR_LEFTOVER =
@@ -173,8 +176,12 @@ export function outsideWriteLock<T>(fn: () => T): T {
   return held.exit(() => outsideJournal(() => outsideContentWrite(fn)));
 }
 
-export async function writeLockPath(contentDirectory: string): Promise<string> {
-  return join(await gitDirectory(contentDirectory), WRITE_LOCK_NAME);
+/** The lock file, or null in a plain folder. */
+export async function writeLockPath(
+  contentDirectory: string,
+): Promise<string | null> {
+  const home = await homeOf(contentDirectory);
+  return home && join(home.directory, WRITE_LOCK_NAME);
 }
 
 function timeoutFromEnv(): number {
@@ -362,12 +369,6 @@ async function beforeDeadline<T>(
   }
 }
 
-/** The lock file, or null outside a repository. */
-async function lockPathFor(contentDirectory: string): Promise<string | null> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return null;
-  return writeLockPath(contentDirectory);
-}
-
 /**
  * Join the queue in call order. The lookups (`access`, the git directory)
  * resolve in any order, so a writer that enqueued once they finished could
@@ -394,7 +395,7 @@ async function takePlace(
   started: number,
   enqueue: (path: string) => Promise<() => void> | null,
 ): Promise<{ path: string; turn: Promise<() => void> } | null> {
-  const lookup = lockPathFor(contentDirectory);
+  const lookup = writeLockPath(contentDirectory);
   /* An unawaited rejection would be unhandled until our turn comes. */
   lookup.catch(() => undefined);
   const key = entryKey(contentDirectory);
@@ -441,6 +442,34 @@ export async function withWriteLock<T>(
   );
 }
 
+/**
+ * `fn`, then whatever its finished writes did to records in a database and
+ * never committed: files would be on disk by now, and these are nowhere.
+ */
+async function landing<T>(
+  contentDirectory: string,
+  op: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if (!recordsOf(contentDirectory)) return fn();
+  /* Loaded only here: it needs this module. */
+  const { landRecords } = await import("../content/records");
+  let result: T;
+  try {
+    result = await fn();
+  } catch (error) {
+    await landRecords(contentDirectory, op).catch((problem: unknown) => {
+      console.warn(
+        `"${op}" failed, and so did keeping what it had finished:`,
+        problem,
+      );
+    });
+    throw error;
+  }
+  await landRecords(contentDirectory, op);
+  return result;
+}
+
 async function lockedWrite<T>(
   contentDirectory: string,
   op: string,
@@ -460,6 +489,8 @@ async function lockedWrite<T>(
   const { path } = place;
   const releaseTurn = await place.turn;
   try {
+    /* There is a lock path, so there is one. */
+    const home = (await homeOf(contentDirectory))!;
     const writeId = ulid();
     const tookOver = await acquireFile(
       path,
@@ -476,25 +507,26 @@ async function lockedWrite<T>(
       heartbeatMs,
     );
     const hold: Hold = { writeId, active: true, serial: Promise.resolve() };
-    const gitDir = join(path, "..");
-    const journal = new Journal(gitDir, contentDirectory, writeId, async () => {
+    const journal = new Journal(home, contentDirectory, writeId, async () => {
       const state = await readLock(path).catch(() => null);
       return state?.owner?.writeId === writeId;
     });
     try {
-      await recoverJournals(gitDir, contentDirectory, async () => {
+      await recoverJournals(home, contentDirectory, async () => {
         /* Loaded only here: few holds follow a writer that died. */
         const { indexesOf } = await import("../store/indexes");
         return indexesOf(contentDirectory);
       });
       await sweepGitDir(path, staleMs);
-      if (tookOver || !sweptTemps.has(path)) {
+      if (home.git && (tookOver || !sweptTemps.has(path))) {
         sweptTemps.add(path);
         await sweepTempFiles(contentDirectory, staleMs);
       }
       const next = new Map(store ?? []);
       next.set(path, hold);
-      return await held.run(next, () => withJournal(journal, fn));
+      return await held.run(next, () =>
+        withJournal(journal, () => landing(contentDirectory, op, fn)),
+      );
     } finally {
       hold.active = false;
       await journal.close().catch(() => undefined);
@@ -516,8 +548,8 @@ async function lockedWrite<T>(
 export async function writeLockStillHeld(
   contentDirectory: string,
 ): Promise<boolean> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return true;
   const path = await writeLockPath(contentDirectory);
+  if (!path) return true;
   const hold = held.getStore()?.get(path);
   if (!hold?.active) return false;
   const state = await readLock(path).catch(() => null);
@@ -528,7 +560,6 @@ export async function writeLockStillHeld(
 export async function readWriteLock(
   contentDirectory: string,
 ): Promise<WriteLockHolder | null> {
-  if (!(await directoryIsGitRepo(contentDirectory))) return null;
-  const state = await readLock(await writeLockPath(contentDirectory));
-  return state?.owner ?? null;
+  const path = await writeLockPath(contentDirectory);
+  return path ? ((await readLock(path))?.owner ?? null) : null;
 }

@@ -67,6 +67,7 @@ import {
 } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { getContentDirectory } from "../fs/getContentDirectory";
+import { recordsOf } from "../store/records";
 import { ulid } from "../util/ulid";
 import { addIndexedSince } from "./indexedSince";
 import { advanceIndexedHead } from "./indexStamp";
@@ -742,7 +743,8 @@ async function commitLocked(
 }
 
 /**
- * Commit a content write, if the content directory is a git repository.
+ * Commit a content write, if the content directory is a git repository, or
+ * land it in the database its records are in (`content/records.ts`).
  *
  * `contentDirectory` is trailing and optional because it arrived late (F17):
  * until then this read `getContentDirectory()` unconditionally, so a write
@@ -766,6 +768,10 @@ export async function commitContentChanges(
   const subject = text.split("\n")[0] ?? "";
   await withWriteLock(contentDirectory, `commit: ${subject}`, () =>
     serialInHold(async () => {
+      if (recordsOf(contentDirectory)) {
+        const { landRecords } = await import("../content/records");
+        await landRecords(contentDirectory, text, author);
+      }
       if (!(await directoryIsGitRepo(contentDirectory))) return;
       await commitLocked(contentDirectory, text, subject, author, paths);
     }),

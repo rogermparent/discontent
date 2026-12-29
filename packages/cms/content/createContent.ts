@@ -1,5 +1,4 @@
 import type { Key } from "../store/types";
-import { exists } from "fs-extra";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { SlugConflictError } from "./errors";
 import { assertNoMergeInProgress, commitContentChanges } from "../git/commit";
@@ -8,8 +7,8 @@ import { withWriteLock } from "../git/writeLock";
 import { contentSpace, indexesOf } from "../store/indexes";
 import {
   assertWritable,
-  getContentItemDirectory,
   getUploadInfo,
+  hasStoredRecord,
   processUploadChanges,
   writeContentToFilesystem,
 } from "./filesystem";
@@ -126,12 +125,9 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
 
   // 0. Check for slug conflict
   if (action !== "overwrite") {
-    const itemDir = getContentItemDirectory(
-      config as ContentTypeConfig,
-      slug,
-      contentDirectory,
-    );
-    if (await exists(itemDir)) {
+    if (
+      await hasStoredRecord(config as ContentTypeConfig, slug, contentDirectory)
+    ) {
       throw new SlugConflictError(slug);
     }
   } else {
