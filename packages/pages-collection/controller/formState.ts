@@ -19,6 +19,7 @@ export type PageFormData = {
   content?: string;
   slug?: string;
   date?: number;
+  draft?: boolean;
 };
 
 export type PageFormState = ContentFormState<PageFormErrors, PageFormData>;

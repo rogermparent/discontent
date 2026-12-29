@@ -42,6 +42,12 @@ const day = z.iso
   .date()
   .describe("YYYY-MM-DD. Orders the list and gives the year shown.");
 
+const draft = z
+  .boolean()
+  .describe(
+    "Keep it as a draft, which only its editor sees. False publishes it.",
+  );
+
 const projectOptional = {
   summary: line().describe("One or two lines, shown in the list."),
   tags: list(line().trim().min(1)),
@@ -52,6 +58,7 @@ const projectOptional = {
   links: list(
     z.strictObject({ label: line().trim().min(1), url: webAddress() }),
   ),
+  draft,
 };
 
 /** The picture has a tool of its own, since it is a file. */
@@ -67,6 +74,7 @@ const projectFields: Record<keyof Project, true> = {
   status: true,
   featured: true,
   links: true,
+  draft: true,
 };
 export const PROJECT_FIELDS = Object.keys(projectFields);
 
@@ -74,6 +82,7 @@ const pageFields: Record<keyof Page, true> = {
   name: true,
   date: true,
   content: true,
+  draft: true,
 };
 export const PAGE_FIELDS = Object.keys(pageFields);
 
@@ -85,6 +94,7 @@ const clearable = {
   status: projectOptional.status.nullable(),
   featured: projectOptional.featured.nullable(),
   links: projectOptional.links.nullable(),
+  draft: draft.nullable(),
 } satisfies Record<keyof typeof projectOptional, z.ZodType>;
 
 export const ProjectInputSchema = z.strictObject({
@@ -103,6 +113,7 @@ export const PageInputSchema = z.strictObject({
   name,
   content: body(),
   date: day.optional(),
+  draft: draft.optional(),
 });
 export const PagePatchSchema = PageInputSchema.partial();
 

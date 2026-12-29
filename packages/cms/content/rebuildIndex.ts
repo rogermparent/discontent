@@ -5,6 +5,7 @@ import { contentSpace, indexesOf } from "../store/indexes";
 import { recordPaginationChanges } from "../pagination/changes";
 import { updateAggregates } from "../aggregates/updateAggregates";
 import { updatePaginationIndexes } from "../pagination/updatePaginationIndexes";
+import { indexKeyOf } from "./drafts";
 import { RecordUpgradeError } from "./errors";
 import { readContentFromFilesystem, storedSlugs } from "./filesystem";
 import {
@@ -65,7 +66,7 @@ export async function collectIndexEntries<TData, TIndexValue, TKey extends Key>(
         );
         const refs = await resolveReferences({ config, data, resolver });
         results[index] = {
-          key: config.buildIndexKey(slug, data),
+          key: indexKeyOf(config, slug, data),
           value: config.buildIndexValue(data, refs),
         };
       } catch (error) {

@@ -10,6 +10,8 @@ export interface Page {
   date: number;
   /** Long-form markdown body. */
   content: string;
+  /** Saved, and shown to nobody but its editor (`@discontent/cms` drafts). */
+  draft?: boolean;
 }
 
 /**

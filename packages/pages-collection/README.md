@@ -9,6 +9,7 @@ interface Page {
   name: string;
   date: number; // Unix timestamp
   content: string; // Markdown body
+  draft?: boolean; // Seen by its editor alone
 }
 ```
 
@@ -25,9 +26,10 @@ interface Page {
 
 ### Data
 
-| Export                | Description                                          |
-| --------------------- | ---------------------------------------------------- |
-| `getPageBySlug(slug)` | Reads and returns the `Page` data for the given slug |
+| Export                   | Description                                                         |
+| ------------------------ | ------------------------------------------------------------------- |
+| `getPageBySlug(slug)`    | Reads and returns the `Page` data for the given slug, a draft's too |
+| `getPublishedPage(slug)` | The same for a page anyone can open: a draft is missing             |
 
 ### Server actions
 

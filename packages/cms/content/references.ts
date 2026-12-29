@@ -1,5 +1,6 @@
 import { readContentFromFilesystem } from "./filesystem";
 import { isArrayRefPath } from "./referencePath";
+import { isDraft } from "./drafts";
 import type { ContentTypeConfig } from "./types";
 
 /**
@@ -224,8 +225,10 @@ export async function resolveReferences(options: {
         return;
       }
 
-      const referenced = await resolver.read(declaration.config(), id);
-      if (!referenced) {
+      const target = declaration.config();
+      const referenced = await resolver.read(target, id);
+      /* A draft reads as missing, or its name would be in a public list. */
+      if (!referenced || isDraft(target, referenced)) {
         resolved[declaration.dataField] = undefined;
         return;
       }

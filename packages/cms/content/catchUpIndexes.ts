@@ -18,6 +18,7 @@ import type { SyncPaginationItem } from "../pagination/types";
 import { contentSpace, indexesOf } from "../store/indexes";
 import type { IndexEntry, IndexOp, Key } from "../store/types";
 import { RecordUpgradeError } from "./errors";
+import { indexKeyOf } from "./drafts";
 import { readContentFromFilesystem } from "./filesystem";
 import { slugsAt } from "./referencePath";
 import {
@@ -313,7 +314,7 @@ async function entryOf(
     );
     const refs = await resolveReferences({ config, data, resolver });
     return {
-      key: config.buildIndexKey(slug, data),
+      key: indexKeyOf(config, slug, data),
       value: config.buildIndexValue(data, refs),
     };
   } catch (error) {

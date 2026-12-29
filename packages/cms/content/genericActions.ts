@@ -1,6 +1,7 @@
 import type { Key } from "../store/types";
 import { createContent, SlugConflictError } from "./createContent";
 import { deleteContent } from "./deleteContent";
+import { publishContent } from "./publishContent";
 import { updateContent } from "./updateContent";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { MergeInProgressError } from "../git/commit";
@@ -648,11 +649,35 @@ export function createGenericActions<
     handleContentSuccess(deleteConfig, contentConfig.contentType, result, slug);
   }
 
+  /** Make a draft public as it is stored (`publishContent.ts`). */
+  async function publish(slug: string): Promise<void> {
+    const email = await authenticateUser();
+    if (!email) {
+      throw new Error("Authentication required");
+    }
+
+    const result = await publishContent({
+      config: contentConfig,
+      slug,
+      contentDirectory: getContentDirectory(),
+      author: { name: email, email },
+      commitMessage: `Publish ${editorConfig.label}: ${slug}`,
+    });
+
+    handleContentSuccess(
+      successConfig,
+      contentConfig.contentType,
+      result,
+      slug,
+    );
+  }
+
   return {
     create,
     overwriteCreate,
     update,
     overwriteUpdate,
     delete: deleteContent_,
+    publish,
   };
 }

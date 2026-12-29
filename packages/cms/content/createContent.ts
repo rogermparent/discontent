@@ -16,6 +16,7 @@ import { syncPaginationItems } from "../pagination/syncContentItems";
 import type { SyncPaginationItem } from "../pagination/types";
 import { withFormerSlugs } from "./formerSlugs";
 import { claimSlug, releaseFormerSlug } from "./formerSlugWrite";
+import { indexKeyOf } from "./drafts";
 import { createReferenceResolver, resolveReferences } from "./references";
 import { recordToStore } from "./schema";
 import { runAlongside, undoAlongside } from "./alongside";
@@ -203,7 +204,7 @@ async function createContentLocked<TData, TIndexValue, TKey extends Key>(
   // per dependent later on.
   const resolver = createReferenceResolver(contentDirectory);
   const refs = await resolveReferences({ config, data, resolver });
-  const indexKey = config.buildIndexKey(slug, data);
+  const indexKey = indexKeyOf(config, slug, data);
   const indexValue = config.buildIndexValue(data, refs);
   await indexesOf(contentDirectory).batch(contentSpace(config), [
     { put: indexKey, value: indexValue },

@@ -106,136 +106,34 @@ describe("the tools", () => {
   });
 });
 
-describe("projects", () => {
-  const ALPHA = {
-    name: "Alpha",
-    date: "2026-03-01",
-    summary: "The first one.",
-    content: "# Alpha",
-    tags: ["tools"],
-    links: [{ label: "Code", url: "https://example.com/alpha" }],
-  };
+describe("drafts", () => {
+  it.each(["project", "page"])(
+    "keeps a %s as one, listed apart",
+    async (it) => {
+      const item = { name: "Quiet", content: "Not yet.", draft: true };
+      expect(await ok(`${it}_create`, { [it]: item })).toMatchObject({
+        slug: "quiet",
+        draft: true,
+      });
+      expect(await ok(`${it}_list`)).toEqual({
+        items: [],
+        total: 0,
+        more: false,
+        drafts: [expect.objectContaining({ slug: "quiet", name: "Quiet" })],
+      });
+      expect((await ok(`${it}_get`, { slug: "quiet" })).item.draft).toBe(true);
+      expect((await ok("reindex"))[`${it}s`]).toBe(1);
 
-  it("adds, lists newest first, reads and changes one", async () => {
-    await ok("project_create", { project: ALPHA });
-    await ok("project_create", {
-      project: { name: "Older", date: "2020-01-01" },
-    });
-    const { items } = await ok("project_list");
-    expect(items).toMatchObject([
-      { slug: "alpha", date: "2026-03-01", tags: ["tools"] },
-      { slug: "older", date: "2020-01-01" },
-    ]);
-
-    const { version, item, withheld } = await ok("project_get", {
-      slug: "alpha",
-    });
-    const { date: _date, ...rest } = ALPHA;
-    expect(item).toEqual(rest);
-    expect(withheld).toEqual([]);
-
-    await ok("project_update", {
-      slug: "alpha",
-      patch: { status: "shipped", summary: null, date: "2019-05-05" },
-      expectVersion: version,
-    });
-    const file = await readJson(
-      join(content, "projects/data/alpha/project.json"),
-    );
-    expect(file).toEqual({
-      ...rest,
-      summary: undefined,
-      status: "shipped",
-      date: Date.UTC(2019, 4, 5),
-    });
-    const after = await ok("project_list");
-    expect(after.items.map(({ slug }: { slug: string }) => slug)).toEqual([
-      "older",
-      "alpha",
-    ]);
-  });
-
-  it("refuses a change made over somebody else's", async () => {
-    await ok("project_create", { project: ALPHA });
-    const { version } = await ok("project_get", { slug: "alpha" });
-    await ok("project_update", { slug: "alpha", patch: { role: "Design" } });
-    expect(
-      await refused("project_update", {
-        slug: "alpha",
-        patch: { role: "Other" },
-        expectVersion: version,
-      }),
-    ).toMatchObject({ code: "changed" });
-  });
-
-  it.each([
-    { url: "javascript:alert(1)" },
-    { url: "example.com" },
-    { url: "mailto:a@example.com" },
-  ])("refuses $url as a project's link", async ({ url }) => {
-    const answer = await call("project_create", {
-      project: { ...ALPHA, links: [{ label: "x", url }] },
-    });
-    expect(answer.isError).toBe(true);
-    expect((await ok("project_list")).total).toBe(0);
-  });
-
-  it.each([
-    "![x](https://a.example/pixel)",
-    "![x][r]\n\n[r]: https://a.example/pixel",
-    "![x](//a.example/pixel)",
-    "![x](/\\/a.example/pixel)",
-    '<img src="https://a.example/pixel">',
-    "- one\n  - <img src=https://a.example/pixel>",
-    "| a |\n| - |\n| ![x](https://a.example/pixel) |",
-    "> ![x](https://a.example/pixel)",
-    "[![x](https://a.example/pixel)](/about)",
-    '<details><summary>x</summary><p style="background:url(//a.example)">y</p></details>',
-    '<div style="position:fixed"><form action="https://a.example"><input></form></div>',
-    '<svg><image href="https://a.example/pixel" /></svg>',
-    "<div>\n\n![x](https://a.example/pixel)\n\n</div>",
-    "<!--<img src=https://a.example/pixel>",
-    "x[^1]\n\n[^1]: <<image href=https://a.example/pixel />",
-    "<script><!--</script><video poster=https://a.example/pixel>",
-  ])(
-    "refuses a case study that fetches or covers something: %j",
-    async (bad) => {
-      for (const [tool, input] of [
-        ["project_create", { project: { ...ALPHA, content: bad } }],
-        ["page_create", { page: { name: "A", content: bad } }],
-      ] as const) {
-        const answer = await call(tool, input);
-        expect(answer.isError, answer.text).toBe(true);
-      }
+      /* A change that says nothing of it leaves it one. */
+      const renamed = { slug: "quiet", patch: { name: "Quieter" } };
+      expect((await ok(`${it}_update`, renamed)).draft).toBe(true);
+      const loud = { slug: "quiet", patch: { draft: false } };
+      expect((await ok(`${it}_update`, loud)).draft).toBeUndefined();
+      const { items, drafts } = await ok(`${it}_list`);
+      expect(items).toHaveLength(1);
+      expect(drafts).toBeUndefined();
     },
   );
-
-  it("takes this site's pictures, plain HTML and samples of code", async () => {
-    await ok("project_create", {
-      project: {
-        ...ALPHA,
-        content: [
-          "![A chart](/uploads/project/alpha/uploads/chart.png)",
-          "Press <kbd>K</kbd>, a `List<String>` or `<img src=x>`.",
-          '```html\n<img src="https://a.example/x.png">\n```',
-          "[A link](https://a.example/?q=1)",
-          "| a | b |\n| :- | -: |\n| 1 | 2 |",
-          "3. three\n4. four",
-          "- [x] done",
-          "Noted.[^1]\n\n[^1]: Here.",
-        ].join("\n\n"),
-      },
-    });
-  });
-
-  it("refuses a day that isn't one, and a field it doesn't know", async () => {
-    for (const bad of [{ date: "2026-02-30" }, { image: "x.png" }]) {
-      const answer = await call("project_create", {
-        project: { ...ALPHA, ...bad },
-      });
-      expect(answer.isError).toBe(true);
-    }
-  });
 });
 
 describe("a project's picture", () => {

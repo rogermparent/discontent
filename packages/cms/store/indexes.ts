@@ -33,7 +33,8 @@ export function aggregateSpace(
 
 /**
  * What the content index lists: every key but the ones that begin with `null`,
- * which an item with no date is filed under. LMDB's own default range leaves
+ * which an item with no date and a draft (`content/drafts.ts`) are filed
+ * under. LMDB's own default range leaves
  * them out, so no list or count has ever had them; named, it holds for every
  * adapter.
  */

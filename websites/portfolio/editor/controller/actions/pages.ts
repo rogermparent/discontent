@@ -42,12 +42,13 @@ function formDataFromParsed(parsed: ParsedPageFormData): PageFormData {
     content: parsed.content,
     slug: parsed.slug,
     date: parsed.date || undefined,
+    draft: parsed.draft,
   };
 }
 
 function buildPageData(parsed: ParsedPageFormData, date: number): Page {
-  const { name, content } = parsed;
-  return { name, date, content: content ?? "" };
+  const { name, content, draft } = parsed;
+  return { name, date, content: content ?? "", draft: draft || undefined };
 }
 
 const pageEditorConfig: EditorContentConfig<
@@ -140,4 +141,8 @@ export async function updatePage(
 
 export async function deletePage(date: number, slug: string): Promise<void> {
   return pageActions.delete(date, slug);
+}
+
+export async function publishPage(slug: string): Promise<void> {
+  return pageActions.publish(slug);
 }

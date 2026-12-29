@@ -10,6 +10,7 @@ import {
   deleteContentFromFilesystem,
   readContentFromFilesystem,
 } from "./filesystem";
+import { indexKeyOf } from "./drafts";
 import { borrowedFieldsOf, createReferenceResolver } from "./references";
 import { updateDependents } from "./updateDependents";
 import type {
@@ -107,7 +108,7 @@ async function deleteContentLocked<TData, TIndexValue, TKey extends Key>(
   // 2. Remove from index
   await indexesOf(contentDirectory).batch(contentSpace(config), [
     { remove: indexKey },
-    ...(stored ? [{ remove: config.buildIndexKey(slug, stored) }] : []),
+    ...(stored ? [{ remove: indexKeyOf(config, slug, stored) }] : []),
   ]);
 
   // 3. Update pagination indexes. No `entry`, which is how phase 1 says

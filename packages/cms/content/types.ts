@@ -298,6 +298,14 @@ export interface ContentTypeConfig<
    * `formerSlugs` for the aggregate to see them.
    */
   formerSlugs?: true;
+
+  /**
+   * Let an item be saved as a draft (`content/drafts.ts`): one whose record
+   * says `draft: true` is in no list, page, count, tag or aggregate, and lends
+   * nothing to what refers to it, until it is saved without it. A page that
+   * reads one item by its slug has to ask itself (`publishedOnly`).
+   */
+  drafts?: true;
 }
 
 /**
@@ -618,6 +626,12 @@ export interface ReadContentIndexOptions<
 
   /** Whether to return results in reverse order (newest first) */
   reverse?: boolean;
+
+  /**
+   * The drafts, and nothing else, for a list only its editor sees. Their keys
+   * read as `buildIndexKey` made them.
+   */
+  drafts?: boolean;
 
   /** Optional content directory override */
   contentDirectory?: string;

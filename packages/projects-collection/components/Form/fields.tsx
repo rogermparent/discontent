@@ -284,6 +284,18 @@ export default function ProjectFields({
           </form.Field>
         </div>
       </details>
+
+      <form.Field name="draft">
+        {(field) => (
+          <CheckboxInput
+            label="Keep as a draft, which only you can see"
+            name="draft"
+            id="project-form-draft"
+            checked={field.state.value}
+            onCheckedChange={(checked) => field.handleChange(checked)}
+          />
+        )}
+      </form.Field>
     </>
   );
 }

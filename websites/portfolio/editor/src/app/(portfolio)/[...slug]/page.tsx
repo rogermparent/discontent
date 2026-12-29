@@ -1,10 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import getPageBySlug from "@discontent/pages-collection/controller/data/read";
+import getPageBySlug, {
+  getPublishedPage,
+} from "@discontent/pages-collection/controller/data/read";
 import { PageView } from "@discontent/pages-collection/components/View";
 import { auth } from "@/auth";
-import { deletePage } from "../../../../controller/actions/pages";
+import { deletePage, publishPage } from "../../../../controller/actions/pages";
 import { ConfirmDeleteButton } from "@discontent/component-library/components/ConfirmDelete";
+import { DraftNotice } from "@discontent/component-library/components/DraftNotice";
+
+/** A draft is there for its editor and missing for everybody else. */
+const readPage = async (slug: string) =>
+  (await auth()) ? getPageBySlug(slug) : getPublishedPage(slug);
 
 /**
  * The public pages catch-all — this is what renders `/about` in the editor app.
@@ -24,7 +31,7 @@ export async function generateMetadata({
   const { slug: slugSegments } = await params;
   const slug = slugSegments.join("/");
   try {
-    return { title: (await getPageBySlug(slug)).name };
+    return { title: (await readPage(slug)).name };
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();
@@ -42,7 +49,7 @@ export default async function Page({
   const slug = slugSegments.join("/");
   let page;
   try {
-    page = await getPageBySlug(slug);
+    page = await readPage(slug);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();
@@ -60,6 +67,7 @@ export default async function Page({
 
   return (
     <main className="flex flex-col items-center w-full h-full grow">
+      {page.draft && <DraftNotice publish={publishPage.bind(null, slug)} />}
       <div className="flex flex-row grow w-full h-full">
         <div className="grow flex flex-col flex-nowrap items-center">
           <PageView page={page} />
