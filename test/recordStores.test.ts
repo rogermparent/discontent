@@ -151,7 +151,12 @@ describe("copyContent", () => {
     expect(await to.revision()).toBe("1");
 
     const back = place();
-    spawnSync("git", ["init", "-q", "-b", "main", back]);
+    const git = (...args: string[]) =>
+      spawnSync("git", args, { cwd: back, encoding: "utf8" }).stdout.trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Test Curator");
+    git("config", "user.email", "curator@test.local");
+    git("config", "commit.gpgsign", "false");
     await copyContent({
       from: to,
       to: fileRecords(back, types),
@@ -159,8 +164,6 @@ describe("copyContent", () => {
       author,
     });
     expect(files(back)).toEqual(files(site));
-    const git = (...args: string[]) =>
-      spawnSync("git", args, { cwd: back, encoding: "utf8" }).stdout.trim();
     expect(git("log", "--format=%s by %an")).toBe(
       `Copy ${there.records} records from sqlite by Ann`,
     );
