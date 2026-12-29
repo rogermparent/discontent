@@ -77,6 +77,44 @@ async function filesNow(): Promise<string[]> {
 }
 
 describe("recipes health", () => {
+  it("lists the recipes with only half their text, and where to read the rest", async () => {
+    const lines = { ingredients: [{ ingredient: "2 eggs" }] };
+    await recipe("omelette", {
+      name: "Omelette",
+      image: "https://ex.com/o.jpg",
+      ...lines,
+      source: { url: "https://ex.com/omelette" },
+    });
+    await recipe("burger-sauce", { name: "Burger Sauce", ...lines });
+    await recipe("boiled-eggs", {
+      ...lines,
+      instructions: [{ text: "Boil them." }],
+    });
+    await recipe("note", {});
+    const result = await check();
+    expect(result.halfRecipes).toEqual([
+      {
+        slug: "burger-sauce",
+        name: "Burger Sauce",
+        missing: "instructions",
+        fix: "/recipe/burger-sauce/edit",
+      },
+      {
+        slug: "omelette",
+        name: "Omelette",
+        missing: "instructions",
+        source: "https://ex.com/omelette",
+        fix: "/recipe/omelette/edit",
+      },
+    ]);
+    const text = formatHealth(result);
+    expect(text).toContain("2 recipes have only half their text.");
+    expect(text).toContain(
+      "Burger Sauce: no steps, and no source link to read",
+    );
+    expect(text).toContain("Omelette: no steps\n");
+  });
+
   it("says nothing is broken when nothing is, and leaves the folder alone", async () => {
     await term("dessert", { aliases: ["sweets"] });
     await recipe("pie", {
@@ -87,6 +125,7 @@ describe("recipes health", () => {
       description:
         "With [cream](/recipe/cream), as in [the old pie](/recipe/old-pie). See [desserts](/tags/sweets), [dinner](/group/dinner) or http://editor:3000/recipe/cream.",
       ingredients: [{ ingredient: "1 [crust](https://ex.com/recipe/gone)" }],
+      instructions: [{ text: "Fill it." }],
     });
     await photo("pie", "pie.jpg");
     await recipe("cream", { image: "cream.jpg" });
@@ -101,6 +140,7 @@ describe("recipes health", () => {
       problems: [],
       unused: [],
       withoutPhoto: [],
+      halfRecipes: [],
     });
     expect(formatHealth(result)).toBe(
       [

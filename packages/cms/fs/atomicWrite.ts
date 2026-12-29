@@ -21,6 +21,7 @@ import { chmod, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { beforeWrite } from "../git/journal";
 import { currentWriteId } from "../git/writeLock";
 import { ulid } from "../util/ulid";
 
@@ -46,6 +47,7 @@ async function replaceWith(
   target: string,
   write: (temporary: string) => Promise<void>,
 ): Promise<void> {
+  await beforeWrite(target);
   await mkdir(dirname(target), { recursive: true });
   const temporary = temporaryPathFor(target);
   try {

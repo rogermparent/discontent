@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import { syncPaginationItems } from "./syncContentItems";
 import type { SyncDerivedResult, SyncPaginationOptions } from "./types";
 

@@ -386,6 +386,7 @@ describe("a timer that rings until it is stopped", () => {
           timer: "step-5-0",
           url: "/recipe/onion-soup?cook=1",
           run: "1766577600000",
+          gone: true,
         },
       },
     ]);
@@ -424,6 +425,24 @@ describe("a timer that rings until it is stopped", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     await pushed;
     expect(worker.shown).toHaveLength(1);
+  });
+
+  it("goes quiet when it was stopped on another screen", async () => {
+    let rings = true;
+    const worker = loadWorker([], ({ body }) =>
+      Response.json((body as { rings?: boolean }).rings ? { rings } : {}),
+    );
+    const pushed = worker.push(ringing);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(worker.shown).toHaveLength(2);
+    expect(worker.fetched).toMatchObject([
+      { method: "POST", body: { timer: "step-5-0", run: ringing.run } },
+    ]);
+    rings = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await pushed;
+    expect(worker.shown).toHaveLength(2);
+    expect(worker.showing.size).toBe(0);
   });
 });
 

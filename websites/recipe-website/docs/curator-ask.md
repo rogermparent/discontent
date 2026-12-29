@@ -1,0 +1,109 @@
+# Pick a job, then ask: `/curator` and "How I read it"
+
+Roger, 2026-12-25: "The builder vs prompt can be confusing, and pre filling
+the form with text when selecting is not a good idea." Of four designs on a
+comparison page, he picked **Just ask**. It replaced epic 66's "Build it"
+panel, the row of nine kinds under the box, the guess line, the stage strip
+and "Change and run again" (the no-model picker keeps that one).
+
+A day later, using it: "i'd like it mostly the same but the first screen be
+that "pick a job" variant and then go into the ask screen", what bothered him
+being "the job picking and the assumed job from text being incorrect (assuming
+"find new recipes" wanted it from the site and not online)", and "the "pick
+Claude or qwen" step to be more persistent background configuration than a per
+job selection". So since 2026-12-26 the jobs come first, a job decides, and who
+answers is a setting.
+
+## The rules
+
+- **Nothing ever types in the box for the person.** A ready ask _runs_ with a
+  tap; what is typed stays as it was, from job to job too. The only text the
+  box arrives with is the reader's own, handed over from ⌘K or the home page
+  (`?prompt=`).
+- **The job picked decides what kind of ask it is; the words never do.**
+- **With no job picked, say the reading before it runs, and ask when it could
+  be either.** Never guess between your recipes and the web.
+- **Never another model than the one set.** If it isn't here, say so.
+- **The run says how the ask was read, and that is where it is changed.**
+
+## The jobs (`editor/src/curator/`)
+
+- `jobs.ts`, `PickJob.tsx`: `/curator` lists the jobs (Find new recipes online,
+  Pick from my recipes, Plan dinners, Cook what I have, Tidy my recipes,
+  Something else), then Tonight's ideas. `?job=<id>` is a job's ask, so Back
+  returns to the list. The address changes in place (`ScreenLink`: a
+  `pushState`, as `ComparePage` does), so a tap waits for nothing.
+- `JobHead`: the job that is on, where it looks, All jobs, and for the two that
+  are taken for each other the other one, one tap away.
+- **Something else** is the ask with no job, and what an ask handed over
+  (`?prompt=`) opens. `?run=`, `?show=waiting` and History are as they were.
+- `jobAsk()`: a job's lines are one ask (57a would read each by itself), "Cook
+  what I have" says "What can I make?" when the words don't, and a page's
+  address is the open loop's under any job.
+- With no model `/curator` is still the picker of a week of dinners
+  (`PickerAsk`, which has what is left of `BuildPanel`), with no jobs.
+
+## The ask
+
+- `CuratorApp`: the box, the reading, who answers in a line, the job's ready
+  asks (`ReadyAsks`; a few jobs also link the page that does part of it).
+- `readyAsks()` are mostly `askComposer.ts` specs, so their words are ones the
+  curator reads, sent with `built` as the panel's were. Those for new recipes
+  show only where something can search the web. A test holds each to the kind
+  it runs as.
+- `readAsk.ts` reads an ask with no job, over the curator's own `guessAsk`.
+  That one goes by the first words that match, so "find new chicken recipes
+  with rice" was a search of your own recipes ("recipes with"). Here "new" is
+  online unless the words plan; your own needs a word for yours ("my", "do I
+  have"); the rest is asked about. Only the page reads this way: the CLI and
+  HTTP still go by `guessAsk`, which is under `controller/agent`. A hand-off's
+  `?intent=` stands unless it is only that guess.
+- `WhichPlace`: the question back, "From your own recipes, or new ones online?"
+  (`mine`, `online`, or "Something else", the open loop, `any`). So `/curator`
+  never sends an unplaced ask as `auto` for the model to decide.
+
+## Who answers
+
+- Settings › Tools › "Who answers the curator" (`curatorModelSetting.ts`:
+  `curatorModel`, `curatorNewerWebTools`), in the editor's own `settings.json`,
+  so every device that opens that editor follows. Two editors each keep theirs.
+- **Nothing saved**: Claude with its newer web tools where Claude is set up,
+  else the editor's own model (`whoIsSet.ts`).
+- **A saved model that has gone** is said under the box and in Settings, and
+  nothing is asked of another.
+- **Only the page's new asks read it.** A follow-up, "Ask again" and "Continue
+  with Claude" stay with the model that answered. `recipes agent`, `POST
+/api/agent` with no `model` and the `curator-drive` skill are unchanged:
+  nothing that runs by itself starts to cost.
+
+## How I read it (`Reading.tsx`, was `WishChips.tsx`)
+
+Right under the run's title: the kind, how many, and each wish (58d's chips)
+as 44 px parts, one panel open at a time.
+
+- **Online for mine, or mine for online**, is one button under the parts
+  (`curator-other-place`): a new run of the same words.
+- An online ask that ran with no web search says so there.
+- The **kind** asks again at once, as a new run. Everything else waits for
+  "Ask again with these changes", which shows only once something changed:
+  each ask can cost.
+- **How many** shows for an online search whose words name a number.
+  `recount()` puts the new number in the ask's own words, and reads it back
+  with the server's `askedCount` to be sure it changed the right word.
+- A plan's days and people have − and +; other wishes their words, Must and
+  Remove. A quota ("2 × savory") and what shapes a plan have no Must, said.
+- What it sends is unchanged from 58d: the wishes as written, after the run a
+  follow-up followed.
+
+Then come the results, then the one box, "Change it, or ask for more"
+(right under them, never sticky: Roger, 66c), then the work log and notes.
+
+## Traps
+
+- `controller/agent/**` was left alone on purpose: a change there runs the
+  curator cases on the desktop. Its comments still speak of the panel.
+- Focus moves by a counter and an effect, never after an `await` (55a).
+- A panel does not take focus as it opens, except Add's: a phone's keyboard
+  would cover the parts.
+- Before 2026-12-25 the installed app kept the builder's choices with the
+  ask; `readKeptAsk` drops them.

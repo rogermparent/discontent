@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* The todo lists and the kit they are built of; Tailwind doesn't look there. */
+@source "../../node_modules/@discontent/todo-collection/components";
+@source "../../node_modules/@discontent/timers/components";
+@source "../../node_modules/@discontent/component-library/components";
+
+/* Light or dark as the device is. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --foreground: #16181d;
+  --card: #ffffff;
+  --primary: #16181d;
+  --primary-foreground: #ffffff;
+  --secondary: #eceef2;
+  --muted: #eceef2;
+  --muted-foreground: #565c68;
+  --accent: #eceef2;
+  --destructive: #b42318;
+  --border: #d3d7de;
+  --ring: #2563eb;
+  --radius: 0.625rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #101216;
+    --foreground: #f2f4f7;
+    --card: #181b21;
+    --primary: #f2f4f7;
+    --primary-foreground: #101216;
+    --secondary: #242932;
+    --muted: #242932;
+    --muted-foreground: #a3abb8;
+    --accent: #242932;
+    --destructive: #ff8a7a;
+    --border: #343a45;
+    --ring: #7aa7ff;
+  }
+}
+
+@theme inline {
+  --font-sans: "Rethink Sans Variable", system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--muted-foreground);
+  --color-input-fill: var(--background);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

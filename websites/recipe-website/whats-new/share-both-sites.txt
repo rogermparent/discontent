@@ -1,0 +1,2 @@
+Share a recipe as a link to your public site or to this editor, and see if the public copy is out of date.
+/recipes

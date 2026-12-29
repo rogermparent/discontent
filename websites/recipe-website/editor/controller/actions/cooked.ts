@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups";
+import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import type { SentAnswer } from "recipe-website-common/util/planLookBack";
 import { curationContextFor } from "../apiContext";
 import {
   addCooked,
+  readCookedLog,
   removeCooked,
   tickCooked,
   untickCooked,
@@ -13,6 +16,7 @@ import {
 import { makeCookedPhoto, type CookedPhoto } from "../curation/cookedPhoto";
 import type { CurationContext } from "../curation/context";
 import { saveLookBack } from "../curation/lookBack";
+import { planLog, type PlanLog } from "../planLog";
 import { toErrorObject } from "../curation/errors";
 import { authenticateUser } from "./shared";
 
@@ -104,6 +108,23 @@ export async function forgetCooked(
   id: string,
 ): Promise<CookedResult> {
   return cookedWrite(`/recipe/${recipe}`, (ctx) => removeCooked(ctx, id));
+}
+
+/** The log on a plan drawn in the browser, beside a recipe (72a). */
+export async function readPlanLog(
+  plan: string,
+): Promise<PlanLog | { error: string }> {
+  const email = await authenticateUser();
+  if (!email) return { error: "Sign in to see what you made." };
+  try {
+    const [group, log] = await Promise.all([
+      getGroupBySlug({ slug: plan }),
+      readCookedLog(curationContextFor(email)),
+    ]);
+    return planLog(log, plan, group, await resolveGroupItems(group));
+  } catch (error) {
+    return { error: toErrorObject(error).error.message };
+  }
 }
 
 /** A plan's row ticked made: the log's entry is the tick (72a). */

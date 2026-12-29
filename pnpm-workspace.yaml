@@ -6,12 +6,17 @@ packages:
   - websites/recipe-website/editor
   - websites/recipe-website/export
   - websites/resume-builder
+  - websites/todo
   - packages/component-library
   - packages/next-static-image
   - packages/projects-collection
   - packages/pages-collection
   - packages/menus-collection
+  - packages/timers
+  - packages/todo-collection
+  - packages/publish
   - packages/url-guard
+  - packages/content-tools
   - packages/cms
   - packages/auth
   - packages/cms/demo

@@ -16,7 +16,6 @@ import type { GroupSearchEntry } from "../../controller/data/readGroupSearchCorp
 import type { SearchTerm } from "../../controller/data/readTermPage";
 import { buildTagExpansion } from "../../controller/tagExpansion";
 import {
-  fieldMatches,
   filterTerms,
   filterUsesField,
   fold,
@@ -30,6 +29,7 @@ import {
   searchRecipes,
   yieldToMain,
 } from "./searchIndex";
+import { groupsMatching } from "./groupMatch";
 import { bookWords } from "../../util/closeWord";
 import { correctQuery, type SearchCorrection } from "./correction";
 import { getQueryClient } from "../../context/QueryClientContext";
@@ -192,25 +192,6 @@ export interface SearchContextValue {
   /** Forget a single recent query (matched accent-insensitively). */
   removeRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
-}
-
-/** The groups whose name or description holds every word of `text`. */
-function groupsMatching(
-  groups: GroupSearchEntry[],
-  text: string,
-): GroupSearchEntry[] {
-  const words = text
-    .split(/\s+/)
-    .map((word) => fold(word))
-    .filter(Boolean);
-  if (words.length === 0) return [];
-  return groups.filter((group) =>
-    words.every(
-      (word) =>
-        fieldMatches(group.name, word) ||
-        (!!group.description && fieldMatches(group.description, word)),
-    ),
-  );
 }
 
 const SearchContext = createContext<SearchContextValue | undefined>(undefined);
@@ -496,11 +477,12 @@ function SearchEngine({ children }: SearchProviderProps) {
    * free text has everywhere else in this app — and a filter never selects a
    * group: `tag:dessert` narrows recipes, and answering it with a list of
    * groups that happen to contain a dessert would be a different question than
-   * the one that was asked.
+   * the one that was asked. A tool in plain words is still words here
+   * (`groupMatch.ts`), or "slow cooker" would hide a group of that name.
    */
   const matchedGroups = useMemo(
-    () => groupsMatching(allGroups, searchText),
-    [searchText, allGroups],
+    () => groupsMatching(allGroups, query),
+    [query, allGroups],
   );
 
   // Results aren't ready yet: either free text is active and the index is still
@@ -551,7 +533,7 @@ function SearchEngine({ children }: SearchProviderProps) {
       ...corrected,
       typed: searchText,
       recipes,
-      groups: groupsMatching(allGroups, corrected.text),
+      groups: groupsMatching(allGroups, corrected.query),
     };
   }, [
     words,

@@ -49,6 +49,33 @@ describe("refreshBookmarks", () => {
     expect(next).toEqual([now]);
   });
 
+  it("follows a recipe by its former slugs, whatever its date", () => {
+    /* `soup` and `stew` were folded into `naan`, whose date is its own. */
+    const corpus = [{ ...naan, formerSlugs: ["soup", "stew"] }, queso];
+    const one = refreshBookmarks([seen(soup)], corpus, AT);
+    expect(one.rows).toEqual([
+      {
+        recipe: { ...naan, savedAt: AT, dateShared: false },
+        state: "current",
+        renamedFrom: "soup",
+      },
+    ]);
+    /* Saved already, or both saved: one card, and the other marked. */
+    const states = (saved: BookmarkSnapshot[]) =>
+      refreshBookmarks(saved, corpus, AT).rows.map(({ recipe, state }) => [
+        recipe.slug,
+        state,
+      ]);
+    expect(states([seen(soup), seen(naan)])).toEqual([
+      ["soup", "missing"],
+      ["naan", "current"],
+    ]);
+    expect(states([seen(soup), seen(stew)])).toEqual([
+      ["naan", "current"],
+      ["stew", "missing"],
+    ]);
+  });
+
   it("writes nothing when the snapshot is already current", () => {
     const saved = [seen(naan), seen(soup)];
     const { rows, next } = refreshBookmarks(saved, [stew, soup, naan], AT);

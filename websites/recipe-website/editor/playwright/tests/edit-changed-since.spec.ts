@@ -1,8 +1,13 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { fillSignInForm, markdownEditorReady } from "../support/helpers";
+import {
+  fillMarkdownField,
+  fillSignInForm,
+  markdownEditorReady,
+} from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { readContentJson } from "../support/tasks";
+import { fixturePath, readContentJson } from "../support/tasks";
 
 /**
  * A form left open while its recipe or plan changed elsewhere: Save writes
@@ -106,5 +111,106 @@ test.describe("Saving over a newer version", () => {
     )) as { name: string; items: { recipe?: string }[] };
     expect(stored.name).toBe("First week of May");
     expect(stored.items.map((item) => item.recipe)).toContain("third-recipe");
+  });
+});
+
+/** Two tabs on one item: the first one saved wins, the other asks. */
+test.describe("Saving a page, a tag or a feature over a newer version", () => {
+  const submit = (page: Page) =>
+    page.getByRole("button", { name: "Submit", exact: true });
+
+  /** The edit page in two tabs, both read before either is saved. */
+  async function twoTabs(page: Page, path: string): Promise<Page> {
+    await page.goto(path);
+    await fillSignInForm(page);
+    await expectHydrated(submit(page));
+    const other = await page.context().newPage();
+    await other.goto(path);
+    await expectHydrated(submit(other));
+    return other;
+  }
+
+  async function keepBoth(page: Page) {
+    const panel = page.getByTestId("changed-since-opened");
+    await expect(panel).toBeVisible();
+    await panel.getByRole("button", { name: "Keep both changes" }).click();
+    await expect(page.getByTestId("form-merged")).toBeVisible();
+    await submit(page).click();
+  }
+
+  test("a page's save keeps both changes", async ({ page, resetData }) => {
+    await resetData("about-page");
+    const other = await twoTabs(page, "/pages/edit/about");
+    await other.getByLabel("Content").fill("Written in the other tab.");
+    await submit(other).click();
+    await expect(other).not.toHaveURL(/\/edit\//);
+
+    await page.getByLabel("Name").fill("About this site");
+    await submit(page).click();
+    await expect(page.getByTestId("merge-content")).toContainText(
+      "Written in the other tab.",
+    );
+    expect(await readContentJson("pages/data/about/page.json")).toMatchObject({
+      content: "Written in the other tab.",
+    });
+    await keepBoth(page);
+    await expect(page).not.toHaveURL(/\/edit\//);
+    expect(await readContentJson("pages/data/about/page.json")).toMatchObject({
+      name: "About this site",
+      content: "Written in the other tab.",
+    });
+  });
+
+  test("a tag's save keeps both changes and the picture picked", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("christmas-cookies");
+    const other = await twoTabs(page, "/tags/cookies/edit");
+    await fillMarkdownField(other, "description", "From the other tab.");
+    await submit(other).click();
+    await other.waitForURL((url) => url.pathname === "/tags/cookies");
+
+    await page.getByLabel("Label", { exact: true }).fill("All cookies");
+    await page.getByLabel("Image", { exact: true }).setInputFiles({
+      name: "recipe-6-test-image.png",
+      mimeType: "image/png",
+      buffer: readFileSync(fixturePath("images", "recipe-6-test-image.png")),
+    });
+    await submit(page).click();
+    await keepBoth(page);
+    await page.waitForURL((url) => url.pathname === "/tags/cookies");
+    expect(
+      await readContentJson("taxonomies/tag/data/cookies/term.json"),
+    ).toMatchObject({
+      label: "All cookies",
+      description: "From the other tab.",
+      image: "recipe-6-test-image.png",
+    });
+  });
+
+  test("a feature's save asks when both changed the note", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData("one-featured-recipe");
+    const slug = "2026-01-06-16-19-07";
+    const file = `featured-recipes/data/${slug}/featured-recipe.json`;
+    const other = await twoTabs(page, `/featured-recipe/${slug}/edit`);
+    await fillMarkdownField(other, "note", "Theirs.");
+    await submit(other).click();
+    await expect(other).not.toHaveURL(/\/edit$/);
+
+    await fillMarkdownField(page, "note", "Mine.");
+    await submit(page).click();
+    const panel = page.getByTestId("changed-since-opened");
+    await expect(
+      panel.getByRole("button", { name: "Keep both changes" }),
+    ).toBeDisabled();
+    expect(await readContentJson(file)).toHaveProperty("note", "Theirs.");
+    await panel.getByLabel("Yours").check();
+    await keepBoth(page);
+    await expect(page).not.toHaveURL(/\/edit$/);
+    expect(await readContentJson(file)).toHaveProperty("note", "Mine.");
   });
 });

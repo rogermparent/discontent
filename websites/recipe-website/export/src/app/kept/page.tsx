@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Drawing } from "recipe-website-common/components/LibraryPages/views";
+import { Drawing } from "recipe-website-common/components/LibraryPages/recipeAndPlan";
 import { siteAddress } from "recipe-website-common/config/siteAddress";
 import { KeptApp } from "../../kept/KeptApp";
 

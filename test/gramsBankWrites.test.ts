@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { simpleGit, type SimpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
+import { commitTestHooks } from "@discontent/cms/git/commit";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
@@ -143,6 +144,22 @@ describe("the bank's writes", () => {
     });
     expect(again.changed).toBe(false);
     expect(await messages()).toEqual(before);
+  });
+
+  it("puts the bank back when the commit fails, so trying again commits it", async () => {
+    await setGrams(ctx, { name: "tahini", gramsPerCup: 240 });
+    const before = await readGramsBank(ctx);
+    commitTestHooks.beforeUpdateRef = async () => {
+      commitTestHooks.beforeUpdateRef = undefined;
+      throw new Error("no room");
+    };
+    const change = { name: "tahini", gramsPerCup: 250 };
+    await expect(setGrams(ctx, change)).rejects.toThrow(/nothing was saved/);
+    expect(await readGramsBank(ctx)).toEqual(before);
+
+    expect(await setGrams(ctx, change)).toMatchObject({ changed: true });
+    expect((await git.status()).isClean()).toBe(true);
+    expect((await git.log()).latest?.message).toContain("250 g a cup");
   });
 
   it("resets to the built-in value, one commit", async () => {

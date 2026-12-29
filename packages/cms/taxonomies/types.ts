@@ -1,4 +1,4 @@
-import type { Key } from "lmdb";
+import type { Key } from "../store/types";
 import type { AggregateEntry } from "../aggregates/types";
 
 /**

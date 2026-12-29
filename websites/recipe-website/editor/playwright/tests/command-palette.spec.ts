@@ -336,7 +336,7 @@ test.describe("Command palette — the curator hand-off", () => {
       { timeout: 30_000 },
     );
     await expect(
-      page.getByLabel("What should the curator do?", { exact: true }),
+      page.getByLabel("What are you after?", { exact: true }),
     ).toHaveValue("import https://example.com/x");
     await expect(page.getByTestId("curator-run")).toHaveCount(0);
     expect(chats).toEqual([]);

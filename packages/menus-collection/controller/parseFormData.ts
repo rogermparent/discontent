@@ -14,8 +14,20 @@ const MenuItemSchema: z.ZodType<MenuItem> = baseMenuItemSchema.extend({
   children: z.lazy(() => z.optional(MenuItemSchema.array())),
 });
 
+/** Rows added and left empty aren't links; one with items under it stays. */
+function withoutBlankRows(items: MenuItem[]): MenuItem[] {
+  return items
+    .map(({ children, ...item }) => {
+      const kept = withoutBlankRows(children ?? []);
+      return kept.length > 0 ? { ...item, children: kept } : item;
+    })
+    .filter(
+      (item) => item.name.trim() || item.href.trim() || "children" in item,
+    );
+}
+
 const MenuSchema = z.object({
-  items: z.optional(z.array(MenuItemSchema)),
+  items: z.optional(z.array(MenuItemSchema).transform(withoutBlankRows)),
 });
 
 export type ParsedMenuFormData = z.infer<typeof MenuSchema>;

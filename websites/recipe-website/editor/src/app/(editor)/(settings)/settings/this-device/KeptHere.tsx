@@ -7,8 +7,8 @@ import { plural } from "recipe-website-common/controller/tagBoardPage";
 import {
   readKept,
   readRoom,
+  type Kept,
   type KeptKind,
-  type KeptKinds,
   type Room,
 } from "@/taken/keptHere";
 import {
@@ -123,6 +123,21 @@ function Plan({ plan }: { plan: TakenPlan }) {
   );
 }
 
+/** Whether these are brought up to date with the app closed. */
+function overnightLabel({ overnight, refreshed }: Kept): string {
+  if (overnight === "never") {
+    return "They are brought up to date when you open the app. This browser can’t do it with the app closed.";
+  }
+  if (overnight === "tab") {
+    return "They are brought up to date when you open the app. Install it, and the browser does it with the app closed too.";
+  }
+  const last =
+    refreshed === null
+      ? "It hasn’t yet."
+      : `The last time was ${asOfLabel(refreshed)}.`;
+  return `With the app closed, the browser brings them up to date about once a day, at a time it picks, when this device is on your home network. ${last}`;
+}
+
 /** Whether the browser promised to leave what is kept here alone. */
 function Promised({ room, onAsk }: { room: Room; onAsk: () => void }) {
   const [asked, setAsked] = useState(false);
@@ -167,14 +182,14 @@ function Promised({ room, onAsk }: { room: Room; onAsk: () => void }) {
  */
 export function KeptHere() {
   const plans = useTaken();
-  const [kinds, setKinds] = useState<KeptKinds | null>();
+  const [here, setHere] = useState<Kept | null>();
   const [room, setRoom] = useState<Room>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const look = useCallback(async () => {
     const [kept, space] = await Promise.all([readKept(), readRoom()]);
-    setKinds(kept ?? null);
+    setHere(kept ?? null);
     setRoom(space);
   }, []);
   /* A plan taken, finished or let go changes the sizes under it. */
@@ -186,7 +201,7 @@ export function KeptHere() {
     let gone = false;
     void Promise.all([readKept(), readRoom()]).then(([kept, space]) => {
       if (gone) return;
-      setKinds(kept ?? null);
+      setHere(kept ?? null);
       setRoom(space);
     });
     return () => {
@@ -203,14 +218,14 @@ export function KeptHere() {
     setBusy(false);
   };
 
-  if (kinds === undefined) {
+  if (here === undefined) {
     return (
       <p role="status" className="text-muted-foreground">
         Counting what is here…
       </p>
     );
   }
-  if (kinds === null) {
+  if (here === null) {
     return (
       <SettingsCard title="Nothing is kept here">
         <p data-testid="kept-nothing">
@@ -221,7 +236,7 @@ export function KeptHere() {
       </SettingsCard>
     );
   }
-  const { library, saved, search, pages, files, shell } = kinds;
+  const { library, saved, search, pages, files, shell } = here.kinds;
   return (
     <div className="flex flex-col gap-6" data-testid="kept-here">
       <SettingsCard
@@ -289,6 +304,9 @@ export function KeptHere() {
             bytes={files.bytes + shell.bytes}
           />
         </ul>
+        <p className={`mt-4 ${quietText}`} data-testid="kept-overnight">
+          {overnightLabel(here)}
+        </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button
             type="button"

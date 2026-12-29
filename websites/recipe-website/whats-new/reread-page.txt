@@ -1,0 +1,1 @@
+If a recipe came in without its steps, or missing part of it, press "Re-read the page" on its edit page and pick what to take.

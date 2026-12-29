@@ -331,6 +331,93 @@ describe("addToShopping", () => {
   });
 });
 
+describe("two trips", () => {
+  const day = (n: number) =>
+    new Date(Date.UTC(2099, 0, n)).toISOString().slice(0, 10);
+
+  async function week(date: number) {
+    await createRecipe(ctx, {
+      name: "Salmon",
+      ingredients: ["1 lb salmon", "2 lemons"],
+      instructions: ["Marinate the salmon overnight.", "Bake 15 minutes."],
+    });
+    await createRecipe(ctx, { name: "Slaw", ingredients: ["1 cabbage"] });
+    await createGroup(ctx, {
+      name: "Sides",
+      slug: "sides",
+      items: [{ recipe: "slaw" }],
+    });
+    await createGroup(ctx, {
+      name: "Week",
+      slug: "week",
+      kind: "meal-plan",
+      date,
+      /* 5 January 2099 is a Monday. */
+      items: [
+        { recipe: "slaw", label: "Mon" },
+        { recipe: "salmon", label: "Fri · dinner" },
+        { group: "sides", label: "Fri · dinner" },
+        { recipe: "slaw" },
+      ],
+    });
+    return addToShopping(ctx, { group: "week" });
+  }
+
+  it("a dated plan's lines carry the day their dish needs them", async () => {
+    const { added } = await week(Date.UTC(2099, 0, 5));
+    expect(added.map((item) => [item.text, item.day])).toEqual([
+      ["1 cabbage", day(5)],
+      /* Friday's, but it marinates from Thursday. */
+      ["1 lb salmon", day(8)],
+      ["2 lemons", day(8)],
+      /* A sub-plan's rows are its row's day. */
+      ["1 cabbage", day(9)],
+      ["1 cabbage", undefined],
+    ]);
+  });
+
+  it("a plan with no day of its own says none", async () => {
+    const { added } = await week(Date.UTC(2020, 0, 6, 15));
+    expect(added.map((item) => item.day)).toEqual(Array(5).fill(undefined));
+  });
+
+  it("lines wait for a day, and are bought now again, one commit each", async () => {
+    const { added } = await week(Date.UTC(2099, 0, 5));
+    const before = (await messages()).length;
+    const [, salmon] = added;
+    const moved = await patchShopping(ctx, {
+      buyOn: { ids: [salmon.id], day: day(7) },
+    });
+    expect(moved.items.find(({ id }) => id === salmon.id)).toEqual({
+      ...salmon,
+      buyOn: day(7),
+    });
+    /* A tick keeps both days. */
+    const ticked = await patchShopping(ctx, { check: [salmon.id] });
+    expect(ticked.items.find(({ id }) => id === salmon.id)).toEqual({
+      ...salmon,
+      checked: true,
+      buyOn: day(7),
+    });
+    await patchShopping(ctx, { uncheck: [salmon.id] });
+    const back = await patchShopping(ctx, {
+      buyOn: { ids: [salmon.id], day: null },
+    });
+    expect(back.items).toEqual((await readShopping(ctx)).items);
+    expect(back.items.find(({ id }) => id === salmon.id)).toEqual(salmon);
+    expect((await messages()).slice(0, 4)).toEqual([
+      "Update shopping list: salmon→this trip",
+      "Update shopping list: ☐salmon",
+      "Update shopping list: ✓salmon",
+      `Update shopping list: salmon→${day(7)}`,
+    ]);
+    expect((await messages()).length).toBe(before + 4);
+    await expect(
+      patchShopping(ctx, { buyOn: { ids: [salmon.id], day: "Thursday" } }),
+    ).rejects.toThrow();
+  });
+});
+
 describe("sub-recipes (38d)", () => {
   async function lemonade() {
     await createRecipe(ctx, {

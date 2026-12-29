@@ -13,6 +13,7 @@
  * new document, or entries a later link has replaced).
  */
 
+import { besideAfter, readBeside } from "./beside";
 import type { NavigationType } from "./navigationApi";
 
 /** Values by name, each with when it stops counting (null: never). */
@@ -30,6 +31,8 @@ export type Step = {
   keys?: string[];
   /** Where the reader was in it; where they are, in the live one. */
   place?: Place;
+  /** The page side by side with it (`beside.ts`); "" is none picked yet. */
+  beside?: string;
 };
 
 /** A tab: the step it is on, and those before and after it. */
@@ -101,6 +104,18 @@ export function patchPlace(state: Pages, patch: Partial<Place>): Pages {
     pages: state.pages.map((page) =>
       page.id === state.active ? { ...page, place } : page,
     ),
+  };
+}
+
+/** Changes what is beside the live page; undefined closes it. */
+export function patchBeside(state: Pages, beside: string | undefined): Pages {
+  return {
+    ...state,
+    pages: state.pages.map((page) => {
+      if (page.id !== state.active) return page;
+      const { beside: _was, ...alone } = page;
+      return beside === undefined ? alone : { ...alone, beside };
+    }),
   };
 }
 
@@ -264,7 +279,9 @@ export function moved(
       const { steps, at } = stepsOf(from);
       const back = steps.slice(0, at + 1).slice(-MAX_STEPS);
       const title = samePath(from.url, url) ? from.title : "";
-      to = onStep(from.id, [...back, { url, title }], back.length);
+      const beside = besideAfter(from.beside, from.url, url);
+      const step = { url, title, ...(beside === undefined ? {} : { beside }) };
+      to = onStep(from.id, [...back, step], back.length);
     } else to = from;
   }
   const switched = to.id !== from.id;
@@ -285,9 +302,12 @@ export function moved(
         (!alive || alive.includes(one)) &&
         (one !== key || move.type === "traverse"),
     );
-  const at = mapKeys(to, keep);
+  const { beside: was, ...at } = mapKeys(to, keep);
+  /* A page sent on to another address (a rename) is still beside the same. */
+  const beside = besideAfter(was, at.url, url);
   const live: OpenPage = {
     ...at,
+    ...(beside === undefined ? {} : { beside }),
     url,
     /* The old page's title, until the new one says its own. */
     title: samePath(at.url, url) ? at.title : "",
@@ -345,11 +365,13 @@ function readStep(value: unknown, now: number): Step | null {
   const keys = Array.isArray(value.keys)
     ? value.keys.filter((key): key is string => typeof key === "string")
     : [];
+  const beside = readBeside(value.beside, value.url);
   return {
     url: value.url,
     title: value.title,
     ...(keys.length ? { keys } : {}),
     ...(value.place ? { place: readPlace(value.place, now) } : {}),
+    ...(beside === undefined ? {} : { beside }),
   };
 }
 

@@ -25,8 +25,8 @@ test.describe("New Recipe Duplicate Slug Detection", () => {
     page,
   }) => {
     await page.locator('[name="name"]').fill("Something Different");
-    await page.getByLabel("Slug").clear();
-    await page.getByLabel("Slug").fill("existing-recipe");
+    await page.getByLabel("Page address").clear();
+    await page.getByLabel("Page address").fill("existing-recipe");
     await page
       .getByRole("button", { name: "Create recipe", exact: true })
       .click();

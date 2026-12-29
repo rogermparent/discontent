@@ -13,6 +13,7 @@
     "e2e-dev:headed": "playwright test --project=e2e --ui",
     "e2e-start": "PLAYWRIGHT_BUILD=1 playwright test --project=e2e",
     "e2e-start:headed": "PLAYWRIGHT_BUILD=1 playwright test --project=e2e --ui",
+    "e2e-sqlite": "DEMO_STORE=sqlite playwright test --project=e2e",
     "generate-fixtures": "playwright test --project=generators"
   },
   "dependencies": {

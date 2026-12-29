@@ -75,6 +75,8 @@ export default function TermFields({
   parentOptions,
   pinnedSuggestions = [],
   defaultImage,
+  imageFile,
+  clearImage,
 }: {
   state?: TermFormState;
   initial?: TermFieldsInitial;
@@ -85,6 +87,9 @@ export default function TermFields({
   pinnedSuggestions?: string[];
   /** The record's current picture, transformed by the page (server-side). */
   defaultImage?: StaticImageProps;
+  /** The picture picked, and "Remove Image", before the fields began again. */
+  imageFile?: File;
+  clearImage?: boolean;
 }) {
   const values: TermFormValues & TermFieldsInitial = {
     ...initial,
@@ -147,7 +152,7 @@ export default function TermFields({
       />
       {slug === undefined ? (
         <TextInput
-          label="Slug"
+          label="Page address"
           name="slug"
           id="term-form-slug"
           defaultValue={values.slug}
@@ -170,7 +175,9 @@ export default function TermFields({
         existingAlt="Existing term image"
         defaultImage={defaultImage}
         allowUrl
-        imageToImport={state?.formData?.imageImportUrl}
+        imageToImport={state?.formData?.imageImportUrl || undefined}
+        initialFile={imageFile}
+        initialClear={clearImage}
         errors={state?.errors?.image}
       />
       <SelectInput
@@ -190,8 +197,8 @@ export default function TermFields({
       />
       <FieldWrapper label="Pinned recipes" id="term-form-pinned">
         <p className="text-sm text-muted-foreground">
-          Recipe slugs shown first on the term&apos;s page, in this order. Each
-          must already carry the term or a narrower one.
+          The page addresses of recipes shown first on the tag&apos;s page, in
+          this order. Each must already carry the tag or a narrower one.
         </p>
         <Errors id="term-form-pinned" errors={state?.errors?.pinned} />
         <ChipsInput

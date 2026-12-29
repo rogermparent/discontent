@@ -48,7 +48,9 @@ import {
   assertNoGroupCycle,
   checkVariations,
   deleteGroup as deleteGroupAndFeatures,
+  freeGroupSlug,
   getGroup,
+  groupStoredAt,
   readGroupChoices,
   setItems,
 } from "../curation/groups";
@@ -135,6 +137,7 @@ const groupEditorConfig: EditorContentConfig<
   successConfig: groupSuccessConfig,
   deleteSuccessConfig: groupDeleteSuccessConfig,
   label: "group",
+  noun: "plan",
   // Auth is injected rather than imported: the factory lives in
   // @discontent/cms and cannot reach this app's `@/auth` alias. Required by
   // the type, so a content type cannot ship an unauthenticated write path.
@@ -213,6 +216,10 @@ const groupEditorConfig: EditorContentConfig<
 
   /* Slug refs: a tag no term has yet gets its record in the same commit. */
   alongside: (parsed, author) => formTermsAlongside(parsed.tags, author),
+
+  /* A rename onto another plan is refused by name, not by the failed move. */
+  checkSlugConflict: (slug, contentDirectory) =>
+    groupStoredAt({ contentDirectory }, slug),
 };
 
 /** Slug refs: the group's tag names stored as term slugs (none: no key). */
@@ -236,7 +243,7 @@ const groupActions = createGenericActions(groupEditorConfig);
  * generic actions' build hooks cannot return one.
  */
 const NEW_COLLECTION_REFUSED =
-  "New groups are meal plans. A collection is now a term: tag its recipes, then describe the term on its tag page.";
+  "A new one is a meal plan. A collection is now a tag: tag its recipes, then describe the tag on its page.";
 
 function refuseCollection(): GroupFormState {
   return {
@@ -273,7 +280,8 @@ async function groupCycleError(
     );
   } catch (error) {
     if (error instanceof GroupCycleError) {
-      return { message: error.message, errors: { items: [error.message] } };
+      const message = `That would put a plan inside itself: ${(error.details.groups ?? []).join(" → ")}.`;
+      return { message, errors: { items: [message] } };
     }
     throw error;
   }
@@ -316,6 +324,24 @@ async function variationError(
   return null;
 }
 
+/**
+ * A save refused because its address is taken, with one like it that is free
+ * for the form to offer. `self`: the plan being saved. The offer is a kindness:
+ * failing to find one leaves the refusal as it was.
+ */
+async function withFreeSlug(
+  state: GroupFormState,
+  self?: string,
+): Promise<GroupFormState> {
+  if (!state.slugConflict) return state;
+  const freeSlug = await freeGroupSlug(
+    { contentDirectory: getContentDirectory() },
+    state.slugConflict,
+    self,
+  ).catch(() => undefined);
+  return freeSlug ? { ...state, freeSlug } : state;
+}
+
 export async function createGroup(
   prevState: GroupFormState | null,
   formData: FormData,
@@ -325,7 +351,7 @@ export async function createGroup(
     planLinkError(formData) ??
     (await variationError(formData)) ??
     (await groupCycleError(formData)) ??
-    groupActions.create(prevState, formData)
+    withFreeSlug(await groupActions.create(prevState, formData))
   );
 }
 
@@ -351,7 +377,10 @@ export async function updateGroup(
     planLinkError(formData) ??
     (await variationError(formData)) ??
     (await groupCycleError(formData, currentSlug)) ??
-    groupActions.update(currentDate, currentSlug, prevState, formData)
+    withFreeSlug(
+      await groupActions.update(currentDate, currentSlug, prevState, formData),
+      currentSlug,
+    )
   );
 }
 
@@ -490,10 +519,10 @@ export async function addRecipeToGroup(
   recipe: unknown,
 ): Promise<AddToGroupResult> {
   if (typeof group !== "string" || typeof recipe !== "string" || !group) {
-    return { error: "Pick a group to add the recipe to." };
+    return { error: "Pick a plan to add the recipe to." };
   }
   const email = await authenticateUser();
-  if (!email) return { error: "Sign in to add this recipe to a group." };
+  if (!email) return { error: "Sign in to add this recipe to a plan." };
   const ctx = curationContextFor(email);
   try {
     await addItem(ctx, group, { recipe });
@@ -511,7 +540,7 @@ export async function addRecipeToGroup(
       };
     }
     if (code === "not_found") {
-      return { error: "That group is gone. Reload the page to see the list." };
+      return { error: "That plan is gone. Reload the page to see the list." };
     }
     if (code === "unknown_recipe") {
       return { error: "This recipe is gone, so it can't be added." };
@@ -531,7 +560,7 @@ export async function groupChoicesFor(
     return { error: "This recipe is gone, so it can't be added." };
   }
   const email = await authenticateUser();
-  if (!email) return { error: "Sign in to add this recipe to a group." };
+  if (!email) return { error: "Sign in to add this recipe to a plan." };
   try {
     return {
       groups: await readGroupChoices(curationContextFor(email), recipe),
@@ -570,10 +599,10 @@ export async function addRecipesToGroup(
     recipes.length > ADD_MAX ||
     !recipes.every((slug) => typeof slug === "string" && slug)
   ) {
-    return { error: "Pick a group and at least one recipe." };
+    return { error: "Pick a plan and at least one recipe." };
   }
   const email = await authenticateUser();
-  if (!email) return { error: "Sign in to add recipes to a group." };
+  if (!email) return { error: "Sign in to add recipes to a plan." };
   const ctx = curationContextFor(email);
   try {
     const detail = await getGroup(ctx, group);
@@ -610,7 +639,7 @@ export async function addRecipesToGroup(
         force: true,
         unchanged: (stored) => planItemsKey(stored) === base,
         changedMessage:
-          "The group changed while adding. Reload the page and try again.",
+          "The plan changed while adding. Reload the page and try again.",
       },
     );
     return {
@@ -629,13 +658,16 @@ export async function addRecipesToGroup(
       };
     }
     if (code === "not_found") {
-      return { error: "That group is gone. Reload the page to see the list." };
+      return { error: "That plan is gone. Reload the page to see the list." };
     }
     return { error: message };
   }
 }
 
 export async function rebuildGroupIndex() {
+  /* A server action is a public POST: the button's page is signed in, a
+   * request need not be. */
+  if (!(await authenticateUser())) return;
   const contentDirectory = getContentDirectory();
   /* Under the write lock (34d): see `lockedRebuild`. Busy: nothing moved. */
   const rebuilt = await lockedRebuild(contentDirectory, "rebuild groups", () =>

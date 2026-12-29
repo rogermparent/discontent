@@ -2,11 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 /*
- * 46d: the curator's ask box offers "Use newer web tools" only when Claude
- * runs it (a local model has no server tools), off by default (Ea3's basic
- * tools), and a run started with it ticked asks `POST /api/agent` for
- * `newerWebTools: true` — never otherwise. `fetch` is stubbed: no editor,
- * no model.
+ * 46d: a run asks `POST /api/agent` for `newerWebTools: true` only when
+ * Claude runs it on a model that has them. On and off is Settings › Tools'
+ * since 2026-12-26 (on where nothing is saved), never the ask's. `fetch` is
+ * stubbed: no editor, no model.
  */
 
 const pushed = vi.hoisted(() => [] as string[]);
@@ -17,19 +16,13 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams("job=ask"),
   useRouter: () => ({
     push: (href: string) => pushed.push(href),
     replace: (href: string) => pushed.push(href),
     refresh: () => {},
   }),
 }));
-
-/* Radix's checkbox measures itself; jsdom has no ResizeObserver. */
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver;
 
 const { CuratorApp } =
   await import("../websites/recipe-website/editor/src/curator/CuratorApp");
@@ -47,7 +40,11 @@ function stubStart() {
   return fetchMock;
 }
 
-function renderApp(api: "anthropic" | "local", newerWebTools = true) {
+function renderApp(
+  api: "anthropic" | "local",
+  newerWebTools = true,
+  saved?: boolean,
+) {
   return render(
     <CuratorApp
       setup={{
@@ -59,6 +56,9 @@ function renderApp(api: "anthropic" | "local", newerWebTools = true) {
         search: api === "anthropic",
         newerWebTools: api === "anthropic" && newerWebTools,
       }}
+      {...(saved === undefined
+        ? {}
+        : { whoSetting: { model: "claude" as const, newerWebTools: saved } })}
       maxPrompt={4_000}
       maxTurns={40}
     />,
@@ -67,11 +67,11 @@ function renderApp(api: "anthropic" | "local", newerWebTools = true) {
 
 async function ask(text: string) {
   fireEvent.change(
-    screen.getByLabelText("What should the curator do?", { exact: true }),
+    screen.getByLabelText("What are you after?", { exact: true }),
     { target: { value: text } },
   );
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
   });
 }
 
@@ -85,69 +85,44 @@ function sentBody(fetchMock: ReturnType<typeof stubStart>, index = 0) {
   return JSON.parse(String(init?.body));
 }
 
-describe("the newer web tools toggle (46d)", () => {
-  it("is offered for Claude, off by default, and sent only when ticked", async () => {
-    const fetchMock = stubStart();
+const body = async () => {
+  const fetchMock = stubStart();
+  await ask("find a new braise online");
+  expect(starts(fetchMock)).toHaveLength(1);
+  return sentBody(fetchMock);
+};
+
+const PLAIN = {
+  prompt: "find a new braise online",
+  /* 51d (Dd3): no pick, so the guess: `auto`. */
+  intent: "auto",
+  /* 48b: the page's runs hold their writes for review. */
+  hold: true,
+};
+
+describe("the newer web tools (46d)", () => {
+  it("go with a Claude run, and the line under the box says so", async () => {
     renderApp("anthropic");
-    const box = screen.getByRole("checkbox", { name: "Use newer web tools" });
-    expect(box.getAttribute("aria-checked")).toBe("false");
-
-    await ask("find two cookies I don't have yet");
-    expect(starts(fetchMock)).toHaveLength(1);
-    /* 48b: the page's runs hold their writes for review. */
-    expect(sentBody(fetchMock)).toEqual({
-      prompt: "find two cookies I don't have yet",
-      /* 51d (Dd3): no pick, so the guess: `auto`. */
-      intent: "auto",
-      hold: true,
-    });
-    expect(pushed).toEqual(["/curator?run=01RUN"]);
-
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Use newer web tools" }),
+    expect(screen.getByTestId("curator-who")).toHaveTextContent(
+      "Answered by Claude Sonnet 5 through the API with the newer web tools.",
     );
-    expect(
-      screen
-        .getByRole("checkbox", { name: "Use newer web tools" })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
-    await ask("find two more");
-    expect(sentBody(fetchMock, 1)).toEqual({
-      prompt: "find two more",
-      newerWebTools: true,
-      /* 51d (Dd3): no pick, so the guess: `auto`. */
-      intent: "auto",
-      hold: true,
-    });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(await body()).toEqual({ ...PLAIN, newerWebTools: true });
+    expect(pushed).toEqual(["/curator?run=01RUN"]);
   });
 
-  it("is not offered for a Claude model without them (a Haiku)", async () => {
-    const fetchMock = stubStart();
-    renderApp("anthropic", false);
-    expect(
-      screen.queryByRole("checkbox", { name: "Use newer web tools" }),
-    ).toBeNull();
-    await ask("find a braise");
-    expect(sentBody(fetchMock)).toEqual({
-      prompt: "find a braise",
-      /* 51d (Dd3): no pick, so the guess: `auto`. */
-      intent: "auto",
-      hold: true,
-    });
+  it("stay off once Settings has them off", async () => {
+    renderApp("anthropic", true, false);
+    expect(await body()).toEqual(PLAIN);
   });
 
-  it("is not offered for a local model, which never sends it", async () => {
-    const fetchMock = stubStart();
+  it("are not sent for a Claude model without them (a Haiku)", async () => {
+    renderApp("anthropic", false, true);
+    expect(await body()).toEqual(PLAIN);
+  });
+
+  it("are never sent for a local model", async () => {
     renderApp("local");
-    expect(
-      screen.queryByRole("checkbox", { name: "Use newer web tools" }),
-    ).toBeNull();
-    await ask("find a braise");
-    expect(sentBody(fetchMock)).toEqual({
-      prompt: "find a braise",
-      /* 51d (Dd3): no pick, so the guess: `auto`. */
-      intent: "auto",
-      hold: true,
-    });
+    expect(await body()).toEqual(PLAIN);
   });
 });

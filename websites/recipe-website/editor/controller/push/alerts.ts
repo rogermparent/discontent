@@ -6,8 +6,8 @@
  *
  * Imports: the kinds that write recipes — a URL, a paste, photos, a roundup
  * or a batch of links, the form's "Import N selected". The form's own reads
- * (`form-url`, `form-text`, `form-photo`) write nothing and have the form
- * open, so they say nothing. A dry run says nothing; nor does a cancelled or
+ * (`form-url`, `form-text`, `form-photo`, `form-clip`) write nothing and have
+ * the form open, so they say nothing. A dry run says nothing; nor does a cancelled or
  * interrupted job (a person stopped it).
  *
  * An import run in a terminal is told by the editor too (`terminalImports.ts`).

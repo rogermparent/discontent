@@ -13,13 +13,14 @@ import {
   FULL,
   MS_PER_SHARD,
   PROSE,
+  PR_LANES,
   PR_SHARDS,
   RULES,
   affectedSpecs,
   prMarks,
   runShards,
   shardCount,
-  shipReady,
+  shardLanes,
 } from "../websites/recipe-website/editor/scripts/playwright-affected.mjs";
 import {
   listSpecFiles,
@@ -248,6 +249,7 @@ describe("affectedSpecs", () => {
         `${EDITOR}/scripts/agent-measure.ts`,
         `${EDITOR}/.env.example`,
         "test/playwrightAffected.test.ts",
+        ".github/workflows/lint.yml",
         ".claude/skills/recipe-curator/SKILL.md",
         "websites/portfolio/editor/src/app/page.tsx",
       ),
@@ -344,7 +346,7 @@ describe("shardCount", () => {
     expect(shardCount([...specs, "tests/new.spec.ts"], six)).toBe(2);
   });
 
-  it("runs main's and ship's whole suite on six shards, a pull request's on PR_SHARDS (68t, t12)", () => {
+  it("runs a push's whole suite on six shards, a pull request's on PR_SHARDS (68t, t12)", () => {
     const whole = { full: true, reason: "a push to main" };
     expect(runShards(whole, {})).toBe(MAX_SHARDS);
     expect(MAX_SHARDS).toBe(6);
@@ -355,51 +357,33 @@ describe("shardCount", () => {
     ).toBe(2);
   });
 
-  it("reads a Ship: ready line by the ship runner's rule (68 t17)", () => {
-    expect(shipReady("Ship: ready")).toBe(true);
-    expect(
-      shipReady("Why: faster\r\n\r\nShip: ready\r\nShip-Deploy: none"),
-    ).toBe(true);
-    // The runner's rule: any case, spaces around the colon and at either
-    // end.
-    expect(shipReady("  ship :  READY  ")).toBe(true);
-    expect(shipReady("Ship: ready now")).toBe(false);
-    expect(shipReady("Ship-Gate: quick")).toBe(false);
-    expect(shipReady("Don't put `Ship: ready` in this body.")).toBe(false);
-    expect(shipReady("")).toBe(false);
-    expect(shipReady(null)).toBe(false);
-    expect(shipReady(undefined)).toBe(false);
-  });
-
-  it("runs a PR marked to ship on six shards, by label or body line (68 t17)", () => {
+  it("runs a pull request's whole suite for full-e2e, and for no other label", () => {
     const label = (...names: string[]) => names.map((name) => ({ name }));
-    const body = "Faster tags.\n\nShip: ready\n";
-    expect(prMarks({ labels: label("ship") })).toEqual({
-      reason: "the PR is labelled ship",
-      pr: false,
-    });
-    expect(prMarks({ labels: [], body })).toEqual({
-      reason: "the PR body says Ship: ready",
-      pr: false,
-    });
-    // The body line wins over `full-e2e`, as the label does.
-    expect(prMarks({ labels: label("full-e2e"), body })?.pr).toBe(false);
-    expect(prMarks({ labels: label("full-e2e"), body: "" })).toEqual({
-      reason: "the PR is labelled full-e2e",
-      pr: true,
-    });
-    expect(prMarks({ labels: label("ship-failed"), body: "Ship: soon" })).toBe(
+    expect(prMarks({ labels: label("full-e2e") })).toBe(
+      "the PR is labelled full-e2e",
+    );
+    // The ship queue runs the whole suite on the group, so the label that
+    // puts a pull request in it asks for nothing here.
+    expect(prMarks({ labels: label("ship", "ship-failed") })).toBe(null);
+    expect(prMarks({})).toBe(null);
+    // As `gh pr view --json labels` prints it.
+    expect(prMarks(JSON.parse('{"labels":[{"id":"x","name":"ship"}]}'))).toBe(
       null,
     );
-    expect(prMarks({})).toBe(null);
-    // As `gh pr view --json labels,body` prints it.
-    const marks = prMarks(
-      JSON.parse(JSON.stringify({ labels: [], body: "x\nShip: ready" })),
-    );
-    expect(marks).not.toBe(null);
-    const whole = { full: true, reason: marks!.reason };
-    expect(runShards(whole, {}, { pr: marks!.pr })).toBe(MAX_SHARDS);
-    expect(runShards(whole, {}, { pr: true })).toBe(PR_SHARDS);
+  });
+
+  it("deals the shards of one run after another round the lanes", () => {
+    expect(shardLanes(3, 4, 12)).toEqual([0, 1, 2, 3]);
+    expect(shardLanes(4, 4, 12)).toEqual([4, 5, 6, 7]);
+    expect(shardLanes(5, 4, 12)).toEqual([8, 9, 10, 11]);
+    expect(shardLanes(6, 2, 12)).toEqual([0, 1]);
+    expect(shardLanes(7, 1)).toHaveLength(1);
+    // A run's own shards never wait for one another.
+    expect(PR_LANES).toBeGreaterThanOrEqual(PR_SHARDS);
+    for (let run = 0; run < PR_LANES; run++)
+      expect(new Set(shardLanes(run, PR_SHARDS)).size).toBe(PR_SHARDS);
+    // And they leave some of the account's 20 jobs to a ship group.
+    expect(PR_LANES).toBeLessThan(20);
   });
 
   it("splits today's 11–13 min seams over two shards and keeps the curator's on one", () => {

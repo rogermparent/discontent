@@ -1,0 +1,2 @@
+On a computer, the cook view has a small window that stays on top of your other work, with the step and your timers.
+public

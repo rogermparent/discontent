@@ -15,7 +15,11 @@ A pnpm workspace: a reusable CMS engine plus the sites built on it.
     actions, the JSON API, and the `pnpm recipes` CLI in `editor/cli/`.
   - `export/` (`recipe-website`) — the read-only static site built from the
     same content.
-- `websites/portfolio`, `websites/resume-builder` — smaller consumers.
+- `websites/portfolio`, `websites/resume-builder` — smaller consumers. Each
+  has a CLI (`pnpm --silent portfolio`, `pnpm --silent resumes`) and an MCP
+  server in `.mcp.json`, built on `packages/content-tools`; the READMEs say
+  what they leave out. Never run one on Roger's own content for a test: name
+  a folder with `--content-dir`.
 
 **Content lives in a separate repo.** `websites/recipe-website/editor/content`
 is a symlink to it (and is gitignored here). Never commit anything under
@@ -83,7 +87,7 @@ and how many meals one cook feeds (2–4) is set in My days or the ask.
 Since 60b an online ask's "ones that use X" / "made with X" / "with X" is
 a must, while "I'd like to try X", hedges and "with or without" stay nice
 and an "or" is a choice. Since 61a a local run's imports follow Settings'
-import model, so with the GPU busy they read with Claude. Since 62e a read that finds nothing gives its place back, an ingredient must is read from the page's lines, and a holiday is no food word; since 62f a "from scratch" dough must and "uses leftover X" are read from the lines too, and the row naming the dish is read per site; since 62g a follow-up searches the dish (never "scratch" words) and weighs the first search's set-aside twins again. Since 62h a page that names or links its homemade dough recipe meets a from-scratch must; since 62i a local run that stops on a full GPU offers "Continue with Claude" (`recipes agent --run <id> --claude`). Since 62j a split count is quotas over the set (each pick fits one group; the answer reports per group) and an equipment ask searches the pan's uses; since 62k Import on `/curator` queues a server-side job, so several can run with the page closed. Since 62l a list page whose SEO names one recipe is read by its post cards, page by page; since 62m `/import/batch` imports pasted links in turn and flags what needs you; since 62n "Add groups from the source" puts a page's ingredient and step groups around a recipe's lines. Every case passed on qwen3.5:9b by 2026-12-07 (62's Close-out). Since 63f a plan reads kind wishes ("fish twice", "a bean or lentil dinner", "lots of greens") as quotas and weights over its dinners, reports each met or short, and cooks fish for its own night, never as leftovers. Since 63g a Claude run's online search uses Anthropic's web search (about a cent a search, in the run's $1 cap; SearXNG is the local run's and the fallback; Settings › Tools › Advanced). Since 63a an online ask's held imports are tagged from its words (course and main ingredient, never coined), and imported names lose "Recipe" and marketing asides. Since 63b "weeknight" is 45 minutes or less by the page's times, "savory or sweet" is no wish, and "You have" matches the food. Since 63c an "X or Y" ask covers each alternative, near-twins are one dish, a pan ask searches the pan's other uses, lists are never held as recipes, and "savory X" is a must. Since 63d "leafy greens" is read on the lines, pages about a food are dropped unread, and a site that refused is asked once a run. Since 63e a local model is never run beside the transcription lane (the call is refused, a model of ours loaded beside it is unloaded, Auto reads with Claude). Since 65a a preferred-source pick the judge confirmed meets everything asked approves itself even when no choosing was needed (a page it never judged still waits), and a Claude run with no SearXNG (the Pi) plans on Claude's search, saying so when every search fails. Since 65b a page's own category fills the course when the ask names none (marked "from the page"), "quick" writes `quick` for a page of 30 minutes or less, a cuisine in the ask writes its term (not "Thai basil", "French toast"), a meat line offering a vegetarian choice keeps `vegetarian`, and `pnpm recipes retag <slug…> | --all [--apply]` re-reads a recipe's code-made tags as a diff. Since 65c a recipe with no yield takes its servings from its page's label, a light main may take a starch side, a cook's scale is capped at twice its servings per eater (one meal always), and a dish far under its page's label counts by the page, said in the plan's notes. Since 65e `/curator` had a "Waiting on you" view (every held change across runs, from `GET /api/agent/waiting`, ticked only when sure, one Import bar) and "One at a time" walks them (Import / Skip / Later; a full-screen modal on a phone); `?run=<id>` is the run's story as before. Since 65f the header has a Curator link, the installed app's shortcuts list Curator and Import, and the home page had an "Ask the curator" box (gone in 66a: the home search's Ask hands curation asks to `/curator`). Since 65g an equipment ask's non-standard picks must name the pan or one of its other dishes, and a vegetarian must is read on the lines (a choice line and an unqualified broth are doubts). Since 65h a shared link opens the import (`/share`), recipes have Keep screen on, and the app icon's badge counts what's waiting (`GET /api/agent/waiting/count`). Chrome for Android ignores that badge (epic 69's research); since 69b the app icon's shortcuts are Shopping list, Curator, Import, and since 69n push alerts (timers, imports, the curator) go to devices that turned them on. Since 65i2 "get X ready to cook" is a `ready` intent: it runs the edit page's Get ready to cook in code (groups from the steps, what each step uses, empty times) and holds one `recipe_update` per recipe with a Before/After card, whose Save fails if the recipe's ingredients, steps or times changed since the run. Since 65k a plan can hold one recipe twice as different variations (`variation.picks` on an item), and "take the pistachio linzers off my plan" removes only the batch it names (`planRemove`, one held `group_remove_item` with the variation); since 65k2 a batch can also carry a fill-in's value and a name. Since 66c `/curator` is one column (Ask → Working → Review: results first, a one-line work log you can open), with history at `/curator/history`, and it opens on the ask, with Waiting on you (N) behind a button in its bar. Since 66e Plan meals, Find online and What's on hand open a "Build it" panel that writes the ask, and a built run offers "Change and run again"; `/suggest` redirects there. Since 67r a page's recipe list follows new content through a per-type `GET /search/version` stamp, and each queued curator Import revalidates as it lands. Since 68s there is one scale rule, `common/util/servingsScale.ts` (counted pieces never under one batch; pans and pies scale down), and `/curator` with no model offers a week of dinners picked from tags, held for approval. The workstation
+import model, so with the GPU busy they read with Claude. Since 62e a read that finds nothing gives its place back, an ingredient must is read from the page's lines, and a holiday is no food word; since 62f a "from scratch" dough must and "uses leftover X" are read from the lines too, and the row naming the dish is read per site; since 62g a follow-up searches the dish (never "scratch" words) and weighs the first search's set-aside twins again. Since 62h a page that names or links its homemade dough recipe meets a from-scratch must; since 62i a local run that stops on a full GPU offers "Continue with Claude" (`recipes agent --run <id> --claude`). Since 62j a split count is quotas over the set (each pick fits one group; the answer reports per group) and an equipment ask searches the pan's uses; since 62k Import on `/curator` queues a server-side job, so several can run with the page closed. Since 62l a list page whose SEO names one recipe is read by its post cards, page by page; since 62m `/import/batch` imports pasted links in turn and flags what needs you; since 62n "Add groups from the source" puts a page's ingredient and step groups around a recipe's lines. Every case passed on qwen3.5:9b by 2026-12-07 (62's Close-out). Since 63f a plan reads kind wishes ("fish twice", "a bean or lentil dinner", "lots of greens") as quotas and weights over its dinners, reports each met or short, and cooks fish for its own night, never as leftovers. Since 63g a Claude run's online search uses Anthropic's web search (about a cent a search, in the run's $1 cap; SearXNG is the local run's and the fallback; Settings › Tools › Advanced). Since 63a an online ask's held imports are tagged from its words (course and main ingredient, never coined), and imported names lose "Recipe" and marketing asides. Since 63b "weeknight" is 45 minutes or less by the page's times, "savory or sweet" is no wish, and "You have" matches the food. Since 63c an "X or Y" ask covers each alternative, near-twins are one dish, a pan ask searches the pan's other uses, lists are never held as recipes, and "savory X" is a must. Since 63d "leafy greens" is read on the lines, pages about a food are dropped unread, and a site that refused is asked once a run. Since 63e a local model is never run beside the transcription lane (the call is refused, a model of ours loaded beside it is unloaded, Auto reads with Claude). Since 65a a preferred-source pick the judge confirmed meets everything asked approves itself even when no choosing was needed (a page it never judged still waits), and a Claude run with no SearXNG (the Pi) plans on Claude's search, saying so when every search fails. Since 65b a page's own category fills the course when the ask names none (marked "from the page"), "quick" writes `quick` for a page of 30 minutes or less, a cuisine in the ask writes its term (not "Thai basil", "French toast"), a meat line offering a vegetarian choice keeps `vegetarian`, and `pnpm recipes retag <slug…> | --all [--apply]` re-reads a recipe's code-made tags as a diff. Since 65c a recipe with no yield takes its servings from its page's label, a light main may take a starch side, a cook's scale is capped at twice its servings per eater (one meal always), and a dish far under its page's label counts by the page, said in the plan's notes. Since 65e `/curator` had a "Waiting on you" view (every held change across runs, from `GET /api/agent/waiting`, ticked only when sure, one Import bar) and "One at a time" walks them (Import / Skip / Later; a full-screen modal on a phone); `?run=<id>` is the run's story as before. Since 65f the header has a Curator link, the installed app's shortcuts list Curator and Import, and the home page had an "Ask the curator" box (gone in 66a: the home search's Ask hands curation asks to `/curator`). Since 65g an equipment ask's non-standard picks must name the pan or one of its other dishes, and a vegetarian must is read on the lines (a choice line and an unqualified broth are doubts). Since 65h a shared link opens the import (`/share`), recipes have Keep screen on, and the app icon's badge counts what's waiting (`GET /api/agent/waiting/count`). Chrome for Android ignores that badge (epic 69's research); since 69b the app icon's shortcuts are Shopping list, Curator, Import, and since 69n push alerts (timers, imports, the curator) go to devices that turned them on. Since 65i2 "get X ready to cook" is a `ready` intent: it runs the edit page's Get ready to cook in code (groups from the steps, what each step uses, empty times) and holds one `recipe_update` per recipe with a Before/After card, whose Save fails if the recipe's ingredients, steps or times changed since the run. Since 65k a plan can hold one recipe twice as different variations (`variation.picks` on an item), and "take the pistachio linzers off my plan" removes only the batch it names (`planRemove`, one held `group_remove_item` with the variation); since 65k2 a batch can also carry a fill-in's value and a name. Since 66c `/curator` is one column (Ask → Working → Review: results first, a one-line work log you can open), with history at `/curator/history`, and it opens on the ask, with Waiting on you (N) behind a button in its bar. Since 2026-12-25 `/curator` is "Just ask": one empty box, ready asks that run on a tap (nothing ever types in the box), one question back when the words don't say which kind, and "How I read it" on the run as parts to change (`curator-ask.md`); it replaced 66e's "Build it" panel, and `/suggest` redirects there. Since 2026-12-26 `/curator` opens on its jobs (`?job=<id>` is a job's ask, and the job decides the intent, never the words), an ask with no job is read by `src/curator/readAsk.ts` ("new" is online; it asks when it could be either), and who answers is Settings › Tools (Claude with the newer web tools where it is set up; the CLI and HTTP are unchanged). Since 67r a page's recipe list follows new content through a per-type `GET /search/version` stamp, and each queued curator Import revalidates as it lands. Since 68s there is one scale rule, `common/util/servingsScale.ts` (counted pieces never under one batch; pans and pies scale down), and `/curator` with no model offers a week of dinners picked from tags, held for approval. The workstation
 curator runs `RECIPE_AGENT_MODEL` (qwen3.5:9b). See `agent-epic-51.md`,
 `agent-epic-54.md`, `agent-epic-55.md`, `agent-epic-56.md`,
 `agent-epic-57.md`, `agent-epic-58.md`, `agent-epic-59.md`,
@@ -135,6 +139,9 @@ wave 2e).
 - A recipe's, group's, featured entry's or page's slug is written once.
   An update keeps it unless a _different_ slug is typed
   (`keepOrProposeSlug`). A blank slug field never renames.
+- On screen a slug is the **page address** and a group is a **plan**; code, the
+  API, the CLI and MCP keep `slug` and `group`. A plan refused for a taken
+  address is offered a free one (`freeGroupSlug`, `copySlugs.ts`).
 - New slugs come from `proposeSlug`, the npm slugify, which may change.
 - Every key derived on read (tags → `/tags/<slug>` and terms, `tag:`,
   choice picks, fill-in keys) goes through `slugKey`
@@ -207,6 +214,8 @@ wave 2e).
   never sees `reuseFormerSlug`. An overwrite or re-import drops the
   recipe's former slugs (a create stores none). Code from before this
   drops them on save: deploy both machines and restart MCP servers first.
+- Folding one recipe into another (`/duplicates`, a person's press only) leaves
+  its slugs to the one kept: `websites/recipe-website/docs/recipes-twice.md`.
 
 ## Durable docs
 
@@ -216,12 +225,22 @@ survives a cleared context.
 - `websites/recipe-website/docs/agent-curation.md` — the agent-curation phases
   (provenance, groups, the CLI, remote write, this skill): decisions, traps,
   gate results.
+- `websites/recipe-website/docs/curator-ask.md` — `/curator` since 2026-12-26:
+  pick a job, then ask. One empty box, asks that run on a tap, "From your own
+  recipes, or new ones online?" when no job is picked and the words don't say,
+  "How I read it" as parts to tap and change, and who answers as a setting.
+  Nothing there may ever write in the box for the person.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.
 - `websites/recipe-website/docs/agent-taxonomy.md` — the universal-taxonomy
   epic (24a–24f: the engine kind, site adoption, term records, search, seats,
   close-out): decisions, traps, gate results.
+- `websites/recipe-website/docs/search-by-tool.md` — search by tool: `tool:`, and
+  "slow cooker" or "no mixer" in plain words (quotes keep them words); the names
+  (`common/util/kitchenTools.ts`), how a recipe's tools are read when the index
+  is built (`recipeTools.ts`, recipe `indexVersion` "5"), what `mixer?` means,
+  and why the curator's search reads only a typed `tool:`.
 - `websites/recipe-website/docs/agent-mixology.md` — epic 25, the drinks
   track: the `drink` spec on recipes, drink styles as tag terms, bar
   inventory.
@@ -238,8 +257,9 @@ survives a cleared context.
   28a–28f.
 - `websites/recipe-website/docs/agent-epic-29.md` — epic 29: faster reindex —
   a batched, atomic full rebuild and its measurements (29a, Pi 13.5 s →
-  2.5 s); incremental reindex from the git diff (29b–29d) is planned but
-  deferred, with the trigger for reopening it.
+  2.5 s); after a pull, a revert or a foreign HEAD move only the records that
+  changed are read (29b–29c, `catchUpIndexes`), and a rebuild someone asks for
+  is still a full one.
 - `websites/recipe-website/docs/agent-epic-30.md` — epic 30: readers that
   never create indexes (F30) and other engine hygiene, accent contrast in the
   cyan/teal band, group thumbnails on ⌘K and `/search` from the corpus, and a
@@ -726,6 +746,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   The browser facts with sources, the manual checklist and the traps are in
   the doc.
 
+- `websites/recipe-website/docs/shopping-usuals.md` — "Your usuals" on
+  `/shopping`: `shopping/usuals.json`, and what is typed most weeks read from the
+  content repository's history rather than a tally.
 - `websites/recipe-website/docs/agent-epic-71.md` — epic 71, recipes you can
   count on: 71a, `/search` offline in the editor (a fifth kept page and
   `search-v1`, network first always) and "Also look in steps and notes"
@@ -750,9 +773,13 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   and what "ready" is said of), and Settings › On this device: what the app
   keeps, how big and how old.
 - `websites/recipe-website/docs/away-changes.md` — changes made away from home:
-  adding to a list or a plan, Made it and a shared link wait on the device and are
-  sent once the editor answers; how each is made once however often it is sent,
+  adding to a list or a plan, Made it, a shared link and a recipe's edit form wait
+  on the device and are sent once the editor answers; how each is made once however
+  often it is sent,
   how a clash is settled, and what a new kind of change needs.
+- `websites/recipe-website/docs/saved-everywhere.md` — saved recipes on each of a
+  person's devices: a TinyBase store beside `recipe_bookmarks`, which every page
+  still reads, how two lists become one, and what sign-out does with it.
 - `websites/recipe-website/docs/shopping-shelf.md` — Shop keeps the screen on,
   and Done shopping asks whether what was bought goes on the shelf (what's on
   hand): what is offered, both lists it goes on, and how it waits offline in the
@@ -760,10 +787,27 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/shopping-live.md` — one list open on two phones:
   the app's one event stream (`/api/shopping/events`), which says a version and
   never the list, and the rules that keep a tick from coming back undone.
+- `websites/recipe-website/docs/overnight.md` — the installed editor's kept
+  copies brought up to date with the app closed: what it refreshes, where the
+  browser allows it, and that it never sends anything.
+- `websites/recipe-website/docs/title-bar.md` — the installed app's tabs in the
+  window's title bar, on a computer: who turns it on, `--title-bar-height`, and
+  what covers the whole window starting under it.
+- `websites/recipe-website/docs/side-by-side.md` — a meal plan and a recipe in one
+  window: which links open beside, what the page beside is drawn from, and what a
+  component needs to be right in half a window (`usePageAddress()`, widths that are
+  the pane's).
 - `websites/recipe-website/docs/deploy-pi.md` — `pnpm deploy:pi`: the arm64
   editor image built here, run on the Pi `uraninite` with `docker run`,
   indexes built here and swapped in; setup, rollback, traps, and the proposed
   workstation/mirror roles.
+- `websites/recipe-website/docs/save-check.md` — does saving a recipe work in the
+  build an update installed: `pnpm workstation save-check` and `pnpm deploy:pi
+--save-check` sign in, edit and save on a temporary copy, never the real
+  recipes. What it checks, what it can't, and what to do when it fails.
+- `websites/recipe-website/docs/shopping-trips.md` — a dated plan as two trips on
+  one list: which lines won't keep, the two fields on an item (`day`, `buyOn`),
+  and how what waits comes back by itself.
 - `websites/recipe-website/docs/deploy-export.md` — the public site
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
   one-time setup, going back, and Pages' limits (20,000 files, so five photo
@@ -776,6 +820,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   weak signal or none: a kept page after 4 seconds, always with its age and an
   offer of the newer one, every recipe kept for the installed app or from
   Saved's button (`/kept`, drawn from `/library/all`), and the Install card.
+- `websites/recipe-website/docs/in-season.md` — `/in-season`, the month's
+  produce with the recipes for it: whose charts the months come from, which
+  recipes count, and the region setting.
 - `websites/recipe-website/docs/bottom-bar.md` — the phone's bottom bar: the four
   pages picked on each device (Settings › Bottom bar, or the phone's menu), and
   the number of things left to buy on Shopping.
@@ -784,8 +831,13 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   `common/components/WayBack/`), and `/test-crash` to see them.
 - `websites/recipe-website/docs/drinks-menu.md` — the guests' drinks menu
   (`/drinks/menu` makes the QR code, the public site's `/menu` is what guests
-  see), `/drinks/round`, several drinks made at once, and `/drinks/party`,
+  see), `/drinks/bar`, guests' orders in line at home (a small server of its
+  own, never the editor's pages), `/drinks/round`, several drinks made at once, and `/drinks/party`,
   people and hours as bottles, limes and ice on the shopping list.
+- `websites/recipe-website/docs/cookbooks.md` — `/books`, paper cookbooks
+  searched by their own indexes: photos read free unless Claude is picked (no
+  Auto there), what is kept (dishes and pages, never a page's text), and why it
+  is no content type.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
@@ -793,8 +845,25 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   recipe's video (`recipes video-times <slug>`): guessed from chapters and
   captions with no model, stored nowhere yet, and what is left.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
-  the public site, offered only once that site has the recipe and never the
-  editor's own address, or the whole recipe as text at the amounts on screen.
+  the public site, offered only once that site has the recipe, and whether what
+  it has is older than the editor's (each published page says which version it
+  is); a link to the editor, with who can open it; or the whole recipe as text;
+  and Print, which says the size on the paper.
+- `websites/recipe-website/docs/save-bookmark.md` — the "Save recipe" bookmark
+  (Settings › Tools): the page you have open, signed in or not, into the
+  new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
+  `form-clip` job).
+- `websites/recipe-website/docs/reread-source.md` — a page whose recipe data has
+  the ingredients and no steps (or stops short of what it shows): how an import
+  reads the rest, "Re-read the page" on the edit page, which never replaces a
+  field unasked, and `recipes health`'s list of recipes with half their text.
+- `websites/recipe-website/docs/account-links.md` — Settings › People: a one-time
+  link that invites someone or resets a password, why it works only on the editor
+  that made it (`packages/auth/links.ts`), what a reset ends on both editors
+  (`signedOutBefore`), and `pnpm account-link` when nobody can sign in.
+- `websites/recipe-website/docs/change-a-line.md` — one ingredient or step
+  changed on its own (`saveLine`): when it is refused, what goes with the line,
+  Undo, and what the recipe page still needs.
 - `websites/recipe-website/docs/recipe-history.md` — a recipe's earlier versions
   (`/recipe/<slug>/history`, linked from its edit page): what each save changed,
   and putting a version or a part of it back as a new save, never over a newer
@@ -807,9 +876,20 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   form keeps its typing with `useDraft` (or `useFieldsDraft` for a plain one).
 - `websites/recipe-website/docs/whats-new.md` — what the app tells after an
   update: a merged PR's own title, or the line in `whats-new/<name>.txt`.
+- `websites/recipe-website/docs/cook-screen.md` — cooking from the screen: a
+  finished step stays readable, 44px touch areas (`touch-tall`), Clear ticks and
+  a cancelled timer with Undo, and the small window that stays on top on a
+  computer.
 - `websites/recipe-website/docs/cooking-now.md` — several dishes on the go in the
   cook view, the strip on every other page (it shares the timers' tray and its
   `--timer-tray` room), and a timer for anything.
+- `websites/recipe-website/docs/cook-another-screen.md` — "Carry on here": a dish
+  started on one signed-in screen, carried on on another with its step, ticks,
+  scale and timers, and which screen is right when they differ.
+- `websites/recipe-website/docs/cook-aloud.md` — the cook view read aloud by the
+  device's own voice, with buttons for messy hands; nothing listens.
+- `websites/recipe-website/docs/pick-a-side.md` — the buttons under an "X or Y"
+  ingredient line: which lines have them, and what follows a pick.
 - `websites/recipe-website/docs/plan-make-ahead.md` — a plan's make-ahead work
   on real days ("Start this today"): which day a dish is eaten, how a wait is
   counted back, the thawing rules (always in the fridge, the USDA's days), and
@@ -819,9 +899,19 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   step, when nothing is said, and what the recipe page still needs.
 - `websites/recipe-website/docs/dinner-clock.md` — "Eat at" on a meal plan:
   one list of every dish's steps counted back from the meal, what happens when
-  it runs late (nothing is shortened), two heats in one oven, and each start
-  said on the phone with Started and 10 min late (`push/dinners.ts`).
+  it runs late (nothing is shortened), and two heats in one oven.
+- `websites/recipe-website/docs/pan-scaling.md` — "My pan" and "What I have"
+  beside the scaler: how a recipe's pan is read (and when it asks instead), how
+  much each pan holds and where that comes from. It sets the scale only; times
+  and oven heat are never rewritten.
+- `websites/recipe-website/docs/ready-by.md` — "Ready by" on a recipe: its steps
+  counted back from a time, overnight waits included, and what it offers when that
+  means a start at night (never a shorter wait).
 - `websites/recipe-website/docs/ui-overhaul.md` — the UI roadmap.
+- `websites/recipe-website/docs/ingredient-swaps.md` — "Out of it?" on the
+  recipe page: what to use instead of an ingredient, how much, and what it does
+  to a bake or brings in. Written from `common/util/swapTable.ts` by
+  `test/swaps.test.ts` (`-u`): change the table, never the page.
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.
@@ -835,6 +925,19 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   which is public). Since 72c `/made` is the kitchen diary, the log by month
   with the cook's photos (`cooked/photos/`): signed in only, never through the
   site's image transforms, never on the public site.
+- `packages/cms/docs/site-history.md` — `/history` in the portfolio editor and
+  the resume builder: what a row's "Put back" means, menus and site details in
+  the history, and the private backup (a place the owner names, only where the
+  host turns a stranger away, never with force).
+- `websites/recipe-website/docs/leftovers.md` — `/leftovers`, what is in the
+  fridge and the freezer and what to eat first: one committed file per dish,
+  never public; and `common/util/keepTimes.ts`, how long food keeps, where every
+  number names the page it was read on (add none from memory) and nothing is
+  ever called safe.
+- `websites/recipe-website/docs/use-first.md` — "Use first" on `/make`: the day
+  each thing went on the shared shelf (`inventory/since.json`), and
+  `common/util/freshKeeps.ts`, how long fresh food keeps, under the leftovers
+  table's rule on sources.
 - `packages/cms/docs/incremental-regeneration.md` — how the engine
   invalidates and rebuilds derived state.
 
@@ -854,8 +957,8 @@ on commit via lint-staged. A spec that interacts with a server-rendered
 control right after a full page load waits for it to hydrate first —
 `expectHydrated` in `playwright/support/hydration.ts` (40f) — or the click
 is lost, a controlled `<select>` resets, or a form posts natively. CI's Recipe
-suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, main and a PR marked to ship — the `ship` label or a `Ship: ready` body line, read when the run starts — on 6×2, and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
-`full-e2e` label runs all; main always does). The narrowing seams in shared
+suite runs on one shared production build, per-worker state (a PR's whole suite on 4×2 shards, 12 PR shards at once over all PRs; a ship group on 6×2; and narrowed runs get about 10 minutes of recorded time per shard), and a PR runs only the specs its changes reach (the
+`full-e2e` label runs all; a ship group always does, and main's own run ends at once when its commit is one a group tested). The narrowing seams in shared
 code (`ShoppingPage/`, `MakePage/`) are guarded by an import-graph unit test
 (`test/playwrightAffected.test.ts`) that fails when another page starts importing
 one of their files.
@@ -874,6 +977,8 @@ the workstation editor and deploys the Pi. A PR need not be up to date with
 main. A group that fails is tested in halves until the PR that fails is found.
 It reports as the `ship-runner` status and one PR comment; a failure swaps the
 label for `ship-failed` (add `ship` again to retry the same commit).
+The runner doesn't try a save: after an update, `pnpm workstation save-check`
+and `pnpm deploy:pi --save-check` do (`docs/save-check.md`).
 `Ship-Deploy: none` in the body merges without deploying. A change to the
 gate itself is a change to `.ship-runner.json`, which takes effect only once
 it is on main. A workflow renamed in `.github/workflows` must be renamed in

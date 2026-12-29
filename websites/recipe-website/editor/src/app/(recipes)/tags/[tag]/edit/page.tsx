@@ -20,6 +20,8 @@ import {
   termToolNoticeText,
   type TermToolNotice,
 } from "recipe-editor/controller/termTools";
+import { contentVersion } from "@discontent/cms/content/contentVersion";
+import { NO_TERM_RECORD } from "recipe-website-common/controller/termFormState";
 import EditTermForm from "./form";
 import TermTools from "./tools";
 
@@ -124,7 +126,9 @@ export default async function EditTermPage({
             parent: record?.parent,
             pinned: record?.pinned,
             aliases: record?.aliases,
+            image: record?.image,
           }}
+          version={record ? contentVersion(record) : NO_TERM_RECORD}
           parentOptions={termParentOptions(tree, tag)}
           pinnedSuggestions={applyPinned(subtreeRecipes, record?.pinned)
             .map((recipe) => recipe.slug)

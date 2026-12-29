@@ -6,6 +6,7 @@ import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import { cn } from "@discontent/component-library/lib/utils";
 import { CloudOff, LogIn, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { pasteListLink } from "../../util/listLink";
 import { noteText } from "../../util/shoppingOutbox";
 import { rowsHolding } from "../../util/shoppingPage";
 import type {
@@ -86,8 +87,21 @@ export function AddBox({
   const [text, setText] = useState("");
   const [note, setNote] = useState<string>();
   const id = useId();
+  /* A list's link pasted in (the public site's, say) becomes its lines. */
+  const write = (value: string) => {
+    const list = pasteListLink(value);
+    /* One still being typed, or cut off, waits for Add. */
+    if (!list || list.missing > 0) {
+      setText(value);
+      return;
+    }
+    setText(list.text);
+    setNote(
+      `${lineCount(list.count)} from “${list.title || "Shopping list"}”. Press Add to put them on this list.`,
+    );
+  };
   const submit = async () => {
-    const lines = text
+    const lines = (pasteListLink(text)?.text ?? text)
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean);
@@ -122,7 +136,7 @@ export function AddBox({
         rows={Math.min(6, Math.max(1, text.split("\n").length))}
         placeholder="Add items — one per line"
         className="min-h-10 min-w-0 flex-1 resize-none"
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => write(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();

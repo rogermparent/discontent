@@ -187,6 +187,16 @@ export function lineChoice(
   return choices.lines?.find((line) => line.key === key);
 }
 
+/** The "X or Y" an ingredient line is, if any. */
+export function lineChoiceAt(
+  choices: Choices,
+  line: number,
+): LineChoice | undefined {
+  return choices.lines?.find((each) =>
+    each.lines.some((at) => at.line === line),
+  );
+}
+
 /** 65k: the line picks among `picks` that name a line choice and a side of it. */
 function linePicks(choices: Choices, picks: Picks | undefined): Picks {
   const out: Picks = {};
@@ -408,6 +418,18 @@ export function readStoredPicks(
     );
   } catch {
     return {};
+  }
+}
+
+/** Forget a recipe's pick: it opens on the address's, or the default. */
+export function forgetStoredPicks(
+  storage: Pick<Storage, "removeItem"> | undefined,
+  slug: string,
+): void {
+  try {
+    storage?.removeItem(pickStorageKey(slug));
+  } catch {
+    /* Blocked: none was kept. */
   }
 }
 

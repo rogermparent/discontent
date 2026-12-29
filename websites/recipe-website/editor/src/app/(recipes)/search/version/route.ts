@@ -16,9 +16,9 @@ import { currentContentVersion } from "recipe-editor/controller/contentVersion";
  */
 export const dynamic = "force-dynamic";
 
-export function GET() {
+export async function GET() {
   return Response.json(
-    { version: currentContentVersion() },
+    { version: await currentContentVersion() },
     { headers: { "cache-control": "no-store" } },
   );
 }

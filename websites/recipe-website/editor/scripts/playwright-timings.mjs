@@ -2,16 +2,17 @@
 /*
  * 66t1: refresh `playwright/timings.json`, the per-spec times CI's recipe
  * shards are cut by (`playwright-shards.mjs`). Read-only on GitHub: it
- * downloads the latest green main runs' reports with `gh` and takes each spec
- * file's median over them.
+ * downloads the latest green whole-suite runs' reports with `gh` and takes each
+ * spec file's median over them. Those are the ship queue's groups, and main's
+ * own runs of a commit no group tested.
  *
- *   node scripts/playwright-timings.mjs                # the last 6 green main runs
+ *   node scripts/playwright-timings.mjs                # the last 6 such runs
  *   node scripts/playwright-timings.mjs --runs 10
  *   node scripts/playwright-timings.mjs --run 50232381573 --run 50228357737
  *
- * Each run's merged JSON report is its `playwright-results` artifact (66t1's
- * merge job uploads it); a run from before that is read from its shards' blob
- * reports, merged here with `playwright merge-reports --reporter=json`.
+ * A green run is read from its shards' blob reports, merged here with
+ * `playwright merge-reports --reporter=json`; one from when the merge job ran
+ * every time, from its `playwright-results` artifact.
  * Downloads go to a scratch directory under `test-results/` (`--work-dir` to
  * choose), removed afterwards unless `--keep`. Then it prints the shards'
  * estimates under the new times; commit the file if they look right.
@@ -51,24 +52,34 @@ function gh(args) {
   });
 }
 
-function latestGreenMainRuns(count) {
-  const out = gh([
-    "run",
-    "list",
-    "--workflow",
-    "playwright.yml",
-    "--branch",
-    "main",
-    "--event",
-    "push",
-    "--status",
-    "success",
-    "--limit",
-    String(count),
-    "--json",
-    "databaseId",
-  ]);
-  return JSON.parse(out).map((run) => String(run.databaseId));
+/** The branches whose pushes run the whole suite. */
+export const WHOLE_SUITE = /^(main$|ship-queue\/)/;
+
+/** The newest green runs that hold a whole suite's reports. */
+function latestGreenRuns(count) {
+  const api = (path, jq) =>
+    gh(["api", `repos/{owner}/{repo}/actions/${path}`, "--jq", jq])
+      .split("\n")
+      .filter(Boolean);
+  const found = [];
+  for (let page = 1; page <= 5 && found.length < count; page++) {
+    const runs = api(
+      `workflows/playwright.yml/runs?event=push&status=success&per_page=50&page=${page}`,
+      '.workflow_runs[] | "\\(.id) \\(.head_branch)"',
+    ).map((line) => line.split(" "));
+    if (runs.length === 0) break;
+    for (const [id, branch] of runs) {
+      if (found.length >= count) break;
+      if (!WHOLE_SUITE.test(branch)) continue;
+      // Main's run of a commit its group tested has no shards.
+      const reports = api(
+        `runs/${id}/artifacts?per_page=100`,
+        '.artifacts[] | select(.expired | not) | .name | select(test("^(playwright-results|blob-report-[0-9]+)$"))',
+      );
+      if (reports.length > 0) found.push(id);
+    }
+  }
+  return found;
 }
 
 /** Every file under `dir` whose name ends `.zip`, recursively. */
@@ -91,7 +102,7 @@ function reportForRun(run, workDir) {
     const path = join(dir, "results.json");
     if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"));
   } catch {
-    // A run from before 66t1 has no such artifact: merge its blobs instead.
+    // No merge job ran, as on any green run: merge its blobs instead.
   }
   const blobs = join(dir, "blobs");
   gh(["run", "download", run, "-p", "blob-report-[0-9]*", "-D", blobs]);
@@ -132,8 +143,8 @@ function main(argv) {
     else if (argv[i] === "--keep") keep = true;
     else throw new Error(`unknown argument ${argv[i]}`);
   }
-  if (runs.length === 0) runs.push(...latestGreenMainRuns(count));
-  if (runs.length === 0) throw new Error("no green main runs found");
+  if (runs.length === 0) runs.push(...latestGreenRuns(count));
+  if (runs.length === 0) throw new Error("no green whole-suite runs found");
 
   if (workDir) mkdirSync(workDir, { recursive: true });
   else {

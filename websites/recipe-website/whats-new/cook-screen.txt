@@ -1,0 +1,2 @@
+Cooking from the screen: finished steps stay readable, buttons are bigger, and Clear ticks or a cancelled timer has Undo.
+public

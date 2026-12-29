@@ -7,6 +7,7 @@ import { readSettings } from "@/settings";
 import { auth } from "@/auth";
 import { AskBanner } from "@/ask/AskBanner";
 import { PaletteAsk } from "@/ask/PaletteAsk";
+import { CookingLink } from "@/cooking/CookingLink";
 import { JobsLiveChip } from "@/jobs/JobsLiveChip";
 import { CuratorNavLink } from "@/curator/CuratorNavLink";
 import { askAvailable } from "recipe-editor/controller/ask/available";
@@ -19,7 +20,13 @@ import { editorDefaultMode, editorTheme } from "@/pwa/editorTheme";
 import { APP_SHORT_NAME } from "@/pwa/identity";
 import { AppBadge } from "@/pwa/AppBadge";
 import { ShoppingCount } from "@/shopping/ShoppingCount";
-import { AppShell, PhoneTabs, ShellProvider, TabStrip } from "@/pwa/shell";
+import {
+  AppShell,
+  PhoneTabs,
+  RecipeItemActions,
+  ShellProvider,
+  TabStrip,
+} from "@/pwa/shell";
 import { appWindowPrePaintScript } from "recipe-website-common/shell/capture";
 import { SHELL_NAME, START_URL } from "@/pwa/shellInstance";
 import { resumePrePaintScript } from "recipe-website-common/shell/session";
@@ -29,6 +36,7 @@ import { OutboxBar } from "@/outbox/OutboxBar";
 import { OutboxProvider } from "@/outbox/OutboxProvider";
 import { sessionKeyOf } from "@/pwa/sessionKey";
 import { SignOutGuard } from "@/pwa/SignOutGuard";
+import { SavedEverywhere } from "@/saved/SavedEverywhere";
 import { SavedOffline } from "@/pwa/SavedOffline";
 import { DinnerPush } from "@/pwa/DinnerPush";
 import { TakenPlans } from "@/taken/TakenPlans";
@@ -137,13 +145,20 @@ export default async function RootLayout({
         </Suspense>
         {/* 69n: kitchen timers tell the editor when they end, for a push to
           a device that gets notifications (signed in, push set up); a
-           meal plan's Eat at, when each dish is to start. */}
-        {isOwner && pushEnabled() ? (
-          <TimerPush testSeam={!!process.env.TEST_MODE}>
-            <DinnerPush>
+          meal plan's Eat at, when each dish is to start. Around them, what
+          is cooking on the person's other screens. */}
+        {session ? (
+          <CookingLink owner={sessionKeyOf(session.user.id)}>
+            {pushEnabled() ? (
+              <TimerPush testSeam={!!process.env.TEST_MODE}>
+                <DinnerPush>
+                  <ShellProvider>{children}</ShellProvider>
+                </DinnerPush>
+              </TimerPush>
+            ) : (
               <ShellProvider>{children}</ShellProvider>
-            </DinnerPush>
-          </TimerPush>
+            )}
+          </CookingLink>
         ) : (
           <ShellProvider>{children}</ShellProvider>
         )}
@@ -175,10 +190,17 @@ export default async function RootLayout({
         <Suspense fallback={null}>
           <AppShell session={session ? sessionKeyOf(session.user.id) : null} />
         </Suspense>
+        {/* What anyone can do with a recipe from the app's menu on its link;
+          before the owner's, which come after them there. */}
+        <RecipeItemActions />
         {/* 70i: what an owner can do from the app's menu on a held link. */}
         {isOwner ? <OwnerItemActions /> : null}
         {/* 64c: saved recipes kept for offline reading — an owner's only. */}
         {isOwner ? <SavedOffline /> : null}
+        {/* Saved recipes are the person's, on each of their devices. */}
+        {session ? (
+          <SavedEverywhere owner={sessionKeyOf(session.user.id)} />
+        ) : null}
         {/* The plans taken along, brought up to date at home. */}
         {isOwner ? <TakenPlans /> : null}
       </OutboxProvider>

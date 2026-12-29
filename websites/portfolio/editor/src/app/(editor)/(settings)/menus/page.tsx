@@ -1,15 +1,26 @@
 import { auth, redirectToLogin } from "@/auth";
 import Link from "next/link";
+import getMenuBySlug from "@discontent/menus-collection/controller/data/read";
+import {
+  countDeadLinks,
+  type MenuDestination,
+} from "@discontent/menus-collection/controller/destinations";
+import { getMenuDestinations } from "../../../../../controller/menuDestinations";
 
-function MenuLink({
+async function MenuLink({
   name,
   slug,
   description,
+  destinations,
 }: {
   name: string;
   slug: string;
   description?: string;
+  destinations: MenuDestination[];
 }) {
+  /* A page renamed or deleted since the menu was saved leaves a link behind. */
+  const menu = await getMenuBySlug(slug);
+  const dead = countDeadLinks(menu?.items, destinations);
   return (
     <Link
       href={`/menus/edit/${slug}`}
@@ -17,6 +28,11 @@ function MenuLink({
     >
       <h3 className="text-lg font-bold">{name}</h3>
       {description && <p className="text-muted-foreground">{description}</p>}
+      {dead > 0 && (
+        <p className="text-sm font-semibold">
+          {dead === 1 ? "1 link goes nowhere" : `${dead} links go nowhere`}
+        </p>
+      )}
     </Link>
   );
 }
@@ -26,6 +42,7 @@ export default async function Menus() {
   if (!user) {
     return redirectToLogin("/menus");
   }
+  const destinations = await getMenuDestinations();
   return (
     <main className="flex flex-col items-center w-full p-2 max-w-4xl mx-auto grow">
       <div className="m-2 text-left w-full grow">
@@ -34,11 +51,13 @@ export default async function Menus() {
           name="Header"
           slug="header"
           description="Site header navigation"
+          destinations={destinations}
         />
         <MenuLink
           name="Footer"
           slug="footer"
           description="Site footer navigation"
+          destinations={destinations}
         />
         {/*
           A third "Homepage Projects" menu used to sit here, editing the

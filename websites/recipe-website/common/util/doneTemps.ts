@@ -21,6 +21,10 @@
  * - shellfish, game and bison: the chart gives no number for them;
  * - a dish whose steps don't say which one cooks it.
  *
+ * **Ground is hotter than whole, and unsure is the hotter one.** Mince, burgers
+ * and patties are ground meat wherever the line says so ("pork, ground"), and
+ * so is a cut that a step grinds or shapes into patties.
+ *
  * Pure. The recipe page runs it on the server and passes the result down.
  */
 import type { Ingredient, InstructionEntry } from "../controller/types";
@@ -121,12 +125,24 @@ const FOODS: ReadonlyArray<[DoneKind, RegExp]> = [
 
 /** Named for a meat and made of something else, an egg, or bought made up. */
 const NOT_MEAT_RE =
-  /\b(?:cauliflower|cabbage|eggplant|tofu|tempeh|seitan|jackfruit|impossible|beyond|imitation|eggs?|stuffed|fries|lettuce|rinds?|demi|nuggets?|fingers|sticks|dumplings?|ravioli|tortellini|potstickers?|gyoza|wontons?|crackers?)\b/i;
+  /\b(?:cauliflower|cabbage|eggplant|tofu|tempeh|seitan|jackfruit|chorizo|bratwursts?|brats?|kielbasa|salami|links|impossible|beyond|imitation|eggs?|stuffed|fries|lettuce|rinds?|demi|nuggets?|fingers|sticks|dumplings?|ravioli|tortellini|potstickers?|gyoza|wontons?|crackers?)\b/i;
 /** Cut too small to put a thermometer in. */
 const SMALL_RE =
-  /\b(?:strips|dice[ds]?|cube[ds]?|chunks|sliced|slices|thinly|shaved|bite[- ]?sized?|stir[- ]?fry|stew(?:ing)?|crumbled|julienned?|minute)\b/i;
+  /\b(?:strips|chopped|dice[ds]?|cube[ds]?|chunks|sliced|slices|thinly|shaved|bite[- ]?sized?|stir[- ]?fry|stew(?:ing)?|crumbled|julienned?|minute)\b/i;
 /** A cup of chicken is cooked chicken, or bits of it. */
 const CUPS_RE = /\b(?:tsps?|tbsps?|teaspoons?|tablespoons?|cups?)\b/i;
+
+const SEASONING = String.raw`pepper(?:corns?)?|cumin|coriander|cinnamon|cloves?|allspice|nutmeg|mace|ginger|cardamom|fennel|mustard|turmeric|paprika|cayenne|sumac|anise|spices?|seasonings?|salt|sage|thyme|rosemary|oregano|herbs?|garlic|onions?|shallots?|scallions?|parsley|cilantro|chives?|chil(?:i|ies|es?)|anchov(?:y|ies)|capers?`;
+/** Mince, said anywhere in a line; not the pepper's "freshly ground". */
+const GROUND_RE = new RegExp(
+  String.raw`\b(?:(?:ground|minced)(?!\s+(?:(?:white|black|pink)\s+and\s+)?(?:(?!(?:with|and|or|for)\b)[\w-]+\s+){0,2}(?:${SEASONING})\b)|mince(?:meat)?|keema)\b`,
+  "i",
+);
+/** Things only mince makes, as a line sells them. */
+const PATTY_RE =
+  /\b(?:(?:ham)?burgers?(?:\s+patt(?:y|ies))?|patt(?:y|ies)|sliders?|meatballs?|meatloa(?:f|ves)|koftas?|kofte|salisbury)\b/i;
+/** Cubes on a stick, unless the line says ground. */
+const SKEWER_RE = /\b(?:kebabs?|kabobs?|skewers?)\b/i;
 
 interface Piece {
   food: string;
@@ -157,7 +173,38 @@ export function readRawPiece(line: string): Piece | undefined {
       : [];
   });
   /* "Ground beef" is also `beef`, a cut: the mince wins. */
-  return found.sort((a, b) => USDA_TEMPS[b.kind].f - USDA_TEMPS[a.kind].f)[0];
+  const piece = found.sort(
+    (a, b) => USDA_TEMPS[b.kind].f - USDA_TEMPS[a.kind].f,
+  )[0];
+  if (!piece || piece.kind === "fish") return piece;
+  /* The whole line, comma and brackets too: "pork shoulder, ground". */
+  if (GROUND_RE.test(text)) return asGround(piece);
+  const patty = PATTY_RE.exec(text)?.[0].toLowerCase();
+  if (patty) {
+    return {
+      kind: groundKind(piece.kind),
+      food: PATTY_RE.test(piece.food)
+        ? piece.food
+        : /^steaks?$/.test(piece.food)
+          ? `${patty} ${piece.food}`
+          : `${piece.food} ${patty}`,
+    };
+  }
+  return piece.kind === "cut" && SKEWER_RE.test(text) ? undefined : piece;
+}
+
+const groundKind = (kind: DoneKind): DoneKind =>
+  kind === "cut" ? "ground" : kind;
+
+/** The piece as mince: "pork" is "ground pork". */
+function asGround({ kind, food }: Piece): Piece {
+  return {
+    kind: groundKind(kind),
+    food:
+      GROUND_RE.test(food) || PATTY_RE.test(food)
+        ? food
+        : `ground ${food.replace(/^whole\s+/, "")}`,
+  };
 }
 
 /** The recipe's raw pieces, each food once. */
@@ -284,6 +331,32 @@ function objectOf(after: string): string {
     .trim();
 }
 
+const GRIND_RE =
+  /\b(?:grind(?:ing)?|minc(?:e|ing)|puls(?:e|ing)|process(?:ing)?)\b([^.;,]*)/gi;
+const GRINDER_RE =
+  /\b(?:(?:meat|food)\s+grinder|through\s+(?:a|the|your)\s+(?:[\w-]+\s+)?grinder)\b/i;
+const SHAPE_RE = new RegExp(
+  String.raw`\b(?:form|shap|divid|roll|press|mak|pat)(?:e|t?ing)?\b([^.;,]*?)\b(?:in)?to\b[^.;]*\b(?:burgers?|patt(?:y|ies)|meatballs?|meatloa(?:f|ves)|koftas?)\b`,
+  "gi",
+);
+
+/** The steps grind a cut, or shape it as only mince can be shaped. */
+function groundInSteps(whole: string, name: RegExp, shared: boolean): boolean {
+  const isIt = (object: string) =>
+    name.test(object) || /\bmeat\b/i.test(object);
+  return sentences(whole).some(
+    (sentence) =>
+      (GRINDER_RE.test(sentence) && isIt(sentence)) ||
+      [...sentence.matchAll(GRIND_RE)].some(([, after]) =>
+        isIt(objectOf(after)),
+      ) ||
+      [...sentence.matchAll(SHAPE_RE)].some(([, after]) => {
+        const object = objectOf(after);
+        return isIt(object) || (!object && !shared);
+      }),
+  );
+}
+
 interface FlatStep {
   entry: number;
   step: number;
@@ -356,9 +429,18 @@ export function doneWhen(
   const pieces = rawPieces(ingredients);
   const whole = steps.map(({ text }) => text).join("\n");
   const shared = pieces.length > 1;
-  for (const { food, kind } of pieces) {
-    const mince = /^(?:ground|minced)\b|\bmince$/.test(food);
-    if (mince && !SHAPED_RE.test(whole)) continue;
+  for (const bought of pieces) {
+    const name = new RegExp(
+      String.raw`\b(?:${bought.food.replace(/s$/, "").split(" ").join("|")})(?:e?s)?\b`,
+      "i",
+    );
+    const { food, kind } =
+      bought.kind === "cut" && groundInSteps(whole, name, shared)
+        ? asGround(bought)
+        : bought;
+    const mince = GROUND_RE.test(food) || PATTY_RE.test(food);
+    /* Mince needs a middle: bought as patties, or shaped in a step. */
+    if (mince && !SHAPED_RE.test(whole) && !PATTY_RE.test(food)) continue;
     const temp = USDA_TEMPS[kind];
     const words = food
       .split(" ")

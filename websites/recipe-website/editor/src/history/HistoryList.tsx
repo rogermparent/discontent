@@ -1,22 +1,12 @@
 import Link from "next/link";
 import { Badge } from "@discontent/component-library/components/ui/badge";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { Changes } from "recipe-website-common/components/Form/ChangedSinceOpened";
+import { ChangeList } from "@discontent/component-library/components/History/ChangeList";
+import { SavedAt } from "@discontent/component-library/components/History/SavedAt";
 import type {
   HistoryRow,
   RecipeHistory,
 } from "recipe-editor/controller/recipeHistory";
-import { SavedAt } from "./SavedAt";
-
-/** "Ingredients, steps and photo". */
-function listed(labels: readonly string[]): string {
-  const words = labels.map((label, index) =>
-    index === 0 ? label : label.toLowerCase(),
-  );
-  return words.length < 2
-    ? words.join("")
-    : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-}
 
 function Version({ slug, row }: { slug: string; row: HistoryRow }) {
   return (
@@ -47,19 +37,7 @@ function Version({ slug, row }: { slug: string; row: HistoryRow }) {
         </p>
       ) : null}
       {row.changes.length > 0 ? (
-        <details>
-          <summary className="flex min-h-10 cursor-pointer items-center text-sm">
-            <span>{listed(row.changes.map(({ label }) => label))} changed</span>
-          </summary>
-          <ul className="flex flex-col gap-3 pt-1">
-            {row.changes.map((change) => (
-              <li key={change.key} className="flex flex-col gap-1">
-                <p className="text-sm font-semibold">{change.label}</p>
-                <Changes before={change.before} after={change.after} />
-              </li>
-            ))}
-          </ul>
-        </details>
+        <ChangeList changes={row.changes} />
       ) : (
         <p className="text-sm">The oldest version kept.</p>
       )}

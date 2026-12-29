@@ -109,8 +109,15 @@ const MAX_HEADING_CHARS = 80;
 const HEADING_CLASS =
   /(^|[\s_-])(group-name|group-title|group-header|section-title|section-heading|subheading|sub-heading|subtitle)(\s|$)/i;
 
-const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
-const SKIP_TAGS = new Set([
+export const HEADING_TAGS: ReadonlySet<string> = new Set([
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
+export const SKIP_TAGS: ReadonlySet<string> = new Set([
   "script",
   "style",
   "noscript",
@@ -131,7 +138,7 @@ const SPACED_TAGS = new Set(["span", "div", "p", "li", "br", "label", "td"]);
 const BOLD_TAGS = new Set(["strong", "b"]);
 
 /** The text under a node, with a break at each spaced element's edges. */
-function spacedText(node: Root | Element): string {
+export function spacedText(node: Root | Element): string {
   let out = "";
   for (const child of node.children) {
     if (child.type === "text") out += child.value;
@@ -144,7 +151,7 @@ function spacedText(node: Root | Element): string {
   return out;
 }
 
-function clean(text: string): string {
+export function clean(text: string): string {
   return text.replace(/ /g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -161,7 +168,7 @@ function boldText(element: Element): string {
 }
 
 /** All of `element`'s words are bold. */
-function allBold(element: Element): boolean {
+export function allBold(element: Element): boolean {
   const all = clean(textOf(element));
   return !!all && clean(boldText(element)) === all;
 }
@@ -173,8 +180,15 @@ function hasItemProp(element: Element, part: Part): boolean {
     : /(^|\s)(recipeInstructions|step)(\s|$)/.test(prop);
 }
 
+/** A line: a list item, or a microdata element that is one (not a list's box). */
 function isLine(element: Element, part: Part): boolean {
-  return element.tagName === "li" || hasItemProp(element, part);
+  return (
+    element.tagName === "li" ||
+    (hasItemProp(element, part) &&
+      !elements(element, () => true).some(
+        (inner) => inner.tagName === "li" || hasItemProp(inner, part),
+      ))
+  );
 }
 
 /** A group's heading inside a list (not the list's own title). */
@@ -200,7 +214,10 @@ function isLineHeading(element: Element, text: string): boolean {
 }
 
 /** The groups in `roots`, in document order. */
-function readSections(roots: readonly Element[], part: Part): SourceSection[] {
+export function readSections(
+  roots: readonly Element[],
+  part: Part,
+): SourceSection[] {
   const sections: SourceSection[] = [];
   let current: SourceSection | undefined;
   const start = (name: string) => {
@@ -358,6 +375,45 @@ function microdataRoot(tree: Root, part: Part): Element | undefined {
   return common[0];
 }
 
+/** One place a page's recipe card or markup keeps a list. */
+export interface ListPlace {
+  part: CardPart;
+  plugin: string;
+  roots: Element[];
+}
+
+/** Every place the page's card or markup keeps a list, the surest first. */
+export function* listPlaces(tree: Root): Generator<ListPlace> {
+  for (const { plugin, ...lists } of PLUGINS) {
+    for (const part of ["ingredients", "steps"] as const) {
+      const [list] = outermost(tree, (element) =>
+        lists[part].test(attr(element, "className") ?? ""),
+      );
+      if (list) yield { part, plugin, roots: [list] };
+    }
+  }
+  const [card] = outermost(
+    tree,
+    (element) =>
+      CARD_CLASS.test(attr(element, "className") ?? "") ||
+      /^tasty-recipes-\d+$/.test(attr(element, "id") ?? "") ||
+      /schema\.org\/Recipe\b/i.test(attr(element, "itemType") ?? ""),
+  );
+  if (card) {
+    const plugin = "the recipe card";
+    for (const part of ["ingredients", "steps"] as const) {
+      const list = classList(card, part);
+      if (list) yield { part, plugin, roots: [list] };
+      const run = titledRun(card, part);
+      if (run) yield { part, plugin, roots: run };
+    }
+  }
+  for (const part of ["ingredients", "steps"] as const) {
+    const root = microdataRoot(tree, part);
+    if (root) yield { part, plugin: "the page's recipe markup", roots: [root] };
+  }
+}
+
 /** The groups a page's recipe card gives its lines, or `undefined`. */
 export function cardGroups(html: string): CardGroups | undefined {
   let tree: Root;
@@ -369,11 +425,11 @@ export function cardGroups(html: string): CardGroups | undefined {
   const out: CardGroups = { plugin: "", lists: [] };
   /* Named for the first list that gave groups, else the first list found. */
   let grouped = false;
-  const found = (part: Part, plugin: string, roots: Element[]) => {
-    if (out[part]) return;
+  for (const { part, plugin, roots } of listPlaces(tree)) {
+    if (out[part]) continue;
     const read = readSections(roots, part);
     const lines = read.reduce((sum, section) => sum + section.lines.length, 0);
-    if (lines < 2) return;
+    if (lines < 2) continue;
     if (!out.lists.includes(part)) out.lists.push(part);
     const sections = worthIt(read);
     if (sections) {
@@ -383,33 +439,6 @@ export function cardGroups(html: string): CardGroups | undefined {
     } else if (!out.plugin) {
       out.plugin = plugin;
     }
-  };
-  for (const { plugin, ...lists } of PLUGINS) {
-    for (const part of ["ingredients", "steps"] as const) {
-      const [list] = outermost(tree, (element) =>
-        lists[part].test(attr(element, "className") ?? ""),
-      );
-      if (list) found(part, plugin, [list]);
-    }
-  }
-  const [card] = outermost(
-    tree,
-    (element) =>
-      CARD_CLASS.test(attr(element, "className") ?? "") ||
-      /^tasty-recipes-\d+$/.test(attr(element, "id") ?? "") ||
-      /schema\.org\/Recipe\b/i.test(attr(element, "itemType") ?? ""),
-  );
-  if (card) {
-    for (const part of ["ingredients", "steps"] as const) {
-      const list = classList(card, part);
-      if (list) found(part, "the recipe card", [list]);
-      const run = titledRun(card, part);
-      if (run) found(part, "the recipe card", run);
-    }
-  }
-  for (const part of ["ingredients", "steps"] as const) {
-    const root = microdataRoot(tree, part);
-    if (root) found(part, "the page's recipe markup", [root]);
   }
   return out.lists.length > 0 ? out : undefined;
 }

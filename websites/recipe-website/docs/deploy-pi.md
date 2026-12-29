@@ -19,8 +19,12 @@ pnpm deploy:pi --ship-only      # build and put recipe-editor:<sha> on the Pi, n
 pnpm deploy:pi --ship-indexes   # deploy, with indexes built here and swapped in
 pnpm deploy:pi --sync-index     # just rebuild the Pi's indexes here and swap them in
 pnpm deploy:pi --rollback       # run the previously deployed tag again
+pnpm deploy:pi --save-check     # sign in, edit and save on a copy, with the image it runs
 pnpm deploy:pi --setup          # one-time Pi bootstrap (idempotent)
 ```
+
+After a deploy, `--save-check` says whether saving a recipe works there, on a
+temporary copy: see `save-check.md`.
 
 Run it from a **clean checkout of main** (the main checkout, or a worktree
 with `node_modules`): the tag is `git rev-parse --short HEAD`, the script

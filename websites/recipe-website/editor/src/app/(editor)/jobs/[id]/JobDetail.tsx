@@ -40,7 +40,12 @@ import { JobStatusBadge } from "../JobStatusBadge";
 const JOB_POLL_MS = 2_000;
 
 /** The form kinds `/new-recipe?job=` reopens. */
-const FORM_KINDS = new Set(["form-url", "form-text", "form-photo"]);
+const FORM_KINDS = new Set([
+  "form-url",
+  "form-text",
+  "form-photo",
+  "form-clip",
+]);
 
 /** A finished fill's recipe (45b): its result names the slug. */
 function fillSlug(result: unknown): string | undefined {

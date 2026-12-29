@@ -53,6 +53,24 @@ export async function checkSignInLimits(
   return null;
 }
 
+export const LINK_LIMIT_KEY = "account-links-tried";
+/** Sixty a minute across everyone: a link's secret is far past guessing. */
+export const LINK_RATE = { window: 60, max: 60 };
+
+/**
+ * Asked each time someone signed out opens or uses an account link
+ * (`links.ts`). Seconds to wait, or `null` when this one may go ahead.
+ */
+export async function checkLinkLimit(
+  storage: EditorAuth["storage"],
+  now: () => number = Date.now,
+): Promise<number | null> {
+  const tried = await storage.hit(LINK_LIMIT_KEY, LINK_RATE.window);
+  return tried.count > LINK_RATE.max
+    ? secondsUntil(tried.resetAt, LINK_RATE.window, now)
+    : null;
+}
+
 /** After a successful sign-in: the account's window starts again. */
 export async function clearAccountLimit(
   editor: Pick<EditorAuth, "storage">,

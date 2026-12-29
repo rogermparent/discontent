@@ -32,6 +32,19 @@ read 2026-12-25). Its _Kitchen Companion_, page 19, has the same numbers and the
 Celsius. To change a number, change `USDA_TEMPS` and its test together, with the
 page it came from.
 
+## Ground or whole
+
+Ground meat has the higher number, so when a line could be either it gets that
+one.
+
+- "Ground", "minced" and "mince" count anywhere in the line: "1 lb pork,
+  ground", "1 lb beef (ground)". A seasoning's own don't: "freshly ground black
+  pepper", "minced garlic".
+- Burgers, patties, sliders, meatballs, meatloaf and kofta are ground meat. The
+  USDA's "Ground Beef and Food Safety" page (updated 6 February 2025, read
+  2026-12-25) gives meat loaf, meatballs and hamburgers the same 160°F.
+- So is a cut that a step grinds, or shapes into any of those.
+
 ## The words
 
 - Always "USDA says", never that a dish or a temperature is safe. This quotes a
@@ -57,7 +70,8 @@ With two meats in a recipe, only a step that names one counts for it.
 Better no note than a wrong one:
 
 - stock, canned, smoked, cooked and rotisserie meat, ham and sausages;
-- pieces too small for a thermometer: strips, cubes, crumbled mince;
+- pieces too small for a thermometer: strips, cubes, chopped meat, kebabs,
+  crumbled mince;
 - cuts cooked until they fall apart, which are far past the number;
 - sous vide, where time counts as much as heat;
 - shellfish, game and bison: the chart gives no number for them;

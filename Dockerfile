@@ -15,9 +15,12 @@ COPY packages/cms/package.json /app/packages/cms/package.json
 COPY packages/auth/package.json /app/packages/auth/package.json
 COPY packages/menus-collection/package.json /app/packages/menus-collection/package.json
 COPY packages/pages-collection/package.json /app/packages/pages-collection/package.json
+COPY packages/timers/package.json /app/packages/timers/package.json
+COPY packages/todo-collection/package.json /app/packages/todo-collection/package.json
 COPY packages/component-library/package.json /app/packages/component-library/package.json
 COPY packages/next-static-image/package.json /app/packages/next-static-image/package.json
 COPY packages/projects-collection/package.json /app/packages/projects-collection/package.json
+COPY packages/publish/package.json /app/packages/publish/package.json
 COPY packages/url-guard/package.json /app/packages/url-guard/package.json
 COPY websites/recipe-website/common/package.json /app/websites/recipe-website/common/package.json
 COPY websites/recipe-website/editor/package.json /app/websites/recipe-website/editor/package.json

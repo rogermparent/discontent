@@ -107,4 +107,34 @@ test.describe("Export page (39-D6)", () => {
     await page.reload();
     await expect(address).toHaveValue("https://recipes.example.com");
   });
+
+  /* For Share's link to the editor (`docs/send-recipe.md`). */
+  test("keeps the editor's own address apart from the site's", async ({
+    page,
+    resetData,
+  }) => {
+    await resetData();
+    await page.goto("/export");
+    await fillSignInForm(page);
+    const card = page.getByTestId("editor-address");
+    const address = card.getByRole("textbox", { name: "Address" });
+    await expectHydrated(address);
+    await address.fill("https://cook.example.net");
+    await card.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(card.getByRole("status")).toHaveText("Settings saved.");
+
+    const site = page.getByTestId("site-address");
+    await site
+      .getByRole("textbox", { name: "Address" })
+      .fill("https://cook.example.net");
+    await site.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(site.getByRole("status")).toContainText(
+      "this editor’s own address",
+    );
+    await page.reload();
+    await expect(address).toHaveValue("https://cook.example.net");
+    await expect(site.getByRole("textbox", { name: "Address" })).toHaveValue(
+      "",
+    );
+  });
 });

@@ -8,6 +8,7 @@
  * the steps logged to the job (37a) when there is one.
  */
 import {
+  type FetchedPage,
   ImportedRecipe,
   isVideoUrl,
   mapRecipeNodes,
@@ -227,6 +228,63 @@ export function formDraft(
 }
 
 /**
+ * A recipe page in hand, as the form shows it: its recipe data, then the
+ * local model as `mode` says, its notes, its links and its card's groups.
+ * The one path for a page the editor fetched (`reduceRecipeImport`) and one
+ * the person had open (`reduceClipImport`).
+ */
+async function pageState(
+  url: string,
+  pageUrl: string,
+  page: FetchedPage,
+  mode: LlmMode | undefined,
+  follow: FormLinkedOptions,
+  job: JobRun,
+): Promise<RecipeActionState> {
+  const { parsed, mapped } = await parsePage(pageUrl, page, { job });
+  /* 38c: a page with several recipes of its own goes to the picker. */
+  const several = mapRecipeNodes(pageUrl, parsed, { ok: page.ok });
+  if (several) {
+    return {
+      ...withLlm(url, schemaReadings(several, { mode, job })),
+      fromPage: true,
+    };
+  }
+  /* 47j: and the page's own notes, by the import's path; 50e: and
+   * the recipes it links to; 62n: and its card's groups, kept for
+   * "Add groups from the source" (no second fetch). */
+  const read = withSourceGroups(
+    withLinkedLinks(
+      await withPageNotes(
+        await applyLlm({
+          url: pageUrl,
+          source: { html: page.html, ok: page.ok, meta: parsed.meta },
+          mapped,
+          mode,
+          job,
+        }),
+        pageUrl,
+        page.html,
+        { mode: notesModeFor(mode), job },
+      ),
+      pageUrl,
+      page.html,
+      /* 62a (Da1): a pick list takes more than a follow's five. */
+      follow.linked === "pick" ? { max: LINKED_PICK_MAX } : {},
+    ),
+    page.html,
+  );
+  return withFollowedLinks(
+    withLlm(url, read),
+    read,
+    pageUrl,
+    mode,
+    follow,
+    job,
+  );
+}
+
+/**
  * The form's import: yt-dlp for a video host, the page importer otherwise,
  * then the local model as `mode` says (epic 36, D3: `auto` unless the form's
  * "Re-read with AI even if the page has recipe data" box asked for `force`).
@@ -327,47 +385,7 @@ export async function reduceRecipeImport(
         (fetched) => fetched.finalUrl,
         job,
       );
-      const { parsed, mapped } = await parsePage(pageUrl, page, { job });
-      /* 38c: a page with several recipes of its own goes to the picker. */
-      const several = mapRecipeNodes(pageUrl, parsed, { ok: page.ok });
-      if (several) {
-        return {
-          ...withLlm(url, schemaReadings(several, { mode, job })),
-          fromPage: true,
-        };
-      }
-      /* 47j: and the page's own notes, by the import's path; 50e: and
-       * the recipes it links to; 62n: and its card's groups, kept for
-       * "Add groups from the source" (no second fetch). */
-      const read = withSourceGroups(
-        withLinkedLinks(
-          await withPageNotes(
-            await applyLlm({
-              url: pageUrl,
-              source: { html: page.html, ok: page.ok, meta: parsed.meta },
-              mapped,
-              mode,
-              job,
-            }),
-            pageUrl,
-            page.html,
-            { mode: notesModeFor(mode), job },
-          ),
-          pageUrl,
-          page.html,
-          /* 62a (Da1): a pick list takes more than a follow's five. */
-          follow.linked === "pick" ? { max: LINKED_PICK_MAX } : {},
-        ),
-        page.html,
-      );
-      return withFollowedLinks(
-        withLlm(url, read),
-        read,
-        pageUrl,
-        mode,
-        follow,
-        job,
-      );
+      return await pageState(url, pageUrl, page, mode, follow, job);
     } else {
       return { message: "Invalid URL provided" };
     }
@@ -379,6 +397,40 @@ export async function reduceRecipeImport(
       return { message };
     }
     return { message: "Unknown error occurred!" };
+  }
+}
+
+/**
+ * The "Save recipe" bookmark's import (`/new-recipe/clip`): a page as the
+ * person had it open, read as one the editor fetched is. Nothing is fetched
+ * here — the picture is downloaded when the recipe is saved, by the same
+ * guarded fetch as any import's — and nothing is written.
+ *
+ * `html` is whatever a site put on the page: untrusted, as a fetched page's
+ * is, and read by the same readers, which take text and web addresses out
+ * of it and run none of it.
+ */
+export async function reduceClipImport(
+  url: string,
+  html: string,
+  mode: LlmMode,
+  run?: JobRun,
+  follow: FormLinkedOptions = {},
+): Promise<RecipeActionState> {
+  const job = jobContext(run);
+  try {
+    return await pageState(
+      url,
+      url,
+      { html, status: 200, ok: true, finalUrl: url },
+      mode,
+      follow,
+      job,
+    );
+  } catch (e: unknown) {
+    if (job.signal?.aborted) throw e;
+    const message = typeof e === "string" ? e : (e as Error)?.message;
+    return { message: message || "Unknown error occurred!" };
   }
 }
 

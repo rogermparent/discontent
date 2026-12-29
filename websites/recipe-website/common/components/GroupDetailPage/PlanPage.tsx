@@ -45,6 +45,7 @@ export function PlanPage({
   appearsIn,
   images,
   editor,
+  cooked,
   second,
   serverMode,
   serverDay,
@@ -97,6 +98,7 @@ export function PlanPage({
             rows={data.rows}
             images={images}
             editor={editor}
+            before={cooked?.before}
           />
           <aside
             aria-label="What this plan needs"
@@ -132,6 +134,7 @@ export function PlanPage({
           data={cooking}
           images={images}
           editor={editor}
+          cooked={cooked}
           shelf={shelf}
           onMode={setMode}
         />
@@ -143,6 +146,7 @@ export function PlanPage({
             rows={cooking.rows}
             images={images}
             editor={editor}
+            cooked={cooked}
             shelf={shelf}
             makeAhead={makeAhead}
             prep={prep}
