@@ -21,7 +21,9 @@ asked about instead of added.
 **An add that waits.** The plan is held, not saved, so the add is held beside
 it with `held.afterPlan`: its Save is refused until the plan is saved ("Save
 the plan “X” first"), Save all leaves it, and it then adds the plan under the
-slug it was really saved with, whatever name the person gave it.
+slug it was really saved with, whatever name the person gave it. The list is
+looked at again then: a plan added from its own page meanwhile is not added
+twice, and the card says so.
 
 **Replacing a list.** "Replace my shopping list with the pernil's ingredients"
 (or "start my list over with …", "clear my list and put … on it") shows the
@@ -52,6 +54,8 @@ to leave the run one short. Now the run looks for another dish in its place
 - First the pages found and never read, then the next searches: at most
   `ONLINE_REPLACE_READS` (4) reads and `ONLINE_REPLACE_SEARCHES` (2) searches,
   whatever the number of twins, past the run's usual caps.
+- It is an extra: when the run's limit or a full GPU stops it, the run goes on
+  with the recipes it already had. Cancel still stops the run.
 - What is found is judged beside the pages kept, in one more short call, so a
   replacement is never a second twin, and its card says what it meets. With
   nothing found there is no call.

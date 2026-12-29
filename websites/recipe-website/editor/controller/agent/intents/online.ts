@@ -168,6 +168,7 @@ import { toName } from "recipe-website-common/util/ingredientNames";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import { withoutNotesLearning } from "../../llm/agentContext";
+import { GpuFullError } from "../../llm/client";
 import {
   IMPORT_TAGS,
   importTagReading,
@@ -252,7 +253,7 @@ import {
   withSameField,
   type ChoiceFit,
 } from "./onlinePicks";
-import type { IntentRun } from "./runner";
+import { IntentStop, type IntentRun } from "./runner";
 import {
   FIRST_WORD_MIN_ROWS,
   firstWordAnswer,
@@ -4778,78 +4779,91 @@ export async function runOnline(run: IntentRun): Promise<{
       run.say(
         `That leaves ${order.length} of ${count}: looking for ${wanted === 1 ? "another dish in its place" : `${wanted} other dishes in their place`}.`,
       );
-      const found = await lookAgain(wanted);
-      if (found.length === 0) {
-        run.say("I found no other dish to put in its place.");
-      } else {
-        const both = [...kept, ...found];
-        const checkedAgain = await run.json(
-          "check what was found in a near twin's place",
-          {
-            system: [
-              ONLINE_PICK_MEETS_SYSTEM,
-              ...(variety ? [ONLINE_PICK_VARIETY_LINE] : []),
-              ONLINE_PICK_SAME_LINE,
-            ].join("\n"),
-            user: [
-              `Ask: ${askText}`,
-              `Pick: ${both.length}`,
-              ...mustLines(),
-              "",
-              ...pageLines(both, true),
-            ].join("\n"),
-            schema: withSameField(
-              ONLINE_PICK_MEETS_SCHEMA as unknown as Record<string, unknown>,
-            ),
-            schemaName: "intent_online_pick",
-          },
-        );
-        const again = checkSame(checkedAgain, both.length);
-        const judged = new Map(
-          checkPicks(checkedAgain, both.length, both.length, must, 0).map(
-            (pick) => [pick.n, pick],
-          ),
-        );
-        const entries = found.flatMap((candidate, index) => {
-          const n = kept.length + index + 1;
-          const same = again.get(n);
-          const twin = same === undefined ? undefined : both[same - 1];
-          if (
-            twin &&
-            twinAllowed(
-              candidate.name ?? candidate.title,
-              twin.name ?? twin.title,
-              subject,
-            )
-          ) {
-            asides.push({
-              candidate,
-              name: candidate.name ?? candidate.title,
-              twin,
-              page: candidate,
-            });
-            run.say(
-              `Leaving out “${candidate.name}” on ${candidate.site}: the same dish as “${twin.name}” from ${twin.site}.`,
-            );
-            return [];
-          }
-          const pick = judged.get(n);
-          const meets = pick?.meets
-            ? meetsOf(candidate, pick.meets)
-            : undefined;
-          return [
+      try {
+        const found = await lookAgain(wanted);
+        if (found.length === 0) {
+          run.say("I found no other dish to put in its place.");
+        } else {
+          const both = [...kept, ...found];
+          const checkedAgain = await run.json(
+            "check what was found in a near twin's place",
             {
-              candidate,
-              ...(meets ? { meets } : {}),
-              ...(judgedFit(candidate, meets, true)
-                ? { fits: true as const }
-                : {}),
+              system: [
+                ONLINE_PICK_MEETS_SYSTEM,
+                ...(variety ? [ONLINE_PICK_VARIETY_LINE] : []),
+                ONLINE_PICK_SAME_LINE,
+              ].join("\n"),
+              user: [
+                `Ask: ${askText}`,
+                `Pick: ${both.length}`,
+                ...mustLines(),
+                "",
+                ...pageLines(both, true),
+              ].join("\n"),
+              schema: withSameField(
+                ONLINE_PICK_MEETS_SCHEMA as unknown as Record<string, unknown>,
+              ),
+              schemaName: "intent_online_pick",
             },
-          ];
-        });
-        entries.sort((a, b) => (b.meets?.length ?? 0) - (a.meets?.length ?? 0));
-        for (const { candidate } of entries) replacements.add(candidate.url);
-        order = [...order, ...entries];
+          );
+          const again = checkSame(checkedAgain, both.length);
+          const judged = new Map(
+            checkPicks(checkedAgain, both.length, both.length, must, 0).map(
+              (pick) => [pick.n, pick],
+            ),
+          );
+          const entries = found.flatMap((candidate, index) => {
+            const n = kept.length + index + 1;
+            const same = again.get(n);
+            const twin = same === undefined ? undefined : both[same - 1];
+            if (
+              twin &&
+              twinAllowed(
+                candidate.name ?? candidate.title,
+                twin.name ?? twin.title,
+                subject,
+              )
+            ) {
+              asides.push({
+                candidate,
+                name: candidate.name ?? candidate.title,
+                twin,
+                page: candidate,
+              });
+              run.say(
+                `Leaving out “${candidate.name}” on ${candidate.site}: the same dish as “${twin.name}” from ${twin.site}.`,
+              );
+              return [];
+            }
+            const pick = judged.get(n);
+            const meets = pick?.meets
+              ? meetsOf(candidate, pick.meets)
+              : undefined;
+            return [
+              {
+                candidate,
+                ...(meets ? { meets } : {}),
+                ...(judgedFit(candidate, meets, true)
+                  ? { fits: true as const }
+                  : {}),
+              },
+            ];
+          });
+          entries.sort(
+            (a, b) => (b.meets?.length ?? 0) - (a.meets?.length ?? 0),
+          );
+          for (const { candidate } of entries) replacements.add(candidate.url);
+          order = [...order, ...entries];
+        }
+      } catch (error) {
+        /* The run's limit, or a full GPU, met on this extra round: what was
+         * found and judged before it stands. A Cancel stops the run. */
+        const budget =
+          error instanceof IntentStop && error.stopReason !== "cancelled";
+        if (!budget && !(error instanceof GpuFullError)) throw error;
+        run.say(
+          `I stopped looking for another dish (${(error as Error).message}), and kept what I had.`,
+        );
       }
     }
   }

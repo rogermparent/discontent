@@ -53,6 +53,7 @@ import { createLocalBackend } from "../../cli/backend/local";
 import { placeLinkedSlug } from "../curation/linkedImport";
 import type { CurationContext } from "../curation/context";
 import { listGroups } from "../curation/groups";
+import { readShoppingItems } from "../curation/shopping";
 import {
   CurationError,
   JobLiveError,
@@ -1382,6 +1383,19 @@ function startQueuedImport(
   background?.(work);
 }
 
+/** Whether a plan has lines on the list a held add is for. */
+async function planOnList(
+  ctx: CurationContext,
+  plan: string,
+  input: unknown,
+): Promise<boolean> {
+  const list = isObject(input) ? input.list : undefined;
+  const items = await readShoppingItems(
+    typeof list === "string" ? { ...ctx, shoppingList: list } : ctx,
+  );
+  return items.some((item) => item.via?.[0] === plan);
+}
+
 /**
  * Save (Db1–Db3): apply the ticked held calls of run `id`'s conversation in
  * the order the model made them, skip the unticked, and record each
@@ -1752,6 +1766,17 @@ export async function applyReview(
           continue;
         }
         input = { ...(isObject(input) ? input : {}), group: saved.slug };
+        /* It may have gone on from the plan's own page, or a follow-up's
+         * card, since the run looked: a second add doubles every line. */
+        if (await planOnList(ctx, saved.slug, input)) {
+          await record(call, {
+            state: "failed",
+            ...stamp,
+            error:
+              "This plan is already on that list, so nothing was added twice.",
+          });
+          continue;
+        }
       }
       if (entry.retried) {
         /* 62k (review finding 5): an import tried again whose page is

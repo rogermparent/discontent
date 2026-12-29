@@ -399,6 +399,22 @@ describe("run on a stand-in model", () => {
     expect(await onList()).toHaveLength(2);
   });
 
+  it("adds nothing twice when the plan went on from its own page first", async () => {
+    const { job, held } = await run(
+      "plan a dinner with the pernil and put it on my list",
+      planRead("pernil"),
+    );
+    const [plan, add] = held;
+    const saved = await save(job, { call: plan.id, apply: true, name: "Pork" });
+    expect(saved.calls[0].state).toBe("applied");
+    await addToShopping(ctx, { group: "pork" });
+    const before = await onList();
+    const after = await save(job, { call: add.id, apply: true });
+    expect(after.calls[1].state).toBe("failed");
+    expect(after.calls[1].error).toContain("already on that list");
+    expect(await onList()).toEqual(before);
+  });
+
   it("adds the plan a follow-up points back at, once, with no model call", async () => {
     const first = await run(
       "plan a dinner with the pernil",

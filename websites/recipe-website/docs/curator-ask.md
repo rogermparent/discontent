@@ -51,6 +51,8 @@ answers is a setting.
   curator reads, sent with `built` as the panel's were. Those for new recipes
   show only where something can search the web. A test holds each to the kind
   it runs as.
+- "5 dinners that use up what I have" is under Plan dinners and Something else
+  while something is on hand. It is a plan, so it is not under Cook what I have.
 - `readAsk.ts` reads an ask with no job, over the curator's own `guessAsk`.
   That one goes by the first words that match, so "find new chicken recipes
   with rice" was a search of your own recipes ("recipes with"). Here "new" is

@@ -81,9 +81,10 @@ import {
   jobTier,
 } from "../websites/recipe-website/editor/controller/jobs/kinds";
 import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
-import type {
-  ChatJsonRequest,
-  ChatJsonResult,
+import {
+  GpuFullError,
+  type ChatJsonRequest,
+  type ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import {
@@ -1613,6 +1614,40 @@ describe("online: an ask of alternatives (63c, F5 and F14)", () => {
       expect(heldUrls(records)).toEqual([florentine]);
       expect(outcome.alike).toHaveLength(2);
       expect(result.text).toContain("found none that fits");
+    });
+
+    it("keeps the page it had when the GPU fills on the extra check", async () => {
+      const cakes = await site(
+        recipePage("Crispy Salmon Cakes with Dill", ["1 lb salmon", "dill"]),
+      );
+      const { florentine } = await pages({
+        "Crispy Salmon Cakes with Dill - Cakes Site": cakes,
+      });
+      const first = judge({ meets: ["A"] });
+      let checks = 0;
+      const { chat } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: () => {
+          checks += 1;
+          if (checks > 1) {
+            throw new GpuFullError({
+              model: "qwen3.5:9b",
+              freeBytes: 2_800_000_000,
+              neededBytes: 7_400_000_000,
+              sizeBytes: 6_600_000_000,
+              sizeFrom: "weights",
+              othersBytes: 5_800_000_000,
+              vramUsed: 5_800_000_000,
+              vramTotal: 8_573_157_376,
+            });
+          }
+          return first();
+        },
+      });
+      const { result, records } = await run(ask, chat);
+      expect(checks).toBe(2);
+      expect(result.stopReason).toBe("done");
+      expect(heldUrls(records)).toEqual([florentine]);
     });
 
     it("reads no more than its own few pages", async () => {
