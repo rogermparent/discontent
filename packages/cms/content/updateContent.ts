@@ -30,6 +30,7 @@ import {
   resolveReferences,
 } from "./references";
 import { RecordUpgradeError } from "./errors";
+import { indexKeyOf } from "./drafts";
 import { recordToStore } from "./schema";
 import { runAlongside, undoAlongside } from "./alongside";
 import { updateDependents } from "./updateDependents";
@@ -264,7 +265,7 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   // 4. Update index (see `createContent` on the resolver's scope)
   const resolver = createReferenceResolver(contentDirectory);
   const refs = await resolveReferences({ config, data, resolver });
-  const newIndexKey = config.buildIndexKey(slug, data);
+  const newIndexKey = indexKeyOf(config, slug, data);
   const indexValue = config.buildIndexValue(data, refs);
   /*
    * The entries this item leaves: the one the caller read it under, and the
@@ -276,7 +277,7 @@ async function updateContentLocked<TData, TIndexValue, TKey extends Key>(
   const moves: IndexOp[] = [];
   for (const oldKey of [
     currentIndexKey,
-    ...(stored ? [config.buildIndexKey(currentSlug, stored)] : []),
+    ...(stored ? [indexKeyOf(config, currentSlug, stored)] : []),
   ]) {
     if (JSON.stringify(newIndexKey) !== JSON.stringify(oldKey)) {
       moves.push({ remove: oldKey });

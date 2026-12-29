@@ -6,6 +6,7 @@
  */
 import type { SyncPaginationItem } from "../pagination/types";
 import { contentSpace, indexesOf } from "../store/indexes";
+import { indexKeyOf } from "./drafts";
 import { FormerSlugConflictError } from "./errors";
 import {
   assertWritable,
@@ -77,7 +78,7 @@ export async function releaseFormerSlug(
     contentDirectory,
   );
   const refs = await resolveReferences({ config: typed, data, resolver });
-  const key = typed.buildIndexKey(owner, data);
+  const key = indexKeyOf(typed, owner, data);
   const value = typed.buildIndexValue(data, refs);
   await indexesOf(contentDirectory).batch(contentSpace(typed), [
     { put: key, value },

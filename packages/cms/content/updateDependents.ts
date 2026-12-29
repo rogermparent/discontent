@@ -2,7 +2,8 @@ import type { IndexOp, IndexStore, Key } from "../store/types";
 import { hashValue } from "../pagination/hash";
 import { syncPaginationItems } from "../pagination/syncContentItems";
 import type { SyncPaginationItem } from "../pagination/types";
-import { LISTED, contentSpace, indexesOf } from "../store/indexes";
+import { contentSpace, indexesOf } from "../store/indexes";
+import { indexKeyOf, isDraft } from "./drafts";
 import {
   hasStoredRecords,
   readContentFromFilesystem,
@@ -126,8 +127,12 @@ export async function updateDependents(
    * data file rather than copied out of ours.
    */
   const renamed = previousSlug !== undefined && previousSlug !== slug;
-  const before = previousData as Record<string, unknown> | undefined;
-  const after = data as Record<string, unknown> | undefined;
+  /* A draft lends nothing (`resolveReferences`): publishing it is what fills
+   * its dependents in, and unpublishing it empties them. */
+  const lent = (item: unknown) =>
+    isDraft(config, item) ? undefined : (item as Record<string, unknown>);
+  const before = lent(previousData);
+  const after = lent(data);
   const borrowedChanged = borrowedFieldsOf(config).some(
     (field) => hashValue(before?.[field]) !== hashValue(after?.[field]),
   );
@@ -253,7 +258,7 @@ async function updateDependentsForSpec(options: {
        * which is what has to be removed if the entry moves, even if the data
        * file has drifted from it.
        */
-      const oldKey = candidate.key ?? dependentConfig.buildIndexKey(slug, data);
+      const oldKey = candidate.key ?? indexKeyOf(dependentConfig, slug, data);
       const oldValue = candidate.value ?? (await indexes.get(space, oldKey));
 
       if (renamed) {
@@ -277,7 +282,7 @@ async function updateDependentsForSpec(options: {
         data,
         resolver,
       });
-      const newKey = dependentConfig.buildIndexKey(slug, data);
+      const newKey = indexKeyOf(dependentConfig, slug, data);
       const newValue = dependentConfig.buildIndexValue(data, refs);
 
       const keyMoved = JSON.stringify(newKey) !== JSON.stringify(oldKey);
@@ -351,7 +356,10 @@ async function findViaIndex(
   targetSlug: string,
 ): Promise<Candidate[]> {
   const candidates: Candidate[] = [];
-  const entries = await indexes.range<Record<string, unknown>>(space, LISTED);
+  /* All of them: one no list shows, a draft, follows its reference too. */
+  const entries = await indexes.range<Record<string, unknown>>(space, {
+    start: null,
+  });
 
   for (const { key, value } of entries) {
     if (!slugsAt(value, indexFieldName).includes(targetSlug)) continue;

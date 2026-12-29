@@ -7,6 +7,7 @@ import {
   storedSlugs,
   writeContentToFilesystem,
 } from "./filesystem";
+import { indexKeyOf, itemKey } from "./drafts";
 import { createReferenceResolver, resolveReferences } from "./references";
 import type { ContentTypeConfig, ReferenceSpec } from "./types";
 import { relative } from "path";
@@ -60,8 +61,10 @@ function setFieldValue(
  * - string: the slug itself
  * - [date, slug]: composite key with date first
  * - [slug, ...]: array with slug first
+ * - a draft's (`drafts.ts`): the one it would have, published
  */
-export function extractSlugFromKey(key: Key): string | null {
+export function extractSlugFromKey(indexKey: Key): string | null {
+  const key = itemKey(indexKey);
   if (typeof key === "string") {
     return key;
   }
@@ -146,7 +149,7 @@ async function updateReferencesViaFileScan<
         // Update the index entry
         const refs = await resolveReferences({ config, data, resolver });
         indexWrites.push({
-          key: config.buildIndexKey(slug, data),
+          key: indexKeyOf(config, slug, data),
           value: config.buildIndexValue(data, refs),
         });
 

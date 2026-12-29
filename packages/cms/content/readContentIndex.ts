@@ -1,6 +1,7 @@
 import type { Key } from "../store/types";
 import { getContentDirectory } from "../fs/getContentDirectory";
 import { LISTED, contentSpace, indexesOf } from "../store/indexes";
+import { DRAFTS, itemKey } from "./drafts";
 import type {
   ReadContentIndexOptions,
   ReadContentIndexResult,
@@ -31,6 +32,7 @@ export async function readContentIndex<
     limit,
     offset,
     reverse = true,
+    drafts = false,
     contentDirectory: providedContentDirectory,
     map = ({ key, value }) => ({ key, value }),
   } = options;
@@ -40,15 +42,21 @@ export async function readContentIndex<
   const indexes = indexesOf(contentDirectory);
   const space = contentSpace(config);
   /* An unbuilt index reads as empty and stays unbuilt (F30). */
-  const total = await indexes.count(space, LISTED);
+  const wanted = drafts ? DRAFTS : LISTED;
+  const total = await indexes.count(space, wanted);
   const entries = (
     await indexes.range<TIndexValue, TKey>(space, {
-      ...LISTED,
+      ...wanted,
       limit,
       offset,
       reverse,
     })
-  ).map((entry) => (map as (entry: { key: TKey; value: TIndexValue }) => TResult)(entry));
+  ).map(({ key, value }) =>
+    (map as (entry: { key: TKey; value: TIndexValue }) => TResult)({
+      key: itemKey(key),
+      value,
+    }),
+  );
   /*
    * How many entries this read *returned*, not how many it asked for. The old
    * form added `limit`, so an unlimited read computed `0 < total` — "there is
