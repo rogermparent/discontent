@@ -6,8 +6,9 @@
  * of `SAVES` or `FILE_SAVES` and stops it at the `n`th change it makes to the disk: before it
  * when `n` is odd, just after it when even. Files, git's included, and lists
  * alike, and with `TEST_STORE=sqlite` each statement. `kill` ends the process with no chance to clean up; `throw` fails that
- * one change and lets the save deal with it. Exits 0 when the save went
- * through, 1 when it threw.
+ * one change and lets the save deal with it. Exits 0 when the save was
+ * over before its `n`th change, 1 when it threw, and 2 when it went through
+ * all the same.
  */
 import fs from "node:fs";
 import promises from "node:fs/promises";
@@ -78,10 +79,11 @@ async function main() {
   }
 
   await { ...SAVES, ...FILE_SAVES }[name](contentDirectory);
+  return count < Number(at);
 }
 
 main().then(
-  () => process.exit(0),
+  (over) => process.exit(over ? 0 : 2),
   (error) => {
     process.stderr.write(`${error?.stack ?? error}\n`);
     process.exit(1);

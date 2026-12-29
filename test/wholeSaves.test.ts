@@ -32,6 +32,7 @@ import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { typeSpaces } from "@discontent/cms/lmdb/contentStamp";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import { indexesOf } from "@discontent/cms/store/indexes";
+import { leftBehind, nextWrite } from "./support/leftBehind";
 import { recipe, recipeTypes } from "./support/recipeHistory";
 import { SAVES, author, makeSite, typeOf } from "./support/wholeSaves";
 
@@ -164,8 +165,7 @@ describe.each(Object.keys(SAVES))("a %s stopped part-way", (name) => {
         const { code, signal } = await interrupt(directory, name, n, how);
         if (signal === null && code === 0) over = true;
         if (how === "kill") {
-          /* What the next write does before its own work. */
-          await withWriteLock(directory, "the next write", async () => {});
+          await nextWrite(directory);
         }
         const state = await stateOf(directory);
         const same = (one: string[]) =>
@@ -177,7 +177,9 @@ describe.each(Object.keys(SAVES))("a %s stopped part-way", (name) => {
           const odd = state.filter((line) => !known.has(line)).join("\n");
           wrong.push(`${n}: ${odd.slice(0, 600)}`);
         }
-        if (leftovers(directory).length > 0) wrong.push(`${n}: a journal`);
+        if (await leftBehind(directory, leftovers, stateOf)) {
+          wrong.push(`${n}: a journal`);
+        }
         return directory;
       };
       while (points.length > 0 && !over) {
@@ -346,8 +348,6 @@ describe("a write that fails", () => {
     expect(existsSync(join(directory, "recipes/data/tomato-soup"))).toBe(true);
     return directory;
   }
-  const nextWrite = (directory: string) =>
-    withWriteLock(directory, "the next write", async () => {});
 
   it("is put back while another git command holds the index", async () => {
     const directory = await halfRenamed();

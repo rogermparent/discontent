@@ -44,6 +44,7 @@ import { recordsIn, keepInSqlite } from "@discontent/cms/store/sqlite";
 import { RecordsConflictError } from "@discontent/cms/store/types";
 import { recordSpace } from "@discontent/cms/content/records";
 import { recipe, recipeHistory, recipeTypes } from "./support/recipeHistory";
+import { leftBehind, nextWrite } from "./support/leftBehind";
 import { lists, save } from "./support/siteState";
 import { countOne } from "./support/sqliteSite";
 import { SAVES, author, makeSite, typeOf } from "./support/wholeSaves";
@@ -79,7 +80,7 @@ async function records(
 /** Uploads with their bytes, every record and every row. */
 async function stateOf(directory: string): Promise<string[]> {
   const uploads = readdirSync(directory, { recursive: true, encoding: "utf8" })
-    .filter((path) => /\.jpg$/.test(path))
+    .filter((path) => /^(?!\.discontent).*\.jpg$/.test(path))
     .sort()
     .map((path) => `${path} ${readFileSync(join(directory, path), "utf8")}`);
   return [
@@ -357,11 +358,7 @@ describe("a save", () => {
               const directory = copyOfSite();
               if (await interrupt(directory, name, at, how)) over = true;
               if (how === "kill") {
-                await withWriteLock(
-                  directory,
-                  "the next write",
-                  async () => {},
-                );
+                await nextWrite(directory);
               }
               const state = await stateOf(directory);
               const same = (one: string[]) =>
@@ -373,7 +370,10 @@ describe("a save", () => {
                 const odd = state.filter((line) => !known.has(line));
                 wrong.push(`${at}: ${odd.join("\n").slice(0, 600)}`);
               }
-              if (leftovers(directory).length > 0) wrong.push(`${at}: left`);
+              if (await leftBehind(directory, leftovers, stateOf)) {
+                wrong.push(`${at}: left`);
+              }
+              rmSync(directory, { recursive: true });
             }),
           );
         }
