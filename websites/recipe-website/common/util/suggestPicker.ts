@@ -92,6 +92,11 @@ export interface SuggestOptions {
    * the export passes none.
    */
   recent?: ReadonlyMap<string, number>;
+  /**
+   * Your usual week's dish nights, in order: each filled first from its own
+   * recipes, when one is left. The editor's own; the export passes none.
+   */
+  nights?: readonly ReadonlySet<string>[];
 }
 
 /** One picked recipe, and why. */
@@ -103,6 +108,8 @@ export interface SuggestPick {
   fills?: string;
   /** What it meets, short: "fish twice", "with chicken", "35 min". */
   why: string[];
+  /** The usual night it is for (an index into `nights`). */
+  night?: number;
 }
 
 export interface SuggestKindReport {
@@ -653,10 +660,11 @@ export function suggest(
   const picks: SuggestPick[] = [];
   const best = (
     fits: (entry: SuggestEntry) => boolean,
+    from: readonly SuggestEntry[] = prepared.pool,
   ): SuggestEntry | undefined => {
     let top: SuggestEntry | undefined;
     let topScore = -Infinity;
-    for (const entry of prepared.pool) {
+    for (const entry of from) {
       if (taken.has(entry.recipe.slug) || !fits(entry)) continue;
       const value = score(entry, prepared, options.seed, families);
       if (value > topScore) {
@@ -666,18 +674,31 @@ export function suggest(
     }
     return top;
   };
-  const take = (entry: SuggestEntry, fills?: string) => {
+  const take = (entry: SuggestEntry, fills?: string, night?: number) => {
     taken.add(entry.recipe.slug);
     const family = familyOf(entry);
     if (family) families.set(family, (families.get(family) ?? 0) + 1);
-    picks.push(pickOf(entry, prepared, options, fills));
+    picks.push({
+      ...pickOf(entry, prepared, options, fills),
+      ...(night !== undefined ? { night } : {}),
+    });
   };
+  /* Your usual nights first, the shortest list before the longer ones, so
+   * "30 minutes" doesn't take the only tacos. */
+  const nights = (options.nights ?? [])
+    .map((slugs, night) => ({ slugs, night }))
+    .sort((a, b) => a.slugs.size - b.slugs.size || a.night - b.night);
+  for (const { slugs, night } of nights) {
+    if (picks.length >= count) break;
+    const entry = best((each) => slugs.has(each.recipe.slug), book);
+    if (entry) take(entry, undefined, night);
+  }
   for (const kind of prepared.kinds) {
     if (kind.over || kind.needs === undefined) continue;
     /* What earlier quotas' picks already meet counts toward this one. */
     let met = picks.filter((pick) =>
       isKind(
-        prepared.pool.find((e) => e.recipe.slug === pick.slug)!,
+        book.find((e) => e.recipe.slug === pick.slug)!,
         kind.read,
       ),
     ).length;

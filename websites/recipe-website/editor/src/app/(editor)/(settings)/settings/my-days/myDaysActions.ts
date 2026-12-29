@@ -8,6 +8,12 @@ import {
   writeMyDays,
 } from "recipe-editor/controller/agent/myDays";
 import type { MyDays } from "recipe-editor/controller/agent/myDaysCheck";
+import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
+import {
+  usualFits,
+  writeUsualWeek,
+} from "recipe-editor/controller/agent/usualWeek";
+import type { UsualDay, UsualWeek } from "recipe-website-common/util/usualWeek";
 
 export interface MyDaysResult {
   ok: boolean;
@@ -37,6 +43,47 @@ export async function saveMyDaysAction(value: unknown): Promise<MyDaysResult> {
           ? "no daily targets"
           : `${saved.targets.length} daily target${saved.targets.length === 1 ? "" : "s"}`
       }.`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "Could not save.",
+    };
+  }
+}
+
+export interface UsualWeekResult {
+  ok: boolean;
+  message: string;
+  /** What was saved, and how many recipes fit each dish night. */
+  week?: UsualWeek;
+  fits?: Partial<Record<UsualDay, number>>;
+}
+
+/** Save Your usual week, checked on the server; a failed check writes nothing. */
+export async function saveUsualWeekAction(
+  value: unknown,
+): Promise<UsualWeekResult> {
+  const session = await auth();
+  if (!session?.user?.email) {
+    return { ok: false, message: "Authentication required" };
+  }
+  try {
+    const week = await writeUsualWeek(value);
+    revalidatePath("/settings/my-days");
+    const nights = Object.keys(week).length;
+    return {
+      ok: true,
+      week,
+      /* The week is saved whether or not the recipes can be counted. */
+      fits: await usualFits(
+        { contentDirectory: getContentDirectory() },
+        week,
+      ).catch(() => ({})),
+      message:
+        nights === 0
+          ? "Saved: no night has a usual dinner."
+          : `Saved: ${nights} night${nights === 1 ? "" : "s"} of your week.`,
     };
   } catch (error) {
     return {

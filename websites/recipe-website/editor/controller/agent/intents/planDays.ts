@@ -28,6 +28,8 @@
  * 5. **One held `group_create`**: items with `day`, `meal`, `portions`,
  *    `cook` / `from` and a cook's `scale`, labelled "Sun · Dinner", named
  *    "Week of Dec 7", dated on its first day.
+ *    Your usual week (`usualNights.ts`): each dinner's own recipes by its
+ *    weekday, a night out, a night of leftovers, unless the ask says other.
  * 6. **The answer**: each day's totals against its targets, every
  *    shortfall, and what to cook each day.
  */
@@ -60,8 +62,11 @@ import {
   type PlanOnly,
   type PlanRole,
   type PlanTarget,
+  type PlanUsualNight,
+  type PlanUsualReport,
   type PoolDish,
 } from "recipe-website-common/util/planDays";
+import { usualReportLine } from "recipe-website-common/util/usualWeek";
 import {
   planPoolDish,
   planRoles,
@@ -90,6 +95,16 @@ import {
   type WishNutrient,
 } from "../wishes";
 import { mealsPerCookIn, mealsPerCookWords } from "../mealsPerCook";
+import { usualBook } from "../usualWeek";
+import {
+  USUAL_HINT,
+  readUsualAsk,
+  usualNights,
+  usualOnlyDishes,
+  usualPool,
+  usualSlugs,
+  withUsualDishes,
+} from "./usualNights";
 import type { IntentRun } from "./runner";
 import {
   freeGroupSlug,
@@ -1150,7 +1165,10 @@ export interface PlanDaysOutcome {
       }[];
     }[];
     totals: PlanNutrients;
+    /** A day with a meal out has a target here only when it is over it. */
     meets: Record<string, boolean>;
+    /** The meals eaten out (your usual week, or the ask). */
+    out?: string[];
   }[];
   cooks: {
     id: string;
@@ -1176,6 +1194,8 @@ export interface PlanDaysOutcome {
    * dinners, Mon and Thu) — a short one is also a shortfall or `unmet`.
    */
   kinds?: PlanKindReport[];
+  /** Your usual week's nights, as the plan met each. */
+  usual?: PlanUsualReport[];
   /** What the plan took as said when the ask didn't (people 1, the start). */
   assumed: string[];
   /**
@@ -1226,6 +1246,8 @@ export interface DaysBasis {
   skip?: PlanCell[];
   exclude?: string[];
   only?: PlanOnly[];
+  /** Your usual week's nights as this plan had them, their recipes left out. */
+  usual?: Omit<PlanUsualNight, "slugs">[];
 }
 
 /** How many of a role the judge reads for a diet, at most. */
@@ -2114,6 +2136,7 @@ export function daysBasis(
   ask: string,
   read: DaysRead,
   components: readonly (PlanComponent & { names: string[] })[],
+  usual: readonly PlanUsualNight[] = [],
 ): DaysBasis {
   return {
     ask,
@@ -2136,7 +2159,15 @@ export function daysBasis(
       ...(each.day !== undefined ? { day: each.day } : {}),
       ...(each.meal ? { meal: each.meal } : {}),
     })),
+    ...(usual.length > 0 ? { usual: usualBasis(usual) } : {}),
   };
+}
+
+/** The nights as a plan's basis keeps them: without their recipes. */
+export function usualBasis(
+  nights: readonly PlanUsualNight[],
+): Omit<PlanUsualNight, "slugs">[] {
+  return nights.map(({ slugs: _slugs, ...night }) => night);
 }
 
 /** A planned days plan as `PlanOutcome` (steps 5–6, before the write). */
@@ -2206,6 +2237,7 @@ export function daysOutcome({
         })),
         totals: day.totals,
         meets: day.meets,
+        ...(day.out ? { out: day.out } : {}),
       })),
       cooks: plan.cooks.map((cook) => ({
         id: cook.id,
@@ -2222,6 +2254,7 @@ export function daysOutcome({
       shortfalls: plan.shortfalls,
       ...(plan.unmet && plan.unmet.length > 0 ? { unmet: plan.unmet } : {}),
       ...(plan.kinds && plan.kinds.length > 0 ? { kinds: plan.kinds } : {}),
+      ...(plan.usual && plan.usual.length > 0 ? { usual: plan.usual } : {}),
       assumed,
       basis,
     },
@@ -2266,6 +2299,18 @@ export async function runPlanDays(
   );
   const found = await componentUsers(run, components);
 
+  /* Your usual week, on this plan's days: what the ask says wins. */
+  const usualAsk = readUsualAsk(ask);
+  const noLeftovers = read.leftoversSaid && !read.leftovers;
+  const saidNights = usualNights(read, run.usualWeek ?? {}, usualAsk);
+  const planned = saidNights.filter(
+    (night) => !(noLeftovers && night.is === "leftovers"),
+  );
+  const usual = planned.some((night) => night.is === "dish")
+    ? withUsualDishes(planned, await usualBook(run.ctx, rows))
+    : planned;
+  const nightSlugs = usualSlugs(usual);
+
   /* 3. Candidates. */
   const [read3, lately] = await Promise.all([
     daysPool(run, {
@@ -2274,7 +2319,7 @@ export async function runPlanDays(
         names: each.names,
       })),
       found,
-      keep: fixed.map((dish) => dish.slug),
+      keep: [...fixed.map((dish) => dish.slug), ...nightSlugs],
       rows,
       desserts: read.desserts,
     }),
@@ -2282,19 +2327,39 @@ export async function runPlanDays(
   ]);
   /* 72a: what was had lately, marked, so the week is a new one; and a seed
    * of the run's own, so the same ask asked again is another week. */
+  const placed = new Set([
+    ...components.map((c) => c.slug),
+    ...fixed.map((f) => f.slug),
+    ...found,
+  ]);
   const candidates = markRecent(
-    read3.pool,
+    usualOnlyDishes(
+      read3.pool,
+      nightSlugs,
+      (slug) =>
+        placed.has(slug) ||
+        planRoles(rows.find((row) => row.slug === slug)?.tags, {
+          desserts: read.desserts,
+        }).length > 0,
+    ),
     lately.recent,
     new Map(rows.map((row) => [row.slug, row.name])),
   );
   const seed = askSeed(run.job.jobId ? `${ask}\n${run.job.jobId}` : ask);
-  const pool = await dietPool(
+  const diets = dietWishes(read.wishes, read);
+  const eating = await dietPool(
     run,
     candidates,
-    dietWishes(read.wishes, read),
+    diets,
     seed,
     new Set([...components.map((c) => c.slug), ...fixed.map((f) => f.slug)]),
   );
+  const pool =
+    diets.length > 0
+      ? await usualPool(usual, candidates, eating, (dishes) =>
+          dietPool(run, dishes, diets, seed, new Set()),
+        )
+      : eating;
   const targets = wishTargets(read.wishes);
 
   /* 4. The planner. */
@@ -2317,6 +2382,7 @@ export async function runPlanDays(
     seed,
     nice: niceDiets(read.wishes),
     kinds: planKindWishes(read.wishes, read),
+    ...(usual.length > 0 ? { usual } : {}),
   };
   run.say(
     `Planning ${read.days} day${read.days === 1 ? "" : "s"}: ${read.slots.join(", ")}${read.weekendSlots ? `; ${read.weekendSlots.join(", ")} on weekends` : ""}.`,
@@ -2337,14 +2403,26 @@ export async function runPlanDays(
         ...fixed.map((dish) => dish.slug),
         ...components.map((each) => each.slug),
       ]),
+      ...(plan.usual?.length && Object.keys(run.usualWeek ?? {}).length > 0
+        ? [USUAL_HINT]
+        : []),
+      ...(planned.length < saidNights.length
+        ? [
+            "You asked for no leftovers, so your usual leftovers night is cooked fresh.",
+          ]
+        : []),
     ],
-    basis: daysBasis(ask, read, components),
+    basis: daysBasis(ask, read, components, usual),
     name: daysPlanName(read),
   });
   return holdDaysPlan(run, outcome, items, plan.cooks.length, read.days);
 }
 
-/** One held `group_create` of a days plan (step 5), and the answer. */
+/**
+ * One held `group_create` of a days plan (step 5), and the answer. A night
+ * out is said in the answer and on the run's card only: a saved plan is
+ * published with its date, and would tell everyone when no one is home.
+ */
 export async function holdDaysPlan(
   run: IntentRun,
   outcome: PlanOutcome & { days: PlanDaysOutcome },
@@ -2458,14 +2536,19 @@ export function daysAnswer(
       days.days.find((each) => each.day === day)?.weekday ?? `day ${day}`;
     for (const day of days.days) {
       const meets = days.targets
-        .filter((target) => target.per === "day")
+        .filter(
+          (target) =>
+            target.per === "day" && day.meets[target.id] !== undefined,
+        )
         .map(
           (target) =>
             `${day.meets[target.id] ? "meets" : "misses"} “${target.text}”`,
         );
       lines.push(
         "",
-        `**${day.weekday} ${shortDate(day.date)}** — ${totalsLine(day.totals, days.targets)} a person${meets.length ? ` (${meets.join("; ")})` : ""}`,
+        day.out && day.meals.every((meal) => meal.dishes.length === 0)
+          ? `**${day.weekday} ${shortDate(day.date)}**`
+          : `**${day.weekday} ${shortDate(day.date)}** — ${totalsLine(day.totals, days.targets)} a person${meets.length ? ` (${meets.join("; ")})` : ""}`,
       );
       for (const meal of day.meals) {
         if (meal.dishes.length === 0) continue;
@@ -2485,6 +2568,9 @@ export function daysAnswer(
           return `${link(dish.slug, dish.name)}${notes.length ? ` (${notes.join("; ")})` : ""}`;
         });
         lines.push(`- ${MEAL_LABEL(meal.meal)}: ${dishes.join(" + ")}`);
+      }
+      for (const meal of day.out ?? []) {
+        lines.push(`- ${MEAL_LABEL(meal)}: eating out`);
       }
     }
     lines.push("", "**Cooking:**");
@@ -2507,6 +2593,13 @@ export function daysAnswer(
       "",
       "**You asked for:**",
       ...days.kinds.map((kind) => `- ${kindReportLine(kind)}`),
+    );
+  }
+  if (days?.usual && days.usual.length > 0 && outcome.items.length > 0) {
+    lines.push(
+      "",
+      "**Your usual week:**",
+      ...days.usual.map((night) => `- ${usualReportLine(night)}`),
     );
   }
   const heads: string[] = [];

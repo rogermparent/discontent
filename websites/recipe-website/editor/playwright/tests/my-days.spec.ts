@@ -123,4 +123,52 @@ test.describe("My days", () => {
     await expect(calorieDefault).toBeChecked();
     await expect(cookMeals("3 meals (the default)")).toBeChecked();
   });
+
+  test("your usual week: a line a weekday, how each is read, kept and cleared", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await signIn(page);
+    await page.goto("/settings/my-days");
+    const form = page.getByTestId("usual-week-form");
+    const save = form.getByRole("button", { name: "Save your week" });
+    await expectHydrated(save);
+    await expect(save).toBeDisabled();
+    const line = (day: string) => form.getByLabel(day, { exact: true });
+    const status = page.getByTestId("usual-week-status");
+
+    await line("Tuesday").fill("something");
+    await expect(page.getByTestId("usual-week-said-tue")).toHaveText(
+      "I can't tell what dinner this is.",
+    );
+    await save.click();
+    await expect(status).toContainText("Tuesday: “something”");
+
+    await line("Tuesday").fill("Tacos");
+    await line("Wednesday").fill("30 minutes or less");
+    await line("Saturday").fill("Eating out");
+    await expect(page.getByTestId("usual-week-said-sat")).toHaveText(
+      "Read as eating out, so nothing to cook.",
+    );
+    await save.click();
+    await expect(status).toHaveText("Saved: 3 nights of your week.");
+    await expect(save).toBeDisabled();
+    /* The book here has no tacos, and says so once saved. */
+    await expect(page.getByTestId("usual-week-said-tue")).toContainText(
+      "None of your recipes fits it yet.",
+    );
+    await expectNoViolations(page, { disable: ["target-size"] });
+
+    await page.reload();
+    await expectHydrated(save);
+    await expect(line("Tuesday")).toHaveValue("Tacos");
+    await expect(line("Saturday")).toHaveValue("Eating out");
+    await expect(line("Monday")).toHaveValue("");
+
+    for (const day of ["Tuesday", "Wednesday", "Saturday"]) {
+      await line(day).fill("");
+    }
+    await save.click();
+    await expect(status).toHaveText("Saved: no night has a usual dinner.");
+  });
 });
