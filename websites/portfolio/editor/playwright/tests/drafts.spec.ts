@@ -62,6 +62,14 @@ test.describe("Drafts", () => {
     await drafts.getByRole("link", { name: /Field Guide/ }).click();
     await markdownEditorReady(page, "content");
     await expect(page.getByLabel(DRAFT)).toBeChecked();
+    await expect(page.getByAltText("Existing Image")).toHaveJSProperty(
+      "complete",
+      true,
+    );
+    await expect(page.getByAltText("Existing Image")).not.toHaveJSProperty(
+      "naturalWidth",
+      0,
+    );
     await page.getByLabel("Summary").fill("Still being written.");
     await page.getByRole("button", { name: "Submit", exact: true }).click();
     await expect(page.getByText("Still being written.")).toBeVisible();
