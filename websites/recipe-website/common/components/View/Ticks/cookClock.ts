@@ -53,15 +53,35 @@ export function markTicks(
 }
 
 /**
+ * The clock once another screen's ticks are here ("Carry on here",
+ * `util/kitchenLink.ts`). Two screens side by side tick together, so a tick
+ * that comes in is a moment here too. A dish taken over part way is not:
+ * when it was begun stayed on the other screen.
+ */
+export function clockCarried(
+  clock: CookClock | undefined,
+  before: CookProgress,
+  after: CookProgress,
+  now: number,
+): CookClock | undefined {
+  if (before.done.length > 0 && after.done.length === 0) return undefined;
+  if (ticks(after) <= ticks(before)) return clock;
+  const kept = clock ?? NO_CLOCK;
+  if (kept.ticks.length === 0) return { ...kept, ticks: [now], partial: true };
+  return { ...kept, ticks: [...kept.ticks, now].slice(-MOST_TICKS) };
+}
+
+/**
  * The minutes it took, or undefined where the ticks can't say: under five, or
- * fewer than half of the steps ticked. `says`: the recipe's own time.
+ * fewer than half of the steps ticked, or begun on another screen. `says`: the recipe's own time.
  */
 export function clockMinutes(
   clock: CookClock | undefined,
   done: number,
   { steps, says = 0 }: { steps: number; says?: number },
 ): number | undefined {
-  if (!clock || steps === 0 || done === 0 || done * 2 < steps) return undefined;
+  if (!clock || clock.partial || steps === 0 || done === 0 || done * 2 < steps)
+    return undefined;
   const away = Math.max(AWAY_MINUTES, says) * MINUTE;
   const moments = [...(clock.opened ? [clock.opened] : []), ...clock.ticks];
   let total = 0;

@@ -86,6 +86,8 @@ export interface CookClock {
   opened?: number;
   /** Each tick, the first one first. */
   ticks: number[];
+  /** Begun on another screen: this one can't say how long it took. */
+  partial?: true;
 }
 
 /** As long as the ticks it is read from. */
@@ -95,12 +97,13 @@ export const cookClock = defineState<CookClock>({
   personal: true,
   read(value) {
     if (typeof value !== "object" || value === null) return undefined;
-    const { opened, ticks } = value as Partial<CookClock>;
+    const { opened, ticks, partial } = value as Partial<CookClock>;
     return {
       ...(typeof opened === "number" ? { opened } : {}),
       ticks: Array.isArray(ticks)
         ? ticks.filter((each) => typeof each === "number")
         : [],
+      ...(partial ? { partial: true } : {}),
     };
   },
 });

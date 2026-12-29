@@ -143,7 +143,9 @@ pick from, and the words to type over. Nothing changes until Save.
   with a button that fills it in. It never fills itself in.
 - **Left out:** any stretch of over 90 minutes with no tick, or over the
   recipe's own time if that is longer. Nothing is offered under five minutes, or
-  with fewer than half of the steps ticked.
+  with fewer than half of the steps ticked, or for a dish carried on from
+  another screen part way: only the screen it was begun on has seen all of it.
+  Clear ticks starts the time over, and its Undo puts it back.
 - **On the recipe:** "Took you 1 hr 20 min; the recipe says 45 min." From two
   times on it is the middle of the last five. The log and the diary show each
   entry's own.

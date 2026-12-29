@@ -10,12 +10,14 @@ import {
   type AppState,
 } from "recipe-website-common/state/appState";
 import {
+  cookClock,
   cookingNow,
   cookingScreen,
   cookProgress,
   recipeScale,
   type CookingDish,
 } from "recipe-website-common/state/kinds";
+import { clockMinutes } from "recipe-website-common/components/View/Ticks/cookClock";
 import {
   KitchenLink,
   type TimerShareHost,
@@ -320,6 +322,27 @@ describe("cooking together", () => {
     await settle();
     expect(tablet.done).toHaveLength(4);
     expect(tablet.state.get(cookProgress, "lemon-tart")?.layout).toBe("list");
+  });
+
+  it("only the screen it was begun on says how long it took, all of it", async () => {
+    const phone = new Screen("phone");
+    const tablet = new Screen("tablet");
+    phone.tick("Bake the crust.", "Zest the lemons.");
+    phone.state.set(cookClock, "lemon-tart", { ticks: [T0, T0 + 1] });
+    await settle();
+    await vi.advanceTimersByTimeAsync(40 * 60_000);
+    tablet.link.carryOn();
+    await settle();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    await settle();
+    tablet.tick("Whisk the eggs.");
+    await settle();
+    const took = ({ state }: Screen) =>
+      clockMinutes(state.get(cookClock, "lemon-tart"), 3, { steps: 4 });
+    expect(phone.done).toHaveLength(3);
+    expect(took(phone)).toBe(60);
+    expect(tablet.state.get(cookClock, "lemon-tart")?.partial).toBe(true);
+    expect(took(tablet)).toBeUndefined();
   });
 
   it("two ticks at one moment both stand", async () => {

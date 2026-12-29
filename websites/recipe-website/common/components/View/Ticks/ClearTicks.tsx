@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
-import { cookProgress, type CookProgress } from "../../../state/kinds";
+import { appState } from "../../../state/appState";
+import {
+  cookClock,
+  cookProgress,
+  type CookClock,
+  type CookProgress,
+} from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
 import { changeProgress, stepElsewhere, type TickList } from "./cookProgress";
 
@@ -35,32 +41,41 @@ export function ClearTicks({
   const [before, setBefore] = useState<{
     about: string;
     kept: CookProgress;
+    clock?: CookClock;
   } | null>(null);
   const some = (kept?.[list] ?? []).some((tick) => ticks.includes(tick));
   /* Ticked again: what was cleared before that is let go. */
   if (some && before) setBefore(null);
-  const undo = !some && before?.about === about ? before.kept : undefined;
+  const undo = !some && before?.about === about ? before : undefined;
   if (!some && !undo) return null;
 
   const change = (update: (now: CookProgress) => CookProgress) =>
     changeProgress(about, update);
   const clear = () => {
     if (!kept) return;
+    const clock = appState().get(cookClock, about);
     change((now) =>
       list === "done"
         ? stepElsewhere({ ...now, done: [] })
         : { ...now, gathered: [] },
     );
-    setBefore({ about, kept });
+    setBefore({ about, kept, ...(clock ? { clock } : {}) });
   };
   const putBack = () => {
     if (!undo) return;
+    /* How long it has taken (`cookClock.ts`): clearing the steps started it
+       over, and putting ticks back is no moment of the cooking. */
+    const clock =
+      list === "done" ? undo.clock : appState().get(cookClock, about);
     change((now) => ({
       ...now,
-      [list]: undo[list],
+      [list]: undo.kept[list],
       /* Where the cook view was went with the steps. */
-      ...(list === "done" && now.step === undefined ? { step: undo.step } : {}),
+      ...(list === "done" && now.step === undefined
+        ? { step: undo.kept.step }
+        : {}),
     }));
+    appState().set(cookClock, about, clock);
     setBefore(null);
   };
 
