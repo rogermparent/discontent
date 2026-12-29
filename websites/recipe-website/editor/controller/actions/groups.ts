@@ -54,7 +54,10 @@ import {
   readGroupChoices,
   setItems,
 } from "../curation/groups";
+import type { PlanInstead } from "recipe-website-common/components/GroupDetailPage/types";
+import { retickCooked } from "../curation/cooked";
 import { followPlanRename } from "../curation/lookBack";
+import { planInstead } from "../curation/planInstead";
 import {
   GroupCycleError,
   ValidationError,
@@ -410,6 +413,9 @@ export async function deleteGroup(
 /** A plan page write's answer (43p1): `{ok}`, or the seat's error message. */
 export type PlanWriteResult = { ok: true } | { error: string };
 
+/** The same, with something the person should know of a change that was made. */
+export type PlanChangeResult = { ok: true; note?: string } | { error: string };
+
 async function planWrite(
   run: (email: string) => Promise<unknown>,
 ): Promise<PlanWriteResult> {
@@ -451,6 +457,55 @@ export async function savePlanItems(
       changedMessage: PLAN_CHANGED,
     }),
   );
+}
+
+/**
+ * "Tomorrow instead" and the plan's other changes (docs/plan-changes.md): the
+ * rows as `planMove.ts` gave them, written as a Save is, and the log's ticks
+ * moved to their rows' new keys. The plan is saved first: a log that can't be
+ * written then is said, and undoes nothing.
+ */
+export async function changePlanItems(
+  slug: string,
+  items: unknown,
+  base: unknown,
+  ticks: readonly (readonly [string, string])[],
+): Promise<PlanChangeResult> {
+  const saved = await savePlanItems(slug, items, base);
+  if ("error" in saved || !Array.isArray(ticks) || ticks.length === 0) {
+    return saved;
+  }
+  const email = await authenticateUser();
+  try {
+    await retickCooked(curationContextFor(email!), { plan: slug, rows: ticks });
+    return saved;
+  } catch (error) {
+    return {
+      ok: true,
+      note: `The plan is saved, but a tick may be on the wrong batch: ${toErrorObject(error).error.message}`,
+    };
+  }
+}
+
+/** What `insteadOf` offers for a plan's row, and what scales a pick for it. */
+export async function readPlanInstead(
+  slug: string,
+  row: number,
+  base: string,
+  leaveOut: readonly string[],
+): Promise<PlanInstead | { error: string }> {
+  const email = await authenticateUser();
+  if (!email) return { error: "Sign in to change the plan." };
+  try {
+    return await planInstead(curationContextFor(email), {
+      slug,
+      row,
+      base,
+      leaveOut,
+    });
+  } catch (error) {
+    return { error: toErrorObject(error).error.message };
+  }
 }
 
 /**

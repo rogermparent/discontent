@@ -9,6 +9,7 @@ import {
   CookingPot,
   Play,
   ShoppingCart,
+  Slice,
 } from "lucide-react";
 import { Badge } from "@discontent/component-library/components/ui/badge";
 import { Button } from "@discontent/component-library/components/ui/button";
@@ -26,10 +27,14 @@ import {
   yieldLine,
   type PlanRowView,
 } from "../../util/planPage";
+import type { ChopView } from "../../util/prepOnce";
 import { formatBake, formatOven } from "../../util/planTimes";
 import type { MakeAhead } from "../../util/planTimes";
 import type { Makeable } from "../MakePage/useMakeable";
 import { COOK_VIEW_PARAM } from "../../util/cookViewParam";
+import { ChopOnceBody } from "./ChopOnce";
+import { ChangeButton } from "./PlanChange";
+import type { PlanChanges } from "./planChange";
 import {
   LabelHeading,
   Mosaic,
@@ -144,6 +149,7 @@ function CookRow({
   onToggle,
   highlight,
   cooked,
+  changes,
 }: {
   row: PlanRowView;
   number: number;
@@ -152,6 +158,7 @@ function CookRow({
   onToggle?: () => void;
   highlight?: boolean;
   cooked?: PlanCooked;
+  changes?: PlanChanges;
 }) {
   const [open, setOpen] = useState(false);
   const scale = row.recipe ? row.item.scale : undefined;
@@ -251,13 +258,16 @@ function CookRow({
               )}
             />
           </Button>
-        ) : badge ? (
-          <Badge variant="secondary" className="font-mono tabular-nums">
-            <span className="sr-only">Scale </span>
-            {badge}
-          </Badge>
         ) : (
-          <span />
+          <div className="flex items-center gap-1">
+            {badge && (
+              <Badge variant="secondary" className="font-mono tabular-nums">
+                <span className="sr-only">Scale </span>
+                {badge}
+              </Badge>
+            )}
+            <ChangeButton row={row} changes={changes} />
+          </div>
         )}
       </div>
       {row.group && open && (
@@ -275,6 +285,7 @@ function UpNext({
   images,
   onMade,
   cooked,
+  changes,
 }: {
   row: PlanRowView;
   number: number;
@@ -282,6 +293,7 @@ function UpNext({
   images: Record<string, ReactNode>;
   onMade: () => void;
   cooked?: PlanCooked;
+  changes?: PlanChanges;
 }) {
   const recipe = row.recipe;
   const scale = recipe ? row.item.scale : undefined;
@@ -374,6 +386,7 @@ function UpNext({
         <Check aria-hidden className="size-4" />
         Mark made
       </Button>
+      <ChangeButton row={row} changes={changes} wide />
     </section>
   );
 }
@@ -452,6 +465,8 @@ export function CookList({
   shelf,
   makeAhead,
   prep,
+  chop,
+  changes,
 }: {
   slug: string;
   rows: PlanRowView[];
@@ -461,6 +476,8 @@ export function CookList({
   shelf: Makeable;
   makeAhead: MakeAhead;
   prep: PlanPrep;
+  chop?: readonly ChopView[];
+  changes?: PlanChanges;
 }) {
   const { made, toggle, clear, notice } = usePlanTicks(slug, rows, cooked);
   const keys = tickKeys(rows.map((row) => row.item));
@@ -547,6 +564,7 @@ export function CookList({
                       done={made.has(keys[index])}
                       images={images}
                       cooked={cooked}
+                      changes={changes}
                       highlight={index === next?.index}
                       onToggle={
                         row.missing ? undefined : () => toggle(keys[index])
@@ -584,6 +602,7 @@ export function CookList({
               total={rows.length}
               images={images}
               cooked={cooked}
+              changes={changes}
               onMade={() => toggle(next.key)}
             />
           ) : total > 0 ? (
@@ -615,6 +634,7 @@ export function CookList({
                       done={false}
                       images={images}
                       cooked={cooked}
+                      changes={changes}
                       onToggle={
                         row.missing ? undefined : () => toggle(keys[index])
                       }
@@ -687,6 +707,15 @@ export function CookList({
             canEdit={Boolean(editor)}
           />
         </LineRow>
+        {chop && (
+          <LineRow
+            icon={<Slice aria-hidden className="size-5" />}
+            label="Chop once"
+            caption={`${chop.length} for several dishes`}
+          >
+            <ChopOnceBody slug={slug} jobs={chop} />
+          </LineRow>
+        )}
       </div>
     </div>
   );

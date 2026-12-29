@@ -9,6 +9,7 @@ import {
 import { walkGroupRecipes } from "./groupShoppingWalk";
 import { isDrinkRecipe } from "./drinkCount";
 import { readPlanTimes } from "./planTimes";
+import { chopViews, prepOnce, readCuts } from "./prepOnce";
 import { readPrepSteps } from "./prepSteps";
 import { clockTimerKeys, readClockSteps } from "./dinnerSteps";
 import { readVariations, recipeOnPath, timesOnPath } from "./readChoices";
@@ -200,6 +201,8 @@ export async function buildPlanPage(
   slug: string,
   items: PlanItem[],
   reads: PlanReads,
+  /** Lets a date set by hand to a time of day count while it is ahead. */
+  now?: number,
 ): Promise<PlanPageData> {
   const stored = items.map(({ item }) => item);
   const byDay = hasPlanDays(stored);
@@ -248,6 +251,30 @@ export async function buildPlanPage(
         )
       : undefined,
   ]);
+  const chop =
+    group.kind === "meal-plan"
+      ? chopViews(
+          prepOnce(
+            {
+              date: group.date,
+              ...(holiday?.rule ? { rule: holiday.rule } : {}),
+            },
+            items.map(({ item, recipe }) => ({
+              item,
+              ...(item.recipe !== undefined && recipe
+                ? {
+                    recipe: {
+                      slug: item.recipe,
+                      name: recipe.name,
+                      cuts: readCuts(recipe, item.variation),
+                    },
+                  }
+                : {}),
+            })),
+            now,
+          ),
+        )
+      : [];
   return {
     slug,
     name: group.name,
@@ -261,5 +288,6 @@ export async function buildPlanPage(
         )
       : rows,
     ...(days ? { days: { days: days.days, cooking: days.cooking } } : {}),
+    ...(chop.length > 0 ? { chop } : {}),
   };
 }

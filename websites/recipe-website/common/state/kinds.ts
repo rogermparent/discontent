@@ -128,6 +128,17 @@ export const planStarted = defineState<string[]>({
       : undefined,
 });
 
+/** What of a plan's shared chopping is done, by plan slug (`CutJob.key`). */
+export const planChopped = defineState<string[]>({
+  name: "plan-chopped",
+  forMs: 31 * 24 * 60 * 60_000,
+  personal: true,
+  read: (value) =>
+    Array.isArray(value) && value.every((key) => typeof key === "string")
+      ? value
+      : undefined,
+});
+
 /** "How did it go?" on a finished plan (`planLookBack.ts`), not saved yet. */
 export interface LookBackDraft {
   /** "Not now": this device stops asking about it. */

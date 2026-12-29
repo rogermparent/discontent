@@ -504,6 +504,56 @@ export async function untickCooked(
   });
 }
 
+const RetickSchema = z.strictObject({
+  plan: z.string().min(1),
+  /** Each row's key before and after; all at once, so two can trade. */
+  rows: z
+    .array(
+      z.tuple([
+        z.string().min(1).max(COOKED_ROW_MAX),
+        z.string().min(1).max(COOKED_ROW_MAX),
+      ]),
+    )
+    .max(500),
+});
+
+/**
+ * A plan's rows changed places (`planMove.ts`), so the keys its ticks are kept
+ * under did (`tickRenames`): the entries follow their rows, in one commit.
+ */
+export async function retickCooked(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<{ moved: number }> {
+  const { plan, rows } = parseInput(RetickSchema, raw);
+  const now = new Map(rows);
+  if (now.size === 0) return { moved: 0 };
+  return withWriteLock(ctx.contentDirectory, "cooked: retick", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    const changes = (await readCookedLog(ctx)).flatMap((entry) => {
+      const row = entry.row === undefined ? undefined : now.get(entry.row);
+      if (entry.plan !== plan || row === undefined || row === entry.row) {
+        return [];
+      }
+      return [
+        {
+          file: cookedFile(entry.id),
+          before: serializeCooked(entry),
+          after: serializeCooked({ ...entry, row }),
+        },
+      ];
+    });
+    if (changes.length > 0) {
+      await commitCookedFiles(
+        ctx,
+        changes,
+        `Keep a plan's ticks on their dishes: ${plan}`,
+      );
+    }
+    return { moved: changes.length };
+  });
+}
+
 /**
  * A deleted plan's cookings leave it and stay in the log: a new plan at its
  * slug must not open with them ticked. `plans` as `untickCooked`'s.

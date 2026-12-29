@@ -1,5 +1,9 @@
 import type { Group } from "../types";
-import { buildPlanPage, planHoliday } from "../../util/planPageBuild";
+import {
+  buildPlanPage,
+  planHoliday,
+  type PlanReads,
+} from "../../util/planPageBuild";
 import type { PlanHoliday, PlanPageData } from "../../util/planPage";
 import type { ResolvedGroupItem } from "./resolveGroupItems";
 import { groupItems } from "./readGroupItem";
@@ -40,7 +44,7 @@ export function readPlanPage(
   slug: string,
   items: ResolvedGroupItem[],
 ): Promise<PlanPageData> {
-  return buildPlanPage(group, slug, items, {
+  const reads: PlanReads = {
     group: (child) => groupItems.read(child),
     recipe: (recipe) => recipeItems.read(recipe),
     tree: () => tagTermReads.tree.read(),
@@ -52,5 +56,6 @@ export function readPlanPage(
       ]);
       return { grams, nutrition };
     },
-  });
+  };
+  return buildPlanPage(group, slug, items, reads, Date.now());
 }
