@@ -6,7 +6,7 @@
     "dev": "next dev",
     "dev:test": "TEST_MODE=true next dev",
     "start:test": "TEST_MODE=true serve out -l 3031",
-    "build": "next build --webpack",
+    "build": "next build --webpack && node scripts/leave-out-drafts.mjs",
     "start": "serve out -l 3001",
     "deploy": "node scripts/deploy-pages.mjs",
     "lint": "next lint"

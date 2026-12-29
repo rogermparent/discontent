@@ -3,12 +3,21 @@
 // The portfolio editor's uploads routes name each file's type and stop a
 // browser guessing another, as the recipe editor's do.
 
-import { mkdtemp, outputFile, rm } from "fs-extra";
+import {
+  ensureSymlink,
+  mkdtemp,
+  outputFile,
+  outputJson,
+  pathExists,
+  rm,
+} from "fs-extra";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { uploadHeaders } from "@discontent/cms/fs/uploadHeaders";
+import { auth } from "./stub_auth.js";
+import { leaveOutDrafts } from "../websites/portfolio/export/scripts/leave-out-drafts.mjs";
 import { GET as getUpload } from "../websites/portfolio/editor/src/app/uploads/[filename]/route";
 import { GET as getProjectUpload } from "../websites/portfolio/editor/src/app/uploads/project/[slug]/uploads/[filename]/route";
 
@@ -77,6 +86,33 @@ describe("the portfolio's uploads routes", () => {
     );
   });
 
+  it("shows a draft's picture to its editor alone", async () => {
+    await outputFile(
+      join(contentDirectory, "uploads/project/site/uploads/cover.jpg"),
+      "photo",
+    );
+    const save = (draft?: boolean) =>
+      outputJson(join(contentDirectory, "projects/data/site/project.json"), {
+        name: "Site",
+        date: 1,
+        content: "",
+        draft,
+      });
+    const get = () =>
+      getProjectUpload(request, {
+        params: Promise.resolve({ slug: "site", filename: "cover.jpg" }),
+      });
+
+    vi.mocked(auth).mockResolvedValue(null as never);
+    await save(true);
+    await expect(get()).rejects.toThrow();
+    vi.mocked(auth).mockResolvedValue({ user: { email: "a@b.c" } } as never);
+    expect((await get()).status).toBe(200);
+    vi.mocked(auth).mockResolvedValue(null as never);
+    await save();
+    expect((await get()).status).toBe(200);
+  });
+
   it("sends a video player the part it asks for", async () => {
     await outputFile(join(contentDirectory, "uploads/tour.mp4"), "0123456789");
     await outputFile(
@@ -97,5 +133,35 @@ describe("the portfolio's uploads routes", () => {
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       expect(await response.text()).toBe("456");
     }
+  });
+});
+
+describe("the public site's uploads", () => {
+  const out = (...path: string[]) => join(contentDirectory, "out", ...path);
+  const cover = (slug: string) =>
+    out("uploads/project", slug, "uploads/cover.jpg");
+
+  it("are those of the projects it has a page for", async () => {
+    await outputFile(out("uploads/me.jpg"), "photo");
+    expect(leaveOutDrafts(out())).toEqual([]);
+    for (const slug of ["site", "café", "quiet"]) {
+      await outputFile(cover(slug), "photo");
+    }
+    await outputFile(out("project/site.html"), "page");
+    await outputFile(out(`project/${encodeURIComponent("café")}.html`), "page");
+
+    expect(leaveOutDrafts(out())).toEqual(["quiet"]);
+    expect(await pathExists(out("uploads/project/quiet"))).toBe(false);
+    for (const kept of [cover("site"), cover("café"), out("uploads/me.jpg")]) {
+      expect(await pathExists(kept)).toBe(true);
+    }
+  });
+
+  it("are never taken out of the content itself", async () => {
+    const real = join(contentDirectory, "uploads/project/quiet/a.jpg");
+    await outputFile(real, "photo");
+    await ensureSymlink(join(contentDirectory, "uploads"), out("uploads"));
+    expect(() => leaveOutDrafts(out())).toThrow("is a link");
+    expect(await pathExists(real)).toBe(true);
   });
 });

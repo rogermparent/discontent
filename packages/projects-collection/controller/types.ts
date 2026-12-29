@@ -23,6 +23,8 @@ export interface Project {
   status?: "shipped" | "wip" | "archived";
   featured?: boolean;
   links?: ProjectLink[];
+  /** Saved, and shown to nobody but its editor (`@discontent/cms` drafts). */
+  draft?: boolean;
 }
 
 /**

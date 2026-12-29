@@ -1,11 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import getPageBySlug from "@discontent/pages-collection/controller/data/read";
+import getPageBySlug, {
+  getPublishedPage,
+} from "@discontent/pages-collection/controller/data/read";
 import RenderedPage from "recipe-website-common/components/RenderedPage";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { auth } from "@/auth";
-import { deletePage } from "../../../../../controller/actions/pages";
+import {
+  deletePage,
+  publishPage,
+} from "../../../../../controller/actions/pages";
 import { ConfirmDeleteButton } from "@discontent/component-library/components/ConfirmDelete";
+import { DraftNotice } from "@discontent/component-library/components/DraftNotice";
 
 export async function generateMetadata({
   params,
@@ -24,9 +30,11 @@ export default async function Page({
 }) {
   const { slug: slugSegments } = await params;
   const slug = slugSegments.join("/");
+  const user = await auth();
   let page;
   try {
-    page = await getPageBySlug(slug);
+    /* A draft is there for its editor and missing for everybody else. */
+    page = await (user ? getPageBySlug : getPublishedPage)(slug);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();
@@ -39,12 +47,14 @@ export default async function Page({
   // context. What was not public-safe is the editing UI: this route rendered a
   // Delete button to anonymous visitors, and now that the action itself checks
   // auth, showing it would leave a button that silently does nothing.
-  const user = await auth();
   const deleteThisPage = deletePage.bind(null, page.date, slug);
 
   return (
     <RenderedPage
       page={page}
+      notice={
+        page.draft && <DraftNotice publish={publishPage.bind(null, slug)} />
+      }
       actions={
         user ? (
           <>

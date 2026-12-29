@@ -42,6 +42,7 @@ export type ProjectFormData = {
   featured?: boolean;
   tags?: string[];
   links?: ProjectLink[];
+  draft?: boolean;
 };
 
 export type ProjectFormState = ContentFormState<

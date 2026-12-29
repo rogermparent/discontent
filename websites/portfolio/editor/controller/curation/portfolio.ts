@@ -93,10 +93,15 @@ const listed = <T extends { date: number }>(result: {
   items: T[];
   total: number;
   more: boolean;
+  drafts?: T[];
   note?: string;
 }) => {
-  const { items, ...rest } = result;
-  return { items: items.map(dated), ...rest };
+  const { items, drafts, ...rest } = result;
+  return {
+    items: items.map(dated),
+    ...rest,
+    ...(drafts && { drafts: drafts.map(dated) }),
+  };
 };
 const shown = <T>(result: Readable<T>) => dated(result);
 

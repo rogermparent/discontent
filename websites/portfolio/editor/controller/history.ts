@@ -49,6 +49,7 @@ export const portfolioHistoryKinds: readonly HistoryKind[] = [
       { key: "featured", label: "Featured" },
       { key: "tags", label: "Tags" },
       { key: "links", label: "Links" },
+      { key: "draft", label: "Draft" },
     ],
   }),
   contentKind(pageContentConfig, {
@@ -59,6 +60,7 @@ export const portfolioHistoryKinds: readonly HistoryKind[] = [
       { key: "name", label: "Name" },
       { key: "content", label: "Content" },
       { key: "date", label: "Date", lines: timeLines },
+      { key: "draft", label: "Draft" },
     ],
   }),
   {
