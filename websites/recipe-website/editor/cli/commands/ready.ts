@@ -9,6 +9,7 @@
  * there), as `recipes fill`'s does — so a model's change is read before it
  * is written.
  */
+import { prepSuffix } from "recipe-website-common/util/prepGroups";
 import { UsageError } from "../../controller/curation/errors";
 import { cookViewWords } from "recipe-website-common/util/stepGroups";
 import { modelUsedWords } from "recipe-website-common/util/modelUsed";
@@ -58,7 +59,7 @@ export function formatReady(result: ReadyProposal): string {
     `uses (${result.uses.status}): ${result.uses.said}`,
     ...suggested.map(
       (answer) =>
-        `  step ${answer.number}: ${answer.uses.length > 0 ? answer.uses.join(", ") : "nothing"}`,
+        `  step ${answer.number}: ${answer.uses.length > 0 ? answer.uses.join(", ") : "nothing"}${prepSuffix(answer.prep)}`,
     ),
     `times (${result.times.status}): ${result.times.said}`,
     `cook view now: ${cookViewWords(result.cookView.before)}`,

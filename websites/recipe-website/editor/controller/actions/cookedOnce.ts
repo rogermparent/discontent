@@ -13,13 +13,19 @@ import { authenticateUser } from "./shared";
  */
 export async function logCookedOnce(
   recipe: string,
-  { date, note }: CookedFields,
+  { date, note, minutes }: CookedFields,
   id: string,
 ): Promise<CookedResult> {
   const email = await authenticateUser();
   if (!email) return { error: "Sign in to log what you made." };
   try {
-    await addCookedOnce(curationContextFor(email), { id, recipe, date, note });
+    await addCookedOnce(curationContextFor(email), {
+      id,
+      recipe,
+      date,
+      note,
+      ...(minutes ? { minutes } : {}),
+    });
   } catch (error) {
     const { code, message, issues } = toErrorObject(error).error;
     if (code === "busy") {

@@ -29,6 +29,14 @@ import type {
   InstructionEntry,
 } from "../../../controller/types";
 import type { StepLines } from "../../../util/stepIngredients";
+import type { StepDoneWhen } from "../../../util/doneTemps";
+import {
+  prepElsewhere,
+  prepTick,
+  stepGroupsShown,
+  type PrepList,
+  type RecipePrep,
+} from "../../../util/prepGroups";
 import { markOunces } from "../../../util/barUnits";
 import { stepPlainText } from "../../../util/stepPlainText";
 import { COOK_VIEW_PARAM } from "../../../util/cookViewParam";
@@ -51,10 +59,19 @@ import {
 import { useAppState } from "../../../state/useAppState";
 import { DishSwitch, useTimersOnChips } from "../../CookingNow";
 import { dishQuery, moveDish } from "../../CookingNow/cookingNow";
+import { PrepDone, PrepGroups, PrepToggle, usePrepList } from "../Prep";
 import { AlsoCooking, ElsewhereOffer } from "../../CookingNow/Elsewhere";
 import { StepText, TimerAnnouncer, TimerTray, useTimers } from "../Timers";
 import { ChoicePicker, useChoices, useFillStep } from "../Choices";
 import { LineSides } from "../Choices/LineSides";
+import {
+  ChangeableItem,
+  ChangedByYou,
+  ChangeLinesToggle,
+  ChangeStepButton,
+  type PageLine,
+} from "../ChangeLines";
+import { DoneWhen } from "../DoneWhen";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
 import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
@@ -76,6 +93,7 @@ import {
   stepTicks,
   toggled,
 } from "../Ticks/cookProgress";
+import { markOpened } from "../Ticks/cookClock";
 
 /**
  * Bar view / Cook view (27c; one step at a time since 42c2, canvas B): the
@@ -114,6 +132,10 @@ interface FocusViewProps {
   instructions?: InstructionEntry[];
   /** 42c1's step → ingredient-line matches, computed on the server. */
   uses?: StepLines;
+  /** The steps' prep groups, when any has one. */
+  prep?: RecipePrep;
+  /** The step each piece of meat finishes cooking in, from the server. */
+  doneWhen?: StepDoneWhen;
   /** The recipe's own notes (47j): a closed "Notes" block, not steps. */
   notes?: string[];
   /** 71f: what to offer once the last step is done (the editor's "Made it"). */
@@ -146,10 +168,12 @@ function CookNotes({ notes }: { notes?: string[] }) {
   );
 }
 
-type FlatStep = Omit<Instruction, "uses"> & {
+type FlatStep = Omit<Instruction, "uses" | "prep"> & {
   group?: string;
   /** The lines it brings in (`stepUses`), not the names it stores. */
   uses?: number[];
+  /** Its entry, and its place in that. */
+  at: [entry: number, step: number];
   /** Its name among the ticks (`stepTicks`). */
   tick: string;
   /** What its timers are keyed by on the page (45e): the same timer here. */
@@ -176,6 +200,7 @@ function flattenSteps(
           ...step,
           group: entry.name,
           uses: onPath(uses?.[i]?.[j]),
+          at: [i, j],
           tick: ticks[i][j],
           timerKey: path.steps[i]?.[j]?.timerKey,
         }))
@@ -183,6 +208,7 @@ function flattenSteps(
           {
             ...entry,
             uses: onPath(uses?.[i]?.[0]),
+            at: [i, 0],
             tick: ticks[i][0],
             timerKey: path.steps[i]?.[0]?.timerKey,
           },
@@ -277,6 +303,9 @@ function KeptDish({
     uses,
   });
   useEffect(() => {
+    if (open) markOpened(about);
+  }, [open, about]);
+  useEffect(() => {
     if (steps.length === 0) return;
     /* Read now: a page the server rendered first draws with nothing kept. */
     const kept = appState().get(cookProgress, about) ?? NO_PROGRESS;
@@ -327,11 +356,14 @@ const focusCheckboxClassName = "mt-1 size-7 sm:mt-1.5 [&_svg]:size-5";
 /** One ingredient line as a checklist row, in the view's big type. */
 function IngredientCheck({
   line,
+  note,
   checked,
   onToggle,
   className,
 }: {
   line: string;
+  /** Small words under it. */
+  note?: string;
   checked: boolean;
   onToggle: () => void;
   className?: string;
@@ -353,9 +385,22 @@ function IngredientCheck({
         <StyledMarkdown components={markdownComponents}>
           {markOunces(line)}
         </StyledMarkdown>
+        {note && (
+          <span className="block text-base text-muted-foreground">{note}</span>
+        )}
       </span>
     </label>
   );
+}
+
+/** What the checklists need to lay their lines out by prep group. */
+interface PrepChecks {
+  list: PrepList;
+  on: boolean;
+  about: string;
+  ticks: string[];
+  ticked: (tick: string) => boolean;
+  onToggle: (tick: string) => void;
 }
 
 /** Every ingredient line as a checklist, headings between. */
@@ -364,15 +409,60 @@ function IngredientChecklist({
   shown,
   gathered,
   onToggle,
+  prep,
+  lineOf,
   className,
 }: {
   ingredients: Ingredient[];
+  /** A line as the recipe stores it, for "Change a line". */
+  lineOf: (index: number, tick?: string) => PageLine;
+  prep?: PrepChecks;
   /** Line → on the path (45e); the others are left out. */
   shown: boolean[];
   gathered: Set<number>;
   onToggle: (index: number) => void;
   className?: string;
 }) {
+  if (prep) {
+    return (
+      <div className={className}>
+        <PrepToggle big />
+        {prep.on ? (
+          <PrepGroups
+            list={prep.list}
+            ticks={prep.ticks}
+            about={prep.about}
+            className="mt-3 space-y-5 [&_ul]:mt-2 [&_ul]:space-y-3"
+            row={(line, tick, note) => (
+              <ChangeableItem
+                key={line}
+                line={lineOf(line, tick)}
+                className="pointer-coarse:isolate"
+              >
+                <IngredientCheck
+                  line={ingredients[line].ingredient}
+                  note={note}
+                  checked={prep.ticked(tick)}
+                  onToggle={() => prep.onToggle(tick)}
+                />
+                <LineSides line={line} className="mt-2 pl-10" />
+                <ChangedByYou line={lineOf(line)} link={false} />
+              </ChangeableItem>
+            )}
+          />
+        ) : (
+          <IngredientChecklist
+            ingredients={ingredients}
+            shown={shown}
+            gathered={gathered}
+            onToggle={onToggle}
+            lineOf={lineOf}
+            className="mt-3"
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <ul className={cn("space-y-3", className)}>
       {ingredients.map(({ ingredient, type }, i) =>
@@ -386,14 +476,19 @@ function IngredientChecklist({
             </StyledMarkdown>
           </li>
         ) : (
-          <li key={i} className="pointer-coarse:isolate">
+          <ChangeableItem
+            key={i}
+            line={lineOf(i)}
+            className="pointer-coarse:isolate"
+          >
             <IngredientCheck
               line={ingredient}
               checked={gathered.has(i)}
               onToggle={() => onToggle(i)}
             />
             <LineSides line={i} className="mt-2 pl-10" />
-          </li>
+            <ChangedByYou line={lineOf(i)} link={false} />
+          </ChangeableItem>
         ),
       )}
     </ul>
@@ -501,6 +596,8 @@ function FocusOverlay({
   ingredients = NO_INGREDIENTS,
   instructions,
   uses,
+  prep,
+  doneWhen,
   notes,
   afterCooking,
   label,
@@ -535,6 +632,11 @@ function FocusOverlay({
     [swapLines, ingredients, path],
   );
   const lineTicks = useMemo(() => ingredientTicks(ingredients), [ingredients]);
+  const { list: prepGroups, on: byGroup } = usePrepList(
+    ingredients,
+    prep,
+    path,
+  );
 
   /* Beside another page it covers its own side alone, and the page in front
    * goes on: Back is that one's, and so is Escape pressed there. */
@@ -586,10 +688,18 @@ function FocusOverlay({
         ? { ...next, step: current }
         : stepElsewhere(next);
     });
-  const toggleIngredient = (index: number) =>
-    changeProgress(about, (kept) =>
-      toggled(kept, "gathered", lineTicks[index]),
-    );
+  const toggleTick = (tick: string) =>
+    changeProgress(about, (kept) => toggled(kept, "gathered", tick));
+  const toggleIngredient = (index: number) => toggleTick(lineTicks[index]);
+  const isGathered = (tick: string) => progress.gathered.includes(tick);
+  const prepChecks: PrepChecks | undefined = prepGroups && {
+    list: prepGroups,
+    on: byGroup,
+    about,
+    ticks: lineTicks,
+    ticked: isGathered,
+    onToggle: toggleTick,
+  };
   const setLayout = (value: CookLayout) =>
     changeProgress(about, (kept) => ({ ...kept, layout: value }));
   /*
@@ -621,6 +731,45 @@ function FocusOverlay({
   const stepLines = (step?.uses ?? []).filter(
     (index) => ingredients[index] && ingredients[index].type !== "heading",
   );
+  /* What the step measures out, by group; one group of them all, with no
+     name, on a recipe or a step nobody grouped. */
+  const stepGroups =
+    step && prep && prepGroups
+      ? stepGroupsShown(ingredients, prep, path, ...step.at).map((group) => ({
+          ...group,
+          rows: group.lines.map((line) => ({
+            line,
+            tick: prepTick(prepGroups, lineTicks, line, group.key),
+            note: prepElsewhere(prepGroups, line, group.key),
+          })),
+        }))
+      : [
+          {
+            key: "",
+            name: undefined,
+            note: undefined,
+            rows: stepLines.map((line) => ({
+              line,
+              tick: lineTicks[line],
+              note: undefined,
+            })),
+          },
+        ];
+
+  /* The lines as the recipe stores them, whatever is shown in their place. */
+  const lineOf = (index: number, tick = lineTicks[index]): PageLine => ({
+    place: { part: "ingredient", index },
+    stored: ingredients[index].ingredient,
+    about,
+    tick,
+  });
+  const stepLine = (each: FlatStep, number: number): PageLine => ({
+    place: { part: "step", entry: each.at[0], step: each.at[1] },
+    stored: each.text,
+    about,
+    tick: each.tick,
+    number,
+  });
 
   const aloud = useReadAloud(
     layout === "step" && step
@@ -871,6 +1020,8 @@ function FocusOverlay({
                 />
               </span>
             </label>
+            <ChangeStepButton line={stepLine(step, current + 1)} />
+            <ChangedByYou line={stepLine(step, current + 1)} link={false} />
             {stepLines.length > 0 && (
               <section
                 aria-label="For this step"
@@ -880,20 +1031,54 @@ function FocusOverlay({
                 <p className="pb-2 font-mono text-xs uppercase tracking-wide text-muted-foreground">
                   For this step
                 </p>
-                <ul className="space-y-2 text-lg sm:text-xl">
-                  {stepLines.map((index) => (
-                    <li key={index} className="pointer-coarse:isolate">
-                      <IngredientCheck
-                        line={pathLines[index].ingredient}
-                        checked={gathered.has(index)}
-                        onToggle={() => toggleIngredient(index)}
-                      />
-                      <LineSides line={index} className="mt-2 pl-10" />
-                    </li>
+                <div className="space-y-4">
+                  {stepGroups.map(({ key, name: group, note, rows }) => (
+                    <div key={key}>
+                      {(group || note) && (
+                        <p
+                          data-testid="cook-step-prep"
+                          className="flex flex-row flex-wrap items-baseline gap-x-2 pb-2 text-lg sm:text-xl"
+                        >
+                          {group && (
+                            <span className="font-semibold">{group}</span>
+                          )}
+                          {note && (
+                            <span className="text-muted-foreground">
+                              {note}
+                            </span>
+                          )}
+                          <PrepDone
+                            done={rows.every(({ tick }) => isGathered(tick))}
+                          />
+                        </p>
+                      )}
+                      <ul
+                        aria-label={group}
+                        className="space-y-2 text-lg sm:text-xl"
+                      >
+                        {rows.map(({ line, tick, note: elsewhere }) => (
+                          <ChangeableItem
+                            key={line}
+                            line={lineOf(line, tick)}
+                            className="pointer-coarse:isolate"
+                          >
+                            <IngredientCheck
+                              line={pathLines[line].ingredient}
+                              note={elsewhere}
+                              checked={isGathered(tick)}
+                              onToggle={() => toggleTick(tick)}
+                            />
+                            <LineSides line={line} className="mt-2 pl-10" />
+                            <ChangedByYou line={lineOf(line)} link={false} />
+                          </ChangeableItem>
+                        ))}
+                      </ul>
+                    </div>
                   ))}
-                </ul>
+                </div>
               </section>
             )}
+            <DoneWhen done={doneWhen?.[step.at[0]]?.[step.at[1]]} />
             {ingredients.length > 0 && (
               <details className="rounded-md border border-border bg-card px-4 py-2">
                 <summary className="-mx-4 -my-2 cursor-pointer px-4 py-3 font-medium">
@@ -904,11 +1089,14 @@ function FocusOverlay({
                   shown={path.lines}
                   gathered={gathered}
                   onToggle={toggleIngredient}
+                  prep={prepChecks}
+                  lineOf={lineOf}
                   className="py-2 text-lg sm:text-xl"
                 />
               </details>
             )}
             <CookNotes notes={notes} />
+            <ChangeLinesToggle big />
             {last && done.has(current) && afterCooking}
           </section>
         ) : (
@@ -920,6 +1108,8 @@ function FocusOverlay({
                   shown={path.lines}
                   gathered={gathered}
                   onToggle={toggleIngredient}
+                  prep={prepChecks}
+                  lineOf={lineOf}
                   className="text-2xl sm:text-3xl"
                 />
               </section>
@@ -929,7 +1119,7 @@ function FocusOverlay({
               <section aria-label="Steps" className="pb-6">
                 <ol className="space-y-3">
                   {steps.map((each, i) => (
-                    <li key={i}>
+                    <ChangeableItem key={i} line={stepLine(each, i + 1)}>
                       {each.group &&
                         (i === 0 || steps[i - 1].group !== each.group) && (
                           <h3 className="mb-1 mt-3 text-lg font-semibold text-muted-foreground">
@@ -971,12 +1161,15 @@ function FocusOverlay({
                           />
                         </span>
                       </label>
-                    </li>
+                      <DoneWhen done={doneWhen?.[each.at[0]]?.[each.at[1]]} />
+                      <ChangedByYou line={stepLine(each, i + 1)} link={false} />
+                    </ChangeableItem>
                   ))}
                 </ol>
               </section>
             )}
             <CookNotes notes={notes} />
+            <ChangeLinesToggle big />
             {/* A list may be cooked from without a tick, so it is always there. */}
             {afterCooking && <div className="pb-6">{afterCooking}</div>}
           </>

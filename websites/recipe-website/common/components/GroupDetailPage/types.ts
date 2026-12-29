@@ -3,6 +3,7 @@ import type { GroupItem, GroupItemRef } from "../../controller/types";
 import type { AddToList, CreateList } from "../ShoppingPage/AddToShopping";
 import type { ShoppingListSummary } from "../../util/shoppingLists";
 import type { SecondList } from "../MakePage/InventoryPanel";
+import type { PlanInstead } from "../../util/planInstead";
 import type { PlanPageData } from "../../util/planPage";
 import type { PlanDocket } from "../../util/planSheet";
 import type { CookedBefore, LoggedTick } from "../../util/planCooked";
@@ -52,6 +53,22 @@ export interface PlanEditor {
    * changed since is refused with `PLAN_CHANGED` and nothing is written.
    */
   saveItems: (items: GroupItem[], base: string) => Promise<PlanWriteResult>;
+  /**
+   * "Tomorrow instead", a swap, a skip or something else (`planMove.ts`): the
+   * rows it gave, checked against `base` as a Save is, and the log's ticks
+   * moved to their rows' new keys (before and after).
+   */
+  changeItems?: (
+    items: GroupItem[],
+    base: string,
+    ticks: [string, string][],
+  ) => Promise<{ ok: true; note?: string } | { error: string }>;
+  /** Three recipes for a row's place; `leaveOut`: offered already. */
+  readInstead?: (
+    row: number,
+    base: string,
+    leaveOut: string[],
+  ) => Promise<PlanInstead | { error: string }>;
   /**
    * "Try to merge" (46h, 43-Dp1-11): the rows stored now, and each row's
    * name by `recipe:<slug>` / `group:<slug>`, after a Save was refused.

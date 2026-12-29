@@ -17,8 +17,10 @@
  *   hours, a timer a reload lost and a sign-out take nothing off another
  *   screen: only what the person did here is sent.
  */
+import { clockCarried } from "../components/View/Ticks/cookClock";
 import type { AppState } from "../state/appState";
 import {
+  cookClock,
   cookingNow,
   cookingScreen,
   cookProgress,
@@ -580,12 +582,24 @@ export class KitchenLink {
       /* The ticks first: what follows the list reads them. */
       if (value) {
         const { about } = value.dish;
-        const layout = state.get(cookProgress, about)?.layout;
+        const before = state.get(cookProgress, about);
+        const layout = before?.layout;
         const { progress = layout && { done: [], gathered: [] } } = value;
         state.set(
           cookProgress,
           about,
           progress && { ...progress, ...(layout ? { layout } : {}) },
+        );
+        const none = { done: [], gathered: [] };
+        state.set(
+          cookClock,
+          about,
+          clockCarried(
+            state.get(cookClock, about),
+            before ?? none,
+            progress ?? none,
+            this.now(),
+          ),
         );
         state.set(recipeScale, slug, value.scale);
         state.set(swapsToday, slug, value.swaps);

@@ -15,6 +15,7 @@ import {
   type DiaryEntry,
   type DiaryMonth,
 } from "recipe-website-common/util/cookedEntry";
+import { formatDurationLong } from "recipe-website-common/util/formatDuration";
 import { useOffline } from "@/pwa/offlineState";
 import { CookedForm, useFocusBack } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
@@ -48,6 +49,7 @@ function Row({ entry }: { entry: DiaryRow }) {
             date: entry.date,
             note: entry.note ?? "",
             photo: entry.photo,
+            minutes: entry.minutes,
           }}
           save={(fields, photo) =>
             changeCooked(entry.recipe, entry.id, fields, photo)
@@ -89,6 +91,7 @@ function Row({ entry }: { entry: DiaryRow }) {
         <p className="text-sm text-muted-foreground">
           <time dateTime={entry.date}>{day}</time> ·{" "}
           {diaryTimesText(entry.times)}
+          {entry.minutes && ` · ${formatDurationLong(entry.minutes)}`}
         </p>
         {entry.note && (
           <p className="text-sm break-words whitespace-pre-line italic">

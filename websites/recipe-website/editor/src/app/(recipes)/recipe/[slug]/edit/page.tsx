@@ -25,6 +25,7 @@ import {
 import { readTaskModelSetting } from "recipe-editor/controller/llm/importModelSetting";
 import { readGramsBank } from "recipe-editor/controller/curation/conversions";
 import { gramsBankOrSeed } from "recipe-website-common/controller/data/readGramsBank";
+import { readCooked } from "recipe-editor/controller/curation/cooked";
 import {
   curationContextFor,
   readContext,
@@ -112,6 +113,17 @@ export default async function Recipe({
     ? await readGramsBank(curationContextFor(email)).catch(gramsBankOrSeed)
     : [];
   const gramsModel = editModelFor(undefined, models);
+  /* "Open the edit page with this note": a Made it note, by its entry. */
+  const note =
+    email && typeof search.note === "string"
+      ? (
+          await readCooked(
+            curationContextFor(email),
+            slug,
+            recipe.formerSlugs,
+          ).catch(() => [])
+        ).find(({ id }) => id === search.note)?.note
+      : undefined;
   const history = await hasRecipeHistory(readContext(), slug);
   return (
     <PageMain>
@@ -136,6 +148,7 @@ export default async function Recipe({
         }
         away={away}
         initialFillJob={fillSource ? fillJob : undefined}
+        {...(note ? { initialRequest: note } : {})}
         editModels={{
           ...(models.local ? { local: readerLabel(models.local) } : {}),
           ...(models.claude ? { claude: readerLabel(models.claude) } : {}),

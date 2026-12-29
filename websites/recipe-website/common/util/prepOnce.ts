@@ -17,7 +17,6 @@
  *
  * Pure, and safe in the browser.
  */
-import { planDay } from "../controller/homepagePlans";
 import type { GroupItem, Recipe } from "../controller/types";
 import type { Fills } from "./fills";
 import type { Picks } from "./alternatives";
@@ -30,8 +29,8 @@ import {
   type AmountPart,
 } from "./ingredientAmount";
 import { fold } from "./fold";
-import { rowDays, type PlanWhen } from "./planCalendar";
-import { hasPlanDays, isLeftoverRow } from "./planDayItems";
+import { planStart, rowDays, type PlanWhen } from "./planCalendar";
+import { isLeftoverRow } from "./planDayItems";
 import { planSlots } from "./planMove";
 import { scaleNumber, tickKeys } from "./planPage";
 import { recipeLines } from "./shoppingLines";
@@ -302,13 +301,9 @@ export function prepOnce(
   const items = rows.map(({ item }) => item);
   const keys = tickKeys(items);
   const dates = rowDays(when, items, now);
-  /* The first day: a whole-day plan's own, else the earliest it names. */
-  const start = hasPlanDays(items)
-    ? planDay(when.date)
-    : dates.flatMap((date) => date ?? []).sort()[0];
   let slots: Array<{ day: number; name?: string } | undefined> = planSlots(
     items,
-    start,
+    planStart(when, items, now),
   );
   /* One dinner, on a day the plan states: all of it is that day's. */
   if (slots.every((slot) => !slot) && dates.every(Boolean)) {
@@ -401,4 +396,33 @@ export function keepsLine({
   keeps,
 }: Pick<CutJob, "keeps">): string | undefined {
   return keeps && `Keeps ${keeps.days} days in the fridge`;
+}
+
+// --- for the page ---------------------------------------------------------------------
+
+/** A job as the plan page shows it: worked out where the recipes are. */
+export interface ChopView {
+  key: string;
+  /** "Chop 4 onions". */
+  title: string;
+  /** "1 for Monday, 3 for Wednesday". */
+  shares: string;
+  /** The day to do it, where the plan names its days. */
+  dayName?: string;
+  /** "Keeps 5 days in the fridge", and where that is from. */
+  keeps?: string;
+  source?: { name: string; href: string };
+}
+
+export function chopViews(jobs: readonly CutJob[]): ChopView[] {
+  return jobs.map((job) => {
+    const keeps = keepsLine(job);
+    return {
+      key: job.key,
+      title: job.title,
+      shares: sharesLine(job),
+      ...(job.dayName ? { dayName: job.dayName } : {}),
+      ...(keeps ? { keeps, source: KEEPS_SOURCES[job.keeps!.source] } : {}),
+    };
+  });
 }

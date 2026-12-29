@@ -53,6 +53,16 @@ const StepSchema = z.object({
   text: z.string().max(MAX_TEXT),
   name: z.string().max(MAX_TEXT).optional(),
   uses: z.array(z.string().max(MAX_TEXT)).max(MAX_ROWS).optional(),
+  prep: z
+    .array(
+      z.object({
+        name: z.string().max(MAX_TEXT).optional(),
+        note: z.string().max(MAX_TEXT).optional(),
+        uses: z.array(z.string().max(MAX_TEXT)).max(MAX_ROWS).optional(),
+      }),
+    )
+    .max(MAX_ROWS)
+    .optional(),
 });
 const EntrySchema = z.union([
   z.object({
