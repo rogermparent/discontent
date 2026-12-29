@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, Printer } from "lucide-react";
+import { ChevronRight, History, Printer } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { cn } from "@discontent/component-library/lib/utils";
 import {
@@ -470,6 +470,14 @@ export function PlanView({
               title={exportTitle}
               {...(later ? { later } : {})}
             />
+            {next.rewind && (
+              <Button asChild variant="outline" size="sm" className="h-10">
+                <Link href={next.rewind} prefetch={false}>
+                  <History aria-hidden className="size-4" />
+                  Rewind
+                </Link>
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
