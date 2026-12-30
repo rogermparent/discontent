@@ -1017,7 +1017,15 @@ describe("notificationclick", () => {
 });
 
 describe("a step to start", () => {
-  const EAT = Date.now() + 60 * 60_000;
+  /* Noon: run an hour before midnight, the meal is tomorrow's, and says so. */
+  const NOON = new Date(2026, 11, 26, 12).getTime();
+  const EAT = NOON + 60 * 60_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const TAG = "dinner:boxing-day:rice/1";
   const dinner = {
     about: "boxing-day",
