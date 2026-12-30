@@ -21,11 +21,14 @@ import {
   type AskSpec,
   type BuildChoices,
 } from "recipe-editor/controller/agent/askComposer";
+import { compareSetFrom } from "recipe-website-common/util/compareSetLink";
 import { useKeptState } from "recipe-website-common/context/PageKeeper";
 import { jobAsk, jobFor, jobFromParams, jobOf } from "./jobs";
 import { readKeptAsk, type KeptAsk } from "./keptAsk";
 import { JOB_HEADING_ID, JobHead, JobSwitch, PickJob } from "./PickJob";
 import { PickerAsk } from "./PickerAsk";
+import { ComparePicked } from "./CompareAsk";
+import type { CompareStart } from "./CompareCards";
 import type { CuratorShopping } from "./ResultCards";
 import { PromptForm } from "./PromptForm";
 import { CURATOR_TITLE_ID, CuratorBar } from "./CuratorBar";
@@ -38,6 +41,14 @@ import { WaitingView } from "./WaitingView";
 import { WhichPlace } from "./WhichPlace";
 import { WhoAnswers } from "./WhoAnswers";
 import { whoAnswers } from "./whoIsSet";
+
+/** The model a run was asked for, to stay on it. */
+function runsModel(spec: unknown): CuratorModelOption["id"] | undefined {
+  const model = (spec as { model?: unknown } | undefined)?.model;
+  return model === "local" || model === "import" || model === "claude"
+    ? model
+    : undefined;
+}
 
 /**
  * `POST /api/agent` (44c): the new run's id, or why it was refused (no
@@ -54,6 +65,7 @@ export async function startRun(
     wishes,
     pickUp,
     built,
+    compare,
   }: {
     runId?: string;
     /** 46d: Claude's newer web tools for this run (a follow-up keeps its own). */
@@ -68,6 +80,8 @@ export async function startRun(
     pickUp?: boolean;
     /** 66e: the choices that composed `prompt` (a ready ask's, the picker's). */
     built?: AskSpec;
+    /** The recipes to compare, by slug (with `compare`). */
+    compare?: readonly string[];
   } = {},
 ): Promise<{ job: string } | { error: string }> {
   try {
@@ -83,6 +97,7 @@ export async function startRun(
         ...(wishes ? { wishes } : {}),
         ...(pickUp ? { pickUp: true } : {}),
         ...(built ? { built } : {}),
+        ...(compare ? { compare } : {}),
         hold: true,
       }),
     });
@@ -177,6 +192,9 @@ export function CuratorApp({
   const params = useSearchParams();
   const jobId = setup && !run && !view ? jobFromParams(params) : undefined;
   const job = jobId && jobOf(jobId);
+  /* The Compare job with recipes picked already (`compareSetLink.ts`). */
+  const picks = job?.id === "compare" ? compareSetFrom(params) : undefined;
+  const picked = (picks?.slugs.length ?? 0) > 0;
   /* Who answers is a setting (2026-12-26), not a step of the ask. */
   const who = setup && whoAnswers(setup, whoSetting);
   const chosen = who?.option;
@@ -403,12 +421,7 @@ export function CuratorApp({
     setReaskError(undefined);
     const spec = poll.meta?.spec as
       { model?: unknown; newerWebTools?: unknown } | undefined;
-    const runModel =
-      spec?.model === "local" ||
-      spec?.model === "import" ||
-      spec?.model === "claude"
-        ? spec.model
-        : undefined;
+    const runModel = runsModel(spec);
     const answer = await startRun(text.trim(), {
       intent: next,
       /* 51d review 4: the run's own newer web tools come along too. */
@@ -448,12 +461,7 @@ export function CuratorApp({
     setAgainError(undefined);
     const spec = poll.meta?.spec as
       { model?: unknown; newerWebTools?: unknown } | undefined;
-    const runModel =
-      spec?.model === "local" ||
-      spec?.model === "import" ||
-      spec?.model === "claude"
-        ? spec.model
-        : undefined;
+    const runModel = runsModel(spec);
     const answer = await startRun(text.trim(), {
       intent,
       wishes,
@@ -471,6 +479,46 @@ export function CuratorApp({
     setFocusFor({ id: answer.job, where: "heading" });
     router.push(`/curator?run=${answer.job}`);
     return true;
+  };
+
+  /* The recipes ticked, compared: a run of its own, so Back is the set. From
+   * a run it stays on that run's model; from the ask, on the one set. */
+  const [comparing, setComparing] = useState(false);
+  const [compareError, setCompareError] = useState<{
+    at: string;
+    error: string;
+  }>();
+  const compareThese = async (subject: string, slugs: readonly string[]) => {
+    if (!run && who?.problem) {
+      setCompareError({
+        at: shownView,
+        error: "Pick who answers in Settings first.",
+      });
+      return;
+    }
+    setComparing(true);
+    setCompareError(undefined);
+    const model = run ? runsModel(poll.meta?.spec) : chosen?.id;
+    const answer = await startRun(
+      subject ? `Compare ${subject}` : `Compare these ${slugs.length} recipes`,
+      {
+        intent: "compare",
+        compare: slugs,
+        ...(model && (setup?.models?.length ?? 0) > 1 ? { model } : {}),
+      },
+    );
+    setComparing(false);
+    if ("error" in answer) {
+      setCompareError({ at: shownView, error: answer.error });
+      return;
+    }
+    setFocusFor({ id: answer.job, where: "heading" });
+    router.push(`/curator?run=${answer.job}`);
+  };
+  const compare: CompareStart = {
+    start: (subject, slugs) => void compareThese(subject, slugs),
+    starting: comparing,
+    ...(compareError?.at === shownView ? { error: compareError.error } : {}),
   };
 
   /* 62i: "Continue with Claude" — the stopped run's own ask again, on
@@ -542,7 +590,7 @@ export function CuratorApp({
               ? { continueError: continueError.error }
               : {})}
             {...(claudeOption ? { claude: claudeOption } : {})}
-            {...(setup ? {} : { onRebuild: rebuild })}
+            {...(setup ? { compare } : { onRebuild: rebuild })}
           />
         ) : view === "waiting" ? (
           <WaitingView />
@@ -588,58 +636,66 @@ export function CuratorApp({
         ) : (
           <>
             <JobHead job={job} />
-            <section
-              aria-label="Your ask"
-              data-testid="curator-ask-panel"
-              /* 70c keeps it (`useKeptState`), so a tab switch needn't ask. */
-              data-shell-kept
-            >
-              <PromptForm
-                label="What are you after?"
-                testId="curator-ask-form"
-                value={draft}
-                onChange={setDraft}
-                onSubmit={() => void start()}
-                submitLabel="Ask"
-                busyLabel="Starting…"
-                busy={starting}
-                max={maxPrompt}
-                inputRef={inputRef}
-                rows={3}
-                placeholder="Say it your way"
-                linesHint={!job.intent}
-                {...(startError ? { error: startError } : {})}
+            {!picked && (
+              <section
+                aria-label="Your ask"
+                data-testid="curator-ask-panel"
+                /* 70c keeps it (`useKeptState`), so a tab switch needn't ask. */
+                data-shell-kept
               >
-                {!job.intent && reading && (
-                  <div
-                    className="flex flex-wrap items-center gap-x-4"
-                    data-testid="curator-ask-reading"
-                  >
-                    <p role="status" className="py-1 text-sm">
-                      {readingLine(reading)}
-                    </p>
-                    {!reading.asks && OTHER_PLACE[reading.intent] && (
-                      <JobSwitch
-                        to={jobFor(OTHER_PLACE[reading.intent]!.intent)}
-                        words={OTHER_PLACE[reading.intent]!.words}
-                      />
-                    )}
-                  </div>
-                )}
-                {!canSearch &&
-                  !who?.problem &&
-                  (job.intent ?? reading?.intent) === "online" && (
-                    <p
-                      data-testid="curator-no-search"
-                      className="border-l-2 border-warning pl-2 text-sm"
+                <PromptForm
+                  label="What are you after?"
+                  testId="curator-ask-form"
+                  value={draft}
+                  onChange={setDraft}
+                  onSubmit={() => void start()}
+                  submitLabel="Ask"
+                  busyLabel="Starting…"
+                  busy={starting}
+                  max={maxPrompt}
+                  inputRef={inputRef}
+                  rows={3}
+                  placeholder="Say it your way"
+                  linesHint={!job.intent}
+                  {...(startError ? { error: startError } : {})}
+                >
+                  {!job.intent && reading && (
+                    <div
+                      className="flex flex-wrap items-center gap-x-4"
+                      data-testid="curator-ask-reading"
                     >
-                      {chosen?.name ?? setup.model} can&apos;t search the web on
-                      this editor, so it can only read pages you give it.
-                    </p>
+                      <p role="status" className="py-1 text-sm">
+                        {readingLine(reading)}
+                      </p>
+                      {!reading.asks && OTHER_PLACE[reading.intent] && (
+                        <JobSwitch
+                          to={jobFor(OTHER_PLACE[reading.intent]!.intent)}
+                          words={OTHER_PLACE[reading.intent]!.words}
+                        />
+                      )}
+                    </div>
                   )}
-                <WhoAnswers setup={setup} who={who!} />
-              </PromptForm>
-            </section>
+                  {!canSearch &&
+                    !who?.problem &&
+                    (job.intent ?? reading?.intent) === "online" && (
+                      <p
+                        data-testid="curator-no-search"
+                        className="border-l-2 border-warning pl-2 text-sm"
+                      >
+                        {chosen?.name ?? setup.model} can&apos;t search the web
+                        on this editor, so it can only read pages you give it.
+                      </p>
+                    )}
+                  <WhoAnswers setup={setup} who={who!} />
+                </PromptForm>
+              </section>
+            )}
+            {picks && (
+              <>
+                <ComparePicked {...picks} compare={compare} />
+                {picked && <WhoAnswers setup={setup} who={who!} />}
+              </>
+            )}
             <ReadyAsks
               asks={readyAsks(job.id, people, canSearch, shelf)}
               pages={READY_PAGES[job.id] ?? []}

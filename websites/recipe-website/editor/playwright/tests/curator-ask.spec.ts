@@ -326,6 +326,7 @@ test.describe("Just ask", () => {
       /^Pick from my recipes/,
       /^Plan dinners/,
       /^Cook what I have/,
+      /^Compare recipes/,
       /^Tidy my recipes/,
       /^Something else/,
     ]);

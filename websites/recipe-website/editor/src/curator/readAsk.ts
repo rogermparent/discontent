@@ -124,6 +124,7 @@ export function readingLine({ intent, asks }: AskReading): string {
     pantry: "I'll go by what you have on hand.",
     shopping: "I'll change your shopping list.",
     ready: "I'll get it ready to cook.",
+    compare: "I'll find the recipes to compare, for you to check first.",
     any: "I'll read the page you linked.",
   }[intent];
 }

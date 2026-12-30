@@ -75,6 +75,7 @@ import {
   type CuratorShopping,
   type Held,
 } from "./ResultCards";
+import type { CompareStart } from "./CompareCards";
 import { BudgetMeter, DidList, FoundRecipes, HeadsUpCallout } from "./RunParts";
 import { useHydrated, When } from "./time";
 import { ToolRows } from "./ToolRows";
@@ -468,6 +469,7 @@ export function RunView({
   continueError,
   claude,
   onRebuild,
+  compare,
 }: {
   /**
    * 68s: "Change and run again" — the no-model picker set to this run's own
@@ -519,6 +521,8 @@ export function RunView({
   continueError?: string;
   /** This editor's Claude, for the button's line (its name and cap). */
   claude?: CuratorModelOption;
+  /** Comparing the recipes this run found, once they are checked. */
+  compare?: CompareStart;
 }) {
   /* 62i review: a failed "Continue with Claude" click's alert, describing the button. */
   const continueErrorId = useId();
@@ -1044,6 +1048,7 @@ export function RunView({
               headsUps={headsUps}
               known={known}
               {...(shopping ? { shopping } : {})}
+              {...(compare ? { compare } : {})}
             />
           </div>
         ) : placeholder ? (

@@ -17,6 +17,9 @@
  * - **ready** (65i2, Roger: "Build the curator ask too") — "get the pernil
  *   ready to cook": the recipe found in code, 65i's `readyToCook` run, and
  *   one held `recipe_update` per recipe, Before/After (`ready.ts`).
+ * - **compare** — "compare my millionaire shortbreads": every version of a
+ *   dish found, shown to be checked, then what sets each apart
+ *   (`compare.ts`). Reads only.
  * - **any** — today's open loop, unchanged.
  *
  * An ask may name its intent, or ask for a guess (`auto`). The guess is
@@ -41,6 +44,7 @@ export const AGENT_INTENTS = [
   "pantry",
   "shopping",
   "ready",
+  "compare",
   "any",
 ] as const;
 export type AgentIntent = (typeof AGENT_INTENTS)[number];
@@ -58,6 +62,7 @@ export const PLANNED_INTENTS: ReadonlySet<AgentIntent> = new Set([
   "pantry",
   "shopping",
   "ready",
+  "compare",
 ]);
 
 /** Each intent as the page names it (the mock-up's labels). */
@@ -70,6 +75,7 @@ export const INTENT_LABELS: Readonly<Record<AgentIntent, string>> = {
   pantry: "What's on hand",
   shopping: "Shopping list",
   ready: "Get ready to cook",
+  compare: "Compare recipes",
   any: "Anything",
 };
 
@@ -186,7 +192,32 @@ const plansRoundShelf = (words: string): boolean =>
   !/\bwhat (?:can|could) (?:i|we)\b/.test(words) &&
   asksUseUp(words) !== undefined;
 
+/**
+ * "Compare my brownies", "what's the difference between the two pernils", "how
+ * do my pie crusts differ": recipes, not plans or lists, and yours, not the
+ * web's.
+ */
+const comparesRecipes = (words: string): boolean =>
+  (/^\s*(?:(?:please|can you|could you|i(?:'d| would) like (?:you )?to|i want (?:you )?to|help me|let'?s)\s+)*compar(?:e|ing)\b/.test(
+    words,
+  ) ||
+    /* Yours, or named as one is: not "baking soda and baking powder". */
+    /\bdifferences? (?:between|among) (?:.*\b)?(?:my|our|the|these|those|recipes?|versions?)\b/.test(
+      words,
+    ) ||
+    /^\s*how (?:do|are) (?:.*\b)?(?:my|our|the|these|those|recipes?|versions?)\b.*\bdiffer(?:ent)?\b/.test(
+      words,
+    )) &&
+  !/\bhttps?:\/\/|\b(?:online|on the (?:web|internet)|import|plans?|menus?|prices?|shopping|lists?|tags?|collections?)\b/.test(
+    words,
+  );
+
 const RULES: readonly IntentRule[] = [
+  {
+    test: comparesRecipes,
+    id: "compare",
+    why: "it asks to compare recipes",
+  },
   {
     /* "Replace my shopping list with the Christmas menu": the whole list is
      * the ask, whatever goes on it says ("new", "menu", "homepage"). */

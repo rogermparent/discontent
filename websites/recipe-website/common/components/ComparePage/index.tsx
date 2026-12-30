@@ -20,6 +20,7 @@ import {
   type CompareSide,
   type CompareSize,
 } from "../../util/compareRecipes";
+import { compareSetHref } from "../../util/compareSetLink";
 import { PureRecipeImage } from "../RecipeImage/PureRecipeImage";
 import { CompareTable } from "./CompareTable";
 import { RecipeFinder } from "./RecipeFinder";
@@ -103,6 +104,7 @@ export function ComparePage({
   onRetry,
   inBrowser = false,
   canFold = false,
+  canExplain = false,
 }: {
   read: CompareRead;
   /** The recipes are on their way. */
@@ -114,6 +116,8 @@ export function ComparePage({
   inBrowser?: boolean;
   /** Two that are one recipe can be folded: the owner's, in the editor. */
   canFold?: boolean;
+  /** The curator can take these, or more of them, further: the owner's. */
+  canExplain?: boolean;
 }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -243,7 +247,20 @@ export function ComparePage({
         />
       ) : (
         <p className="m-0 text-sm text-muted-foreground print:hidden">
-          Four is the most. Remove one to add another.
+          Four is the most. Remove one to add another
+          {canExplain ? (
+            <>
+              , or{" "}
+              <Link
+                href={compareSetHref(slugs)}
+                prefetch={false}
+                className="underline underline-offset-4"
+              >
+                compare more than four
+              </Link>
+            </>
+          ) : null}
+          .
         </p>
       )}
 
@@ -262,6 +279,21 @@ export function ComparePage({
                 {table.summary[index + 1]}
               </p>
             ))}
+            {canExplain && (
+              <Button
+                asChild
+                variant="outline"
+                className="min-h-11 self-start print:hidden"
+              >
+                <Link
+                  href={compareSetHref(slugs)}
+                  prefetch={false}
+                  data-testid="compare-explain"
+                >
+                  Explain the differences
+                </Link>
+              </Button>
+            )}
             {canFold && sides.length === 2 && (
               <Button
                 asChild

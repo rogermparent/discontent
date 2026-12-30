@@ -125,6 +125,7 @@ export function readyAsks(
           intent: "pantry",
         },
       ];
+    case "compare":
     case "tidy":
       return [];
     case "ask":

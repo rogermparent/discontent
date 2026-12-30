@@ -63,6 +63,7 @@ import { holidayList, type HolidayListRow } from "../../curation/holidays";
 import { outcomeThings, type ThingsBefore } from "./before";
 import { GIVES_THINGS, guessIntent, lineAsks, PLANNED_INTENTS } from "./guess";
 import { listRefAsk, listRefTail } from "./listRef";
+import type { CompareOutcome } from "./compare";
 import type { ChangesOutcome } from "./lists";
 import type { MineOutcome } from "./mine";
 import type { OnlineOutcome } from "./online";
@@ -90,7 +91,14 @@ import { ASK_LINES_MAX, quoteLine, type AskLine } from "./lines";
 
 /** The intents a part may take: those a plan in code runs. */
 export type PartIntent =
-  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping" | "ready";
+  | "online"
+  | "mine"
+  | "plan"
+  | "homepage"
+  | "pantry"
+  | "shopping"
+  | "ready"
+  | "compare";
 
 /** The most parts one ask is split into; more is said, never run. */
 export const PARTS_MAX = 4;
@@ -576,7 +584,12 @@ export function splitAsk(prompt: string): AskSplit | undefined {
 
 /** What one part's run gave (not itself a compound). */
 export type PartOutcome =
-  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome | ReadyOutcome;
+  | OnlineOutcome
+  | MineOutcome
+  | PlanOutcome
+  | ChangesOutcome
+  | ReadyOutcome
+  | CompareOutcome;
 
 /** One part as the job's outcome keeps it: one card on `/curator`. */
 export interface OutcomePart {

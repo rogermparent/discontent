@@ -29,8 +29,8 @@ answers is a setting.
 ## The jobs (`editor/src/curator/`)
 
 - `jobs.ts`, `PickJob.tsx`: `/curator` lists the jobs (Find new recipes online,
-  Pick from my recipes, Plan dinners, Cook what I have, Tidy my recipes,
-  Something else), then Tonight's ideas. `?job=<id>` is a job's ask, so Back
+  Pick from my recipes, Plan dinners, Cook what I have, Compare
+  recipes, Tidy my recipes, Something else), then Tonight's ideas. `?job=<id>` is a job's ask, so Back
   returns to the list. The address changes in place (`ScreenLink`: a
   `pushState`, as `ComparePage` does), so a tap waits for nothing.
 - `JobHead`: the job that is on, where it looks, All jobs, and for the two that
@@ -40,6 +40,8 @@ answers is a setting.
 - `jobAsk()`: a job's lines are one ask (57a would read each by itself), "Cook
   what I have" says "What can I make?" when the words don't, and a page's
   address is the open loop's under any job.
+- **Compare recipes** shows the set it found before it compares, and takes
+  recipes picked by hand under the box ([`compare-set.md`](compare-set.md)).
 - With no model `/curator` is still the picker of a week of dinners
   (`PickerAsk`, which has what is left of `BuildPanel`), with no jobs.
 

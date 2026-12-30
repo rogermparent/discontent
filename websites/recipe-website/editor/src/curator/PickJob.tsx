@@ -9,6 +9,7 @@ import {
   CookingPotIcon,
   GlobeIcon,
   PencilLineIcon,
+  ScaleIcon,
   TagsIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -21,6 +22,7 @@ const ICONS: Readonly<Record<JobId, LucideIcon>> = {
   mine: BookOpenIcon,
   plan: CalendarDaysIcon,
   have: CookingPotIcon,
+  compare: ScaleIcon,
   tidy: TagsIcon,
   ask: PencilLineIcon,
 };

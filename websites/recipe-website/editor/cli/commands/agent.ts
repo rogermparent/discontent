@@ -22,7 +22,7 @@
  * - `--newer-web-tools` (46d) gives a Claude run the newer server web
  *   tools (dynamic filtering) on a model that takes them; a follow-up keeps
  *   its conversation's, and any other model ignores it (the job log says so).
- * - `--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto`
+ * - `--intent online|mine|plan|organize|homepage|pantry|shopping|ready|compare|any|auto`
  *   (51b, D1; 54c): what the ask is for — all but organize and any run as
  *   plans in code — or `auto` for a guess.
  *   Unset: the open loop, as before.
@@ -33,6 +33,9 @@
  *   unless `--intent plan` is said (58e1: a whole-day plan's targets and
  *   slots); another intent is refused. With `--run` the follow-up searches
  *   again with them. The editor checks them (at most 12, each 1–80 characters).
+ * - `--compare a,b,c` compares those recipes (2 to 24, by slug), as the page's
+ *   "Compare these" does; it implies `--intent compare`. An ask to compare
+ *   without it finds the versions of the dish and stops, for you to check.
  * - `--hold` (51e) holds the run's writes for review, as the curator page's
  *   runs do: they wait in `/curator` (and `/api/agent/<id>/review`) and
  *   nothing is written until they are approved. Without it the CLI writes
@@ -222,10 +225,11 @@ export function agentPickUpLine(
 export const agentCommand: CommandDef<AgentRunOutcome> = {
   name: "agent",
   usage:
-    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--hold] [--claude] [--verbose] [--json]\nrecipes agent --run <id> --claude [--json]   (pick up a run that stopped on a full GPU)\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
+    'recipes agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|compare|any|auto] [--wish "must: <wish>" | "nice: <wish>" …] [--compare <slug,slug,…>] [--hold] [--claude] [--verbose] [--json]\nrecipes agent --run <id> --claude [--json]   (pick up a run that stopped on a full GPU)\nrecipes agent note <run> --verdict approved|left-for-you|rerun|miss (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you] [--json]',
   options: {
     run: { type: "string" },
     wish: { type: "string", multiple: true },
+    compare: { type: "string" },
     "ask-file": { type: "string" },
     intent: { type: "string" },
     "max-turns": { type: "string" },
@@ -279,8 +283,27 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
         `--wish goes with a search online or a plan: leave --intent out, or say --intent online or plan (not "${asked}").`,
       );
     }
-    const intent =
-      wishes.length > 0 ? (asked === "plan" ? "plan" : "online") : asked;
+    const compare = stringOption(options, "compare")
+      ?.split(",")
+      .map((slug) => slug.trim())
+      .filter(Boolean);
+    if (compare && (wishes.length > 0 || runId !== undefined)) {
+      throw new UsageError(
+        "--compare goes with a new ask: leave --wish and --run out.",
+      );
+    }
+    if (compare && asked !== undefined && asked !== "compare") {
+      throw new UsageError(
+        `--compare goes with --intent compare (not "${asked}").`,
+      );
+    }
+    const intent = compare
+      ? "compare"
+      : wishes.length > 0
+        ? asked === "plan"
+          ? "plan"
+          : "online"
+        : asked;
     if (pickUp && (intent !== undefined || wishes.length > 0)) {
       throw new UsageError(
         "--run <id> --claude with no ask picks the run up with its own intent and wishes: leave --intent and --wish out (or give an ask to follow up with).",
@@ -296,6 +319,7 @@ export const agentCommand: CommandDef<AgentRunOutcome> = {
           : {}),
         ...(intent ? { intent } : {}),
         ...(wishes.length > 0 ? { wishes } : {}),
+        ...(compare ? { compare } : {}),
         /* 51e: hold its writes for the review (the curator page's way). */
         ...(booleanOption(options, "hold") ? { hold: true } : {}),
         /* 51e: Claude where the editor has it beside a local model. */

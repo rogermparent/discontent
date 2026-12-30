@@ -65,6 +65,7 @@ import {
   ReplaceListCard,
   replaceListCallIds,
 } from "./ReplaceListCard";
+import { CompareResults, type CompareStart } from "./CompareCards";
 import { PlanNameSave } from "./PlanNameSave";
 import { ReadyParts } from "./ReadyCard";
 import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
@@ -2362,6 +2363,8 @@ interface ResultProps {
   live: boolean;
   known: LinkKnown;
   shopping?: CuratorShopping;
+  /** Comparing the recipes a run found, once they are checked. */
+  compare?: CompareStart;
 }
 
 /**
@@ -2380,6 +2383,7 @@ function OneResult({
   headsUps,
   known,
   shopping,
+  compare,
   inPart = false,
 }: ResultProps & {
   outcome: PartOutcome;
@@ -2414,6 +2418,12 @@ function OneResult({
         />
       ) : outcome.kind === "mine" ? (
         <MineResults outcome={outcome} {...(shopping ? { shopping } : {})} />
+      ) : outcome.kind === "compare" ? (
+        <CompareResults
+          key={id}
+          outcome={outcome}
+          {...(compare ? { compare } : {})}
+        />
       ) : outcome.kind === "ready" ? (
         <ReadyResult
           id={id}

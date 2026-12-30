@@ -49,7 +49,7 @@ names one to change (`AGENT_LOOP_HELD_BACK`) — the Claude API with all 44 (plu
 view of 8 of them plus `web_fetch` and SearXNG's `web_search`; both
 refuse a local `path` / `photos` argument. See `agent-epic-44.md`. Since
 epic 51 an ask can carry an intent (`online`, `mine`, `plan`, `organize`,
-`homepage`, `pantry`, `shopping`, `any`, or `auto` to guess), and all but
+`homepage`, `pantry`, `shopping`, `compare`, `any`, or `auto` to guess), and all but
 `organize` and `any` run as plans in code: "already
 have" is checked by source and close name, search reads steps and notes, a
 judge sorts fits, and imports and plans are held for approval — except a
@@ -230,6 +230,11 @@ survives a cleared context.
   recipes, or new ones online?" when no job is picked and the words don't say,
   "How I read it" as parts to tap and change, and who answers as a setting.
   Nothing there may ever write in the box for the person.
+- `websites/recipe-website/docs/compare-set.md` — "Compare recipes" on
+  `/curator`: every version of a dish found, checked by the person, then set
+  side by side (`packages/cms/compare`, which knows no recipes). Code does all
+  the arithmetic; a model's sentence that names no line, or a number nobody
+  worked out, is dropped. Read-only.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.

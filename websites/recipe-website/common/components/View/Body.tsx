@@ -13,6 +13,7 @@ import { FocusViewButton } from "./FocusView";
 import { KeepScreenOnToggle } from "./WakeLock";
 import { VideoPlayerProvider } from "@discontent/component-library/components/VideoPlayer/Provider";
 import { VideoPlayer } from "@discontent/component-library/components/VideoPlayer";
+import { ArrivedAtLine } from "./ArrivedAtLine";
 import { Ingredients } from "./Ingredients";
 import { SourceLine } from "./SourceLine";
 import { PathJumpLinks } from "./PathJumpLinks";
@@ -447,6 +448,7 @@ export function RecipeViewBody({
                     {/* The scaler used to sit in a full-width sticky bar here; it now
                 lives in the Ingredients header (PR 11), where recipe sites put
                 it. */}
+                    <ArrivedAtLine />
                     <Ingredients
                       slug={slug}
                       ingredients={ingredients}

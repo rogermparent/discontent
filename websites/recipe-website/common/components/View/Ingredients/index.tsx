@@ -40,6 +40,7 @@ import {
 } from "../ChangeLines";
 import { ClearTicks } from "../Ticks/ClearTicks";
 import { ingredientTicks } from "../Ticks/cookProgress";
+import { ingredientId } from "./ingredientId";
 import { SwapRow, useLineSwap } from "../Swaps";
 
 export function IngredientItem({
@@ -54,7 +55,10 @@ export function IngredientItem({
   tick,
   note,
   stored,
+  anchor,
 }: Ingredient & {
+  /** `#ingredient-3`, so a line can be linked to (`ingredientId`). */
+  anchor?: string;
   /** What the recipe itself says at `line`, for "Change a line". */
   stored?: string;
   /** Small words after the line. */
@@ -149,7 +153,12 @@ export function IngredientItem({
   return (
     <ChangeableItem
       line={own}
-      className="pointer-coarse:isolate"
+      {...(anchor ? { id: anchor } : {})}
+      className={cn(
+        "pointer-coarse:isolate",
+        anchor &&
+          "scroll-mt-[calc(var(--sticky-chrome-offset)+10rem)] rounded-md data-linked:bg-accent data-linked:text-accent-foreground lg:scroll-mt-32",
+      )}
       {...offPath(shown)}
     >
       {line === undefined || changed ? (
@@ -357,6 +366,10 @@ export function Ingredients({
                 tick={tick}
                 note={note}
                 stored={ingredients?.[line].ingredient}
+                /* A line split over two groups is in each: no one place. */
+                {...(tick === ticks[line]
+                  ? { anchor: ingredientId(line + 1) }
+                  : {})}
               />
             )}
           />
@@ -375,6 +388,7 @@ export function Ingredients({
                 about={about}
                 tick={ticks[i]}
                 stored={ingredients?.[i].ingredient}
+                {...(type === "heading" ? {} : { anchor: ingredientId(i + 1) })}
               />
             ))}
           </ul>

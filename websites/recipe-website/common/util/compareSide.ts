@@ -75,7 +75,11 @@ function asWritten(name: IngredientName, line: string): string {
   return name.na ? `non-alcoholic ${label}` : label;
 }
 
-function readItems(recipe: Recipe, tables: CompareTables): CompareItem[] {
+function readItems(
+  recipe: Recipe,
+  stored: Recipe,
+  tables: CompareTables,
+): CompareItem[] {
   const ingredients = recipe.ingredients ?? [];
   const lines = ingredients.map(({ ingredient }) => ingredient ?? "");
   const headings = ingredients.flatMap(({ type }, index) =>
@@ -120,9 +124,14 @@ function readItems(recipe: Recipe, tables: CompareTables): CompareItem[] {
       amount: null,
     });
   });
+  /* A recipe with choices is read on one path: its lines by where the
+   * recipe itself has them, as its page does. */
+  const places = ingredients.map((entry) =>
+    (stored.ingredients ?? []).indexOf(entry),
+  );
   return items
     .sort((a, b) => a.line - b.line)
-    .map(({ line: _, ...item }) => item);
+    .map((item) => ({ ...item, line: places[item.line] }));
 }
 
 /** Everything a drink measures by volume, its top-up too. */
@@ -141,7 +150,7 @@ export function compareSide(
 ): CompareSide {
   const recipe = recipeOnPath(stored);
   const drink = isDrinkRecipe(stored);
-  const items = readItems(recipe, tables);
+  const items = readItems(recipe, stored, tables);
   const times = timesOnPath(stored);
   const read = readPlanTimes(recipe);
   const drinks = drink ? drinkYieldBase(recipe.recipeYield) : undefined;

@@ -148,6 +148,8 @@ export interface IntentRunOptions {
    * them. Absent: read from the words.
    */
   wishes?: readonly Wish[];
+  /** The recipes to compare, by slug (`compare`): the set, checked. */
+  compare?: readonly string[];
   /**
    * 57d (Dd6): the `call_plan_<n>` ids the conversation used already; the
    * plan's own calls count on from the next.
@@ -267,6 +269,10 @@ export class IntentRun {
    */
   get wishes(): readonly Wish[] | undefined {
     return this.part === undefined ? this.options.wishes : undefined;
+  }
+  /** The recipes a comparison was given (never while a part runs). */
+  get compare(): readonly string[] | undefined {
+    return this.part === undefined ? this.options.compare : undefined;
   }
   /** 58e2: the whole-day plan a follow-up reruns (never while a part runs). */
   get planFollowUp(): PlanFollowUp | undefined {

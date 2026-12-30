@@ -209,6 +209,7 @@ describe("the guess places the lists and the homepage (Dc2)", () => {
       "pantry",
       "shopping",
       "ready",
+      "compare",
       "any",
     ]);
     for (const intent of ["homepage", "pantry", "shopping"] as const) {
@@ -219,7 +220,7 @@ describe("the guess places the lists and the homepage (Dc2)", () => {
     expect(INTENT_LABELS.homepage).toBe("Feature on the homepage");
     expect(INTENT_LABELS.pantry).toBe("What's on hand");
     expect(INTENT_LABELS.shopping).toBe("Shopping list");
-    expect(CLASSIFY_SYSTEM).toContain("one of nine kinds");
+    expect(CLASSIFY_SYSTEM).toContain("one of ten kinds");
   });
 
   it("gives the plans the tools they hold, never one held back (E1)", () => {

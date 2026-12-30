@@ -19,6 +19,7 @@ export const KIND_TILES: Readonly<Record<AgentIntent, string>> = {
   pantry: "What I have",
   shopping: "Shopping list",
   ready: "Get ready to cook",
+  compare: "Compare recipes",
   any: "Anything",
 };
 

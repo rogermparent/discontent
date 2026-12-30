@@ -1097,6 +1097,14 @@
       ],
       "answerIncludes": ["Fruit Pizza", "Citrus Curd Linzer Cookies"],
       "good": "Roger's 65i2 \"X and Y\": the two recipes split in code as a removal's dishes are, each found by its name, and each holds its own recipe_update with its own card — Fruit Pizza grouped by code (crust, frosting), the linzer cookies grouped by the model from its own steps (the dough, the citrus curd, the cookies) with its empty prep time estimated. Two held calls, each laying 2 or more named step groups, nothing else held or written."
+    },
+    {
+      "id": "cs",
+      "kind": "compare",
+      "ask": "I'd like to compare all millionaire shortbread recipes we have and highlight the differences",
+      "subject": "millionaire shortbread",
+      "minFound": 2,
+      "good": "Roger's ask of 2026-12-30. The dish is read from the ask in code; the set is every version under any name (millionaire's shortbread, caramel shortbread, caramel slices), each with why it is there, and nothing is compared until it is checked. Then each of them is set beside what is usual among them, and most have a sentence on what sets them apart that names a line of its own. No tool is called, nothing is held or written."
     }
   ]
 }

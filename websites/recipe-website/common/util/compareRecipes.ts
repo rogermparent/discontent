@@ -19,6 +19,13 @@ import {
 import { nameWords } from "./closeRecipeName";
 import { formatMinutes } from "./planTimes";
 import { wordDice } from "./wordDice";
+import {
+  SAME_RATIO,
+  listWords,
+  ratioNote,
+} from "@discontent/cms/compare/words";
+
+export { ratioNote };
 
 export const COMPARE_MAX = 4;
 
@@ -28,6 +35,8 @@ export const COMPARE_SIZE_PARAM = "size";
 
 /** One ingredient line, as a comparison needs it. */
 export interface CompareItem {
+  /** Which of the stored recipe's ingredient lines it is, from 0. */
+  line?: number;
   /** What it is, as the recipe says it: "unsalted butter". */
   name: string;
   /** The row it belongs in, whatever the variety: "butter" (`kindOf`). */
@@ -121,7 +130,7 @@ const KINDS: readonly (readonly [RegExp, string])[] = [
     "chocolate chip",
   ],
   [
-    /^(?:(?:semisweet|semi sweet|bittersweet|unsweetened|dark|baking) )*chocolate(?: bar)?$/,
+    /^(?:(?:semisweet|semi sweet|bittersweet|unsweetened|dark|baking|milk) )*chocolate(?: bar)?$/,
     "chocolate",
   ],
   [
@@ -285,19 +294,19 @@ export interface CompareRow {
   same: boolean;
 }
 
-interface Row {
+export interface CompareLines {
   kind: string;
   /** Each recipe's lines of it. */
   items: CompareItem[][];
 }
 
-/** Closer than this is the same amount: cups are not that exact. */
-const SAME = 0.14;
+const SAME = SAME_RATIO;
 
-const has = (row: Row, side: number) => row.items[side].length > 0;
+const has = (row: CompareLines, side: number) => row.items[side].length > 0;
 
-function lineUp(sides: readonly CompareSide[]): Row[] {
-  const rows = new Map<string, Row>();
+/** The recipes' lines, one row for one ingredient, whatever each calls it. */
+export function lineUp(sides: readonly CompareSide[]): CompareLines[] {
+  const rows = new Map<string, CompareLines>();
   sides.forEach((side, index) => {
     for (const item of side.items) {
       let row = rows.get(item.kind);
@@ -309,7 +318,7 @@ function lineUp(sides: readonly CompareSide[]): Row[] {
     }
   });
   /* Two rows no recipe has both of, and whose names say the same. */
-  const out: Row[] = [];
+  const out: CompareLines[] = [];
   for (const row of rows.values()) {
     const into = out.find(
       (each) =>
@@ -339,7 +348,8 @@ function amountOf(items: readonly CompareItem[]): Amount | null {
     : addAmounts(...(amounts as Amount[]));
 }
 
-function gramsOf(items: readonly CompareItem[]): number | undefined {
+/** What a recipe's lines of an ingredient weigh together, when all do. */
+export function gramsOf(items: readonly CompareItem[]): number | undefined {
   /* "Butter for the pan" beside a cup of it weighs nothing to speak of. */
   const measured = items.filter(
     ({ amount, grams }) =>
@@ -375,8 +385,14 @@ function plainMeasure(
       };
 }
 
-/** Each recipe's amount as a number the others' can be set beside. */
-function measures(row: Row, scales: readonly number[]): (number | undefined)[] {
+/**
+ * Each recipe's amount as a number the others' can be set beside, and what
+ * it counts: "ml", "g", or "count:…" for things.
+ */
+export function measured(
+  row: CompareLines,
+  scales: readonly number[],
+): { basis: string; values: (number | undefined)[] } {
   const scaled = (values: (number | undefined)[]) =>
     values.map((value, index) =>
       value === undefined ? undefined : value * scales[index],
@@ -388,26 +404,23 @@ function measures(row: Row, scales: readonly number[]): (number | undefined)[] {
     values.every((value, index) => value !== undefined || !present[index]);
   /* As written beats worked out: 2 eggs and 3 eggs, not 100 g and 150 g. */
   if (
+    first &&
     agree(plain) &&
-    plain.every((measure) => !measure || measure.basis === first?.basis)
+    plain.every((measure) => !measure || measure.basis === first.basis)
   ) {
-    return scaled(plain.map((measure) => measure?.value));
+    return {
+      basis: first.basis,
+      values: scaled(plain.map((measure) => measure?.value)),
+    };
   }
-  return scaled(row.items.map(gramsOf));
+  return { basis: "g", values: scaled(row.items.map(gramsOf)) };
 }
 
-/** "twice as much", "20% more", "half as much"; none when much the same. */
-export function ratioNote(ratio: number): string | undefined {
-  if (!Number.isFinite(ratio) || ratio <= 0) return undefined;
-  if (Math.max(ratio, 1 / ratio) < 1 + SAME) return undefined;
-  if (ratio > 2.2) return `${about(ratio)}× as much`;
-  if (ratio > 1.85) return "twice as much";
-  if (ratio > 1) return `${Math.round((ratio - 1) * 20) * 5}% more`;
-  if (ratio >= 0.45 && ratio <= 0.55) return "half as much";
-  return `${Math.max(5, Math.min(95, Math.round((1 - ratio) * 20) * 5))}% less`;
-}
+const measures = (row: CompareLines, scales: readonly number[]) =>
+  measured(row, scales).values;
 
-function cellOf(
+/** What a recipe has of an ingredient, at a scale, as the page says it. */
+export function cellOf(
   items: readonly CompareItem[],
   scale: number,
   drink: boolean,
@@ -523,14 +536,13 @@ export function compareFacts(sides: readonly CompareSide[]): CompareFact[] {
 /** The most of one kind of difference a sentence names. */
 const SAID = 3;
 
-function inWords(words: readonly string[], joined = "and"): string {
-  return words.length < 2
-    ? words.join("")
-    : `${words.slice(0, -1).join(", ")} ${joined} ${words[words.length - 1]}`;
-}
-
-const fahrenheit = ({ degrees, unit }: { degrees: number; unit: "F" | "C" }) =>
-  unit === "F" ? degrees : Math.round((degrees * 1.8 + 32) / 5) * 5;
+export const fahrenheit = ({
+  degrees,
+  unit,
+}: {
+  degrees: number;
+  unit: "F" | "C";
+}) => (unit === "F" ? degrees : Math.round((degrees * 1.8 + 32) / 5) * 5);
 
 /**
  * What sets each recipe apart from the first, in a sentence: "Twice the heavy
@@ -603,9 +615,9 @@ export function compareSummary(
       }
     }
     const said = [
-      inWords(top(changes)),
-      adds.length > 0 ? `adds ${inWords(top(adds))}` : "",
-      without.length > 0 ? `no ${inWords(top(without), "or")}` : "",
+      listWords(top(changes)),
+      adds.length > 0 ? `adds ${listWords(top(adds))}` : "",
+      without.length > 0 ? `no ${listWords(top(without), "or")}` : "",
       rest.join(", "),
     ]
       .filter(Boolean)

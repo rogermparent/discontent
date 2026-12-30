@@ -132,6 +132,7 @@ export function outcomeThings(
       ),
     };
   }
+  if (outcome.kind === "compare") return undefined;
   if (outcome.proposed.length === 0) return undefined;
   const recipes: NamedThing[] = [];
   const notYours: string[] = [];

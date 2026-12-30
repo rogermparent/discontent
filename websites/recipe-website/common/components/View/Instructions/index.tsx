@@ -180,7 +180,7 @@ function StepItem({
     <ChangeableItem
       line={own}
       id={id}
-      className="flex scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] flex-row flex-nowrap gap-3 rounded-lg border border-border bg-card px-3 py-3 sm:px-4 print:border-0 print:px-0 print:py-1"
+      className="flex scroll-mt-[calc(var(--sticky-chrome-offset)+1rem)] flex-row flex-nowrap gap-3 rounded-lg border border-border bg-card px-3 py-3 data-linked:border-primary sm:px-4 print:border-0 print:px-0 print:py-1"
     >
       <span className="mt-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-input font-mono text-sm font-semibold tabular-nums print:border-0">
         {number}

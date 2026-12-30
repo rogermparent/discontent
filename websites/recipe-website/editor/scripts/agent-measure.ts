@@ -102,6 +102,7 @@ import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { existingBySource } from "../controller/curation/importList";
 import { checkWishes } from "../controller/agent/wishes";
+import type { CompareOutcome } from "../controller/agent/intents/compare";
 import {
   AGENT_INTENT_CHOICES,
   isAgentIntentChoice,
@@ -119,6 +120,7 @@ import {
   caseFileFaults,
   answeredText,
   checkAnswerSlugs,
+  checkCompared,
   checkGochujang,
   checkHeldChange,
   checkHeldDays,
@@ -520,6 +522,21 @@ async function measure(
         intent: "plan",
         wishes: checked.wishes,
       });
+    } else if (curatorCase?.kind === "compare") {
+      /* The recipes ticked, compared: as the page's button sends them. */
+      parent = await runOne(spec);
+      const set = parent.result.outcome as Partial<CompareOutcome> | undefined;
+      const slugs = (set?.found ?? []).flatMap(({ slug, ticked }) =>
+        ticked ? [slug] : [],
+      );
+      if (slugs.length >= 2) {
+        outcome = await runOne({
+          ...spec,
+          prompt: `Compare ${set!.subject}`,
+          intent: "compare",
+          compare: slugs,
+        });
+      } else outcome = parent;
     } else if (follow) {
       parent = await runOne(spec);
       /* As the page sends a follow-up: its words, the run, no intent. */
@@ -730,6 +747,15 @@ async function measure(
         );
         scored.matched = false;
       }
+    } else if (curatorCase.kind === "compare") {
+      scored = checkCompared({
+        subject: curatorCase.subject,
+        minFound: curatorCase.minFound,
+        found: parent?.result.outcome,
+        compared: outcome?.result.outcome,
+        calls,
+        commits: facts.commits,
+      });
     } else if (curatorCase.kind === "parts") {
       /* 56b: each part on its own calls and answer. */
       scored = checkParts({

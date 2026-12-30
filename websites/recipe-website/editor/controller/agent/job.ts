@@ -86,6 +86,7 @@ import {
   ONLINE_NO_SEARCH,
   type IntentChoice,
 } from "./intents/guess";
+import { checkCompare } from "./compareGiven";
 import { settleIntent } from "./intents/classify";
 import {
   heldImportsIn,
@@ -159,6 +160,12 @@ export interface AgentJobSpec {
    * `intent: "online"`), which then reads no wishes from the words.
    */
   wishes?: Wish[];
+  /**
+   * The recipes to compare, by slug (`intent: "compare"`): the set as it was
+   * checked, from the page's "Compare these", `/search`'s Select or the CLI's
+   * `--compare`. Without it a comparison finds the set and stops there.
+   */
+  compare?: string[];
   /**
    * 62i: "Continue with Claude" — this run picks up `continues`, a run on
    * the local model that stopped because the GPU was full: the same ask,
@@ -959,6 +966,12 @@ export async function runAgentJob(
       wishes = checked.wishes;
     }
   }
+  /* The recipes to compare, checked again as the wishes are. */
+  const compared =
+    spec.compare !== undefined && planned === "compare"
+      ? checkCompare(spec.compare)
+      : undefined;
+  if (compared && !compared.ok) throw new UsageError(compared.error);
   /* 53b (w02): only a held run, and only with the switch on — 57d (Dd7):
    * a follow-up's new search too, exactly as a first one. 57b (Db3): any
    * plan's intent, since an ask of several lines or a compound ask may
@@ -1116,6 +1129,7 @@ export async function runAgentJob(
       ...(myDays ? { myDays } : {}),
       ...(usualWeek ? { usualWeek } : {}),
       ...(wishes ? { wishes } : {}),
+      ...(compared?.ok ? { compare: compared.slugs } : {}),
       /* 65i2, tests only: readyToCook's stand-ins. */
       ...(standIn?.ready ? { readyStandIn: standIn.ready } : {}),
       /* 57b (Db9): a follow-up that is no new search of its conversation

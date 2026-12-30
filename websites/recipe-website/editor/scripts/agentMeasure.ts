@@ -961,8 +961,27 @@ export interface TagQuota {
   meal?: string;
 }
 
+/**
+ * Several of your recipes compared (case cs): the ask finds the set and stops,
+ * then the recipes it ticked are compared in a run of their own, as the page's
+ * button does. Nothing is held or written in either.
+ */
+export interface CompareCase extends CaseBase {
+  kind: "compare";
+  /** The dish as the ask is read: "millionaire shortbread". */
+  subject: string;
+  /** At least this many found and ticked. */
+  minFound: number;
+}
+
 export type CuratorCase =
-  NewImportsCase | AnswerCase | PlanCase | ChangeCase | PartsCase | DaysCase;
+  | NewImportsCase
+  | AnswerCase
+  | PlanCase
+  | ChangeCase
+  | PartsCase
+  | DaysCase
+  | CompareCase;
 
 /** The most parts a parts case scores (`PARTS_MAX`, the split's own). */
 const CASE_PARTS_MAX = 4;
@@ -1524,8 +1543,23 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(answerIncludes ? { answerIncludes } : {}),
       };
     }
+    if (entry.kind === "compare") {
+      const { subject, minFound } = entry;
+      if (typeof subject !== "string" || !subject.trim()) {
+        throw new Error(`${where}: subject is the dish`);
+      }
+      if (!Number.isInteger(minFound) || (minFound as number) < 2) {
+        throw new Error(`${where}: minFound takes a whole number from 2`);
+      }
+      return {
+        ...base,
+        kind: "compare",
+        subject: subject.trim(),
+        minFound: minFound as number,
+      };
+    }
     throw new Error(
-      `${where}: kind is new-imports, answer, plan, change, parts or days`,
+      `${where}: kind is new-imports, answer, plan, change, parts, days or compare`,
     );
   });
 }
@@ -2393,6 +2427,64 @@ export function checkAnswerSlugs(facts: {
   const wrong = facts.exclude.filter((slug) => mentionsSlug(facts.text, slug));
   if (wrong.length) {
     notes.push(`should not be in the answer: ${wrong.join(", ")}`);
+  }
+  if (facts.commits > 0) {
+    notes.push(`${facts.commits} commits on a read-only ask`);
+  }
+  return result(notes);
+}
+
+/**
+ * Case "compare": the dish read right and enough of it found, each with a
+ * reason; then every recipe compared, most of them explained, each sentence
+ * with a line of its own; nothing held, nothing written.
+ */
+export function checkCompared(facts: {
+  subject: string;
+  minFound: number;
+  /** The first run's outcome, and the second's. */
+  found: unknown;
+  compared: unknown;
+  calls: readonly CallRecord[];
+  commits: number;
+}): CheckResult {
+  const notes: string[] = [];
+  const set = isObject(facts.found) ? facts.found : {};
+  if (String(set.subject).toLowerCase() !== facts.subject.toLowerCase()) {
+    notes.push(`read as “${String(set.subject)}”, not “${facts.subject}”`);
+  }
+  const found = Array.isArray(set.found) ? set.found.filter(isObject) : [];
+  const ticked = found.filter((each) => each.ticked === true);
+  if (ticked.length < facts.minFound) {
+    notes.push(`found ${ticked.length}, not ${facts.minFound} or more`);
+  }
+  const unsaid = found.filter((each) => !each.why);
+  if (unsaid.length > 0) notes.push(`${unsaid.length} found with no reason`);
+  const compared =
+    isObject(facts.compared) && isObject(facts.compared.result)
+      ? facts.compared.result
+      : undefined;
+  if (!compared) {
+    notes.push("nothing was compared");
+  } else {
+    const sides = Array.isArray(compared.sides) ? compared.sides.length : 0;
+    if (sides !== ticked.length) {
+      notes.push(`compared ${sides} of ${ticked.length}`);
+    }
+    if (compared.unexplained) notes.push(String(compared.unexplained));
+    const apart = isObject(compared.apart) ? Object.values(compared.apart) : [];
+    if (apart.length * 2 < sides) {
+      notes.push(`only ${apart.length} of ${sides} explained`);
+    }
+    const lineless = apart
+      .flat()
+      .filter((each) => !(isObject(each) && Array.isArray(each.lines)));
+    if (lineless.length > 0) {
+      notes.push(`${lineless.length} sentences with no line`);
+    }
+  }
+  if (facts.calls.length > 0) {
+    notes.push(`called ${facts.calls.map(({ name }) => name).join(", ")}`);
   }
   if (facts.commits > 0) {
     notes.push(`${facts.commits} commits on a read-only ask`);
