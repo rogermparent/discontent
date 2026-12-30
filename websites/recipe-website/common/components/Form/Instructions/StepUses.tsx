@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ChevronDown, X } from "lucide-react";
 import { Button } from "@discontent/component-library/components/Button";
 import {
@@ -54,6 +61,7 @@ export function StepUsesEditor({
   guess,
   stored,
   onChange,
+  children,
 }: {
   /** The step's field name: `instructions[2]`, `instructions[1].instructions[0]`. */
   namePrefix: string;
@@ -73,6 +81,8 @@ export function StepUsesEditor({
   /** The step's stored list; `undefined` for the guess. */
   stored: string[] | undefined;
   onChange: (uses: string[] | undefined) => void;
+  /** At the end of the row. */
+  children?: ReactNode;
 }) {
   const noteId = useId();
   const [picking, setPicking] = useState(false);
@@ -254,6 +264,7 @@ export function StepUsesEditor({
             guessed from the text
           </span>
         ) : null}
+        {children}
       </div>
       {unresolved.length ? (
         <p

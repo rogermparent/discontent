@@ -471,6 +471,11 @@ async function measure(
           /* 53b: the scorers count held imports; the curator's own approval
            * of preferred sources would write them. */
           autoApprove: false,
+          /* Each case its own usual week, or none: never the saved one. */
+          usualWeek:
+            (curatorCase?.kind === "days"
+              ? curatorCase.usualWeek
+              : undefined) ?? {},
         }),
       { dir: settings.jobsDir, ...(settings.verbose ? {} : { mirror: null }) },
     ) as Promise<{ job: string; result: AgentJobResult }>;
@@ -689,6 +694,7 @@ async function measure(
         ...(curatorCase.mealsPerCook !== undefined
           ? { mealsPerCook: curatorCase.mealsPerCook }
           : {}),
+        ...(curatorCase.usualWeek ? { usualWeek: curatorCase.usualWeek } : {}),
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),

@@ -105,6 +105,26 @@ export function toggled(
 }
 
 /**
+ * The tick of a line whose words were changed, on its new words, and so its
+ * ticks in the prep groups (`prepTick`).
+ */
+export function moveTick(
+  about: string,
+  list: TickList,
+  was: string,
+  now: string,
+): void {
+  const ofLine = (tick: string) => tick === was || tick.startsWith(`${was}\n@`);
+  if (!appState().get(cookProgress, about)?.[list].some(ofLine)) return;
+  changeProgress(about, (kept) => ({
+    ...kept,
+    [list]: kept[list].map((tick) =>
+      ofLine(tick) ? now + tick.slice(was.length) : tick,
+    ),
+  }));
+}
+
+/**
  * Steps ticked anywhere but on the cook view's one step: it next opens at the
  * first one not done, wherever it was before.
  */

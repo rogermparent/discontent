@@ -65,6 +65,12 @@ import {
   USES_MAX_NAME_LENGTH,
 } from "recipe-website-common/util/stepIngredients";
 import {
+  PREP_GROUPS_MAX,
+  PREP_NAME_MAX,
+  PREP_NOTE_MAX,
+  cleanPrep,
+} from "recipe-website-common/util/prepGroups";
+import {
   NOTES_MAX,
   NOTE_MAX_CHARS,
   cleanNotes,
@@ -138,6 +144,32 @@ export const IngredientInputSchema = z.union([
   IngredientObjectSchema,
 ]);
 
+/** Names of a step's ingredient lines, as `uses` holds them. */
+const stepLineNames = (field: string) =>
+  z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, { error: `A step's \`${field}\` names can't be blank` })
+        .max(USES_MAX_NAME_LENGTH, {
+          error: `A step's \`${field}\` name is too long`,
+        }),
+    )
+    .max(USES_MAX_NAMES, {
+      error: `A step's \`${field}\` lists too many names`,
+    });
+
+/**
+ * One of a step's prep groups: ingredients measured out together before
+ * cooking starts, with a name, a note, or both.
+ */
+export const PrepGroupSchema = z.strictObject({
+  name: z.string().trim().max(PREP_NAME_MAX).optional(),
+  note: z.string().trim().max(PREP_NOTE_MAX).optional(),
+  uses: stepLineNames("prep").optional(),
+});
+
 const InstructionObjectSchema = z.strictObject({
   name: z.string().optional(),
   text: z.string(),
@@ -148,18 +180,9 @@ const InstructionObjectSchema = z.strictObject({
    * error here — the list may be written before the lines are — and shows
    * nowhere but the edit form.
    */
-  uses: z
-    .array(
-      z
-        .string()
-        .trim()
-        .min(1, { error: "A step's `uses` names can't be blank" })
-        .max(USES_MAX_NAME_LENGTH, {
-          error: "A step's `uses` name is too long",
-        }),
-    )
-    .max(USES_MAX_NAMES, { error: "A step's `uses` lists too many names" })
-    .optional(),
+  uses: stepLineNames("uses").optional(),
+  /** Its lines in named groups, to measure out up front. */
+  prep: z.array(PrepGroupSchema).max(PREP_GROUPS_MAX).optional(),
 });
 
 /**
@@ -1438,6 +1461,37 @@ export const ShoppingListCreateSchema = z
     path: ["scale"],
   });
 
+/**
+ * What a list is made of from scratch: recipes, meal plans and typed lines,
+ * each as `ShoppingAddSchema` takes one (the list is named beside them).
+ */
+const ShoppingSourcesSchema = z
+  .array(
+    ShoppingAddSchema.refine((source) => source.list === undefined, {
+      message: "`list` is named once, beside `sources`",
+      path: ["list"],
+    }),
+  )
+  .min(1)
+  .max(20);
+
+/**
+ * "Replace my shopping list with the pernil's ingredients": everything on
+ * the list goes and `sources` come on, one commit. `expect` is the item ids
+ * the list held when it was compared: a list changed since is refused.
+ */
+export const ShoppingReplaceSchema = z.strictObject({
+  list: ShoppingListRefSchema.optional(),
+  sources: ShoppingSourcesSchema,
+  expect: z.array(z.string().trim().min(1).max(64)).max(5000).optional(),
+});
+
+/** The other choice: the same `sources` as a new list, the old one kept. */
+export const ShoppingListFromSchema = z.strictObject({
+  name: ShoppingListNameSchema,
+  sources: ShoppingSourcesSchema,
+});
+
 /** 50d (Dd4): rename a saved list, delete it (archive) or bring it back. */
 export const ShoppingListEditSchema = z
   .strictObject({
@@ -1624,11 +1678,19 @@ export function toIngredients(
 export function toInstructions(
   input: z.infer<typeof InstructionInputSchema>[],
 ): InstructionEntry[] {
-  return input.map((entry) =>
-    typeof entry === "string"
-      ? ({ text: entry } as Instruction)
-      : (entry as Instruction | InstructionGroup),
-  );
+  const step = ({ prep, ...one }: Instruction): Instruction => {
+    const groups = cleanPrep(prep);
+    return groups ? { ...one, prep: groups } : one;
+  };
+  return input.map((entry) => {
+    if (typeof entry === "string") return { text: entry };
+    return "instructions" in entry
+      ? ({
+          ...entry,
+          instructions: entry.instructions.map(step),
+        } as InstructionGroup)
+      : step(entry);
+  });
 }
 
 /**

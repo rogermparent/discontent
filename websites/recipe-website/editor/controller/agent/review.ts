@@ -58,6 +58,7 @@ import { createLocalBackend } from "../../cli/backend/local";
 import { placeLinkedSlug } from "../curation/linkedImport";
 import type { CurationContext } from "../curation/context";
 import { listGroups } from "../curation/groups";
+import { readShoppingItems } from "../curation/shopping";
 import {
   CurationError,
   JobLiveError,
@@ -101,6 +102,7 @@ import {
   type HeldCall,
   type HeldDecision,
   type HeldState,
+  planSavedFor,
   type SavedPlan,
 } from "./held";
 import {
@@ -109,7 +111,8 @@ import {
   updateDecisions,
   withReviewLock,
 } from "./reviewStore";
-import { AGENT_TOOL_NAMES, recipeAgentTools } from "./tools";
+import { noteTrackRecord } from "./trackRecord";
+import { AGENT_TOOL_NAMES, curatorOnlyTools, recipeAgentTools } from "./tools";
 import {
   historyOf,
   readTranscriptText,
@@ -221,6 +224,11 @@ export interface CuratorReviewCall {
    * It keeps its Save; a review saves one of the two.
    */
   supersededBy?: { job: string; call: string };
+  /**
+   * A shopping add of a plan that is itself still held: the plan's own call,
+   * to save first ("Save the plan first"). Gone once that plan is saved.
+   */
+  waitsFor?: { call: string; name?: string };
   /**
    * 62k: the import job a queued Import runs as — while `queued`, and kept
    * once it has ended (`applied` / `failed`).
@@ -479,6 +487,15 @@ function failedQueued(decision: HeldDecision, error: string): HeldDecision {
 }
 
 /**
+ * R34's record of how much of the curator's work was kept, for a queued
+ * Import that ended. A page the run set aside is none of it: the curator
+ * never proposed it, so "Import it anyway" doesn't count as kept.
+ */
+async function noteOwnRecord(dir: string, call: HeldCall): Promise<void> {
+  if (!isCloseCallId(call.id)) await noteTrackRecord(dir, [call]);
+}
+
+/**
  * 62k: read each queued Import's job — importing, or what it waits for —
  * and settle one that ended with nothing recorded (`endedQueued`), writing
  * it to its run's review file and into `decisions`. One still running in
@@ -528,6 +545,7 @@ async function readQueued(
         ? { [call.id]: settled }
         : undefined;
     });
+    if (written) await noteOwnRecord(dir, call);
     const latest =
       written?.[call.id] ?? (await readDecisions(dir, [call])).get(call.id);
     if (latest) decisions.set(call.id, latest);
@@ -777,6 +795,16 @@ export async function curatorReview(
       ...standingOf(decision),
       ...(saved ? { savedAs: saved } : {}),
       ...(newer.has(call.id) ? { supersededBy: newer.get(call.id)! } : {}),
+      ...(!decision &&
+      call.held.afterPlan &&
+      !planSavedFor(call, calls, decisions)
+        ? {
+            waitsFor: {
+              call: call.held.afterPlan.call,
+              ...(call.held.name ? { name: call.held.name } : {}),
+            },
+          }
+        : {}),
       ...queued.get(call.id),
     };
     if (
@@ -1020,21 +1048,25 @@ export function heldCallTools(
 ): Map<string, AgentTool> {
   const backend = createLocalBackend({ ...ctx, inProcess: true });
   return new Map(
-    recipeAgentTools(backend, {
-      /* All 45: a `group_set_items` held before 54b took it out of the
-       * loop still saves when a person approves it. */
-      only: AGENT_TOOL_NAMES,
-      ...(testing
-        ? {
-            guard: {
-              allowHosts: [...testing.allowHosts],
-              ...(testing.allowPathPrefix !== undefined
-                ? { allowPathPrefix: testing.allowPathPrefix }
-                : {}),
-            },
-          }
-        : {}),
-    }).map((tool) => [tool.name, tool] as const),
+    [
+      ...recipeAgentTools(backend, {
+        /* All 45: a `group_set_items` held before 54b took it out of the
+         * loop still saves when a person approves it. */
+        only: AGENT_TOOL_NAMES,
+        ...(testing
+          ? {
+              guard: {
+                allowHosts: [...testing.allowHosts],
+                ...(testing.allowPathPrefix !== undefined
+                  ? { allowPathPrefix: testing.allowPathPrefix }
+                  : {}),
+              },
+            }
+          : {}),
+      }),
+      /* A list replaced, or saved as a new one: held by the plan's code. */
+      ...curatorOnlyTools(ctx),
+    ].map((tool) => [tool.name, tool] as const),
   );
 }
 
@@ -1472,6 +1504,7 @@ function startQueuedImport(
         },
       };
     });
+    await noteOwnRecord(dir, call);
     /* 67r: this import's pages, now — not when the last of the Save's
      * queued imports ends (`after()` flushes once, for all of them). */
     if (decision.state === "applied") {
@@ -1596,6 +1629,19 @@ async function readCloseAsks(
     reserved.set(place.slug, { name: place.name });
   }
   return out;
+}
+
+/** Whether a plan has lines on the list a held add is for. */
+async function planOnList(
+  ctx: CurationContext,
+  plan: string,
+  input: unknown,
+): Promise<boolean> {
+  const list = isObject(input) ? input.list : undefined;
+  const items = await readShoppingItems(
+    typeof list === "string" ? { ...ctx, shoppingList: list } : ctx,
+  );
+  return items.some((item) => item.via?.[0] === plan);
 }
 
 /**
@@ -1912,14 +1958,34 @@ export async function applyReview(
       }
     }
 
+    /* A shopping add of a plan still held saves only once that plan has:
+     * in this Save (it is applied first, in order) or an earlier one. */
+    for (const decision of decisions) {
+      const call = byId.get(decision.call)!;
+      const plan = call.held.afterPlan?.call;
+      if (!decision.apply || !plan) continue;
+      const versions = [plan, ...(supersedeGroups(calls).get(plan) ?? [])];
+      if (
+        !versions.some((id) => asks.get(id)?.apply === true) &&
+        !planSavedFor(call, calls, decided)
+      ) {
+        throw new ValidationError(
+          `Save the plan${call.held.name ? ` “${call.held.name}”` : ""} first: it can go on the shopping list once it is saved.`,
+        );
+      }
+    }
+
     const tools = heldCallTools(ctx, testing);
     const claudeRuns = claudeRunsIn(records);
     const by = ctx.author?.email;
     /* Each decision is recorded as soon as its call returns (48b review):
      * a Save cut short — an error, a restart — never leaves a write that
      * landed looking pending, to be applied again. */
-    const record = (call: HeldCall, decision: HeldDecision) =>
-      recordDecisions(dir, call.job, { [call.id]: decision });
+    const record = (call: HeldCall, decision: HeldDecision) => {
+      /* What this Save decided so far, for a call that waits on another. */
+      decided.set(call.id, decision);
+      return recordDecisions(dir, call.job, { [call.id]: decision });
+    };
 
     /* In the model's order (Db2), whatever order the Save listed them in. */
     for (const call of calls) {
@@ -1928,7 +1994,7 @@ export async function applyReview(
       const { decision, place } = entry;
       /* 57c: the slug follows the name, found free now — after any plan
        * this Save made before it — so it never overwrites a group. */
-      const input = entry.name
+      let input = entry.name
         ? await namedPlanInput(ctx, entry.input, entry.name)
         : entry.input;
       const stamp = { at: Date.now(), ...(by ? { by } : {}) };
@@ -1945,6 +2011,32 @@ export async function applyReview(
         /* Every recipe unticked: nothing left to write. */
         await record(call, { state: "discarded", ...stamp });
         continue;
+      }
+      if (call.held.afterPlan) {
+        /* The plan's own address, as it was saved (a name given to it moved
+         * it); a plan that failed to save leaves nothing to add. */
+        const saved = planSavedFor(call, calls, decided);
+        if (!saved) {
+          await record(call, {
+            state: "failed",
+            ...stamp,
+            error:
+              "The plan was not saved, so nothing went on the shopping list. Save it, then add it from its page.",
+          });
+          continue;
+        }
+        input = { ...(isObject(input) ? input : {}), group: saved.slug };
+        /* It may have gone on from the plan's own page, or a follow-up's
+         * card, since the run looked: a second add doubles every line. */
+        if (await planOnList(ctx, saved.slug, input)) {
+          await record(call, {
+            state: "failed",
+            ...stamp,
+            error:
+              "This plan is already on that list, so nothing was added twice.",
+          });
+          continue;
+        }
       }
       if (entry.retried) {
         /* 62k (review finding 5): an import tried again whose page is
@@ -2099,6 +2191,8 @@ export async function applyReview(
         ),
       );
     }
+    /* R34: how much of the curator's work was kept. */
+    await noteTrackRecord(dir, calls);
     return curatorReview(runId, {
       dir,
       contentDirectory: ctx.contentDirectory,

@@ -79,6 +79,12 @@
  * is said short, not met by a repeat. A dish that keeps poorly (`PoolDish.fresh`: fish and seafood)
  * is cooked for one meal, never as leftovers.
  *
+ * **Foods to use up** (R15, `PlanKindWish.food`; `planUseUp.ts` reads the
+ * words and the shelf): each food is a quota of one dish that uses it, at any
+ * meal, main or side, so a dish that uses two is worth two. What keeps costs
+ * less than what goes off. Its report names the dishes; a named food (a must)
+ * that nothing uses is a shortfall.
+ *
  * **A cook's scale is capped** (65c, f06): a lunch or dinner cook feeds at
  * most `COOK_SCALE_MAX` times its recipe's servings per eater in meals
  * (a recipe for 1 feeds two people one meal, never ×4 for two meals); one
@@ -102,6 +108,16 @@
  * Wednesday's lunch along; `exclude` keeps a swapped dish out; `only`
  * limits a meal to a list (the judge's "vegetarian" for that meal); `skip`
  * leaves a meal out on its day.
+ *
+ * **Your usual week** (`usual`, `usualWeek.ts`): what a dinner is on its
+ * weekday. A night **out** cooks nothing and its day still counts, held only
+ * to a target's ceiling (what is eaten out is not known). A **leftovers**
+ * night eats an earlier cook, at `USUAL_MISS_COST` when it doesn't. A
+ * **dish** night is planned from its own list, whatever those recipes' roles
+ * (a pizza, a soup), and freely when nothing on the list is left. The ask
+ * wins: a dish it placed, a kept meal or a meal's own list sets the night
+ * aside, and a dish named with no day goes to a free night first. Each night
+ * comes back said (`DaysPlan.usual`).
  *
  * Pure, and safe in the browser.
  */
@@ -175,15 +191,23 @@ export interface PlanKindWish {
   more?: number;
   meal?: string;
   part: "main" | "any" | "all";
+  /**
+   * R15: a food to use up, not a kind of dish: a quota of one dish that uses
+   * it, at any meal. `weight` scales its cost (a food that keeps is worth
+   * less), `wish` is the wish it came from. Its report lists the dishes, and
+   * says nothing among the shortfalls.
+   */
+  food?: { wish: string; weight: number };
   /** Must (absent): a miss costs `KIND_SHORT_COST` a meal and is a shortfall; nice: weighed. */
   kind?: "must" | "nice";
 }
 
 /** 63f: is the meal `meal` ("Dinner", "brunch") one of kind wish `wish`'s? */
 export function kindWishCovers(
-  wish: Pick<PlanKindWish, "meal" | "kinds">,
+  wish: Pick<PlanKindWish, "meal" | "kinds" | "food">,
   meal: string,
 ): boolean {
+  if (wish.food) return true;
   const name = meal.toLowerCase();
   const roles = slotRoles(meal);
   if (wish.meal) {
@@ -217,6 +241,15 @@ export interface PlanKindReport {
   kind: "must" | "nice";
   /** Met: a quota reached; a weight on at least half its meals (a must: all). */
   ok: boolean;
+  /**
+   * R15: a food to use up: every dish cooked that uses it, and how many
+   * dishes the plan could have chosen that do.
+   */
+  food?: {
+    wish: string;
+    dishes: { slug: string; name: string; where: string }[];
+    fitting: number;
+  };
 }
 
 /** A dish the ask named, placed as written. */
@@ -260,6 +293,27 @@ export interface PlanPin extends PlanCell {
 /** 58e2: a meal whose dishes come only from `slugs` ("make Thursday vegetarian"). */
 export interface PlanOnly extends PlanCell {
   slugs: string[];
+}
+
+/** A usual night (`usualWeek.ts`): what a meal is on its weekday. */
+export interface PlanUsualNight extends PlanCell {
+  /** The line as written ("tacos"). */
+  text: string;
+  /** Eaten out, an earlier cook again, or one of `slugs`. */
+  is: "out" | "leftovers" | "dish";
+  slugs?: string[];
+}
+
+/** How a usual night came out (`usualReportLine` says it). */
+export interface PlanUsualReport extends PlanCell {
+  weekday: string;
+  text: string;
+  /** Eaten out; met; set aside for what the ask said; or not met. */
+  how: "out" | "met" | "asked" | "short";
+  /** What is eaten, by name. */
+  dish?: string;
+  /** Why it is not met, a sentence. */
+  why?: string;
 }
 
 export interface DaysInput {
@@ -313,6 +367,8 @@ export interface DaysInput {
   nice?: PlanNiceWish[];
   /** 63f: the kind-of-dish wishes: quotas and weights over the meals. */
   kinds?: PlanKindWish[];
+  /** Your usual week, on the plan's days. */
+  usual?: PlanUsualNight[];
 }
 
 /** The roles a pool dish can fill. */
@@ -431,8 +487,13 @@ export interface DaysDay {
   meals: DaysMeal[];
   /** Per person: one serving of each dish (and of a component used). */
   totals: PlanNutrients;
-  /** Each daily target's id: met or not. */
+  /**
+   * Each daily target's id: met or not. Left out on a day with a meal out,
+   * whose total is not all of it, unless it is over already.
+   */
   meets: Record<string, boolean>;
+  /** The meals eaten out: nothing is cooked for them. */
+  out?: string[];
   /** Dishes left out of the totals (D: under 60% counted by weight). */
   uncounted: string[];
 }
@@ -464,6 +525,8 @@ export interface DaysPlan {
   kinds?: PlanKindReport[];
   /** 63f: what the count took as said (a dish counted toward two wishes). */
   kindNotes?: string[];
+  /** Your usual week's nights, each met, set aside or not. */
+  usual?: PlanUsualReport[];
   score: number;
   /** 59c: how many runs the planner made (`PLAN_RESTARTS`, stopped when clean). */
   runs?: number;
@@ -579,6 +642,8 @@ export const KIND_CANDIDATES = 40;
 export const RECENT_COST = 3;
 /** 72a: a side had lately, times its weight: rice may come round again. */
 export const RECENT_SIDE_COST = 1;
+/** A usual leftovers night that cooks: as a must kind wish is short. */
+export const USUAL_MISS_COST = 12;
 /** A batch breakfast or snack covers at most this many days (De14). */
 export const BATCH_DAYS_MAX = 4;
 /** The default slots (D8). */
@@ -704,19 +769,50 @@ interface Slot {
   pinned?: boolean;
   /** 58e2: its dishes come only from these. */
   only?: Set<string>;
+  /** Your usual night here. */
+  usual?: PlanUsualNight;
+  /**
+   * `only` is the usual night's: its main comes from the list whatever the
+   * dishes' roles, and its sides are free.
+   */
+  usualOnly?: boolean;
 }
 
-const sameCell = (slot: Slot, cell: PlanCell) =>
+const sameCell = (slot: PlanCell, cell: PlanCell) =>
   slot.day === cell.day && slot.meal.toLowerCase() === cell.meal.toLowerCase();
+
+/**
+ * The usual nights eaten out that this plan holds: none where the ask, or a
+ * plan before it, put something at that meal.
+ */
+function nightsOut(input: DaysInput): PlanUsualNight[] {
+  return (input.usual ?? []).filter(
+    (night) =>
+      night.is === "out" &&
+      ![...(input.pinned ?? []), ...(input.only ?? [])].some((cell) =>
+        sameCell(night, cell),
+      ) &&
+      ![...input.fixed, ...input.components].some(
+        (placed) =>
+          placed.day === night.day &&
+          (placed.meal === undefined ||
+            placed.meal.toLowerCase() === night.meal.toLowerCase()),
+      ),
+  );
+}
 
 interface Built {
   slots: Slot[];
   byDay: number[][];
+  /** The usual nights eaten out, of the meals the plan has. */
+  out: PlanUsualNight[];
 }
 
 function emptySlots(input: DaysInput): Built {
   const slots: Slot[] = [];
   const byDay: number[][] = [];
+  const nights = nightsOut(input);
+  const out: PlanUsualNight[] = [];
   for (let day = 1; day <= input.days; day++) {
     const { weekday } = dayDate(input.start, day);
     const names =
@@ -733,11 +829,24 @@ function emptySlots(input: DaysInput): Built {
       ) {
         continue;
       }
+      const eatenOut = nights.find((night) => sameCell(night, { day, meal }));
+      if (eatenOut) {
+        out.push({ ...eatenOut, meal });
+        continue;
+      }
+      const usual = input.usual?.find((night) =>
+        sameCell(night, { day, meal }),
+      );
       byDay[day - 1].push(slots.length);
-      slots.push({ day, meal, roles: slotRoles(meal) });
+      slots.push({
+        day,
+        meal,
+        roles: slotRoles(meal),
+        ...(usual ? { usual } : {}),
+      });
     }
   }
-  return { slots, byDay };
+  return { slots, byDay, out };
 }
 
 /* ------------------------------------------------------------------ */
@@ -757,6 +866,10 @@ interface Ctx {
   kindHas: Map<string, boolean[]>;
   /** 63f: each kind wish's slots (`kindSlots`), found once. */
   kindOver?: number[][];
+  /** The usual nights eaten out. */
+  out: PlanUsualNight[];
+  /** The days with one. */
+  outDays: ReadonlySet<number>;
 }
 
 /** The slot whose cook a slot's main eats: itself, or its leftover's root. */
@@ -844,6 +957,22 @@ function deviation(target: PlanTarget, value: number): number {
     return (value - target.max) / Math.max(target.max, 1);
   }
   return 0;
+}
+
+/**
+ * A day's deviation from a daily target. With a meal out the day's total is
+ * not all that is eaten, so only going over counts.
+ */
+function dayDeviation(
+  ctx: Pick<Ctx, "outDays">,
+  target: PlanTarget,
+  day: number,
+  value: number,
+): number {
+  return ctx.outDays.has(day) &&
+    (target.max === undefined || value <= target.max)
+    ? 0
+    : deviation(target, value);
 }
 
 const isBatchMeal = (slot: Slot) =>
@@ -1084,6 +1213,7 @@ function kindCosts(ctx: Ctx): number {
     const short = Math.max(0, wanted - met.length);
     total +=
       short *
+      (wish.food?.weight ?? 1) *
       (wish.kind !== "nice"
         ? KIND_SHORT_COST
         : wish.count !== undefined
@@ -1124,7 +1254,7 @@ function score(ctx: Ctx): number {
   const keyOf = (slug: string) => ctx.keys.get(slug) ?? slug;
   const recentWeight = (slug: string) =>
     ctx.pool.get(slug)?.recent?.weight ?? 0;
-  for (const indexes of ctx.byDay) {
+  for (const [at, indexes] of ctx.byDay.entries()) {
     const day = new Array<number>(width).fill(0);
     const eaten = new Set<string>();
     for (const index of indexes) {
@@ -1161,7 +1291,7 @@ function score(ctx: Ctx): number {
     for (let k = 0; k < width; k++) {
       const target = input.targets[k];
       if (target.per !== "day") continue;
-      const off = deviation(target, day[k]);
+      const off = dayDeviation(ctx, target, at + 1, day[k]);
       if (off > 0) {
         total +=
           target.kind === "nice" ? NICE_WEIGHT * off : MISS_COST + 10 * off;
@@ -1184,6 +1314,13 @@ function score(ctx: Ctx): number {
     days.push(day);
   };
   for (const slot of slots) {
+    if (
+      slot.usual?.is === "leftovers" &&
+      !slot.fixed &&
+      slot.main?.kind !== "leftover"
+    ) {
+      total += USUAL_MISS_COST;
+    }
     if (slot.main && slot.main.kind !== "leftover") {
       cooked(slot.main.slug, slot.day);
       cooks++;
@@ -1341,8 +1478,18 @@ export function planDays(
 function planOnce(shared: Shared, seed: number): Attempt {
   const { plan, sortedPool, pool, vectors, keys, kindHas } = shared;
   const random = prng(seed);
-  const { slots, byDay } = emptySlots(plan);
-  const ctx: Ctx = { input: plan, pool, slots, byDay, vectors, keys, kindHas };
+  const { slots, byDay, out } = emptySlots(plan);
+  const ctx: Ctx = {
+    input: plan,
+    pool,
+    slots,
+    byDay,
+    vectors,
+    keys,
+    kindHas,
+    out,
+    outDays: new Set(out.map((night) => night.day)),
+  };
   /**
    * 63f: a slot's candidates — a list's first `GREEDY_CANDIDATES`, and,
    * with kind wishes, up to `KIND_CANDIDATES` more that are of a wished
@@ -1351,12 +1498,26 @@ function planOnce(shared: Shared, seed: number): Attempt {
   const candidates = (list: readonly PoolDish[]): PoolDish[] => {
     const head = list.slice(0, GREEDY_CANDIDATES);
     if (kindHas.size === 0 || list.length <= GREEDY_CANDIDATES) return head;
-    const more = list
-      .slice(GREEDY_CANDIDATES)
-      .filter((dish) => kindHas.has(dish.slug))
-      .slice(0, KIND_CANDIDATES);
+    const more = wishedFirst(
+      list.slice(GREEDY_CANDIDATES).filter((dish) => kindHas.has(dish.slug)),
+    ).slice(0, KIND_CANDIDATES);
     return [...head, ...more];
   };
+  /* R15: with foods to use up, a dish that uses more of them is tried
+   * first — a shelf of twelve things is in half the book. */
+  const foods = (plan.kinds ?? []).map((wish) => wish.food?.weight ?? 0);
+  const worth = (dish: PoolDish) =>
+    (kindHas.get(dish.slug) ?? []).reduce(
+      (sum, has, k) => sum + (has ? foods[k] : 0),
+      0,
+    );
+  const wishedFirst = (list: PoolDish[]): PoolDish[] =>
+    foods.some((weight) => weight > 0)
+      ? list
+          .map((dish, index) => ({ dish, index, worth: worth(dish) }))
+          .sort((a, b) => b.worth - a.worth || a.index - b.index)
+          .map(({ dish }) => dish)
+      : list;
   const shortfalls: string[] = [];
   const window = Math.max(0, plan.leftoverDays);
   const leftovers = plan.leftovers || plan.cookBudget !== undefined;
@@ -1416,7 +1577,10 @@ function planOnce(shared: Shared, seed: number): Attempt {
     side: shuffled(rolePool(plan, free, "side", wished), random),
     snack: shuffled(rolePool(plan, free, "snack", wished), random),
   };
+  /** Each usual dish night's list, in this run's order. */
+  const usualPools = new Map<Slot, PoolDish[]>();
   const slotPool = (slot: Slot): PoolDish[] => {
+    if (slot.usualOnly) return usualPools.get(slot) ?? [];
     const seen = new Set<string>();
     const out: PoolDish[] = [];
     for (const role of slot.roles) {
@@ -1430,7 +1594,11 @@ function planOnce(shared: Shared, seed: number): Attempt {
     return out;
   };
   const isDinner = (slot: Slot) => slot.roles.includes("dinner");
-  const firstSlot = (day: number | undefined, meal: string | undefined) => {
+  const firstSlot = (
+    day: number | undefined,
+    meal: string | undefined,
+    slug: string,
+  ) => {
     const candidates = slots
       .map((slot, index) => ({ slot, index }))
       .filter(
@@ -1441,13 +1609,19 @@ function planOnce(shared: Shared, seed: number): Attempt {
             ? isDinner(slot)
             : slot.meal.toLowerCase() === meal.toLowerCase()),
       );
-    return candidates[0]?.index;
+    /* A dish with no day of its own takes a night that is free, or one it
+     * is usual on, before it sets a usual night aside. */
+    return (
+      candidates.find(
+        ({ slot }) => !slot.usual || slot.usual.slugs?.includes(slug),
+      ) ?? candidates[0]
+    )?.index;
   };
   const nameOf = (slug: string) => pool.get(slug)?.name ?? slug;
 
   /** A side for slot `slot` may be `dish` (58e2: its own list, if any). */
   const sideFits = (slot: Slot, dish: PoolDish) =>
-    !slot.only || slot.only.has(dish.slug);
+    !slot.only || slot.usualOnly === true || slot.only.has(dish.slug);
 
   /* 1a. The components: their cook, then the dishes that use them. */
   for (const component of plan.components) {
@@ -1463,9 +1637,9 @@ function planOnce(shared: Shared, seed: number): Attempt {
       continue;
     }
     const at =
-      firstSlot(component.day, component.meal) ??
-      firstSlot(component.day, undefined) ??
-      firstSlot(undefined, undefined);
+      firstSlot(component.day, component.meal, component.slug) ??
+      firstSlot(component.day, undefined, component.slug) ??
+      firstSlot(undefined, undefined, component.slug);
     if (at === undefined) {
       shortfalls.push(`No free meal to cook ${nameOf(component.slug)} in.`);
       continue;
@@ -1482,6 +1656,12 @@ function planOnce(shared: Shared, seed: number): Attempt {
           isDinner(slot) &&
           slot.day > cookDay &&
           slot.day - cookDay <= window,
+      )
+      /* Free nights, and leftovers nights, before the other usual ones. */
+      .sort(
+        (a, b) =>
+          Number(a.slot.usual?.is === "dish") -
+          Number(b.slot.usual?.is === "dish"),
       );
     const users = shuffled(
       sortedPool.filter(
@@ -1523,13 +1703,33 @@ function planOnce(shared: Shared, seed: number): Attempt {
   /* 1b. The fixed dishes. */
   for (const fixed of plan.fixed) {
     const at =
-      firstSlot(fixed.day, fixed.meal) ?? firstSlot(undefined, fixed.meal);
+      firstSlot(fixed.day, fixed.meal, fixed.slug) ??
+      firstSlot(undefined, fixed.meal, fixed.slug);
     if (at === undefined) {
       shortfalls.push(`No free meal for ${nameOf(fixed.slug)}.`);
       continue;
     }
     slots[at].main = { kind: "cook", slug: fixed.slug, fixed: true };
     slots[at].fixed = true;
+  }
+
+  /* 1c. Your usual dish nights: each its own list, less what is kept out,
+   * the dishes the targets can count first. A meal placed above, or given
+   * its own list by a follow-up, sets its night aside. */
+  for (const slot of slots) {
+    if (slot.usual?.is !== "dish" || slot.main || slot.only) continue;
+    const wanted = new Set(slot.usual.slugs);
+    const list = shuffled(
+      free.filter((dish) => wanted.has(dish.slug)),
+      random,
+    );
+    if (list.length === 0) continue;
+    if (plan.targets.length > 0) {
+      list.sort((a, b) => Number(b.counted) - Number(a.counted));
+    }
+    slot.only = new Set(list.map((dish) => dish.slug));
+    slot.usualOnly = true;
+    usualPools.set(slot, list);
   }
 
   /* 2–4. Dinners, then leftovers, then the rest: the first of each pool not
@@ -1716,8 +1916,9 @@ function planOnce(shared: Shared, seed: number): Attempt {
     ).length;
     for (let k = free.length - 1; k >= 0 && cooks > plan.cookBudget; k--) {
       const { slot, index: at } = free[k];
-      /* A dinner others already eat from stays a cook. */
-      if (eatenFrom(at)) continue;
+      /* A dinner others already eat from stays a cook; so does a usual
+       * night's dish. */
+      if (eatenFrom(at) || slot.usualOnly) continue;
       const earlier = dinners.find(
         ({ slot: other, index }) =>
           other.day < slot.day &&
@@ -1730,6 +1931,38 @@ function planOnce(shared: Shared, seed: number): Attempt {
       slot.main = { kind: "leftover", of: earlier.index };
       slot.side = undefined;
       slot.starch = undefined;
+    }
+  }
+  /* A usual leftovers night eats an earlier cook before any other meal
+   * takes its room, whether or not the rest of the plan has leftovers. */
+  for (const [index, slot] of slots.entries()) {
+    if (slot.usual?.is !== "leftovers" || slot.fixed || slot.only) continue;
+    const before = slot.main;
+    if (before && (before.kind !== "cook" || eatenFrom(index))) continue;
+    const { side, starch } = slot;
+    let best = Number.POSITIVE_INFINITY;
+    let choice: number | undefined;
+    slot.side = undefined;
+    slot.starch = undefined;
+    for (const at of sources(index)) {
+      slot.main = { kind: "leftover", of: at };
+      const now = score(ctx);
+      if (now < best - 1e-9) {
+        best = now;
+        choice = at;
+      }
+    }
+    if (choice === undefined) {
+      slot.main = before;
+      slot.side = side;
+      slot.starch = starch;
+      continue;
+    }
+    slot.main = { kind: "leftover", of: choice };
+    if (before) {
+      const times = (used.get(before.slug) ?? 1) - 1;
+      if (times > 0) used.set(before.slug, times);
+      else used.delete(before.slug);
     }
   }
   /* 59c (Dc1): each lunch and dinner, in the plan's order, eats the
@@ -1893,6 +2126,13 @@ function planOnce(shared: Shared, seed: number): Attempt {
       ) {
         continue;
       }
+      /* A usual night's pizza or soup is no other night's dinner. */
+      if (
+        (a.usualOnly && !b.usualOnly && !fitsMeal(b, a.main.slug)) ||
+        (b.usualOnly && !a.usualOnly && !fitsMeal(a, b.main.slug))
+      ) {
+        continue;
+      }
       [a.main, b.main] = [b.main, a.main];
       undo = () => {
         [a.main, b.main] = [b.main, a.main];
@@ -2047,10 +2287,9 @@ function planOnce(shared: Shared, seed: number): Attempt {
       for (const dish of [
         ...sides.slice(0, room),
         ...(kindHas.size > 0
-          ? sides
-              .slice(room)
-              .filter((each) => kindHas.has(each.slug))
-              .slice(0, KIND_CANDIDATES)
+          ? wishedFirst(
+              sides.slice(room).filter((each) => kindHas.has(each.slug)),
+            ).slice(0, KIND_CANDIDATES)
           : []),
       ]) {
         options.push(dish.slug);
@@ -2147,6 +2386,10 @@ function planOnce(shared: Shared, seed: number): Attempt {
         slot.day - other.day <= window &&
         (meals.get(at) ?? 0) < capOf(ctx, at),
     );
+    if (first >= 0 && slot.usualOnly) {
+      const again = slots[first].main;
+      if (again?.kind !== "cook" || !slot.only?.has(again.slug)) return;
+    }
     if (first >= 0) slot.main = { kind: "leftover", of: first };
   });
 
@@ -2188,9 +2431,16 @@ function planOnce(shared: Shared, seed: number): Attempt {
     clean = plan.targets.every(
       (target) =>
         target.per !== "day" ||
-        deviation(target, totals[target.nutrient] ?? 0) === 0,
+        dayDeviation(ctx, target, day, totals[target.nutrient] ?? 0) === 0,
     );
   }
+  /* Nor while a usual leftovers night cooks. */
+  clean &&= slots.every(
+    (slot) =>
+      slot.usual?.is !== "leftovers" ||
+      slot.fixed === true ||
+      slot.main?.kind === "leftover",
+  );
   const cookedOn = new Map<string, number>();
   for (const slot of slots) {
     if (!clean) break;
@@ -2335,8 +2585,15 @@ function render(
     const meets: Record<string, boolean> = {};
     for (const target of input.targets) {
       if (target.per !== "day") continue;
-      meets[target.id] = deviation(target, totals[target.nutrient] ?? 0) === 0;
+      const met =
+        dayDeviation(ctx, target, day, totals[target.nutrient] ?? 0) === 0;
+      /* With a meal out, the rest of the day can't say it is met. */
+      if (met && ctx.outDays.has(day)) continue;
+      meets[target.id] = met;
     }
+    const eatenOut = ctx.out
+      .filter((night) => night.day === day)
+      .map((night) => night.meal);
     days.push({
       day,
       date,
@@ -2344,6 +2601,7 @@ function render(
       meals,
       totals: roundTotals(totals),
       meets,
+      ...(eatenOut.length > 0 ? { out: eatenOut } : {}),
       uncounted: [...new Set(uncounted)],
     });
   }
@@ -2369,7 +2627,7 @@ function render(
   for (const day of days) {
     const exact = dayNutrients(ctx, day.day).totals;
     for (const target of input.targets) {
-      if (target.per !== "day" || day.meets[target.id]) continue;
+      if (target.per !== "day" || day.meets[target.id] !== false) continue;
       const value = exact[target.nutrient] ?? 0;
       const under = target.min !== undefined && value < target.min;
       const bound = under ? target.min! : target.max!;
@@ -2488,6 +2746,15 @@ function render(
   }
   /* A dish cooked again inside the window: a thin pool, or the targets. */
   const repeatsByMeal = new Map<string, Set<string>>();
+  /* Those cooked for a usual night, before or after. */
+  const usualRepeats = new Set<string>();
+  const usualCooks = new Set(
+    slots.flatMap((slot) =>
+      slot.main?.kind === "cook" && slot.usual?.slugs?.includes(slot.main.slug)
+        ? [keyOf(slot.main.slug)]
+        : [],
+    ),
+  );
   const seen = new Map<string, number>();
   for (const slot of slots) {
     if (slot.main?.kind !== "cook") continue;
@@ -2497,6 +2764,7 @@ function render(
       const set = repeatsByMeal.get(slot.meal) ?? new Set<string>();
       set.add(slot.main.slug);
       repeatsByMeal.set(slot.meal, set);
+      if (usualCooks.has(key)) usualRepeats.add(slot.main.slug);
     }
     seen.set(key, slot.day);
   }
@@ -2517,6 +2785,12 @@ function render(
         wish.count === undefined &&
         [...slugs].some((slug) => ctx.kindHas.get(slug)?.[k]),
     );
+    if ([...slugs].some((slug) => usualRepeats.has(slug))) {
+      shortfalls.push(
+        `${names} ${come} back within ${input.noRepeatDays} days, to keep your usual week.`,
+      );
+      continue;
+    }
     shortfalls.push(
       size < slotsOf(meal)
         ? `Only ${size} ${meal} recipe${size === 1 ? "" : "s"} to choose from${input.targets.length > 0 ? " that can be counted" : ""}, so ${names} ${come} back.`
@@ -2554,6 +2828,58 @@ function render(
         : must
           ? met.length >= over.length
           : met.length * 2 >= over.length);
+    /* How many dishes of the kind the plan could choose from. */
+    const fittingOf = () => {
+      const roles = new Set(
+        over.flatMap((index) => [
+          ...slots[index].roles,
+          ...(wish.part === "any" ? (["side"] as PlanRole[]) : []),
+        ]),
+      );
+      /* Different dishes: two recipes of one dish are one (`sameDish`). */
+      return new Set(
+        [...roles].flatMap((role) =>
+          pools[role]
+            .filter((dish) => ctx.kindHas.get(dish.slug)?.[k])
+            .map((dish) => keyOf(dish.slug)),
+        ),
+      ).size;
+    };
+    if (wish.food) {
+      /* R15: a food to use up is said by the dishes that use it. */
+      const dishes = over.flatMap((index) => {
+        const slot = slots[index];
+        const own =
+          slot.main && slot.main.kind !== "leftover" ? [slot.main.slug] : [];
+        const { weekday, date } = dayDate(input.start, slot.day);
+        const day =
+          input.days > 7 ? `${weekday} ${Number(date.slice(8))}` : weekday;
+        return [...own, ...sidesOf(slot)]
+          .filter((slug) => ctx.kindHas.get(slug)?.[k] === true)
+          .map((slug) => ({ slug, name: nameOf(slug), where: day }));
+      });
+      kinds.push({
+        id: wish.id,
+        text: wish.text,
+        label: wish.label,
+        met: met.length,
+        cells: met.map((index) => ({
+          day: slots[index].day,
+          meal: slots[index].meal,
+        })),
+        wanted,
+        of: over.length,
+        meal: "meal",
+        where: dishes.map((dish) => dish.where),
+        kind: must ? "must" : "nice",
+        ok,
+        food: { wish: wish.food.wish, dishes, fitting: fittingOf() },
+      });
+      if (must && !ok) {
+        shortfalls.push(`Nothing in the plan uses up the ${wish.label}.`);
+      }
+      return;
+    }
     kinds.push({
       id: wish.id,
       text: wish.text,
@@ -2597,21 +2923,7 @@ function render(
       );
     }
     if (ok) return;
-    /* How many dishes of the kind the plan could choose from. */
-    const roles = new Set(
-      over.flatMap((index) => [
-        ...slots[index].roles,
-        ...(wish.part === "any" ? (["side"] as PlanRole[]) : []),
-      ]),
-    );
-    /* Different dishes: two recipes of one dish are one (`sameDish`). */
-    const fitting = new Set(
-      [...roles].flatMap((role) =>
-        pools[role]
-          .filter((dish) => ctx.kindHas.get(dish.slug)?.[k])
-          .map((dish) => keyOf(dish.slug)),
-      ),
-    ).size;
+    const fitting = fittingOf();
     const from = `your ${mealWord} recipes${wish.part === "any" ? " and sides" : ""}`;
     const thin =
       fitting === 0
@@ -2630,9 +2942,64 @@ function render(
       `${nameOf(slug)} counts toward ${texts.map((text) => `“${text}”`).join(" and ")}.`,
     );
   }
+  /* Your usual week, each night said. */
+  const usual: PlanUsualReport[] = [
+    ...ctx.out.map(({ day, meal, text }): PlanUsualReport => ({
+      day,
+      meal,
+      text,
+      weekday: dayDate(input.start, day).weekday,
+      how: "out",
+    })),
+    ...slots.flatMap((slot, index): PlanUsualReport[] => {
+      const night = slot.usual;
+      if (!night) return [];
+      const slug = mainSlug(ctx, index);
+      const met =
+        night.is === "leftovers"
+          ? slot.main?.kind === "leftover"
+          : slug !== undefined && night.slugs?.includes(slug) === true;
+      const asked =
+        !met &&
+        !slot.pinned &&
+        (slot.fixed || (slot.only !== undefined && !slot.usualOnly));
+      return [
+        {
+          day: slot.day,
+          meal: slot.meal,
+          text: night.text,
+          weekday: dayDate(input.start, slot.day).weekday,
+          how: met ? "met" : asked ? "asked" : "short",
+          ...(slug ? { dish: nameOf(slug) } : {}),
+          ...(met || asked
+            ? {}
+            : {
+                why: slot.pinned
+                  ? "This dinner is kept from the plan before."
+                  : night.is === "leftovers"
+                    ? "No dinner before it makes enough to eat again."
+                    : night.slugs?.length
+                      ? "None of the recipes that fit it could be used."
+                      : "None of your dinners fits it.",
+              }),
+        },
+      ];
+    }),
+  ].sort((a, b) => a.day - b.day);
+  if (input.cookBudget !== undefined) {
+    const mains = slots.filter(
+      (slot) => slot.main && slot.main.kind !== "leftover",
+    ).length;
+    if (mains > input.cookBudget && slots.some((slot) => slot.usualOnly)) {
+      shortfalls.push(
+        `Your usual week's dinners make it ${mains} cooks, over the ${input.cookBudget} asked for.`,
+      );
+    }
+  }
   return {
     days,
     cooks,
+    ...(usual.length > 0 ? { usual } : {}),
     shortfalls: [...new Set(shortfalls)],
     ...(unmet.length > 0 ? { unmet: [...new Set(unmet)] } : {}),
     ...(kinds.length > 0 ? { kinds } : {}),

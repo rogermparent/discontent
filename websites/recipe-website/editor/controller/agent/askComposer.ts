@@ -28,19 +28,18 @@
  *   dinner is "Plan 1 day of dinners for 2"), then the kinds ("fish
  *   twice", "a bean or lentil dinner", 63f) that fit the dinners.
  * - **Whole days** — "Plan 5 days for 2" (58e1: every meal of My days),
- *   then the kinds.
+ *   then the kinds. Both take "use up what's on hand" last (R15).
  *
  * Dropped, because nothing reads them where they'd go (Db2): people for
  * Tonight and a few dishes (neither scales), time for plans (63b's
- * weeknight is the online search's), "use what I have" for anything but
- * Tonight (only the pantry intent reads what's on hand, and its words take
- * a plan's ask away from the plan), and a Must for a plan's kinds (a count
+ * weeknight is the online search's), and a Must for a plan's kinds (a count
  * is a must and a weight nice, by the words: 63f).
  *
  * Browser-safe and pure.
  */
 
 import { readPlanKind } from "recipe-website-common/util/planKinds";
+import { USE_UP_ON_HAND } from "recipe-website-common/util/planUseUp";
 import {
   BUILD_WISH_TEXT_MAX,
   BUILD_WISHES_MAX,
@@ -75,6 +74,8 @@ export interface AskSpec {
   wishes: readonly SuggestWish[];
   /** A week or whole days: kinds of dinner (`SUGGEST_KINDS`' words). */
   kinds: readonly string[];
+  /** R15: a week or whole days that use up what's on hand. */
+  useUp?: true;
 }
 
 /*
@@ -227,7 +228,12 @@ export function composeAsk(spec: AskSpec): {
         ? `Plan 1 day of dinners for ${people}`
         : `Plan ${count} dinners this week for ${people}`
       : `Plan ${count} ${count === 1 ? "day" : "days"} for ${people}`;
-  return { intent, prompt: [head, ...kinds].join(", ") };
+  return {
+    intent,
+    prompt: [head, ...kinds, ...(spec.useUp ? [USE_UP_ON_HAND] : [])].join(
+      ", ",
+    ),
+  };
 }
 
 /** The choices a page opens with: `people` from My days. */
@@ -328,7 +334,8 @@ export function checkBuilt(value: unknown): AskSpec | undefined {
     !Array.isArray(raw.wishes) ||
     raw.wishes.length > BUILD_WISHES_MAX ||
     !Array.isArray(raw.kinds) ||
-    raw.kinds.length > SUGGEST_KINDS.length
+    raw.kinds.length > SUGGEST_KINDS.length ||
+    (raw.useUp !== undefined && raw.useUp !== true)
   ) {
     return undefined;
   }
@@ -365,6 +372,7 @@ export function checkBuilt(value: unknown): AskSpec | undefined {
     weeknight: raw.weeknight,
     wishes,
     kinds,
+    ...(raw.useUp === true ? { useUp: true as const } : {}),
   };
 }
 
@@ -386,6 +394,7 @@ export interface BuildChoices {
   weeknight: boolean;
   wishes: Wish[];
   kinds: string[];
+  useUp?: boolean;
   gen: number;
 }
 
@@ -402,6 +411,7 @@ export function specOf(choices: BuildChoices): AskSpec {
       must: wish.kind === "must",
     })),
     kinds: choices.kinds,
+    ...(choices.useUp ? { useUp: true as const } : {}),
   };
 }
 
@@ -427,6 +437,7 @@ export function choicesFrom(spec: AskSpec, gen: number): BuildChoices {
       by: "you",
     })),
     kinds: [...spec.kinds],
+    ...(spec.useUp ? { useUp: true } : {}),
     gen,
   };
 }

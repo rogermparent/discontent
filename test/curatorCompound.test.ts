@@ -276,10 +276,10 @@ describe("a compound ask, read in code (56b)", () => {
         "take the turkey off the Thanksgiving plan and the pernil off the Christmas plan",
       ),
     ).toBe("the pernil off the Christmas plan");
-    /* It points back at another part. */
+    /* It points back at a dish taken off: "it" may be the turkey. */
     expect(
       unsure(
-        "take the turkey off the Thanksgiving plan and give me a plan for 8, then put it on the shopping list",
+        "take the turkey off the Thanksgiving plan and put it on the shopping list",
       ),
     ).toBe("put it on the shopping list");
     /* Review 4: "that plan", "the plan", "this menu" point back too. */

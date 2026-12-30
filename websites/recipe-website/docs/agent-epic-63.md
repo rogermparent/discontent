@@ -172,7 +172,7 @@ F5: "3 weeknight salmon or white fish dinners" held three salmon, two of them th
 - c05: "things to make in an X pan" with the pan's dish already yours searches its uses first; the list of other dishes is short and known, for the takoyaki and aebleskiver pans only.
 - c06: "savory", "sweet", "vegetarian", "vegan"… right before the dish is a must.
 - c07: a pick that meets none of two or more wishes is left out; one that misses one is still held with its miss.
-- Open: a twin the judge names leaves the run one short; the result cards do not show `offAsk` (the answer text does); cases z9–z13 have not run on a real model.
+- ~~Open: a twin the judge names leaves the run one short; the result cards do not show `offAsk` (the answer text does)~~ (both done: `curator-follow-through.md`); cases z9–z13 have not run on a real model.
 
 ## 63d — Ingredient musts read real lines; searches that read too little
 

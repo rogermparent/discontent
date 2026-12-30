@@ -32,6 +32,7 @@ import {
   type ReviewDecisionInput,
 } from "../websites/recipe-website/editor/controller/agent/review";
 import { recordDecisions } from "../websites/recipe-website/editor/controller/agent/reviewStore";
+import { TRACK_RECORD_FILE } from "../websites/recipe-website/editor/controller/agent/trackRecord";
 import { curatorWaiting } from "../websites/recipe-website/editor/controller/agent/waiting";
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
 import {
@@ -300,6 +301,8 @@ describe("Import it anyway, in one click", () => {
     /* It counts in "What changed", as a held Import does. */
     const changes = await curatorRunChanges(RUN, { dir, contentDirectory });
     expect(JSON.stringify(changes)).toContain("shrimp-scampi-serious-eats");
+    /* But not as a change of the curator's that was kept: it proposed none. */
+    expect((await readdir(dir)).includes(TRACK_RECORD_FILE)).toBe(false);
   });
 
   it("without the site's name, saves it at an address of its own", async () => {

@@ -93,6 +93,7 @@ export function BuildPanel({
   onChange: (next: BuildChoices) => void;
 }) {
   const headingId = useId();
+  const useUpId = useId();
   const { min, max } = COUNT_BOUNDS.week;
   return (
     <section
@@ -137,6 +138,18 @@ export function BuildPanel({
           })
         }
       />
+      <div className="flex flex-col items-start gap-1">
+        <Pill
+          pressed={choices.useUp === true}
+          onClick={() => onChange({ ...choices, useUp: !choices.useUp })}
+          describedBy={useUpId}
+        >
+          Use up what&rsquo;s on hand
+        </Pill>
+        <p id={useUpId} className="text-sm text-muted-foreground">
+          Picks dinners that use the fresh food you have first.
+        </p>
+      </div>
     </section>
   );
 }

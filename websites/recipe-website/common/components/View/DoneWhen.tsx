@@ -2,7 +2,7 @@ import {
   DONE_SOURCE,
   doneWords,
   type DoneWhen as Done,
-} from "../../util/doneTemps";
+} from "../../util/doneWords";
 
 /**
  * "USDA says 165°F inside for chicken thighs.", under the step that cooks
