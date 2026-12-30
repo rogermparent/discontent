@@ -138,7 +138,7 @@ export function isNamed(key: string): boolean {
 }
 
 /** `egg` → `eggs`, `berry` → `berries`, `leaf` → `leaves`: enough for a list. */
-function pluralWord(word: string): string {
+export function pluralWord(word: string): string {
   /* 50a: "sprinkles", "oats", "grits" are already the plural. */
   if (keepsItsForm(word)) return word;
   if (/(?:s|x|z|ch|sh)$/.test(word)) return `${word}es`;

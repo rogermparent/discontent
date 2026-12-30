@@ -152,11 +152,24 @@ test.describe("Prep groups", () => {
     );
     await expect(group(page, "For step 3")).toContainText("blueberries");
 
+    /* The bowl's running weight: the split sugar is left out, and said to be. */
+    const bowl = dry.getByTestId("bowl-weight");
+    await expect(page.getByTestId("weigh-hint")).toBeVisible();
+    await expect(bowl).toHaveCount(4);
+    await expect(bowl.nth(0)).toContainText("Add 240 g");
+    await expect(bowl.nth(1)).toContainText("≈ 248 g");
+    await expect(bowl.nth(3)).toContainText("Only some goes in");
+    await expect(bowl.nth(3)).toContainText("+ sugar");
+    await expect(
+      group(page, "For step 3").getByTestId("bowl-weight"),
+    ).toHaveCount(0);
+
     /* It scales, and a group measured out says so. */
     await page.getByRole("button", { name: "2× (Double batch)" }).click();
     await expect(dry.getByRole("listitem").first()).toContainText(
       "4 cups (480 g)",
     );
+    await expect(bowl.nth(0)).toContainText("Add 480 g");
     for (const box of await dry.getByRole("checkbox").all()) await box.click();
     await expect(dry.getByTestId("prep-done")).toBeVisible();
     await dry.scrollIntoViewIfNeeded();

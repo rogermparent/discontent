@@ -11,6 +11,7 @@ import type {
   PrepGroup,
 } from "../controller/types";
 import type { ShownPath } from "./alternatives";
+import type { BowlWeights } from "./bowlWeight";
 
 export const PREP_NAME_MAX = 80;
 export const PREP_NOTE_MAX = 200;
@@ -83,6 +84,8 @@ export interface RecipePrep {
   /** `stepUses`' answer. */
   uses: readonly (readonly (readonly number[])[])[];
   groups: StepPrep;
+  /** What each line weighs, for a group's running weight. None on a drink. */
+  weights?: BowlWeights;
 }
 
 /**

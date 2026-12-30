@@ -40,7 +40,7 @@ import {
 } from "../ChangeLines";
 import { ClearTicks } from "../Ticks/ClearTicks";
 import { ingredientTicks } from "../Ticks/cookProgress";
-import { SwapRow, useLineSwap } from "../Swaps";
+import { SwapRow, useLineSwap, useSwapLines } from "../Swaps";
 
 export function IngredientItem({
   ingredient,
@@ -53,8 +53,11 @@ export function IngredientItem({
   about,
   tick,
   note,
+  weight,
   stored,
 }: Ingredient & {
+  /** Under the line: what it adds to its bowl, which says its grams too. */
+  weight?: React.ReactNode;
   /** What the recipe itself says at `line`, for "Change a line". */
   stored?: string;
   /** Small words after the line. */
@@ -134,7 +137,7 @@ export function IngredientItem({
         </button>
       )}
       {/* Worked out for the first thing the line names. */}
-      {line !== undefined && !swap && !side ? (
+      {line !== undefined && !swap && !side && !weight ? (
         <GramsEstimate line={line} />
       ) : null}
       {note && (
@@ -159,6 +162,7 @@ export function IngredientItem({
           {label}
         </SwapRow>
       )}
+      {weight}
       {line !== undefined && <LineSides line={line} className="mb-3 pl-10" />}
       {own && <ChangedByYou line={own} className="-mt-1 mb-2 pl-10" />}
     </ChangeableItem>
@@ -281,6 +285,7 @@ export function Ingredients({
     prep,
     context?.path,
   );
+  const swapLines = useSwapLines();
   /* By group, an amount split over two has a tick in each. */
   const shownTicks =
     prepGroups && byGroup ? prepTicks(prepGroups, ticks) : ticks;
@@ -342,11 +347,13 @@ export function Ingredients({
         {prepGroups && byGroup ? (
           <PrepGroups
             list={prepGroups}
+            weights={prep?.weights}
+            lines={swapLines(pathLines)}
             ticks={ticks}
             about={about}
             headingClassName="mt-3 text-lg"
             className="mb-2 text-lg print:text-sm"
-            row={(line, tick, note) => (
+            row={(line, tick, note, weight) => (
               <IngredientItem
                 key={line}
                 ingredient={pathLines[line].ingredient}
@@ -356,6 +363,7 @@ export function Ingredients({
                 about={about}
                 tick={tick}
                 note={note}
+                weight={weight}
                 stored={ingredients?.[line].ingredient}
               />
             )}
