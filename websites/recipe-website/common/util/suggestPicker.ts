@@ -92,6 +92,17 @@ export interface SuggestOptions {
    * the export passes none.
    */
   recent?: ReadonlyMap<string, number>;
+  /**
+   * Your usual week's dish nights, in order: each filled first from its own
+   * recipes, when one is left. The editor's own; the export passes none.
+   */
+  nights?: readonly ReadonlySet<string>[];
+  /**
+   * R15: the foods on hand each recipe uses, by slug, and what each is worth
+   * (1 goes off soon, less keeps). A food counts for one pick: the next is
+   * worth what it uses that no pick did yet.
+   */
+  useUp?: ReadonlyMap<string, readonly { name: string; weight: number }[]>;
 }
 
 /** One picked recipe, and why. */
@@ -103,6 +114,8 @@ export interface SuggestPick {
   fills?: string;
   /** What it meets, short: "fish twice", "with chicken", "35 min". */
   why: string[];
+  /** The usual night it is for (an index into `nights`). */
+  night?: number;
 }
 
 export interface SuggestKindReport {
@@ -458,6 +471,12 @@ export function newSeed(): number {
  */
 const RECENT_PICK_COST = 10;
 
+/**
+ * R15: a food on hand that no pick uses yet, times what it is worth: over a
+ * whole draw (1) for one that goes off, so asked to, it leads.
+ */
+const USE_UP_PICK = 1.2;
+
 interface Prepared {
   recent?: ReadonlyMap<string, number>;
   pool: SuggestEntry[];
@@ -469,6 +488,7 @@ interface Prepared {
   }>;
   /** Wishes that fold to nothing to look for ("the", "some"): said. */
   empty: SuggestWish[];
+  useUp?: SuggestOptions["useUp"];
 }
 
 /** How many recipes in the book meet a wish (food only). */
@@ -514,6 +534,7 @@ function prepare(book: SuggestBook, options: SuggestOptions): Prepared {
     wishes,
     empty,
     ...(options.recent ? { recent: options.recent } : {}),
+    ...(options.useUp ? { useUp: options.useUp } : {}),
   };
 }
 
@@ -538,6 +559,7 @@ function score(
   prepared: Prepared,
   seed: number,
   families: ReadonlyMap<string, number>,
+  usedUp: ReadonlySet<string> = new Set(),
 ): number {
   let total = seededDraw(seed, entry.recipe.slug);
   total -= RECENT_PICK_COST * (prepared.recent?.get(entry.recipe.slug) ?? 0);
@@ -552,6 +574,9 @@ function score(
     if (kind.needs === undefined && !kind.over && isKind(entry, kind.read)) {
       total += 0.5;
     }
+  }
+  for (const { name, weight } of prepared.useUp?.get(entry.recipe.slug) ?? []) {
+    if (!usedUp.has(name)) total += USE_UP_PICK * weight;
   }
   const family = familyOf(entry);
   if (family) total -= 0.35 * (families.get(family) ?? 0);
@@ -572,6 +597,10 @@ function whyOf(
     const where = wishMeets(entry, matcher);
     if (where === "line") why.push(`with ${matcher.term}`);
     else if (where) why.push(matcher.term);
+  }
+  const uses = prepared.useUp?.get(entry.recipe.slug) ?? [];
+  if (uses.length > 0) {
+    why.push(`uses ${uses.map((each) => each.name).join(", ")}`);
   }
   if (options.weeknight && entry.minutes !== undefined) {
     why.push(`${entry.minutes} min`);
@@ -650,15 +679,17 @@ export function suggest(
   const count = clampCount(options.what, options.count);
   const taken = new Set<string>();
   const families = new Map<string, number>();
+  const usedUp = new Set<string>();
   const picks: SuggestPick[] = [];
   const best = (
     fits: (entry: SuggestEntry) => boolean,
+    from: readonly SuggestEntry[] = prepared.pool,
   ): SuggestEntry | undefined => {
     let top: SuggestEntry | undefined;
     let topScore = -Infinity;
-    for (const entry of prepared.pool) {
+    for (const entry of from) {
       if (taken.has(entry.recipe.slug) || !fits(entry)) continue;
-      const value = score(entry, prepared, options.seed, families);
+      const value = score(entry, prepared, options.seed, families, usedUp);
       if (value > topScore) {
         top = entry;
         topScore = value;
@@ -666,18 +697,34 @@ export function suggest(
     }
     return top;
   };
-  const take = (entry: SuggestEntry, fills?: string) => {
+  const take = (entry: SuggestEntry, fills?: string, night?: number) => {
     taken.add(entry.recipe.slug);
     const family = familyOf(entry);
     if (family) families.set(family, (families.get(family) ?? 0) + 1);
-    picks.push(pickOf(entry, prepared, options, fills));
+    for (const { name } of prepared.useUp?.get(entry.recipe.slug) ?? []) {
+      usedUp.add(name);
+    }
+    picks.push({
+      ...pickOf(entry, prepared, options, fills),
+      ...(night !== undefined ? { night } : {}),
+    });
   };
+  /* Your usual nights first, the shortest list before the longer ones, so
+   * "30 minutes" doesn't take the only tacos. */
+  const nights = (options.nights ?? [])
+    .map((slugs, night) => ({ slugs, night }))
+    .sort((a, b) => a.slugs.size - b.slugs.size || a.night - b.night);
+  for (const { slugs, night } of nights) {
+    if (picks.length >= count) break;
+    const entry = best((each) => slugs.has(each.recipe.slug), book);
+    if (entry) take(entry, undefined, night);
+  }
   for (const kind of prepared.kinds) {
     if (kind.over || kind.needs === undefined) continue;
     /* What earlier quotas' picks already meet counts toward this one. */
     let met = picks.filter((pick) =>
       isKind(
-        prepared.pool.find((e) => e.recipe.slug === pick.slug)!,
+        book.find((e) => e.recipe.slug === pick.slug)!,
         kind.read,
       ),
     ).length;
@@ -727,9 +774,14 @@ export function swapPick(
     }).length;
     return others < kind.needs;
   });
+  const usedUp = new Set<string>();
   picks.forEach((pick, at) => {
-    const family = at === index ? undefined : familyOf(bySlug.get(pick.slug)!);
+    if (at === index) return;
+    const family = familyOf(bySlug.get(pick.slug)!);
     if (family) families.set(family, (families.get(family) ?? 0) + 1);
+    for (const { name } of prepared.useUp?.get(pick.slug) ?? []) {
+      usedUp.add(name);
+    }
   });
   /* A fresh draw per swap, so a second swap of the slot finds another. */
   const seed = options.seed + 7919 * (avoid.size + 1);
@@ -739,7 +791,7 @@ export function swapPick(
     const slug = entry.recipe.slug;
     if (taken.has(slug) || avoid.has(slug)) continue;
     if (held.some((kind) => !isKind(entry, kind.read))) continue;
-    const value = score(entry, prepared, seed, families);
+    const value = score(entry, prepared, seed, families, usedUp);
     if (value > topScore) {
       top = entry;
       topScore = value;

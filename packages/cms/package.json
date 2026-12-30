@@ -6,6 +6,7 @@
   "files": [
     "README.md",
     "aggregates",
+    "compare",
     "content",
     "docs",
     "fs",

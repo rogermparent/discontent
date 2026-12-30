@@ -17,6 +17,9 @@
  * - **ready** (65i2, Roger: "Build the curator ask too") — "get the pernil
  *   ready to cook": the recipe found in code, 65i's `readyToCook` run, and
  *   one held `recipe_update` per recipe, Before/After (`ready.ts`).
+ * - **compare** — "compare my millionaire shortbreads": every version of a
+ *   dish found, shown to be checked, then what sets each apart
+ *   (`compare.ts`). Reads only.
  * - **any** — today's open loop, unchanged.
  *
  * An ask may name its intent, or ask for a guess (`auto`). The guess is
@@ -26,6 +29,8 @@
  *
  * Pure and browser-safe: 51d's intent row reads the labels and the guess.
  */
+import { asksUseUp } from "./useUpAsk";
+import { listFollowAsk, listRefTail, saysReplaceList } from "./listRef";
 import { readyAsk } from "./readyAsk";
 import { readAskLines, type AskLine } from "./lines";
 
@@ -39,6 +44,7 @@ export const AGENT_INTENTS = [
   "pantry",
   "shopping",
   "ready",
+  "compare",
   "any",
 ] as const;
 export type AgentIntent = (typeof AGENT_INTENTS)[number];
@@ -56,6 +62,7 @@ export const PLANNED_INTENTS: ReadonlySet<AgentIntent> = new Set([
   "pantry",
   "shopping",
   "ready",
+  "compare",
 ]);
 
 /** Each intent as the page names it (the mock-up's labels). */
@@ -68,6 +75,7 @@ export const INTENT_LABELS: Readonly<Record<AgentIntent, string>> = {
   pantry: "What's on hand",
   shopping: "Shopping list",
   ready: "Get ready to cook",
+  compare: "Compare recipes",
   any: "Anything",
 };
 
@@ -172,7 +180,51 @@ const ONLINE_WORDS =
  */
 const isReadyAsk = (words: string) => readyAsk(words) !== undefined;
 
+/**
+ * R15: meals planned round what's on hand ("5 dinners this week that use up
+ * what's on hand", "a week of dinners from what I have") — a plan, though its
+ * words are the pantry's. "What can I make tonight" stays the pantry's.
+ */
+const plansRoundShelf = (words: string): boolean =>
+  /\bplan\b|\bmeal ?plans?\b|\b(?:this|next|my|the|a) week\b|\b(?:dinners|lunches|breakfasts|suppers|meals)\b/.test(
+    words,
+  ) &&
+  !/\bwhat (?:can|could) (?:i|we)\b/.test(words) &&
+  asksUseUp(words) !== undefined;
+
+/**
+ * "Compare my brownies", "what's the difference between the two pernils", "how
+ * do my pie crusts differ": recipes, not plans or lists, and yours, not the
+ * web's.
+ */
+const comparesRecipes = (words: string): boolean =>
+  (/^\s*(?:(?:please|can you|could you|i(?:'d| would) like (?:you )?to|i want (?:you )?to|help me|let'?s)\s+)*compar(?:e|ing)\b/.test(
+    words,
+  ) ||
+    /* Yours, or named as one is: not "baking soda and baking powder". */
+    /\bdifferences? (?:between|among) (?:.*\b)?(?:my|our|the|these|those|recipes?|versions?)\b/.test(
+      words,
+    ) ||
+    /^\s*how (?:do|are) (?:.*\b)?(?:my|our|the|these|those|recipes?|versions?)\b.*\bdiffer(?:ent)?\b/.test(
+      words,
+    )) &&
+  !/\bhttps?:\/\/|\b(?:online|on the (?:web|internet)|import|plans?|menus?|prices?|shopping|lists?|tags?|collections?)\b/.test(
+    words,
+  );
+
 const RULES: readonly IntentRule[] = [
+  {
+    test: comparesRecipes,
+    id: "compare",
+    why: "it asks to compare recipes",
+  },
+  {
+    /* "Replace my shopping list with the Christmas menu": the whole list is
+     * the ask, whatever goes on it says ("new", "menu", "homepage"). */
+    test: (words) => !/\bhttps?:\/\//.test(words) && saysReplaceList(words),
+    id: "shopping",
+    why: "it replaces the shopping list",
+  },
   {
     /* 51d review 5: the scheme alone, so the example "… https://" with its
      * address still to type is the loop's too, not online's. */
@@ -221,7 +273,9 @@ const RULES: readonly IntentRule[] = [
     test: (words) =>
       /\bbought\b|\bpicked up\b|\bon hand\b|\bpantry\b|\bin stock\b|\b(?:ran|run|running|i'?m|we'?re|i am|we are|all) out of\b|\bused up\b|\bwhat (?:can|could) (?:i|we) (?:make|mix|cook|bake)\b/.test(
         words,
-      ) && !FINDING_RECIPES.test(words),
+      ) &&
+      !FINDING_RECIPES.test(words) &&
+      !plansRoundShelf(words),
     id: "pantry",
     why: "it's about what's on hand",
   },
@@ -235,7 +289,11 @@ const RULES: readonly IntentRule[] = [
     why: "it's about the homepage",
   },
   {
-    test: /\bplan\b|\bmeal ?plans?\b|\bmenu\b|\b(?:this|next) week\b|\b(?:dinners?|lunches|meals) for\b|\bweek of\b/,
+    test: (words) =>
+      /\bplan\b|\bmeal ?plans?\b|\bmenu\b|\b(?:this|next) week\b|\b(?:dinners?|lunches|meals) for\b|\bweek of\b/.test(
+        words,
+      ) ||
+      (!FINDING_RECIPES.test(words) && plansRoundShelf(words)),
     id: "plan",
     why: "it sounds like a plan",
   },
@@ -292,6 +350,14 @@ export function lineAsks(text: string): AskLine[] | undefined {
   return loop ? undefined : lines;
 }
 
+/** The intents whose answer a later part may point back at ("them"). */
+export const GIVES_THINGS: ReadonlySet<AgentIntent> = new Set([
+  "plan",
+  "mine",
+  "online",
+  "ready",
+]);
+
 /**
  * The guess for a whole ask (57a): `guessIntent`'s for one ask (a single
  * line, or what `lineAsks` reads whole); for an ask of several lines (one
@@ -304,7 +370,14 @@ export function guessAsk(
   text: string,
 ): { id: AgentIntent; why: string; asks?: number } | undefined {
   const lines = lineAsks(text);
-  if (!lines) return guessIntent(text);
+  if (!lines) {
+    /* "Plan three dinners and put them on my list" is the plan's ask: the
+     * list's part points back at it (`splitAsk` reads both). */
+    const tail = listRefTail(text);
+    const head = tail && guessIntent(tail.head);
+    if (head && GIVES_THINGS.has(head.id)) return head;
+    return guessIntent(text);
+  }
   const id =
     lines
       .map((line) => guessIntent(line.text)?.id)
@@ -378,8 +451,18 @@ export function followUpIntent(
   asked: AgentIntentChoice | undefined,
   followsOnline: boolean,
   followsPlan = false,
+  /** The follow-up's words: "put them on my list" is the shopping list's. */
+  prompt?: string,
 ): IntentChoice | undefined {
   if (asked === "online") return { id: "online", by: "asked" };
+  /* "Put them on my list": about what the conversation gave last. */
+  if (
+    prompt !== undefined &&
+    (asked === undefined || asked === "auto" || asked === "shopping") &&
+    listFollowAsk(prompt)
+  ) {
+    return { id: "shopping", by: "follow-up", why: FOLLOW_UP_LIST_WHY };
+  }
   if (followsOnline && (asked === undefined || asked === "auto")) {
     return { id: "online", by: "follow-up", why: FOLLOW_UP_ONLINE_WHY };
   }
@@ -392,6 +475,10 @@ export function followUpIntent(
   }
   return undefined;
 }
+
+/** Why "put them on my list" is the shopping list's, whatever came before. */
+export const FOLLOW_UP_LIST_WHY =
+  "it puts what came before on the shopping list";
 
 /** 58e2: why a follow-up to a whole-day plan plans it again. */
 export const FOLLOW_UP_PLAN_WHY =
@@ -422,7 +509,7 @@ export function intentAtStart(
   },
 ): { intent?: IntentChoice; intentPending?: true } {
   const again = followUp
-    ? followUpIntent(asked, followsOnline, followsPlan)
+    ? followUpIntent(asked, followsOnline, followsPlan, prompt)
     : undefined;
   if (again) {
     return {

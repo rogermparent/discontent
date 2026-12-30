@@ -1,0 +1,2 @@
+Compare every version of a dish you have: what they share, what sets each apart, and the odd one out.
+/curator?job=compare

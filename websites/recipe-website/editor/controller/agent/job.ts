@@ -40,6 +40,10 @@ import { claudeSearchModel, claudeSearchTool } from "./tools/claudeSearch";
 import { WEB_SEARCH_TOOL } from "./tools/names";
 import { webSearchConfigured } from "./tools/webSearch";
 import { readMyDays, type MyDays } from "./myDays";
+import { readUsualWeek } from "./usualWeek";
+import type { UsualWeek } from "recipe-website-common/util/usualWeek";
+import { thingsBefore } from "./intents/before";
+import { listFollowAsk } from "./intents/listRef";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
 import { createLocalBackend } from "../../cli/backend/local";
@@ -74,7 +78,7 @@ import {
   claudeSystemPrompt,
   localSystemPrompt,
 } from "./prompt";
-import { agentTools, recipeAgentTools } from "./tools";
+import { agentTools, curatorOnlyTools, recipeAgentTools } from "./tools";
 import type { AgentToolName } from "./tools/names";
 import {
   PLANNED_INTENTS,
@@ -82,6 +86,7 @@ import {
   ONLINE_NO_SEARCH,
   type IntentChoice,
 } from "./intents/guess";
+import { checkCompare } from "./compareGiven";
 import { settleIntent } from "./intents/classify";
 import {
   heldImportsIn,
@@ -155,6 +160,12 @@ export interface AgentJobSpec {
    * `intent: "online"`), which then reads no wishes from the words.
    */
   wishes?: Wish[];
+  /**
+   * The recipes to compare, by slug (`intent: "compare"`): the set as it was
+   * checked, from the page's "Compare these", `/search`'s Select or the CLI's
+   * `--compare`. Without it a comparison finds the set and stops there.
+   */
+  compare?: string[];
   /**
    * 62i: "Continue with Claude" — this run picks up `continues`, a run on
    * the local model that stopped because the GPU was full: the same ask,
@@ -558,7 +569,8 @@ export const INTENT_HELD_ONLY_TOOLS = [
  * same bridge — held when the run holds (48b) — and SearXNG's `web_search`
  * when `RECIPE_SEARCH_URL` is set, for every model (the plan calls it, not
  * Claude's server search). No `web_fetch`: no step reads a page as text.
- * A held run adds `INTENT_HELD_ONLY_TOOLS` (56c), held.
+ * A held run adds `INTENT_HELD_ONLY_TOOLS` (56c) and the two shopping-list
+ * writes no model is offered (`curatorOnlyTools`), held.
  *
  * 63g (F15): with `claudeSearch` — the run's Claude API config — that
  * `web_search` is Anthropic's (`claudeSearchTool`), SearXNG behind it as
@@ -607,6 +619,7 @@ export function intentToolset(
       hold: true,
       ...guard,
     }),
+    ...curatorOnlyTools(ctx, { hold: true }),
     ...tools,
   ];
 }
@@ -662,6 +675,7 @@ export async function runAgentJob(
     autoApprove,
     renameTaken,
     claudeSearch,
+    usualWeek: usualWeekGiven,
   }: {
     ctx: CurationContext;
     job: JobContext;
@@ -679,6 +693,12 @@ export async function runAgentJob(
      * (Settings › Tools › Advanced, on by default).
      */
     claudeSearch?: boolean;
+    /**
+     * Your usual week for this run. Unset: the saved one (Settings › My
+     * days); the case runner gives each case its own, or none, so a case
+     * scores the same whatever is saved.
+     */
+    usualWeek?: UsualWeek;
     /**
      * 53b (w02): whether a held online run may approve its preferred
      * sources' imports itself. Unset: the editor's setting decides
@@ -707,6 +727,8 @@ export async function runAgentJob(
        * (a test never reads the editor's settings for it).
        */
       myDays?: MyDays;
+      /** Your usual week in place of the saved setting; absent, none. */
+      usualWeek?: UsualWeek;
       /**
        * 65i2: `readyToCook`'s stand-ins (its model steps) for the ready
        * intent, in place of the run's own model calls for those steps.
@@ -718,7 +740,14 @@ export async function runAgentJob(
   /* 68s (f02): no model — the panel's week of dinners, picked in code. */
   if (spec.picker) {
     const { runPickerJob } = await import("./pickerRun");
-    return runPickerJob(spec, { ctx, job, dir });
+    return runPickerJob(spec, {
+      ctx,
+      job,
+      dir,
+      usualWeek:
+        usualWeekGiven ??
+        (standIn ? (standIn.usualWeek ?? {}) : await readUsualWeek()),
+    });
   }
   if (!llmConfig()) throw new UsageError(agentUnavailableMessage());
   /* 48b (Db5): the model the ask picked, else the editor's own. */
@@ -780,8 +809,17 @@ export async function runAgentJob(
   const follows = spec.pickUp ? spec.pickUp.follows : spec.continues;
   /* 57d (Dd1): a follow-up to an online run searches again — unless it
    * asked for the open loop (`any`). */
+  /* "Put them on my list": the plan or the recipes the conversation gave
+   * last, on the shopping list. */
+  const listed =
+    follows !== undefined &&
+    (spec.intent === undefined ||
+      spec.intent === "auto" ||
+      spec.intent === "shopping") &&
+    listFollowAsk(prompt);
   const chain =
     follows &&
+    !listed &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
       spec.intent === "online")
@@ -793,6 +831,7 @@ export async function runAgentJob(
    * decides it the same way for the page. */
   const planChained =
     follows &&
+    !listed &&
     !chain &&
     (spec.intent === undefined ||
       spec.intent === "auto" ||
@@ -907,6 +946,10 @@ export async function runAgentJob(
           read.saved ? read.myDays : undefined,
         )
     : undefined;
+  /* Your usual week, for a whole-day plan. */
+  const usualWeek = planned
+    ? (usualWeekGiven ?? (standIn ? standIn.usualWeek : await readUsualWeek()))
+    : undefined;
   /* 58d (Dd4): the wishes given, checked again (the spec is read back from
    * the store); only an online search takes them — and (58e1, De7) a plan. */
   let wishes: Wish[] | undefined;
@@ -923,6 +966,12 @@ export async function runAgentJob(
       wishes = checked.wishes;
     }
   }
+  /* The recipes to compare, checked again as the wishes are. */
+  const compared =
+    spec.compare !== undefined && planned === "compare"
+      ? checkCompare(spec.compare)
+      : undefined;
+  if (compared && !compared.ok) throw new UsageError(compared.error);
   /* 53b (w02): only a held run, and only with the switch on — 57d (Dd7):
    * a follow-up's new search too, exactly as a first one. 57b (Db3): any
    * plan's intent, since an ask of several lines or a compound ask may
@@ -1058,6 +1107,11 @@ export async function runAgentJob(
             ),
           }
         : undefined;
+    /* What "them" is, in a follow-up for the shopping list. */
+    const gave =
+      listed && planned === "shopping"
+        ? await thingsBefore(dir, follows!)
+        : undefined;
     const ran = await runIntentPlan(planned!, {
       ctx,
       prompt,
@@ -1071,8 +1125,11 @@ export async function runAgentJob(
       ...(followUp ? { followUp } : {}),
       /* 58e2: the whole-day plan a follow-up plans again. */
       ...(planFollow && planned === "plan" ? { planFollowUp: planFollow } : {}),
+      ...(gave ? { before: gave } : {}),
       ...(myDays ? { myDays } : {}),
+      ...(usualWeek ? { usualWeek } : {}),
       ...(wishes ? { wishes } : {}),
+      ...(compared?.ok ? { compare: compared.slugs } : {}),
       /* 65i2, tests only: readyToCook's stand-ins. */
       ...(standIn?.ready ? { readyStandIn: standIn.ready } : {}),
       /* 57b (Db9): a follow-up that is no new search of its conversation

@@ -20,6 +20,7 @@ import {
   type PartsOutcome,
 } from "./compound";
 import type { AgentIntent } from "./guess";
+import { runCompare, type CompareOutcome } from "./compare";
 import { runHomepage } from "./homepage";
 import { changesAnswer, type ChangesOutcome } from "./lists";
 import { runMine, type MineOutcome } from "./mine";
@@ -44,11 +45,19 @@ export type IntentOutcome =
   | PlanOutcome
   | ChangesOutcome
   | ReadyOutcome
+  | CompareOutcome
   | PartsOutcome;
 
 export type PlannedIntent = Extract<
   AgentIntent,
-  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping" | "ready"
+  | "online"
+  | "mine"
+  | "plan"
+  | "homepage"
+  | "pantry"
+  | "shopping"
+  | "ready"
+  | "compare"
 >;
 
 export interface IntentPlanResult {
@@ -95,6 +104,8 @@ const PLANS: Record<
   shopping: runShopping,
   /* 65i2: "get the pernil ready to cook": one held recipe_update each. */
   ready: runReady,
+  /* "Compare my millionaire shortbreads": reads only. */
+  compare: runCompare,
 };
 
 /** The web search an online part needs, and isn't here (56b). */
@@ -116,6 +127,12 @@ async function runPart(
   if (part.replace) return runPlanReplace(run, part.replace);
   if (part.intent === "plan") {
     return runPlan(run, context);
+  }
+  /* "Put them on my list": what an earlier part gave. */
+  if (part.intent === "shopping") {
+    return runShopping(run, {
+      ...(context.before ? { before: context.before } : {}),
+    });
   }
   return (await PLANS[part.intent](run)) as PartRun;
 }
@@ -159,7 +176,9 @@ async function runAsked(
     run.followUp ||
     /* 58e2: a follow-up to a whole-day plan, one rerun. */
     (intent === "plan" && run.planFollowUp) ||
-    ((intent === "online" || intent === "plan") && run.wishes)
+    ((intent === "online" || intent === "plan") && run.wishes) ||
+    /* The recipes to compare are given: the words only name the dish. */
+    (intent === "compare" && run.compare)
   ) {
     return PLANS[intent](run);
   }
@@ -177,8 +196,23 @@ async function runAsked(
           unread: { text, ...(why ? { why } : {}) },
         });
       }
+      const replace = replaceAsk(run.prompt);
+      if (!replace) {
+        /* "Find three soups online and put them on my list", with no web. */
+        const outcome: ChangesOutcome = {
+          kind: "shopping",
+          changes: [],
+          notes: [
+            `“${text}” can't run here${why ? `, as ${why}` : ""}, so I changed nothing.`,
+          ],
+        };
+        return Promise.resolve({
+          text: changesAnswer(outcome, run.hold),
+          outcome,
+        });
+      }
       return runPlanReplace(run, {
-        ...replaceAsk(run.prompt)!,
+        ...replace,
         unread: { text, ...(why ? { why } : {}) },
       });
     };

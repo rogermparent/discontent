@@ -66,6 +66,8 @@ import type { OnlineOutcome } from "./online";
 import type { OnlineFollowUp, OnlineShown } from "./onlineFollow";
 import type { Wish } from "../wishes";
 import type { MyDays } from "../myDaysCheck";
+import type { UsualWeek } from "recipe-website-common/util/usualWeek";
+import type { HeldBefore, ThingsBefore } from "./before";
 import type { PlanFollowUp } from "./planChain";
 import type { ReadyOptions } from "../../curation/readyToCook";
 
@@ -120,10 +122,17 @@ export interface IntentRunOptions {
    */
   planFollowUp?: PlanFollowUp;
   /**
+   * "Put them on my list" as a follow-up: the plan or the recipes the
+   * conversation gave last.
+   */
+  before?: ThingsBefore;
+  /**
    * 58e2: Settings › My days, when saved — what a days plan starts from
    * where its ask doesn't say. Absent: the planner's own defaults.
    */
   myDays?: MyDays;
+  /** Settings › My days › Your usual week: what each weekday's dinner is. */
+  usualWeek?: UsualWeek;
   /**
    * 57b (Db9): the pages a follow-up's conversation still holds (every
    * held `recipe_import` of the runs it continues), left out of a new
@@ -139,6 +148,8 @@ export interface IntentRunOptions {
    * them. Absent: read from the words.
    */
   wishes?: readonly Wish[];
+  /** The recipes to compare, by slug (`compare`): the set, checked. */
+  compare?: readonly string[];
   /**
    * 57d (Dd6): the `call_plan_<n>` ids the conversation used already; the
    * plan's own calls count on from the next.
@@ -259,13 +270,26 @@ export class IntentRun {
   get wishes(): readonly Wish[] | undefined {
     return this.part === undefined ? this.options.wishes : undefined;
   }
+  /** The recipes a comparison was given (never while a part runs). */
+  get compare(): readonly string[] | undefined {
+    return this.part === undefined ? this.options.compare : undefined;
+  }
   /** 58e2: the whole-day plan a follow-up reruns (never while a part runs). */
   get planFollowUp(): PlanFollowUp | undefined {
     return this.part === undefined ? this.options.planFollowUp : undefined;
   }
+  /** What a follow-up's "them" is (never a part's: `runCompound` says). */
+  get before(): ThingsBefore | undefined {
+    return this.part === undefined ? this.options.before : undefined;
+  }
   /** 58e2: Settings › My days, when saved. */
   get myDays(): MyDays | undefined {
     return this.options.myDays;
+  }
+
+  /** Your usual week, when one is saved. */
+  get usualWeek(): UsualWeek | undefined {
+    return this.options.usualWeek;
   }
   /** 65i2, tests only: `readyToCook`'s stand-ins. */
   get readyStandIn(): ReadyOptions | undefined {
@@ -288,6 +312,8 @@ export class IntentRun {
   turns = 0;
   toolCalls = 0;
   readonly problems: IntentProblem[] = [];
+  /** The writes held so far, for a part that points back at another's. */
+  readonly heldWrites: HeldBefore[] = [];
   readonly signal: AbortSignal;
 
   private readonly options: IntentRunOptions;
@@ -438,7 +464,8 @@ export class IntentRun {
     /**
      * 56c: what the intent's code stamps on a held write (never a model's
      * call): `alternativeTo`, the earlier held call it is the other choice
-     * to (the review saves one of the two at most); `expectItems`, a held
+     * to (the review saves one of the two at most); `afterPlan`, the held
+     * plan a shopping add waits for; `expectItems`, a held
      * `group_set_items`' plan as it stood (review 1: the review refuses it
      * once the plan has changed); `name`, the plan's name for its phrase;
      * (58e2) `supersedes`, the earlier run's held plan this is a newer
@@ -450,6 +477,7 @@ export class IntentRun {
     stamp: Pick<
       AgentHeld,
       | "alternativeTo"
+      | "afterPlan"
       | "expectItems"
       | "expectRecipe"
       | "name"
@@ -529,6 +557,7 @@ export class IntentRun {
     }
     const {
       alternativeTo,
+      afterPlan,
       expectItems,
       expectRecipe,
       name: heldName,
@@ -540,6 +569,7 @@ export class IntentRun {
     if (
       outcome.held &&
       (alternativeTo ||
+        afterPlan ||
         expectItems ||
         expectRecipe ||
         heldName ||
@@ -553,6 +583,7 @@ export class IntentRun {
         held: {
           ...outcome.held,
           ...(alternativeTo ? { alternativeTo } : {}),
+          ...(afterPlan ? { afterPlan } : {}),
           ...(expectItems ? { expectItems } : {}),
           ...(expectRecipe ? { expectRecipe } : {}),
           ...(heldName ? { name: heldName } : {}),
@@ -564,6 +595,14 @@ export class IntentRun {
       };
     }
     this.result(call, outcome);
+    if (outcome.held) {
+      this.heldWrites.push({
+        id: call.id,
+        tool: name,
+        input,
+        held: outcome.held,
+      });
+    }
     const error = outcome.isError ? outcome.content : errorOf(outcome.raw);
     return {
       call: call.id,

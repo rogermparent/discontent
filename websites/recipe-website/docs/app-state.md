@@ -54,6 +54,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `ready-by`       | recipe+path | 31 days    | yes      | new: when a recipe should be ready, and its steps started               |
 | `show-grams`     | –           | for good   | no       | `recipe-show-grams`, still read until it is set again                   |
 | `read-aloud`     | –           | 12 hours   | no       | new: the cook view reads each step aloud (`docs/cook-aloud.md`)         |
+| `prep-groups`    | –           | for good   | no       | new: ingredients laid out by prep group (`docs/prep-groups.md`)         |
 | `swaps-today`    | recipe      | 12 hours   | yes      | new: what is used instead of a line today (`docs/ingredient-swaps.md`)  |
 | `draft`          | item~id     | 7 days     | yes      | new (70d): what is typed in a form and not saved                        |
 | `drink-menu`     | –           | for good   | yes      | new: the guests' drinks menu being made (`docs/drinks-menu.md`)         |

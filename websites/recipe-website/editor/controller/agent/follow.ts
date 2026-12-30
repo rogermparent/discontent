@@ -59,6 +59,11 @@ export interface AgentRunInput {
    */
   wishes?: unknown;
   /**
+   * The recipes to compare, by slug (with `intent: "compare"`, a new ask
+   * only): 2 to 24. Checked on the server (`checkCompare`).
+   */
+  compare?: unknown;
+  /**
    * 62i: "Continue with Claude" — pick up `runId`, a run on a local model
    * that stopped because the GPU was full: its own ask, intent and wishes
    * again, on Claude (its $1 cap as usual), its conversation carried as a

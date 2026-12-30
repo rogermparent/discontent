@@ -6,6 +6,7 @@ import {
 } from "recipe-website-common/components/PageLayout";
 import { auth } from "@/auth";
 import { EditorSearch } from "@/ask/SearchAsk";
+import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { askAvailable } from "recipe-editor/controller/ask/available";
 import {
   addRecipesToGroup,
@@ -29,6 +30,8 @@ import { readGroupChoices } from "recipe-editor/controller/curation/groups";
  *
  * 71d: and re-read the picks' tags, as the recipe page does for one.
  *
+ * And compare the picks on `/curator`, with a model set up.
+ *
  * 71a: the service worker keeps this page and its documents, so it also
  * searches with the editor out of reach, without Ask and Select.
  */
@@ -44,6 +47,7 @@ export default async function Search() {
           )) ?? [],
         create: createGroup,
         addMany: addRecipesToGroup,
+        ...(curatorSetup() ? { compare: true as const } : {}),
         reread: { preview: previewTagReread, save: saveTagReread },
       }
     : undefined;

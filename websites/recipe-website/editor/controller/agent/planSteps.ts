@@ -290,6 +290,63 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
       quiet: true,
     },
   ],
+  /* "Compare my shortbreads" finds the set; the recipes given, it compares
+   * them. Each run shows the half it took. */
+  compare: [
+    {
+      key: "names",
+      title: "Think of its other names",
+      about: "what else the dish is called",
+      who: "model",
+      match: task("other names"),
+      quiet: true,
+    },
+    {
+      key: "find",
+      title: "Look through your recipes",
+      about: "by name, by its other names and by what they're made of",
+      who: "code",
+      match: tool("compare.find"),
+      quiet: true,
+    },
+    {
+      key: "judge",
+      title: "Check the doubtful ones",
+      about: "whether each is the same dish under another name",
+      who: "model",
+      match: judge,
+      quiet: true,
+      detail: (stats) => stats.tally,
+    },
+    {
+      key: "read",
+      title: "Set them side by side",
+      about: "amounts, times, heat and steps, brought to one size",
+      who: "code",
+      match: tool("compare.read"),
+      quiet: true,
+    },
+    {
+      key: "each",
+      title: "Say what sets each apart",
+      about: "each sentence with the line it rests on",
+      who: "model",
+      match: task("what sets each apart"),
+      quiet: true,
+      detail: (stats) =>
+        stats.started > 1
+          ? withFailed(`${stats.ok} of ${stats.started} parts`, stats)
+          : undefined,
+    },
+    {
+      key: "overall",
+      title: "Say what they share",
+      about: "and the ways of making it they split into",
+      who: "model",
+      match: task("what they share"),
+      quiet: true,
+    },
+  ],
   /* 54c: the homepage, what's on hand and the shopping list (`homepage.ts`,
    * `pantry.ts`, `shopping.ts`). */
   homepage: [
@@ -389,6 +446,8 @@ const PLANS: Readonly<Record<AgentIntent, readonly StepDef[]>> = {
         "shopping_add",
         "shopping_check",
         "shopping_remove",
+        "shopping_replace",
+        "shopping_list_new",
         "inventory_add",
       ),
       optional: true,

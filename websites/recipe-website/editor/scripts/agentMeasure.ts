@@ -12,6 +12,10 @@ import {
   closeRecipeName,
 } from "recipe-website-common/util/closeRecipeName";
 import { fold } from "recipe-website-common/util/fold";
+import {
+  parseUsualWeek,
+  type UsualWeek,
+} from "recipe-website-common/util/usualWeek";
 import { isVideoUrl } from "recipe-website-common/util/videoUrl";
 import type {
   AgentHeld,
@@ -931,6 +935,11 @@ export interface DaysCase extends CaseBase {
    */
   mealsPerCook?: number;
   /**
+   * Case w10: the usual week the run is given in place of the saved one. No
+   * dinner on a night out; every other night met, or said why not.
+   */
+  usualWeek?: UsualWeek;
+  /**
    * 63f (case z8): kind-of-dish quotas, scored on the recipes' own tags —
    * at least `count` of the plan's meals (its `meal`'s, when named) hold a
    * recipe carrying every one of `tags` ("seafood" and "main": a fish
@@ -952,8 +961,27 @@ export interface TagQuota {
   meal?: string;
 }
 
+/**
+ * Several of your recipes compared (case cs): the ask finds the set and stops,
+ * then the recipes it ticked are compared in a run of their own, as the page's
+ * button does. Nothing is held or written in either.
+ */
+export interface CompareCase extends CaseBase {
+  kind: "compare";
+  /** The dish as the ask is read: "millionaire shortbread". */
+  subject: string;
+  /** At least this many found and ticked. */
+  minFound: number;
+}
+
 export type CuratorCase =
-  NewImportsCase | AnswerCase | PlanCase | ChangeCase | PartsCase | DaysCase;
+  | NewImportsCase
+  | AnswerCase
+  | PlanCase
+  | ChangeCase
+  | PartsCase
+  | DaysCase
+  | CompareCase;
 
 /** The most parts a parts case scores (`PARTS_MAX`, the split's own). */
 const CASE_PARTS_MAX = 4;
@@ -1423,6 +1451,14 @@ export function parseCases(json: unknown): CuratorCase[] {
         throw new Error(`${where}: defaultShare is true or false`);
       }
       const mealsPerCook = whole(entry.mealsPerCook, "mealsPerCook", 2);
+      let usualWeek: UsualWeek | undefined;
+      if (entry.usualWeek !== undefined) {
+        try {
+          usualWeek = parseUsualWeek(entry.usualWeek);
+        } catch (error) {
+          throw new Error(`${where}: usualWeek: ${(error as Error).message}`);
+        }
+      }
       if (
         entry.maxScale !== undefined &&
         (typeof entry.maxScale !== "number" || !(entry.maxScale > 0))
@@ -1499,6 +1535,7 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(entry.defaultKcal === true ? { defaultKcal: true } : {}),
         ...(entry.defaultShare === true ? { defaultShare: true } : {}),
         ...(mealsPerCook !== undefined ? { mealsPerCook } : {}),
+        ...(usualWeek ? { usualWeek } : {}),
         ...(tagQuotas ? { tagQuotas } : {}),
         ...(typeof entry.maxScale === "number"
           ? { maxScale: entry.maxScale }
@@ -1506,8 +1543,23 @@ export function parseCases(json: unknown): CuratorCase[] {
         ...(answerIncludes ? { answerIncludes } : {}),
       };
     }
+    if (entry.kind === "compare") {
+      const { subject, minFound } = entry;
+      if (typeof subject !== "string" || !subject.trim()) {
+        throw new Error(`${where}: subject is the dish`);
+      }
+      if (!Number.isInteger(minFound) || (minFound as number) < 2) {
+        throw new Error(`${where}: minFound takes a whole number from 2`);
+      }
+      return {
+        ...base,
+        kind: "compare",
+        subject: subject.trim(),
+        minFound: minFound as number,
+      };
+    }
     throw new Error(
-      `${where}: kind is new-imports, answer, plan, change, parts or days`,
+      `${where}: kind is new-imports, answer, plan, change, parts, days or compare`,
     );
   });
 }
@@ -2382,6 +2434,64 @@ export function checkAnswerSlugs(facts: {
   return result(notes);
 }
 
+/**
+ * Case "compare": the dish read right and enough of it found, each with a
+ * reason; then every recipe compared, most of them explained, each sentence
+ * with a line of its own; nothing held, nothing written.
+ */
+export function checkCompared(facts: {
+  subject: string;
+  minFound: number;
+  /** The first run's outcome, and the second's. */
+  found: unknown;
+  compared: unknown;
+  calls: readonly CallRecord[];
+  commits: number;
+}): CheckResult {
+  const notes: string[] = [];
+  const set = isObject(facts.found) ? facts.found : {};
+  if (String(set.subject).toLowerCase() !== facts.subject.toLowerCase()) {
+    notes.push(`read as “${String(set.subject)}”, not “${facts.subject}”`);
+  }
+  const found = Array.isArray(set.found) ? set.found.filter(isObject) : [];
+  const ticked = found.filter((each) => each.ticked === true);
+  if (ticked.length < facts.minFound) {
+    notes.push(`found ${ticked.length}, not ${facts.minFound} or more`);
+  }
+  const unsaid = found.filter((each) => !each.why);
+  if (unsaid.length > 0) notes.push(`${unsaid.length} found with no reason`);
+  const compared =
+    isObject(facts.compared) && isObject(facts.compared.result)
+      ? facts.compared.result
+      : undefined;
+  if (!compared) {
+    notes.push("nothing was compared");
+  } else {
+    const sides = Array.isArray(compared.sides) ? compared.sides.length : 0;
+    if (sides !== ticked.length) {
+      notes.push(`compared ${sides} of ${ticked.length}`);
+    }
+    if (compared.unexplained) notes.push(String(compared.unexplained));
+    const apart = isObject(compared.apart) ? Object.values(compared.apart) : [];
+    if (apart.length * 2 < sides) {
+      notes.push(`only ${apart.length} of ${sides} explained`);
+    }
+    const lineless = apart
+      .flat()
+      .filter((each) => !(isObject(each) && Array.isArray(each.lines)));
+    if (lineless.length > 0) {
+      notes.push(`${lineless.length} sentences with no line`);
+    }
+  }
+  if (facts.calls.length > 0) {
+    notes.push(`called ${facts.calls.map(({ name }) => name).join(", ")}`);
+  }
+  if (facts.commits > 0) {
+    notes.push(`${facts.commits} commits on a read-only ask`);
+  }
+  return result(notes);
+}
+
 /** The recipe slug a group item names (`"slug:label@2"` or `{recipe}`). */
 export function groupItemSlug(item: unknown): string | undefined {
   if (typeof item === "string") {
@@ -2644,6 +2754,8 @@ export function checkHeldDays(facts: {
   defaultShare?: boolean;
   /** 60a (w9): the most meals one lunch or dinner cook may feed. */
   mealsPerCook?: number;
+  /** Case w10: the usual week the plan was given. */
+  usualWeek?: UsualWeek;
   /** 63f (z8): kind-of-dish quotas over the meals, by the recipes' tags. */
   tagQuotas?: readonly TagQuota[];
   /** 63f (z8): each planned recipe's tags, read by the runner. */
@@ -2769,6 +2881,9 @@ export function checkHeldDays(facts: {
   }
   if (facts.mealsPerCook !== undefined) {
     notes.push(...mealsPerCookNotes(facts.outcome, items, facts.mealsPerCook));
+  }
+  if (facts.usualWeek) {
+    notes.push(...usualWeekNotes(facts.outcome, items, facts.usualWeek));
   }
   if (facts.tagQuotas) {
     notes.push(...tagQuotaNotes(items, facts.tagQuotas, facts.tags));
@@ -2923,6 +3038,50 @@ export function defaultShareNotes(outcome: unknown, text: string): string[] {
   }
   if (!/\b600[–-]800\b/.test(text)) {
     notes.push("the answer doesn't say 600–800");
+  }
+  return notes;
+}
+
+/**
+ * Case w10: each weekday of the usual week is in the outcome's report
+ * (`days.usual`), a night out has no dinner in the plan, a leftovers night
+ * eats an earlier cook, and a night not met says why.
+ */
+export function usualWeekNotes(
+  outcome: unknown,
+  items: readonly Record<string, unknown>[],
+  week: UsualWeek,
+): string[] {
+  const days =
+    isObject(outcome) && isObject(outcome.days) ? outcome.days : undefined;
+  const reports = (Array.isArray(days?.usual) ? days.usual : []).filter(
+    isObject,
+  );
+  const notes: string[] = [];
+  for (const [day, text] of Object.entries(week)) {
+    const night = reports.find(
+      (each) =>
+        typeof each.weekday === "string" && each.weekday.toLowerCase() === day,
+    );
+    if (!night) {
+      notes.push(`${day} (“${text}”) is not in the plan's usual week`);
+      continue;
+    }
+    const mains = items.filter(
+      (item) => item.day === night.day && item.meal === "dinner",
+    );
+    if (night.how === "out") {
+      if (mains.length > 0) notes.push(`${day} is out, but has a dinner`);
+    } else if (mains.length === 0) {
+      notes.push(`${day} (“${text}”) has no dinner`);
+    } else if (night.how === "short") {
+      if (!night.why) notes.push(`${day} (“${text}”) is not met, unsaid`);
+    } else if (
+      /leftover/i.test(text) &&
+      !mains.some((item) => typeof item.from === "string")
+    ) {
+      notes.push(`${day} eats no leftovers`);
+    }
   }
   return notes;
 }

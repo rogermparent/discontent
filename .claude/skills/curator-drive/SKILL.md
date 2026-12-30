@@ -75,7 +75,9 @@ Pick the intent from the words (or `auto` for the editor's guess):
 (a meal plan from a holiday's menu and named dishes), `organize` (tags),
 `homepage` (put a recipe, plan or collection on the homepage strip),
 `pantry` (what's on hand: bought, run out of, what can I make), `shopping`
-(the shopping list: add, tick, take off), `any` (the open loop: a URL, a
+(the shopping list: add, tick, take off), `compare` (every version of a dish
+set side by side: the run finds the set, then `recipes agent --compare` with
+the slugs he keeps compares them), `any` (the open loop: a URL, a
 change to one recipe).
 
 ```

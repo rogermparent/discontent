@@ -9,7 +9,15 @@ import type { AgentIntent } from "recipe-editor/controller/agent/intents/guess";
  * is the one with no kind: its words are read (`readAsk`), said, and asked
  * about when they could mean either place.
  */
-export const JOB_IDS = ["find", "mine", "plan", "have", "tidy", "ask"] as const;
+export const JOB_IDS = [
+  "find",
+  "mine",
+  "plan",
+  "have",
+  "compare",
+  "tidy",
+  "ask",
+] as const;
 export type JobId = (typeof JOB_IDS)[number];
 
 export interface Job {
@@ -51,6 +59,13 @@ export const JOBS: readonly Job[] = [
     hint: "From what's on your shelf",
     does: "This goes by what you have on hand.",
     intent: "pantry",
+  },
+  {
+    id: "compare",
+    title: "Compare recipes",
+    hint: "What sets your versions of a dish apart",
+    does: "Name a dish. I'll find every version you have, and you check them before I compare.",
+    intent: "compare",
   },
   {
     id: "tidy",

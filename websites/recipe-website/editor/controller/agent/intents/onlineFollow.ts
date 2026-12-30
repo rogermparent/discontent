@@ -190,6 +190,8 @@ export function carriedOn(
   if (!specOf(meta).continues) return false;
   return (
     intent === undefined ||
+    /* "Put them on my list" is about what came before it. */
+    (intent.id === "shopping" && intent.by === "follow-up") ||
     (intent.id === "any" &&
       intent.by === "default" &&
       !!intent.why?.startsWith("a follow-up"))

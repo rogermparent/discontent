@@ -348,6 +348,7 @@ const USAGE = `Usage: pnpm recipes <command> [options]
   agent ("<ask>" | --ask-file <file|->) [--run <id>] [--max-turns 1-40] [--intent <id>]
         [--newer-web-tools] [--hold] [--claude] [--verbose]   (one ask per line: each its own part)
         [--wish "must: <wish>" | "nice: <wish>" …]   (an online search with these wishes as written)
+        [--compare <slug,slug,…>]   (compare these recipes; without it, "compare my brownies" finds them first)
   agent note <run> --verdict approved|left-for-you|rerun|miss
         (--text "<note>" | --text-file <file|->) [--case <id> …] [--by claude-code|you]
 

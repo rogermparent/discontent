@@ -67,9 +67,11 @@ import { READ_ONLY_CLAUDE_WHY } from "../llm/aiModels";
 import { readTranscript, readableRecord, transcriptSize } from "./transcript";
 import { readReviewNotes } from "./reviewNoteStore";
 import { intentAtStart, isAgentIntentChoice } from "./intents/guess";
+import { listFollowAsk } from "./intents/listRef";
 import { onlineChain } from "./intents/onlineFollow";
 import { planChain } from "./intents/planChain";
 import { followsPlanAsk } from "./intents/planFollowRead";
+import { checkCompare } from "./compareGiven";
 import { checkWishes, type Wish } from "./wishes";
 import {
   checkBuilt,
@@ -332,6 +334,7 @@ export async function startPickerRun(
     input.runId !== undefined ||
     input.pickUp === true ||
     input.wishes !== undefined ||
+    input.compare !== undefined ||
     input.model !== undefined ||
     input.hold === false
   ) {
@@ -429,7 +432,7 @@ export async function startAgentRun(
   }
   if (input.intent !== undefined && !isAgentIntentChoice(input.intent)) {
     throw new UsageError(
-      'intent is "online", "mine", "plan", "organize", "homepage", "pantry", "shopping", "ready", "any" or "auto".',
+      'intent is "online", "mine", "plan", "organize", "homepage", "pantry", "shopping", "ready", "compare", "any" or "auto".',
     );
   }
   /* 51b (Db2): a follow-up continues the open loop — or, 57d (Dd1), searches
@@ -459,6 +462,18 @@ export async function startAgentRun(
       );
     }
     wishes = checked.wishes;
+  }
+  /* The recipes to compare: a new ask's, checked before it starts. */
+  let compare: string[] | undefined;
+  if (input.compare !== undefined) {
+    const checked = checkCompare(input.compare);
+    if (!checked.ok) throw new UsageError(checked.error);
+    if (input.intent !== "compare" || input.runId !== undefined) {
+      throw new UsageError(
+        'compare goes with a new comparison: send intent "compare" with it, and leave runId out.',
+      );
+    }
+    compare = checked.slugs;
   }
   /* 66e: the Build it panel's choices, kept with a new ask only. */
   let built: AskSpec | undefined;
@@ -537,6 +552,9 @@ export async function startAgentRun(
         ...(model ? { model } : {}),
         ...(intent !== undefined ? { intent } : {}),
         ...(runWishes ? { wishes: runWishes } : {}),
+        ...((picked ? picked.compare : compare)
+          ? { compare: picked ? picked.compare : compare }
+          : {}),
         ...(built ? { built } : {}),
         ...(picked
           ? {
@@ -599,8 +617,15 @@ export async function startAgentRun(
       const asked = picked ? picked.intent : input.intent;
       const askedWishes = picked ? picked.wishes : wishes;
       /* 57d (Dd1): as the job will decide it (`runAgentJob`). */
+      /* "Put them on my list" is the list's, never the search or the plan
+       * again. */
+      const listed =
+        follows !== undefined &&
+        (asked === undefined || asked === "auto" || asked === "shopping") &&
+        listFollowAsk(prompt);
       const followsOnline =
         follows !== undefined &&
+        !listed &&
         (asked === undefined || asked === "auto" || asked === "online")
           ? (await onlineChain(dir, follows)) !== undefined
           : false;
@@ -609,6 +634,7 @@ export async function startAgentRun(
       const planChained =
         follows !== undefined &&
         !followsOnline &&
+        !listed &&
         (asked === undefined || asked === "auto" || asked === "plan")
           ? await planChain(dir, follows)
           : undefined;
@@ -649,6 +675,7 @@ export interface PickedUp {
   prompt: string;
   intent?: AgentRunInput["intent"];
   wishes?: Wish[];
+  compare?: string[];
   maxTurns?: number;
   newerWebTools?: true;
   hold?: true;
@@ -671,7 +698,11 @@ function checkPickUpInput(input: AgentRunInput): void {
       `A pick-up runs on Claude: model "${input.model}" doesn't go with pickUp.`,
     );
   }
-  if (input.intent !== undefined || input.wishes !== undefined) {
+  if (
+    input.intent !== undefined ||
+    input.wishes !== undefined ||
+    input.compare !== undefined
+  ) {
     throw new UsageError(
       "A pick-up asks what the stopped run asked, with its intent and wishes: leave intent and wishes out.",
     );
@@ -710,6 +741,7 @@ function pickUpOf(earlier: JobMeta, sent: string): PickedUp {
     prompt?: unknown;
     intent?: unknown;
     wishes?: unknown;
+    compare?: unknown;
     maxTurns?: unknown;
     newerWebTools?: unknown;
     hold?: unknown;
@@ -728,10 +760,13 @@ function pickUpOf(earlier: JobMeta, sent: string): PickedUp {
   }
   const wishes =
     spec.wishes !== undefined ? checkWishes(spec.wishes) : undefined;
+  const compare =
+    spec.compare !== undefined ? checkCompare(spec.compare) : undefined;
   return {
     prompt,
     ...(isAgentIntentChoice(spec.intent) ? { intent: spec.intent } : {}),
     ...(wishes?.ok ? { wishes: wishes.wishes } : {}),
+    ...(compare?.ok ? { compare: compare.slugs } : {}),
     ...(typeof spec.maxTurns === "number" ? { maxTurns: spec.maxTurns } : {}),
     ...(spec.newerWebTools === true ? { newerWebTools: true as const } : {}),
     ...(spec.hold === true ? { hold: true as const } : {}),

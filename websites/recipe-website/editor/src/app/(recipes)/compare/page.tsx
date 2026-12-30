@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { curatorSetup } from "recipe-editor/controller/agent/curator";
 import { ComparePage } from "recipe-website-common/components/ComparePage";
 import {
   PageMain,
@@ -28,6 +29,7 @@ export default async function Compare({
         <ComparePage
           read={await readCompareSides(compareSlugs(asked))}
           canFold={Boolean(session?.user)}
+          canExplain={Boolean(session?.user) && Boolean(curatorSetup())}
         />
       </PageSection>
     </PageMain>

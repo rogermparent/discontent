@@ -330,8 +330,12 @@ test.describe("Curator", () => {
     ).toBeVisible();
     await expect(askBox(page)).toHaveCount(0);
     const jobs = page.getByTestId("curator-jobs");
-    await expect(jobs.getByRole("listitem")).toHaveCount(6);
+    await expect(jobs.getByRole("listitem")).toHaveCount(7);
+    /* The whole list in view: scrolled, it would sit under the masthead. */
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ ...size, height: 1000 });
     await snapshotMain(page, "curator-jobs.png");
+    await page.setViewportSize(size);
     const bar = page.getByRole("navigation", { name: "Curator" });
     await expect(
       bar.getByRole("link", { name: /^Waiting on you/ }),
@@ -529,6 +533,10 @@ test.describe("Curator", () => {
       timeout: FIRST_VISIT,
     });
     await expect(history).toHaveAttribute("aria-current", "page");
+    /* R34: how much of what it held was kept, above the runs. */
+    await expect(
+      page.getByRole("region", { name: "How much you kept" }),
+    ).toContainText("the curator offered");
     const recent = page.getByTestId("curator-recent");
     const row = recent.locator(`[data-run="${second}"]`);
     await expect(row).toContainText("Find a pork shoulder braise");

@@ -20,6 +20,11 @@ import { appendSummary, type GroupChoice } from "../../util/groupChoices";
 import { GroupPickerMenu } from "../GroupPicker";
 import type { RereadTags } from "../../util/rereadTags";
 import { RereadTagsDialog } from "../RereadTags";
+import {
+  COMPARE_SET_MAX,
+  COMPARE_SET_MIN,
+  compareSetHref,
+} from "../../util/compareSetLink";
 import { addSlugs, hiddenCount, orderPicks, recipeCount } from "./selection";
 
 /**
@@ -48,12 +53,15 @@ export interface SelectToGroup {
   >;
   /** 71d: read the picks' tags again, and save what is ticked. */
   reread: RereadTags;
+  /** The curator can compare the picks: it has a model. */
+  compare?: true;
 }
 
 /**
  * The sticky bar while Select is on: the count, Select all shown, Clear,
  * Re-read tags, Add to a group and Make a group; and, with two picked, the
- * pair's page on `/duplicates`, for a copy the list there doesn't find.
+ * pair's page on `/duplicates`, for a copy the list there doesn't find. Two or
+ * more can be compared on `/curator`, which shows the set first.
  */
 export function SelectBar({
   select,
@@ -166,6 +174,19 @@ export function SelectBar({
       >
         Make a plan
       </Button>
+      {select.compare &&
+        count >= COMPARE_SET_MIN &&
+        count <= COMPARE_SET_MAX && (
+          <Button asChild variant="outline" className="min-h-11">
+            <Link
+              href={compareSetHref(slugs)}
+              prefetch={false}
+              data-testid="search-select-compare"
+            >
+              Compare
+            </Link>
+          </Button>
+        )}
       {count === 2 && (
         <Button asChild variant="outline" className="min-h-11">
           <Link

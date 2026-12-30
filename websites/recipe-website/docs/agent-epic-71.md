@@ -9,9 +9,9 @@ epics 47–69 that were never built; Roger picked 71a and 71b to start.
 | 71b   | Recipe check-up: missing servings, times and tags, as one list to apply | built, to apply |
 | 71c   | A save never overwrites newer changes (after 70d, same form)            | proposed        |
 | 71d   | Tags and picking: Re-read tags, picks kept across searches              | built, in a PR  |
-| 71e   | A week, start to finish: plan → its shopping list, replace a list       | proposed        |
+| 71e   | A week, start to finish: plan → its shopping list, replace a list       | built, in a PR  |
 | 71f   | Made it: a cooked log the planner reads                                 | proposed        |
-| 71g   | Curator track record: kept, changed, skipped                            | proposed        |
+| 71g   | Curator track record: kept, changed, skipped                            | built, in a PR  |
 | 71h   | Odds and ends                                                           | proposed        |
 | 71i   | Search forgives a typo: the closest word when nothing says it           | built, in a PR  |
 

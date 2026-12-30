@@ -270,6 +270,8 @@ export type JobSpec =
       model?: "local" | "import" | "claude";
       /** 58d (D11): the wishes to run with, as written (`AgentJobSpec.wishes`). */
       wishes?: Wish[];
+      /** The recipes to compare, by slug (`AgentJobSpec.compare`). */
+      compare?: string[];
       /**
        * 62i: "Continue with Claude" — picks up `continues`, stopped on a
        * full GPU (`AgentJobSpec.pickUp`).

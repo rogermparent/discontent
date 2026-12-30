@@ -35,6 +35,7 @@ import {
   inferGroupsByCode,
   type CookViewSummary,
 } from "recipe-website-common/util/stepGroups";
+import { prepWords } from "recipe-website-common/util/prepGroups";
 import { stepPlainText } from "recipe-website-common/util/stepPlainText";
 import { fold } from "recipe-website-common/util/fold";
 import type {
@@ -87,6 +88,8 @@ export interface ReadyStepUses {
   /** The step's opening words. */
   text: string;
   uses: string[];
+  /** The prep groups it gets, each in words: "Dry mix (large bowl): …". */
+  groups?: string[];
 }
 
 export interface ReadyTimesView {
@@ -398,6 +401,11 @@ async function readyOne(
       number: answer.number,
       text: shortStep(answer.text),
       uses: answer.uses.map((use) => stepPlainText(use)),
+      ...(answer.prep?.length
+        ? {
+            groups: answer.prep.map((group) => stepPlainText(prepWords(group))),
+          }
+        : {}),
     }));
   const estimate = proposal.times.estimate;
   const timesAfter: ReadyTimesView = {

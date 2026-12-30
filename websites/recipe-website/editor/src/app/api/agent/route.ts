@@ -8,7 +8,7 @@
  * both — or `import` (51d, Dd2), the import model, where the curator has a
  * local model of its own; a follow-up keeps its conversation's. **`intent`** (51b, D1) is
  * `online`, `mine`, `plan`, `organize`, `homepage`, `pantry`, `shopping`,
- * `any` or `auto` (a guess): all but `organize` and `any` run as plans in
+ * `ready`, `compare`, `any` or `auto` (a guess): all but `organize` and `any` run as plans in
  * code (54c added the middle three), the answer carries the intent as it
  * stands (`intent`, or `intentPending` when the model will classify it);
  * unset is the open loop, as before. A follow-up takes `any`, `auto` or
@@ -19,6 +19,9 @@
  * the words: at most 12 `{text, kind: "must" | "nice", by?, id?, …}`, each
  * text 1–80 characters — checked on the server (`checkWishes`), a bad list
  * 400 `usage`. `/curator`'s "Run again with these wishes" sends them.
+ * **`compare`** (with `intent: "compare"`, a new ask) is the slugs of the 2
+ * to 24 recipes to compare; without it, a comparison finds the versions of
+ * the dish and stops, for the person to check.
  * `newerWebTools: true` (46d) gives a Claude run the newer server web tools
  * (dynamic filtering) on a model that takes them (`takesNewerWebTools`); a
  * follow-up of such a run keeps them, and any other model — a Haiku, a
@@ -103,6 +106,8 @@ const AgentRequestSchema = z.strictObject({
   /* 58d (D11): the wishes to run with, as written; `checkWishes` reads
    * them (never trusted), with intent "online" only. */
   wishes: z.unknown().optional(),
+  /* The recipes to compare, by slug, with intent "compare" (`checkCompare`). */
+  compare: z.unknown().optional(),
   /* 62i: "Continue with Claude" — pick up `runId`, stopped on a full GPU. */
   pickUp: z.boolean().optional(),
   /* 66e: the choices that composed it, kept with a new ask (`checkBuilt`). */

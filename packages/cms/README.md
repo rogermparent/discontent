@@ -447,6 +447,25 @@ React hooks.
 | ---------------------- | ------------------------------------------------------------------------------- |
 | `useCurrentTimezone()` | Returns the browser's current IANA timezone string using `Intl.DateTimeFormat`. |
 
+## Comparing records
+
+`@discontent/cms/compare` sets any number of records of one kind side by side.
+A kind brings its records as a `Sheet` (`compare/sheet.ts`): the fields it
+chose, one cell a record in each, already brought to one size, each cell with
+the ids of the lines it was read from.
+
+- `compareSheet` says what is usual in each field and who differs from it, how
+  and by how much; `setsApart` a record's differences, the most telling first;
+  `oddOneOut`, `mostUsual`, `nearlyTheSame` what their names say. Arithmetic
+  only, so it runs in the browser.
+- `compare/explain.ts` has the prompts and schemas for a model to say what the
+  differences mean, and the check of what it says: a sentence with no line of
+  its record, a number nobody wrote or worked out, or a "twice" or "only one"
+  the code didn't find is dropped. It calls no model itself.
+
+Recipes are the first kind
+([`docs/compare-set.md`](../../websites/recipe-website/docs/compare-set.md)).
+
 ## Key Types
 
 - **`ReferenceSpec`** — Describes a content type that references another by slug. Used by `updateContent` to automatically update references when a slug changes.

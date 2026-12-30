@@ -20,7 +20,11 @@
  *    points back at another ("put it on the shopping list"), a removal they
  *    can't read, or more than `PARTS_MAX` parts: the whole ask holds
  *    nothing and the answer names what it couldn't read (`runPlanRemove`,
- *    or `runPlanReplace` for a replace, with `rest` and `unread`).
+ *    or `runPlanReplace` for a replace, with `rest` and `unread`). The one
+ *    part that may point back is the shopping list's ("put them on my
+ *    list"): it takes what the nearest part before it gave (`before.ts`), a
+ *    plan still held included. An ask that only ends that way ("plan three
+ *    dinners and put them on my list") is split too (`tailSplit`).
  * 3. **Context carried** (`runCompound`). A later part that makes a new
  *    plan and names no occasion takes the one an earlier part named (the
  *    plan's holiday by its words, else the plan's holiday tag): "a plan for
@@ -56,7 +60,10 @@
 import { nameWords } from "recipe-website-common/util/closeRecipeName";
 import { getGroup } from "../../curation/groups";
 import { holidayList, type HolidayListRow } from "../../curation/holidays";
-import { guessIntent, lineAsks, PLANNED_INTENTS } from "./guess";
+import { outcomeThings, type ThingsBefore } from "./before";
+import { GIVES_THINGS, guessIntent, lineAsks, PLANNED_INTENTS } from "./guess";
+import { listRefAsk, listRefTail } from "./listRef";
+import type { CompareOutcome } from "./compare";
 import type { ChangesOutcome } from "./lists";
 import type { MineOutcome } from "./mine";
 import type { OnlineOutcome } from "./online";
@@ -84,7 +91,14 @@ import { ASK_LINES_MAX, quoteLine, type AskLine } from "./lines";
 
 /** The intents a part may take: those a plan in code runs. */
 export type PartIntent =
-  "online" | "mine" | "plan" | "homepage" | "pantry" | "shopping" | "ready";
+  | "online"
+  | "mine"
+  | "plan"
+  | "homepage"
+  | "pantry"
+  | "shopping"
+  | "ready"
+  | "compare";
 
 /** The most parts one ask is split into; more is said, never run. */
 export const PARTS_MAX = 4;
@@ -98,6 +112,11 @@ export interface AskPart {
   removal?: RemovalAsk;
   /** A replace part's plan and new list (56c's reading, with no rest). */
   replace?: ReplaceAsk;
+  /**
+   * "Put them on my list": it takes what an earlier part gave (`before.ts`),
+   * so the split refuses it with nothing before it.
+   */
+  back?: true;
   /** 57a: the line it came from (1-based), in an ask of several lines. */
   line?: number;
 }
@@ -211,6 +230,11 @@ function readOne(
   } = {},
 ): AskPart | { unread: string } {
   const unread = { unread: piece };
+  /* "Put them on my list" names what an earlier part gave: read, and
+   * `backed` checks there is one. */
+  if (piece && listRefAsk(piece)) {
+    return { text: piece, intent: "shopping", back: true };
+  }
   if (
     !piece ||
     (!wholeLine && !ASK_LEAD.test(piece)) ||
@@ -379,6 +403,18 @@ function splitLines(lines: readonly AskLine[]): AskSplit {
       return { lineUnread: lineUnread(lines, index, read) };
     }
     parts.push(...read.map((part) => ({ ...part, line: index + 1 })));
+    const back = unbacked(parts);
+    if (back) {
+      return {
+        lineUnread: {
+          lines: lines.length,
+          line: index + 1,
+          text: line.text,
+          ...(back.text !== askWords(line.text) ? { piece: back.text } : {}),
+          why: "back",
+        },
+      };
+    }
   }
   if (parts.length > ASK_LINES_MAX) {
     return {
@@ -475,6 +511,37 @@ export function linesAnswer(unread: LineUnread): string {
 }
 
 /**
+ * The first part that points back with nothing before it to point at. A dish
+ * taken off a plan gives nothing: "it" may be the dish as well as the plan.
+ */
+function unbacked(parts: readonly AskPart[]): AskPart | undefined {
+  return parts.find(
+    (part, index) =>
+      part.back &&
+      !parts
+        .slice(0, index)
+        .some((each) => !each.removal && GIVES_THINGS.has(each.intent)),
+  );
+}
+
+/**
+ * "Plan three dinners and put them on my shopping list": one ask that ends by
+ * putting what it gave on the list, as two parts. Only when the words before
+ * read as an ask that gives something; anything else runs as it did.
+ */
+function tailSplit(prompt: string): AskSplit | undefined {
+  const tail = listRefTail(prompt);
+  if (!tail) return undefined;
+  const head = readOne(trimEnd(tail.head), { wholeLine: true });
+  if (!("intent" in head) || head.back || !GIVES_THINGS.has(head.intent)) {
+    return undefined;
+  }
+  return {
+    parts: [head, { text: trimEnd(tail.tail), intent: "shopping", back: true }],
+  };
+}
+
+/**
  * The parts of a compound ask (56b), read in code: `undefined` when the ask
  * is no removal or replace that goes on (it runs as before), its parts when
  * each reads as an ask the curator runs, else `unsure`. 57a: an ask of two
@@ -488,8 +555,12 @@ export function splitAsk(prompt: string): AskSplit | undefined {
   if (lines) return splitLines(lines);
   const words = askWords(prompt);
   const lead = leadOf(prompt, words);
-  if (!lead) return undefined;
+  if (!lead) return tailSplit(prompt);
   const parts = readParts(words);
+  if (Array.isArray(parts)) {
+    const back = unbacked(parts);
+    if (back) return { unsure: { ...lead, unread: back.text } };
+  }
   if (!Array.isArray(parts)) {
     return { unsure: { ...lead, unread: parts.unread } };
   }
@@ -513,7 +584,12 @@ export function splitAsk(prompt: string): AskSplit | undefined {
 
 /** What one part's run gave (not itself a compound). */
 export type PartOutcome =
-  OnlineOutcome | MineOutcome | PlanOutcome | ChangesOutcome | ReadyOutcome;
+  | OnlineOutcome
+  | MineOutcome
+  | PlanOutcome
+  | ChangesOutcome
+  | ReadyOutcome
+  | CompareOutcome;
 
 /** One part as the job's outcome keeps it: one card on `/curator`. */
 export interface OutcomePart {
@@ -535,8 +611,12 @@ export interface PartsOutcome {
   parts: OutcomePart[];
 }
 
-/** What a part runs with: an earlier part's occasion and what it took off. */
-export type PartContext = PlanCarried;
+/**
+ * What a part runs with: an earlier part's occasion and what it took off —
+ * and, for a part that points back ("put them on my list"), what that part
+ * gave.
+ */
+export type PartContext = PlanCarried & { before?: ThingsBefore };
 
 /** What running one part gives back. */
 export interface PartRun {
@@ -696,6 +776,22 @@ export async function runCompound(
       carried.push(
         `leaving out ${leave.said.join(", ")}, which part${from.length === 1 ? "" : "s"} ${from.join(" and ")} take${from.length === 1 ? "s" : ""} off`,
       );
+    }
+    if (part.back) {
+      /* The nearest part before it that gave something. */
+      for (let at = done.length - 1; at >= 0; at -= 1) {
+        const own = done[at];
+        const things = outcomeThings(
+          own.outcome,
+          run.heldWrites.filter((call) => own.calls.includes(call.id)),
+          new Map(),
+          { hold: run.hold },
+        );
+        if (!things) continue;
+        context.before = things;
+        carried.push(`what part ${at + 1} gave`);
+        break;
+      }
     }
     run.say(`Part ${number} of ${parts.length}: ${part.text}.`);
     const { result, calls } = await run.asPart(part.text, () =>

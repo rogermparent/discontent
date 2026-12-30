@@ -31,11 +31,14 @@ export interface ReadyPage {
  * (Settings › My days). A composer's `AskSpec` says most of them, so their
  * words are ones the curator's code reads. Where nothing here can search the
  * web there are no new recipes to find, so those are left out.
+ * With nothing on hand, the week that uses it up is left out too.
  */
 export function readyAsks(
   job: JobId,
   people: number,
   search: boolean,
+  /** Something is on hand: a plan can start from it. */
+  shelf = false,
 ): ReadyAsk[] {
   const spec = (
     words: string,
@@ -71,6 +74,15 @@ export function readyAsks(
     what: "tonight",
     onHand: true,
   });
+  const useUp = shelf
+    ? [
+        spec("5 dinners that use up what I have", {
+          what: "week",
+          count: 5,
+          useUp: true,
+        }),
+      ]
+    : [];
   const party = spec("One dinner for 8", { what: "week", people: 8 });
   switch (job) {
     case "find":
@@ -92,6 +104,7 @@ export function readyAsks(
     case "plan":
       return [
         week,
+        ...useUp,
         spec(`5 dinners for ${people}, a couple of them meatless`, {
           what: "week",
           count: 5,
@@ -112,10 +125,11 @@ export function readyAsks(
           intent: "pantry",
         },
       ];
+    case "compare":
     case "tidy":
       return [];
     case "ask":
-      return [week, ...(search ? [weeknight] : []), onHand, party];
+      return [week, ...useUp, ...(search ? [weeknight] : []), onHand, party];
   }
 }
 

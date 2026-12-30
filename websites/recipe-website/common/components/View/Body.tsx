@@ -13,6 +13,7 @@ import { FocusViewButton } from "./FocusView";
 import { KeepScreenOnToggle } from "./WakeLock";
 import { VideoPlayerProvider } from "@discontent/component-library/components/VideoPlayer/Provider";
 import { VideoPlayer } from "@discontent/component-library/components/VideoPlayer";
+import { ArrivedAtLine } from "./ArrivedAtLine";
 import { Ingredients } from "./Ingredients";
 import { SourceLine } from "./SourceLine";
 import { PathJumpLinks } from "./PathJumpLinks";
@@ -26,7 +27,9 @@ import { tagSearchHref } from "../SearchForm/queryLanguage";
 import { tagLabel, type TagLabels } from "../../controller/tagRefs";
 import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
-import { stepUses } from "../../util/stepIngredients";
+import { stepPrep, stepUses } from "../../util/stepIngredients";
+import { hasPrep, type RecipePrep } from "../../util/prepGroups";
+import { doneWhen } from "../../util/doneTemps";
 import { headsUpCandidates } from "../../util/headsUp";
 import { readAnyOrLine } from "../../util/orLines";
 import { readVariations } from "../../util/readChoices";
@@ -168,6 +171,16 @@ export function RecipeViewBody({
   /* 42c1 (D3): worked out here, so neither the matcher nor `ingredientNames`
      ships to a page the server renders. */
   const stepLines = stepUses(ingredients, instructions);
+  /* Nothing at all for a recipe whose steps nobody grouped. */
+  const prepGroups = stepPrep(ingredients, instructions, stepLines);
+  const prep: RecipePrep | undefined =
+    instructions && hasPrep(prepGroups)
+      ? { instructions, uses: stepLines, groups: prepGroups }
+      : undefined;
+  /* The USDA's number where meat finishes cooking; a drink cooks none. */
+  const done = isDrinkRecipe(recipe)
+    ? undefined
+    : doneWhen(ingredients, instructions);
   /* 45e: every heads-up sentence, where it was found; the notes on the
      reader's path are chosen in the browser (`PathHeadsUpNotes`). */
   const headsUps = headsUpCandidates(instructions, timelines);
@@ -320,6 +333,8 @@ export function RecipeViewBody({
                             ingredients={ingredients}
                             instructions={instructions}
                             uses={stepLines}
+                            prep={prep}
+                            doneWhen={done}
                             notes={notes}
                             afterCooking={afterCooking}
                           />
@@ -433,9 +448,11 @@ export function RecipeViewBody({
                     {/* The scaler used to sit in a full-width sticky bar here; it now
                 lives in the Ingredients header (PR 11), where recipe sites put
                 it. */}
+                    <ArrivedAtLine />
                     <Ingredients
                       slug={slug}
                       ingredients={ingredients}
+                      prep={prep}
                       drink={recipe.drink}
                       actions={ingredientActions}
                       footer={
@@ -452,6 +469,8 @@ export function RecipeViewBody({
                           instructions={instructions}
                           ingredients={ingredients}
                           uses={stepLines}
+                          prep={prep}
+                          done={done}
                           noteCount={notes.length}
                         />
                         <RecipeNotes notes={notes} />
@@ -462,6 +481,8 @@ export function RecipeViewBody({
                         instructions={instructions}
                         ingredients={ingredients}
                         uses={stepLines}
+                        prep={prep}
+                        done={done}
                         className="recipe-area-steps"
                       />
                     )}

@@ -54,6 +54,7 @@ import type { Recipe } from "recipe-website-common/controller/types";
 import { CookedLog, MadeItAfterCooking } from "@/cooked/MadeIt";
 import { readLeftoverViews } from "recipe-editor/controller/curation/leftovers";
 import { RecipeLeftovers } from "@/leftovers/RecipeLeftovers";
+import { LineChanges } from "@/changeLine/LineChanges";
 import { cookToday } from "@/leftovers/today";
 
 export const dynamic = "force-dynamic";
@@ -166,6 +167,77 @@ export default async function RecipePage({
   const nutritionBank =
     await readNutritionBankData().catch(nutritionBankOrSeed);
 
+  const view = (
+    <RecipeView
+      recipe={recipe}
+      slug={slug}
+      owner={signedIn}
+      {...(signedIn
+        ? {
+            publicSite: {
+              address: siteAddress,
+              editor: editorAddress,
+              owner: true,
+              mark,
+            },
+          }
+        : {})}
+      gramsBank={gramsBank}
+      nutritionBank={nutritionBank}
+      tagActions={
+        signedIn ? (
+          <RereadTagsButton
+            slug={slug}
+            reread={{ preview: previewTagReread, save: saveTagReread }}
+          />
+        ) : undefined
+      }
+      ingredientActions={
+        signedIn ? (
+          /* With the editor out of reach it waits (`docs/away-changes.md`). */
+          <AddRecipeToShopping
+            recipe={slug}
+            recipeName={recipe.name}
+            add={addToShoppingList}
+            createList={createSavedShoppingList}
+            {...(lists ? { lists } : {})}
+          />
+        ) : undefined
+      }
+      {...(cooked
+        ? {
+            cookedLog: (
+              <>
+                <CookedLog
+                  recipe={slug}
+                  name={recipe.name}
+                  entries={cooked}
+                  wishes={wishes}
+                  pace={pace}
+                />
+                {/* Leftovers come after cooking it: a dish never made, with
+                        none put away, has no more on its page than before. */}
+                {leftovers && today && cooked.length + leftovers.length > 0 && (
+                  <RecipeLeftovers
+                    recipe={slug}
+                    leftovers={leftovers}
+                    today={today}
+                  />
+                )}
+              </>
+            ),
+            afterCooking: (
+              <MadeItAfterCooking
+                recipe={slug}
+                name={recipe.name}
+                pace={pace}
+              />
+            ),
+          }
+        : {})}
+    />
+  );
+
   return (
     <PageMain>
       {renameNotice && (
@@ -191,76 +263,13 @@ export default async function RecipePage({
         </PageSection>
       )}
       <PageSection maxWidth="none" className="py-0" grow>
-        <RecipeView
-          recipe={recipe}
-          slug={slug}
-          owner={signedIn}
-          {...(signedIn
-            ? {
-                publicSite: {
-                  address: siteAddress,
-                  editor: editorAddress,
-                  owner: true,
-                  mark,
-                },
-              }
-            : {})}
-          gramsBank={gramsBank}
-          nutritionBank={nutritionBank}
-          tagActions={
-            signedIn ? (
-              <RereadTagsButton
-                slug={slug}
-                reread={{ preview: previewTagReread, save: saveTagReread }}
-              />
-            ) : undefined
-          }
-          ingredientActions={
-            signedIn ? (
-              /* With the editor out of reach it waits (`docs/away-changes.md`). */
-              <AddRecipeToShopping
-                recipe={slug}
-                recipeName={recipe.name}
-                add={addToShoppingList}
-                createList={createSavedShoppingList}
-                {...(lists ? { lists } : {})}
-              />
-            ) : undefined
-          }
-          {...(cooked
-            ? {
-                cookedLog: (
-                  <>
-                    <CookedLog
-                      recipe={slug}
-                      name={recipe.name}
-                      entries={cooked}
-                      wishes={wishes}
-                      pace={pace}
-                    />
-                    {/* Leftovers come after cooking it: a dish never made, with
-                        none put away, has no more on its page than before. */}
-                    {leftovers &&
-                      today &&
-                      cooked.length + leftovers.length > 0 && (
-                        <RecipeLeftovers
-                          recipe={slug}
-                          leftovers={leftovers}
-                          today={today}
-                        />
-                      )}
-                  </>
-                ),
-                afterCooking: (
-                  <MadeItAfterCooking
-                    recipe={slug}
-                    name={recipe.name}
-                    pace={pace}
-                  />
-                ),
-              }
-            : {})}
-        />
+        {signedIn ? (
+          <LineChanges key={slug} slug={slug}>
+            {view}
+          </LineChanges>
+        ) : (
+          view
+        )}
       </PageSection>
       {signedIn && (
         <PageActions>

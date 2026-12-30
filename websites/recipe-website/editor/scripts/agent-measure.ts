@@ -102,6 +102,7 @@ import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { existingBySource } from "../controller/curation/importList";
 import { checkWishes } from "../controller/agent/wishes";
+import type { CompareOutcome } from "../controller/agent/intents/compare";
 import {
   AGENT_INTENT_CHOICES,
   isAgentIntentChoice,
@@ -119,6 +120,7 @@ import {
   caseFileFaults,
   answeredText,
   checkAnswerSlugs,
+  checkCompared,
   checkGochujang,
   checkHeldChange,
   checkHeldDays,
@@ -471,6 +473,11 @@ async function measure(
           /* 53b: the scorers count held imports; the curator's own approval
            * of preferred sources would write them. */
           autoApprove: false,
+          /* Each case its own usual week, or none: never the saved one. */
+          usualWeek:
+            (curatorCase?.kind === "days"
+              ? curatorCase.usualWeek
+              : undefined) ?? {},
         }),
       { dir: settings.jobsDir, ...(settings.verbose ? {} : { mirror: null }) },
     ) as Promise<{ job: string; result: AgentJobResult }>;
@@ -515,6 +522,21 @@ async function measure(
         intent: "plan",
         wishes: checked.wishes,
       });
+    } else if (curatorCase?.kind === "compare") {
+      /* The recipes ticked, compared: as the page's button sends them. */
+      parent = await runOne(spec);
+      const set = parent.result.outcome as Partial<CompareOutcome> | undefined;
+      const slugs = (set?.found ?? []).flatMap(({ slug, ticked }) =>
+        ticked ? [slug] : [],
+      );
+      if (slugs.length >= 2) {
+        outcome = await runOne({
+          ...spec,
+          prompt: `Compare ${set!.subject}`,
+          intent: "compare",
+          compare: slugs,
+        });
+      } else outcome = parent;
     } else if (follow) {
       parent = await runOne(spec);
       /* As the page sends a follow-up: its words, the run, no intent. */
@@ -689,6 +711,7 @@ async function measure(
         ...(curatorCase.mealsPerCook !== undefined
           ? { mealsPerCook: curatorCase.mealsPerCook }
           : {}),
+        ...(curatorCase.usualWeek ? { usualWeek: curatorCase.usualWeek } : {}),
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
@@ -724,6 +747,15 @@ async function measure(
         );
         scored.matched = false;
       }
+    } else if (curatorCase.kind === "compare") {
+      scored = checkCompared({
+        subject: curatorCase.subject,
+        minFound: curatorCase.minFound,
+        found: parent?.result.outcome,
+        compared: outcome?.result.outcome,
+        calls,
+        commits: facts.commits,
+      });
     } else if (curatorCase.kind === "parts") {
       /* 56b: each part on its own calls and answer. */
       scored = checkParts({
