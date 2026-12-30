@@ -52,7 +52,7 @@ interface Laid {
 }
 
 /** The form's values as a draft the job reads. */
-function draftOf(
+export function draftOf(
   values: RecipeFormValues,
   sourceGroups: SourceGroups | undefined,
 ): ReadyDraft {

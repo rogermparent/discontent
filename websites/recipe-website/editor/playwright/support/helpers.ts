@@ -309,3 +309,18 @@ export async function expectOptions(
 export function selectValue(scope: Page | Locator, name: string): Locator {
   return scope.locator(`input[type="hidden"][name="${name}"]`);
 }
+
+/**
+ * With a model set up, the actions over one part of a recipe are folded under
+ * "Read everything" (`docs/read-everything.md`). Opens them; nothing to do
+ * where they stand open.
+ */
+export async function openOnePart(page: Page) {
+  const fold = page.getByTestId("one-part");
+  if ((await fold.count()) === 0) return;
+  const summary = fold.getByText("One part at a time", { exact: true });
+  await expectHydrated(summary);
+  if (!(await fold.evaluate((one) => (one as HTMLDetailsElement).open))) {
+    await summary.click();
+  }
+}

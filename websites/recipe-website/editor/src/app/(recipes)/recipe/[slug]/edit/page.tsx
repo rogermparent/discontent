@@ -40,10 +40,8 @@ function awayParam(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" && isChangeId(value) ? value : undefined;
 }
 
-/** A job id as `?fill=` may carry it: one value, the store's shape. */
-function fillJobParam(
-  value: string | string[] | undefined,
-): string | undefined {
+/** A job id as `?fill=` or `?read=` may carry it: one value, the store's shape. */
+function jobParam(value: string | string[] | undefined): string | undefined {
   return typeof value === "string" && /^[0-9A-Z]{26}$/.test(value)
     ? value
     : undefined;
@@ -58,13 +56,20 @@ export default async function Recipe({
 }) {
   const { slug } = await params;
   const search = await searchParams;
-  const fillJob = fillJobParam(search.fill);
+  const fillJob = jobParam(search.fill);
+  const readJob = jobParam(search.read);
   const away = awayParam(search.away);
   const user = await auth();
   if (!user) {
     return redirectToLogin(
       `/recipe/${slug}/edit${
-        fillJob ? `?fill=${fillJob}` : away ? `?away=${away}` : ""
+        fillJob
+          ? `?fill=${fillJob}`
+          : readJob
+            ? `?read=${readJob}`
+            : away
+              ? `?away=${away}`
+              : ""
       }`,
     );
   }
@@ -148,6 +153,14 @@ export default async function Recipe({
         }
         away={away}
         initialFillJob={fillSource ? fillJob : undefined}
+        initialReadJob={readJob}
+        readModel={
+          models.local && models.claude
+            ? "the model in your settings"
+            : "config" in gramsModel
+              ? readerLabel(gramsModel.config)
+              : undefined
+        }
         {...(note ? { initialRequest: note } : {})}
         editModels={{
           ...(models.local ? { local: readerLabel(models.local) } : {}),
