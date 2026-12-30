@@ -1,0 +1,3 @@
+When the next holiday has a plan, the home page shows that plan's recipes first, with more ideas under them.
+/
+public
