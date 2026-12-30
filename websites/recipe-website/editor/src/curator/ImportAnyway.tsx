@@ -107,7 +107,7 @@ export function ImportAnyway({
         {state === "queued" && call ? (
           <>
             <span className="font-semibold">{queuedWords(call)}</span>
-            {anyway?.savedName ? ` Saved as “${anyway.savedName}”.` : ""}
+            {anyway?.savedName ? ` To be saved as “${anyway.savedName}”.` : ""}
           </>
         ) : state === "applied" ? (
           <>

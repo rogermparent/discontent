@@ -1643,7 +1643,7 @@ test.describe("Curator by intent", () => {
     await press.click();
     const state = close.getByTestId("import-anyway-state");
     await expect(state).toHaveText(
-      "Queued. It goes on if you leave this page. Saved as “Pulled Pork (The Modern Proper)”.",
+      "Queued. It goes on if you leave this page. To be saved as “Pulled Pork (The Modern Proper)”.",
     );
     await expect(state).toBeFocused();
     await expect(close.getByRole("button")).toHaveCount(0);

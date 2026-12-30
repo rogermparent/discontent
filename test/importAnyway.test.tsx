@@ -153,7 +153,7 @@ it("says how it stands once pressed, and offers the form only after a failure", 
     );
   const state = () => screen.getByTestId("import-anyway-state");
   expect(state()).toHaveTextContent(
-    "Queued. It goes on if you leave this page. Saved as “Shrimp Scampi (Serious Eats)”.",
+    "Queued. It goes on if you leave this page. To be saved as “Shrimp Scampi (Serious Eats)”.",
   );
   expect(screen.queryByRole("button")).toBeNull();
   show(
