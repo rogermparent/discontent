@@ -330,7 +330,7 @@ test.describe("Curator", () => {
     ).toBeVisible();
     await expect(askBox(page)).toHaveCount(0);
     const jobs = page.getByTestId("curator-jobs");
-    await expect(jobs.getByRole("listitem")).toHaveCount(6);
+    await expect(jobs.getByRole("listitem")).toHaveCount(7);
     await snapshotMain(page, "curator-jobs.png");
     const bar = page.getByRole("navigation", { name: "Curator" });
     await expect(
