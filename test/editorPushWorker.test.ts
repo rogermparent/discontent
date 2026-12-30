@@ -1017,15 +1017,16 @@ describe("notificationclick", () => {
 });
 
 describe("a step to start", () => {
-  /* Noon, so an hour on is still today: past 11 PM the worker names the day. */
-  const NOON = new Date(2026, 11, 26, 12).getTime();
+  /* Noon, by a clock that stands: a meal after midnight is said with its day,
+   * so these failed for the last hour or so of every day. */
+  const NOW = new Date(2026, 11, 26, 12).getTime();
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
-  const EAT = NOON + 60 * 60_000;
+  const EAT = NOW + 60 * 60_000;
   const TAG = "dinner:boxing-day:rice/1";
   const dinner = {
     about: "boxing-day",
