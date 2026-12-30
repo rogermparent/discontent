@@ -49,9 +49,14 @@
       "--jobs-dir",
       "{scratch}/jobs",
       "--out",
-      "{scratch}/runs.jsonl"
+      "{scratch}/runs.jsonl",
+      "--wait-room",
+      "10",
+      "--room",
+      "{scratch}/room.json"
     ],
     "summary": "{scratch}/runs.summary.json",
+    "room": "{scratch}/room.json",
     "content": "../recipe-content",
     "timeoutMin": 240
   },
