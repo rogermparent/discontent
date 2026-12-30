@@ -580,7 +580,7 @@ export function useShoppingList({
       if (live && owner && document.visibilityState !== "hidden") {
         elsewhere.open();
       }
-      await outbox.probe();
+      if (live) await outbox.probe();
     })();
     return () => {
       live = false;
