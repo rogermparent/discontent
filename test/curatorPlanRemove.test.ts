@@ -79,6 +79,10 @@ import {
 import caseFile from "../websites/recipe-website/editor/scripts/curator-cases.json";
 import { LINZER_INGREDIENTS } from "./fixtures/linzer";
 
+/* Each run commits to a real repository, which a busy machine takes over 5 s
+ * to do. A run past its time goes on writing under the next test. */
+vi.setConfig({ testTimeout: 30_000 });
+
 const MODEL_URL = "http://model.test:11434";
 
 /* ------------------------------------------------------------------ */
