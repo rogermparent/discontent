@@ -147,6 +147,10 @@ interface RunStub {
   intent: { id: string; by: string; why?: string; asks?: number };
   outcome?: unknown;
   held: HeldStub[];
+  /** Pages set aside as close to yours, as the review answers them. */
+  close?: (Record<string, unknown> & {
+    call: Record<string, unknown> & { id: string };
+  })[];
   answer: string;
   /** 51e2: review notes the run's view carries (oldest first). */
   reviewNotes?: Record<string, unknown>[];
@@ -357,6 +361,9 @@ async function stubRun(
       String(decided[call.id]?.state ?? "pending"),
     ]),
   );
+  /* "Import it anyway": a set-aside page is no held call, so it is counted
+   * nowhere (`pending`). */
+  const closeStates = new Map<string, Record<string, unknown>>();
   const posted: unknown[] = [];
   /** 51g: the notes the page posted. */
   const written: Record<string, unknown>[] = [];
@@ -378,6 +385,19 @@ async function stubRun(
       ...decided[call.id],
       state: states.get(call.id),
     })),
+    ...(run.close
+      ? {
+          close: run.close.map((each) => {
+            const { savedName, ...standing } =
+              closeStates.get(each.call.id) ?? {};
+            return {
+              ...each,
+              ...(savedName ? { savedName } : {}),
+              call: { ...each.call, job: run.id, ...standing },
+            };
+          }),
+        }
+      : {}),
     pending: [...states.values()].filter((state) => state === "pending").length,
     live,
   });
@@ -421,6 +441,7 @@ async function stubRun(
               slug?: string;
               name?: string;
               queue?: boolean;
+              siteName?: boolean;
             }[];
           };
           posted.push(body);
@@ -428,6 +449,24 @@ async function stubRun(
             const held = postGate;
             postGate = undefined;
             await held;
+          }
+          const anyway = run.close?.find(
+            (each) => each.call.id === body.decisions[0]?.call,
+          );
+          if (anyway) {
+            const { siteName } = body.decisions[0];
+            closeStates.set(anyway.call.id, {
+              state: "queued",
+              decidedAt: Date.now(),
+              ...(siteName
+                ? {
+                    savedName: (anyway.offer as { named: { name: string } })
+                      .named.name,
+                  }
+                : {}),
+            });
+            await route.fulfill({ json: review(false) });
+            return;
           }
           /* As `applyReview` does: every decision checked before any runs;
            * a call not held, or already decided, is 400 and nothing runs. */
@@ -545,6 +584,10 @@ async function stubRun(
   );
   /** 62k: each queued Import one step on — importing, then imported. */
   const advance = () => {
+    for (const [id, standing] of closeStates) {
+      const slug = "pulled-pork-the-modern-proper";
+      closeStates.set(id, { ...standing, state: "applied", appliedSlug: slug });
+    }
     for (const [call, state] of states) {
       if (state !== "queued") continue;
       if (!decided[call]?.importing) {
@@ -638,6 +681,36 @@ const ONLINE: RunStub = {
     had: [],
     yours: [{ slug: "existing-recipe", name: "Existing Recipe" }],
   },
+  close: [
+    {
+      url: "https://themodernproper.com/pulled-pork",
+      call: {
+        id: "close:pulled-pork",
+        tool: "recipe_import",
+        phrase: "Import “Pulled Pork” from themodernproper.com",
+        input: { url: "https://themodernproper.com/pulled-pork" },
+        held: {
+          url: "https://themodernproper.com/pulled-pork",
+          name: "Pulled Pork",
+          slug: "pulled-pork",
+        },
+        state: "pending",
+      },
+      offer: {
+        site: "The Modern Proper",
+        clash: true,
+        named: {
+          name: "Pulled Pork (The Modern Proper)",
+          slug: "pulled-pork-the-modern-proper",
+        },
+        plain: {
+          name: "Pulled Pork",
+          slug: "pulled-pork-themodernproper",
+          taken: { slug: "pulled-pork", name: "Pulled Pork" },
+        },
+      },
+    },
+  ],
   answer: [
     "2 of 3 new “pulled pork” recipes, held for your OK:",
     "",
@@ -1484,17 +1557,16 @@ test.describe("Curator by intent", () => {
     await expect(cards.nth(1)).toContainText(
       "its notes are read when you approve it",
     );
-    /* Close to yours: marked, not held, the import form if wanted. */
+    /* Close to yours: marked, not held, one press away if wanted. */
     const close = results.getByTestId("curator-close-card");
     await expect(close).toContainText("Close to yours");
     await expect(close).toContainText("Like your Existing Recipe.");
-    await expect(close.getByRole("button")).toHaveCount(0);
     await expect(
-      close.getByRole("link", { name: /^Import it anyway\W+Pulled Pork$/ }),
-    ).toHaveAttribute(
-      "href",
-      `/new-recipe?import=${encodeURIComponent("https://themodernproper.com/pulled-pork")}`,
-    );
+      close.getByRole("button", { name: /^Import it anyway\W+Pulled Pork$/ }),
+    ).toBeEnabled();
+    await expect(
+      close.getByRole("checkbox", { name: /^Add the site's name/ }),
+    ).toBeChecked();
     await expect(
       results.getByTestId("curator-you-have").getByRole("link", {
         name: "Existing Recipe",
@@ -1534,6 +1606,69 @@ test.describe("Curator by intent", () => {
     await expect(results).toContainText("2 decided");
     await expect(cards.getByRole("button")).toHaveCount(0);
     await axeClean(page);
+  });
+
+  test("Import it anyway: one press on a phone, with the site's name on the end, and yours left alone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { posted, advance } = await stubRun(page, ONLINE);
+    await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
+    await expect(status(page)).toHaveText("Finished", { timeout: RUN });
+    const close = page.getByTestId("curator-close-card");
+    const box = close.getByRole("checkbox", { name: /^Add the site's name/ });
+    const press = close.getByRole("button", { name: /^Import it anyway/ });
+    await expectHydrated(press);
+
+    /* What it would be called is said before the press. */
+    await expect(box).toBeChecked();
+    await expect(close).toContainText("Pulled Pork (The Modern Proper)");
+    await box.click();
+    await expect(close.getByTestId("import-anyway-address")).toHaveText(
+      "Yours stays as it is. This one is saved at its own address, “pulled-pork-themodernproper”.",
+    );
+    await close.getByText("Add the site's name").click();
+    await expect(box).toBeChecked();
+    expect((await press.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    await axeClean(page);
+
+    /* One press, still on this page. */
+    await press.click();
+    const state = close.getByTestId("import-anyway-state");
+    await expect(state).toHaveText(
+      "Queued. It goes on if you leave this page. Saved as “Pulled Pork (The Modern Proper)”.",
+    );
+    await expect(state).toBeFocused();
+    await expect(close.getByRole("button")).toHaveCount(0);
+    expect(posted).toEqual([
+      {
+        decisions: [
+          {
+            call: "close:pulled-pork",
+            apply: true,
+            queue: true,
+            siteName: true,
+            slug: "pulled-pork-the-modern-proper",
+          },
+        ],
+      },
+    ]);
+    expect(new URL(page.url()).pathname).toBe("/curator");
+    advance();
+    await expect(state).toContainText(
+      "Imported as “Pulled Pork (The Modern Proper)”.",
+    );
+    await expect(state.getByRole("link", { name: /^Open it/ })).toHaveAttribute(
+      "href",
+      "/recipe/pulled-pork-the-modern-proper",
+    );
   });
 
   test("62k: Import on two cards queues both at once; they import with the page closed and show Imported after a reload", async ({

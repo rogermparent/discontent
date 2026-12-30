@@ -75,13 +75,29 @@ export function keepDecided(
     kept = true;
     return old;
   });
+  /* The set-aside pages' imports go forward only, too. */
+  const wasClose = new Map(
+    (before.close ?? []).map((each) => [each.call.id, each]),
+  );
+  const close = next.close?.map((each) => {
+    const old = wasClose.get(each.call.id);
+    if (!old || movesOn(old.call, each.call)) return each;
+    kept = true;
+    return old;
+  });
   return kept
     ? {
         ...next,
         calls,
+        ...(close ? { close } : {}),
         pending: calls.filter((call) => call.state === "pending").length,
       }
     : next;
+}
+
+/** Every import a review follows: its held calls, and the set-aside pages'. */
+function followedCalls(review: CuratorReview): CuratorReviewCall[] {
+  return [...review.calls, ...(review.close ?? []).map((each) => each.call)];
 }
 
 /** The state update that lays `review` over what `id` shows. */
@@ -191,11 +207,11 @@ export function useReview(
    * card goes Queued → Importing… → Imported (or Failed) on its own — after
    * a failed read too, more slowly, until nothing is queued. */
   const shown = state && state.id === id ? state.review : undefined;
-  const queued = shown?.calls.some((call) => call.state === "queued") ?? false;
+  const onTheirWay =
+    shown && followedCalls(shown).filter((call) => call.state === "queued");
+  const queued = (onTheirWay?.length ?? 0) > 0;
   useRefreshWhenQueuedEnds(
-    shown?.calls
-      .filter((call) => call.state === "queued")
-      .map((call) => `${call.job}:${call.id}`),
+    onTheirWay?.map((call) => `${call.job}:${call.id}`),
     id,
   );
   useEffect(() => {
@@ -237,6 +253,8 @@ export async function postReview(
     name?: string;
     /** 62k: an Import queued as its own job; the answer doesn't wait. */
     queue?: boolean;
+    /** "Import it anyway": with its site's name on the end, or without. */
+    siteName?: boolean;
   }[],
 ): Promise<{ review: CuratorReview } | { error: string }> {
   try {

@@ -47,6 +47,7 @@ import type {
 import type {
   CuratorReview,
   CuratorReviewCall,
+  CuratorReviewClose,
 } from "recipe-editor/controller/agent/review";
 import { splitHeadsUp } from "recipe-editor/controller/agent/runSummary";
 import { shownKey } from "recipe-website-common/util/sourceUrlKey";
@@ -56,7 +57,9 @@ import {
   ReplacePlanResult,
   replaceCallIds,
 } from "./ReplacePlanCard";
+import { ImportAnyway } from "./ImportAnyway";
 import { PlanNameSave } from "./PlanNameSave";
+import { queuedWords } from "./queuedWords";
 import { ReadyParts } from "./ReadyCard";
 import { PlanDaysCard, withoutDaysNotes } from "./PlanDaysCard";
 import { detailLine, postReview } from "./ReviewPanel";
@@ -100,6 +103,29 @@ export function importCallsFor(
     calls.find(exact) ??
     calls[0];
   return own ? [own, ...calls.filter((call) => call !== own)] : [];
+}
+
+/** A set-aside page's row in the review ("Import it anyway"), as a prop. */
+export function anywayFor(
+  review: CuratorReview | undefined,
+  url: string,
+): { anyway?: CuratorReviewClose } {
+  const key = shownKey(url);
+  const anyway = review?.close?.find((each) => shownKey(each.url) === key);
+  return anyway ? { anyway } : {};
+}
+
+/** How many pages an outcome set aside as close to yours. */
+export function setAsideCount(outcome: IntentOutcome | undefined): number {
+  if (outcome?.kind === "parts") {
+    return outcome.parts.reduce(
+      (sum, part) => sum + setAsideCount(part.outcome),
+      0,
+    );
+  }
+  return outcome?.kind === "online" && "close" in outcome
+    ? (outcome.close?.length ?? 0)
+    : 0;
 }
 
 /** The held call a plan card applies: the plan's create. */
@@ -301,6 +327,10 @@ function useDecide(
     /** 57d review 5: the card's pending duplicates, skipped with it. */
     skip?: readonly string[],
   ) => Promise<void>;
+  /** One decision sent as it is; answers why it was refused, if it was. */
+  send: (
+    decision: Parameters<typeof postReview>[1][number],
+  ) => Promise<string | undefined>;
   /** The state line to focus once its call shows decided. */
   focus?: string;
   focused: () => void;
@@ -345,10 +375,22 @@ function useDecide(
     onReviewed(answer.review);
     setFocus(focusId);
   };
+  const send = async (decision: Parameters<typeof postReview>[1][number]) => {
+    if (sending.current++ === 0) onBusy?.(true);
+    const answer = await postReview(id, [decision]);
+    if (--sending.current === 0) onBusy?.(false);
+    if ("error" in answer) {
+      onFailed?.();
+      return answer.error;
+    }
+    onReviewed(answer.review);
+    return undefined;
+  };
   return {
     busy,
     errors,
     decide,
+    send,
     ...(focus ? { focus } : {}),
     focused,
   };
@@ -374,21 +416,6 @@ function decidedWords(
     default:
       return undefined;
   }
-}
-
-/**
- * 62k: a queued Import's state line — "Queued — waiting for the GPU — next
- * in line" or "Importing…" — and that it goes on without the page.
- */
-export function queuedWords(
-  call: Pick<CuratorReviewCall, "importing" | "waitingFor">,
-): string {
-  const where = call.importing
-    ? "Importing…"
-    : call.waitingFor
-      ? `Queued — ${call.waitingFor}.`
-      : "Queued.";
-  return `${where} It goes on if you leave this page.`;
 }
 
 /** A card's state line and its two buttons: Import / Skip, Approve / Skip. */
@@ -862,7 +889,7 @@ function ImportAll({
 /**
  * online (51d, D2/D3): a card per held import — New, its page, the model's
  * reason, Import / Skip — then "Close to yours" (marked, not held, not
- * counted: the import form if you want one anyway), "Already yours" and
+ * counted: "Import it anyway" if you want one all the same), "Already yours" and
  * "You have". 62k: an Import is queued as its own job — click several, or
  * "Import all", and walk away.
  */
@@ -1148,21 +1175,13 @@ function OnlineResults({
                   Like your <YourRecipe {...item.like} />. Not held, and not
                   counted toward the {outcome.count}.
                 </p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button
-                    asChild
-                    size="sm"
-                    variant="outline"
-                    className="min-h-9"
-                  >
-                    <Link
-                      href={`/new-recipe?import=${encodeURIComponent(item.url)}`}
-                    >
-                      Import it anyway
-                      <span className="sr-only">: {item.name}</span>
-                    </Link>
-                  </Button>
-                </div>
+                <ImportAnyway
+                  name={item.name}
+                  url={item.url}
+                  {...anywayFor(review, item.url)}
+                  disabled={live || cardReview.blocked === true || allSending}
+                  onDecide={(decision) => decider.send(decision)}
+                />
               </li>
             ))}
           </ul>

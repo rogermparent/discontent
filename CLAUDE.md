@@ -229,7 +229,8 @@ survives a cleared context.
   pick a job, then ask. One empty box, asks that run on a tap, "From your own
   recipes, or new ones online?" when no job is picked and the words don't say,
   "How I read it" as parts to tap and change, and who answers as a setting.
-  Nothing there may ever write in the box for the person.
+  Nothing there may ever write in the box for the person. "Import it anyway"
+  on a page close to yours is one press too, with its site's name on the end.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.

@@ -44,6 +44,11 @@
  *   card's state from the decision and the job (`readQueued`), and settles
  *   one whose editor stopped before it was recorded. A failed Import may be
  *   tried again (`retry`) whatever failed it.
+ * - **Set-aside pages** (Roger, 2026-12-30): "Import it anyway" on a page the
+ *   run left out as close to one of yours queues it the same way, with
+ *   `siteName` for its site's name on the end of its name. Such a page was
+ *   never held, so the review lists it apart (`close`), counted nowhere
+ *   (`closeImports.ts`).
  */
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { getRecipeBySlug } from "recipe-website-common/controller/data/read";
@@ -77,6 +82,13 @@ import { freeGroupSlug } from "./intents/plan";
 import { planItemKeys, sameItemKeys } from "./intents/planDiff";
 import { tagMisses, writeSummary } from "./changes";
 import { recipeNames } from "./conversation";
+import {
+  closeCalls,
+  closeOffers,
+  isCloseCallId,
+  type CloseCall,
+  type CloseOffer,
+} from "./closeImports";
 import {
   alternativePairs,
   heldCalls,
@@ -223,8 +235,24 @@ export interface CuratorReviewCall {
   waitingFor?: string;
 }
 
+/**
+ * A page the run set aside as close to one of yours, and what "Import it
+ * anyway" does with it: where it would be saved while it can be imported
+ * (`offer`), or the recipe of yours it already is (`existing`).
+ */
+export interface CuratorReviewClose {
+  url: string;
+  call: CuratorReviewCall;
+  offer?: CloseOffer;
+  existing?: { slug: string; name: string };
+  /** The name it was sent to be saved under, with its site's on the end. */
+  savedName?: string;
+}
+
 export interface CuratorReview {
   calls: CuratorReviewCall[];
+  /** Set aside as close to yours: importable, but never waiting (`pending`). */
+  close?: CuratorReviewClose[];
   /** Calls still waiting for the person. */
   pending: number;
   /** The newest run is still live: nothing can be decided yet. */
@@ -515,6 +543,118 @@ function stillOpen(decision: HeldDecision | undefined): boolean {
   return decision === undefined || decision.state === "queued";
 }
 
+/** How a call stands, from its decision (none: it waits). */
+function standingOf(
+  decision: HeldDecision | undefined,
+): Pick<
+  CuratorReviewCall,
+  | "state"
+  | "decidedAt"
+  | "error"
+  | "auto"
+  | "commit"
+  | "renamedFrom"
+  | "chosen"
+  | "taken"
+  | "appliedSlug"
+  | "importJob"
+> {
+  if (!decision) return { state: "pending" };
+  const landed = decision.summary?.recipes?.[0]?.slug;
+  return {
+    state: decision.state,
+    decidedAt: decision.at,
+    ...(decision.error ? { error: decision.error } : {}),
+    ...(decision.auto ? { auto: decision.auto } : {}),
+    ...(decision.commit ? { commit: decision.commit } : {}),
+    ...(decision.renamedFrom ? { renamedFrom: decision.renamedFrom } : {}),
+    ...(decision.state === "applied" && decision.chosen
+      ? {
+          chosen: true as const,
+          ...(decision.takenBy ? { taken: decision.takenBy } : {}),
+        }
+      : {}),
+    ...(decision.state === "applied" && landed ? { appliedSlug: landed } : {}),
+    ...(decision.job ? { importJob: decision.job } : {}),
+  };
+}
+
+/** The slugs of the queued Imports among `calls`: about to be taken. */
+function queuedSlugs(
+  calls: readonly HeldCall[],
+  decisions: ReadonlyMap<string, HeldDecision>,
+): Map<string, { name: string }> {
+  return new Map(
+    calls.flatMap((call) => {
+      const decision = decisions.get(call.id);
+      const slug =
+        decision?.state === "queued"
+          ? importSlugOf(call, decision.input ?? call.input)
+          : undefined;
+      return slug ? [[slug, { name: call.held.name ?? slug }] as const] : [];
+    }),
+  );
+}
+
+/** The name a decision's import was sent with, when it was given one. */
+function sentName(decision: HeldDecision | undefined): string | undefined {
+  const name = isObject(decision?.input) ? decision.input.name : undefined;
+  return typeof name === "string" ? name : undefined;
+}
+
+/** The conversation's set-aside pages, each as "Import it anyway" stands. */
+async function closeRows(
+  dir: string,
+  records: readonly TranscriptRecord[],
+  {
+    contentDirectory,
+    jobs,
+    offers,
+    queued,
+  }: {
+    contentDirectory: string;
+    jobs?: readonly JobMeta[];
+    offers: boolean;
+    /** The held Imports still on their way, by slug. */
+    queued: ReadonlyMap<string, { name: string }>;
+  },
+): Promise<CuratorReviewClose[]> {
+  const { calls, decisions } = await closeCalls(dir, records, jobs);
+  if (calls.length === 0) return [];
+  const standing = await readQueued(dir, calls, decisions);
+  const open = calls.filter((call) => {
+    const state = decisions.get(call.id)?.state;
+    return state === undefined || state === "failed";
+  });
+  const offered = offers
+    ? await closeOffers(
+        { contentDirectory },
+        open,
+        new Map([...queued, ...queuedSlugs(calls, decisions)]),
+      )
+    : new Map<string, never>();
+  return calls.map((call) => {
+    const decision = decisions.get(call.id);
+    const offer = offered.get(call.id);
+    const savedName = sentName(decision);
+    return {
+      url: call.page.url,
+      call: {
+        id: call.id,
+        job: call.job,
+        tool: call.tool,
+        phrase: heldPhrase({ name: call.tool, input: call.input }, call.held),
+        input: call.input,
+        held: call.held,
+        ...standingOf(decision),
+        ...standing.get(call.id),
+      },
+      ...(offer ? ("existing" in offer ? offer : { offer }) : {}),
+      ...(savedName ? { savedName } : {}),
+    };
+  });
+}
+
 /** The review of run `id`'s conversation: its held calls and how each stands. */
 export async function curatorReview(
   id: string,
@@ -523,9 +663,15 @@ export async function curatorReview(
     contentDirectory,
     renameTaken,
     jobs,
+    offers = true,
   }: {
     dir?: string;
     contentDirectory: string;
+    /**
+     * `false`: a caller listing many conversations wants the set-aside pages'
+     * offers (a read of the recipe index) only where a change still waits.
+     */
+    offers?: boolean;
     /**
      * 65e: every job's record, read once by a caller reviewing many
      * conversations (`curatorWaiting`); read here when unset.
@@ -628,24 +774,9 @@ export async function curatorReview(
       ),
       input: call.input,
       held: call.held,
-      state: decision?.state ?? "pending",
-      ...(decision ? { decidedAt: decision.at } : {}),
-      ...(decision?.error ? { error: decision.error } : {}),
-      ...(decision?.auto ? { auto: decision.auto } : {}),
-      ...(decision?.commit ? { commit: decision.commit } : {}),
-      ...(decision?.renamedFrom ? { renamedFrom: decision.renamedFrom } : {}),
-      ...(decision?.state === "applied" && decision.chosen
-        ? {
-            chosen: true as const,
-            ...(decision.takenBy ? { taken: decision.takenBy } : {}),
-          }
-        : {}),
-      ...(decision?.state === "applied" && decision.summary?.recipes?.[0]?.slug
-        ? { appliedSlug: decision.summary.recipes[0].slug }
-        : {}),
+      ...standingOf(decision),
       ...(saved ? { savedAs: saved } : {}),
       ...(newer.has(call.id) ? { supersededBy: newer.get(call.id)! } : {}),
-      ...(decision?.job ? { importJob: decision.job } : {}),
       ...queued.get(call.id),
     };
     if (
@@ -702,9 +833,17 @@ export async function curatorReview(
     }
     out.push(row);
   }
+  const pending = out.filter((call) => call.state === "pending").length;
+  const close = await closeRows(dir, records, {
+    contentDirectory,
+    ...(jobs ? { jobs } : {}),
+    offers: offers || pending > 0,
+    queued: queuedSlugs(calls, decisions),
+  });
   return {
     calls: out,
-    pending: out.filter((call) => call.state === "pending").length,
+    ...(close.length > 0 ? { close } : {}),
+    pending,
     live: (await conversationLive(dir, runId, jobs)) !== undefined,
   };
 }
@@ -752,6 +891,14 @@ export interface ReviewDecisionInput {
    * anything else.
    */
   queue?: boolean;
+  /**
+   * "Import it anyway" on a page the run set aside (the review's `close`):
+   * saved with its site's name on the end of its name (the offer's `named`),
+   * or without (`plain`). Unset: with it only where the two would clash; on
+   * a `retry`, as it was sent before. Refused on any other call. `slug` is
+   * the address the card showed, as with `suffix`.
+   */
+  siteName?: boolean;
 }
 
 /**
@@ -1359,6 +1506,98 @@ function startQueuedImport(
   background?.(work);
 }
 
+/** One "Import it anyway", checked and placed, ready to run. */
+interface CloseAsk {
+  call: CloseCall;
+  input: unknown;
+  queue: boolean;
+  /** Its page is already this recipe: nothing to import. */
+  existing?: { slug: string; name: string };
+  /** The address its name makes, when a recipe of yours holds it. */
+  renamedFrom?: string;
+  takenBy?: TakenSlug;
+}
+
+/**
+ * The set-aside pages a Save imports, each checked and placed before
+ * anything runs, as the held calls are: one not of this conversation, on
+ * its way or imported already is refused, and so is one that would land
+ * elsewhere than its card showed.
+ */
+async function readCloseAsks(
+  ctx: CurationContext,
+  dir: string,
+  records: readonly TranscriptRecord[],
+  asks: readonly ReviewDecisionInput[],
+): Promise<CloseAsk[]> {
+  if (asks.length === 0) return [];
+  const { calls, decisions } = await closeCalls(dir, records);
+  await readQueued(dir, calls, decisions);
+  const held = heldCalls(records);
+  const reserved = new Map([
+    ...queuedSlugs(held, await readDecisions(dir, held)),
+    ...queuedSlugs(calls, decisions),
+  ]);
+  const out: CloseAsk[] = [];
+  for (const ask of asks) {
+    const call = calls.find((each) => each.id === ask.call);
+    if (!call) {
+      throw new ValidationError(
+        `${ask.call} is not a page this run set aside.`,
+      );
+    }
+    const before = decisions.get(call.id);
+    const what = heldPhrase({ name: call.tool, input: call.input }, call.held);
+    if (
+      !ask.apply ||
+      [ask.add, ask.remove, ask.suffix, ask.name].some(
+        (value) => value !== undefined,
+      )
+    ) {
+      throw new ValidationError(
+        `${what} was set aside, not held: it can only be imported, with its site's name or without.`,
+      );
+    }
+    if (out.some((each) => each.call.id === call.id)) {
+      throw new ValidationError(`${what} is asked for twice.`);
+    }
+    if (before && before.state !== "failed") {
+      throw new ValidationError(
+        before.state === "queued"
+          ? `${what} is already queued.`
+          : `${what} is already imported.`,
+      );
+    }
+    const offer = (await closeOffers(ctx, [call], reserved)).get(call.id)!;
+    const queue = ask.queue === true;
+    if ("existing" in offer) {
+      out.push({ call, input: call.input, queue, existing: offer.existing });
+      continue;
+    }
+    const withSite =
+      ask.siteName ?? (before ? sentName(before) !== undefined : offer.clash);
+    const place = withSite ? offer.named : offer.plain;
+    if (ask.slug && ask.slug !== place.slug) {
+      throw movedOffer(call, ask.slug, place.slug);
+    }
+    const { taken } = offer.plain;
+    out.push({
+      call,
+      queue,
+      input: {
+        ...(call.input as Record<string, unknown>),
+        slug: place.slug,
+        ...(withSite ? { name: place.name } : {}),
+      },
+      ...(!withSite && taken
+        ? { renamedFrom: taken.slug, takenBy: taken }
+        : {}),
+    });
+    reserved.set(place.slug, { name: place.name });
+  }
+  return out;
+}
+
 /**
  * Save (Db1–Db3): apply the ticked held calls of run `id`'s conversation in
  * the order the model made them, skip the unticked, and record each
@@ -1371,7 +1610,7 @@ function startQueuedImport(
  */
 export async function applyReview(
   id: string,
-  decisions: readonly ReviewDecisionInput[],
+  every: readonly ReviewDecisionInput[],
   {
     ctx,
     dir = jobsDirectory(),
@@ -1418,6 +1657,13 @@ export async function applyReview(
     }
     const calls = heldCalls(records);
     const byId = new Map(calls.map((call) => [call.id, call]));
+    const closeAsks = await readCloseAsks(
+      ctx,
+      dir,
+      records,
+      every.filter((decision) => isCloseCallId(decision.call)),
+    );
+    const decisions = every.filter((decision) => !isCloseCallId(decision.call));
     const decided = await readDecisions(dir, calls);
     /* 62k: a queued Import that ended unrecorded is settled first (failed,
      * it may be tried again). */
@@ -1521,6 +1767,11 @@ export async function applyReview(
       ) {
         throw new ValidationError(
           "Only a tagging change can be narrowed (add, remove).",
+        );
+      }
+      if (decision.siteName !== undefined) {
+        throw new ValidationError(
+          "A site's name is added only to a page set aside as close to yours (“Import it anyway”).",
         );
       }
       if (
@@ -1797,6 +2048,57 @@ export async function applyReview(
         : await running();
       await record(call, ranDecision(call, entry, ran, stamp));
     }
+    for (const each of closeAsks) {
+      const { call, input, existing, renamedFrom, takenBy, queue } = each;
+      const stamp = { at: Date.now(), ...(by ? { by } : {}) };
+      if (existing) {
+        /* Its page is one of your recipes by now: that one, not a second. */
+        await record(call, {
+          state: "applied",
+          ...stamp,
+          summary: {
+            commits: 0,
+            recipes: [{ ...existing, change: "imported" }],
+          },
+        });
+        continue;
+      }
+      const entry = {
+        ...(renamedFrom ? { renamedFrom } : {}),
+        ...(takenBy ? { takenBy } : {}),
+      };
+      const claude = claudeRuns.has(call.job);
+      const finish = (ran: HeldCallRun) => ranDecision(call, entry, ran, stamp);
+      if (queue) {
+        await record(call, {
+          state: "queued",
+          ...stamp,
+          input,
+          ...entry,
+          ...(renamedFrom ? { chosen: true as const } : {}),
+        });
+        startQueuedImport(call, input, {
+          dir,
+          tools,
+          ctx,
+          place: false,
+          claude,
+          finish,
+          background,
+          revalidate,
+        });
+        continue;
+      }
+      const running = () => runHeldCall(call, input, { tools, ctx });
+      await record(
+        call,
+        finish(
+          claude
+            ? await withClaudeRun(editModels().claude, running)
+            : await running(),
+        ),
+      );
+    }
     return curatorReview(runId, {
       dir,
       contentDirectory: ctx.contentDirectory,
@@ -1810,9 +2112,14 @@ export async function appliedSummaries(
   records: readonly TranscriptRecord[],
   dir: string,
 ) {
-  const calls = heldCalls(records);
+  const held = heldCalls(records);
+  const close = await closeCalls(dir, records);
+  const calls = [...held, ...close.calls];
   if (calls.length === 0) return [];
-  const decisions = await readDecisions(dir, calls);
+  const decisions = new Map([
+    ...(await readDecisions(dir, held)),
+    ...close.decisions,
+  ]);
   return calls.flatMap((call) => {
     const decision = decisions.get(call.id);
     return decision?.state === "applied" && decision.summary

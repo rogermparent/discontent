@@ -38,6 +38,7 @@ import {
   curatorReview,
   type CuratorReview,
   type CuratorReviewCall,
+  type CuratorReviewClose,
 } from "./review";
 
 /** How many conversations are read for held changes (the backlog walk's reach). */
@@ -114,6 +115,8 @@ export interface WaitingClose {
   name: string;
   site?: string;
   like: WaitingRecipe;
+  /** How "Import it anyway" stands on it, from its run's review. */
+  anyway?: CuratorReviewClose;
 }
 
 /** One line of an ask (a part, or the whole ask) and what it holds. */
@@ -467,7 +470,13 @@ async function cachedReview(
   const key = `${dir}\0${contentDirectory}\0${id}`;
   const known = cache.get(key);
   const runsOf = (review?: CuratorReview) =>
-    [...new Set([id, ...(review?.calls.map((call) => call.job) ?? [])])].sort();
+    [
+      ...new Set([
+        id,
+        ...(review?.calls ?? []).map((call) => call.job),
+        ...(review?.close ?? []).map((each) => each.call.job),
+      ]),
+    ].sort();
   const stampOf = async (review?: CuratorReview) => {
     const parts = await Promise.all(
       runsOf(review).map(async (job) => {
@@ -492,12 +501,17 @@ async function cachedReview(
   if (known && now - known.at < REVIEW_CACHE_TTL_MS) {
     if ((await stampOf(known.review)) === known.stamp) return known.review;
   }
-  const review = await curatorReview(id, { dir, contentDirectory, jobs }).catch(
-    () => undefined,
-  );
+  const review = await curatorReview(id, {
+    dir,
+    contentDirectory,
+    jobs,
+    offers: false,
+  }).catch(() => undefined);
   if (!review) return undefined;
   const moving =
-    review.live || review.calls.some((call) => call.state === "queued");
+    review.live ||
+    review.calls.some((call) => call.state === "queued") ||
+    !!review.close?.some((each) => each.call.state === "queued");
   if (moving) {
     cache.delete(key);
   } else {
@@ -632,12 +646,17 @@ export async function curatorWaiting({
               name: close.like.name,
             };
             const site = siteOf(close.url);
+            const key = shownKey(close.url);
+            const anyway = review.close?.find(
+              (each) => shownKey(each.url) === key,
+            );
             return [
               {
                 url: close.url,
                 name: close.name,
                 ...(site ? { site } : {}),
                 like,
+                ...(anyway ? { anyway } : {}),
               },
             ];
           });
@@ -645,6 +664,19 @@ export async function curatorWaiting({
         byLine.set(key, line);
       }
       line.items.push(item);
+    }
+    /* A set-aside page imported anyway: in Done, as a held Import is. */
+    for (const { call, savedName } of review.close ?? []) {
+      const at = call.decidedAt;
+      if (at === undefined || (at < since && call.state !== "queued")) continue;
+      const meta = byId.get(call.job);
+      const item = itemOf(call, undefined, yours);
+      done.push({
+        run: row.id,
+        ask: askLine(promptOf(meta) ?? "") || row.ask,
+        item: savedName ? { ...item, name: savedName } : item,
+        at,
+      });
     }
     /* A run's lines in the ask's order, its runs newest first. */
     lines.push(
