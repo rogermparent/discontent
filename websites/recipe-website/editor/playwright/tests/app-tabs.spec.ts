@@ -175,7 +175,8 @@ test.describe("70e: the tab strip", () => {
     await page.goto("/new-recipe");
     await shellReady(page);
     await link(page, "Drinks").click({ button: "middle" });
-    await expect(tabs(page)).toHaveCount(2);
+    /* The start page it signed in on, the form, and Drinks. */
+    await expect(tabs(page)).toHaveCount(3);
     const name = page.getByLabel("Name", { exact: true }).first();
     await expectHydrated(name);
     await name.pressSequentially("Half a recipe");
