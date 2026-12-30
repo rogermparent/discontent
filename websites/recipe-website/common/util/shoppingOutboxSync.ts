@@ -226,7 +226,7 @@ export class OutboxSync {
   private reprobeTimer: ReturnType<typeof setTimeout> | undefined;
   private attempts = 0;
   private attached = false;
-  /** Its page has gone (`detach`): there is nobody to tell. */
+  /** The page went away: a probe or a send still out has no one to tell. */
   private gone = false;
   private hold: boolean;
   private sending = false;
@@ -978,8 +978,6 @@ export class OutboxSync {
   }
 
   private emit(): void {
-    /* A look for the editor, or a send, can answer after the page has gone. */
-    if (this.gone) return;
-    this.options.onChange(this.snapshot());
+    if (!this.gone) this.options.onChange(this.snapshot());
   }
 }
