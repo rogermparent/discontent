@@ -8,7 +8,10 @@ import {
   openOnePart,
 } from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { expectNoViolations } from "../support/a11y";
+import {
+  expectNoViolations,
+  expectNoViolationsScrolled,
+} from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -201,7 +204,8 @@ test.describe("Fill gaps suggests what each step uses (47g)", () => {
     await expect(page.getByTestId("recipe-form-changes")).toHaveText(
       "1 change · not saved",
     );
-    await expectNoViolations(page);
+    /* The fold puts the page part-way down, under the pinned header. */
+    await expectNoViolationsScrolled(page);
 
     /* Accept by keyboard: the chips become the suggestion, the mark stays
      * with Undo, and focus lands on Undo. */
