@@ -362,6 +362,23 @@ describe("the tabs' keys (70e)", () => {
     expect(tabKey(press("Digit0", "0"), false)).toBeNull();
     expect(tabKey({ ...press("KeyW", "w"), altKey: false }, false)).toBeNull();
   });
+
+  it("are Ctrl+Tab and Ctrl+Shift+Tab too, on a Mac as well", () => {
+    const tab = (more: Parameters<typeof press>[2] = {}) => ({
+      ...press("Tab", "Tab", more),
+      altKey: false,
+    });
+    for (const mac of [false, true]) {
+      expect(tabKey(tab({ ctrlKey: true }), mac)).toEqual({ by: 1 });
+      expect(tabKey(tab({ ctrlKey: true, shiftKey: true }), mac)).toEqual({
+        by: -1,
+      });
+      expect(tabKey(tab(), mac)).toBeNull();
+      expect(tabKey(tab({ shiftKey: true }), mac)).toBeNull();
+      expect(tabKey(tab({ ctrlKey: true, metaKey: true }), mac)).toBeNull();
+      expect(tabKey(press("Tab", "Tab", { ctrlKey: true }), mac)).toBeNull();
+    }
+  });
 });
 
 describe("a page's place (70c)", () => {

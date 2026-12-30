@@ -877,9 +877,31 @@ export function createShell(
       );
     }
     const mac = /mac/i.test(win.navigator.platform);
+    /** Ctrl+Tab: the tab `by` on from the one shown, or on its way. */
+    const cycle = (by: -1 | 1) => {
+      if (!snapshot || going?.close) return;
+      const { pages, active } = snapshot;
+      const from = pages.findIndex((page) => page.id === (going?.id ?? active));
+      const to = pages.at((from + by) % pages.length);
+      if (!to) return;
+      if (to.id !== active) go(to.id);
+      else if (going && going.id !== active) {
+        /* Back before the switch was done: the page here stays. */
+        going = null;
+        navigate(here(), { replace: true });
+      }
+    };
     const onKey = (event: KeyboardEvent) => {
       const key = tabKey(event, mac);
-      if (!key || !snapshot || question) return;
+      if (!key || !snapshot) return;
+      if (typeof key === "object" && "by" in key) {
+        /* Never a plain Tab to a field: one takes a suggestion with it. */
+        event.preventDefault();
+        event.stopPropagation();
+        if (!question && !event.repeat) cycle(key.by);
+        return;
+      }
+      if (question) return;
       const { pages, active } = snapshot;
       if (key === "close") {
         event.preventDefault();
@@ -891,8 +913,9 @@ export function createShell(
       event.preventDefault();
       go(page.id);
     };
-    win.addEventListener("keydown", onKey);
-    stops.push(() => win.removeEventListener("keydown", onKey));
+    /* Before the page's own keys. */
+    win.addEventListener("keydown", onKey, true);
+    stops.push(() => win.removeEventListener("keydown", onKey, true));
     const onScroll = () => {
       if (settling || release) return;
       scrolledTo = win.scrollY;
