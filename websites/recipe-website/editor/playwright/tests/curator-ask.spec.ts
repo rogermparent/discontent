@@ -480,7 +480,7 @@ test.describe("Just ask @mobile", () => {
     await thumbSized(ready(page));
     await page.getByRole("link", { name: "All jobs" }).click();
     const jobs = page.getByTestId("curator-jobs").getByRole("link");
-    await expect(jobs).toHaveCount(6);
+    await expect(jobs).toHaveCount(7);
     for (const job of await jobs.all()) {
       expect((await job.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     }

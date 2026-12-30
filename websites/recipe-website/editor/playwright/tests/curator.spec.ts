@@ -331,7 +331,11 @@ test.describe("Curator", () => {
     await expect(askBox(page)).toHaveCount(0);
     const jobs = page.getByTestId("curator-jobs");
     await expect(jobs.getByRole("listitem")).toHaveCount(7);
+    /* The whole list in view: scrolled, it would sit under the masthead. */
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ ...size, height: 1000 });
     await snapshotMain(page, "curator-jobs.png");
+    await page.setViewportSize(size);
     const bar = page.getByRole("navigation", { name: "Curator" });
     await expect(
       bar.getByRole("link", { name: /^Waiting on you/ }),
