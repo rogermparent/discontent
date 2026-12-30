@@ -885,6 +885,13 @@ leaving the page, a tab switch, a reload, or the app closed.
   `phoneTabs`, which the export doesn't pass.
 - Alt+1 to Alt+8 a tab, Alt+9 the last, Alt+W closes the live one (free on
   Roger's desktop, 70a's checklist). Not on a Mac, where Option types.
+- Ctrl+Tab the tab after, Ctrl+Shift+Tab the one before, in the strip's order
+  and round at the ends (added 2026-12-30, Roger's ask), on a Mac too. Pressed
+  again before the page has changed, it counts from the tab on its way.
+  Chromium reserves no key in an installed app's window
+  (`IsReservedCommandOrKey`); in a browser tab it keeps Ctrl+Tab, and the app
+  has no tabs there. It is heard before the page's own keys, because a field
+  that takes a suggestion on Tab would take one on Ctrl+Tab as well.
 - In `shell/`, framework-free:
   - `pages.ts`: a tab has `back` and `forward`, each a list of steps with an
     address, a title, a place (70c's) and the browser's entries that show
@@ -941,7 +948,7 @@ leaving the page, a tab switch, a reload, or the app closed.
 
 ### To check by hand, once deployed
 
-1. Desktop: the strip under the masthead; Alt+2, Alt+W.
+1. Desktop: the strip under the masthead; Alt+2, Alt+W, Ctrl+Tab.
 2. Desktop: close the app with two tabs and open it from the icon: the same
    tabs, and each tab's own Back.
 3. Phone: Tabs in the bottom bar; New tab; share a link while a recipe is
