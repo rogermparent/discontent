@@ -75,13 +75,18 @@ test.describe("Citations", () => {
     await expect(marks).toHaveText(["[1]", "[2]", "[1]"]);
     await expectNoViolations(page);
     await attach(page, "the-article");
+    /* Nothing runs off a phone's screen; if it does, this names it. */
     expect(
-      await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth <=
-          document.documentElement.clientWidth,
-      ),
-    ).toBe(true);
+      await page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement;
+        return scrollWidth <= clientWidth
+          ? []
+          : [...document.querySelectorAll("body *")]
+              .filter((it) => it.getBoundingClientRect().right > clientWidth)
+              .map((it) => it.outerHTML.slice(0, 200))
+              .concat(`${scrollWidth} in ${clientWidth}`);
+      }),
+    ).toEqual([]);
   });
 
   test("the marks and the list link to each other", async ({ page }) => {
