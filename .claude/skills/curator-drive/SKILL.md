@@ -269,3 +269,10 @@ loads a local model once first: when it does not fit wholly on the graphics card
 it says what is missing and which programs hold the card, tries again for up to
 10 minutes in all, and else ends unscored with exit 75 (never as a miss). Put the table in the PR; delete the
 clone afterwards. `$SCRATCH` is a directory on disk, not `/tmp`.
+
+The searches, recipe pages and videos come from what was saved on the
+workstation, never from the live web (`--web saved`, the default): 239 searches
+a check got Brave and Google to refuse the editor's own. A case the end calls
+"not scored" searched for something not saved. Say so in the PR, never as a pass
+or a miss. Saving is a step of its own (`--web save`), for when Roger asks for
+it: `websites/recipe-website/docs/curator-saved-web.md`.

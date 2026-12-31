@@ -230,6 +230,20 @@ function envGapMs(): number | undefined {
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+let testing: Partial<Pacing> | undefined;
+
+/**
+ * **`scripts/agent-measure.ts` only** (a source scan in
+ * `test/savedWeb.test.ts` says so): what this process's `realPacing` answers
+ * with instead. A curator case read from saved pages asks no site anything, so
+ * it waits for none, and a refusal it reads back must not drop the site for
+ * the rest of the machine (the queue's `dropped.json`). `undefined` goes back
+ * to the real clock.
+ */
+export function setPacingTesting(value: Partial<Pacing> | undefined): void {
+  testing = value;
+}
+
 export function realPacing(): Pacing {
   return {
     now: () => Date.now(),
@@ -248,6 +262,7 @@ export function realPacing(): Pacing {
       }),
     gapMs: envGapMs(),
     shared: true,
+    ...testing,
   };
 }
 

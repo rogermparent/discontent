@@ -234,6 +234,10 @@ survives a cleared context.
   "How I read it" as parts to tap and change, and who answers as a setting.
   Nothing there may ever write in the box for the person. "Import it anyway"
   on a page close to yours is one press too, with its site's name on the end.
+- `websites/recipe-website/docs/curator-saved-web.md` — the curator cases read
+  searches, pages and videos saved on the workstation, never the live web:
+  `--web saved` (the default), `--web save` to save them, what "not scored"
+  means, and why the folder is outside every repository.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.
