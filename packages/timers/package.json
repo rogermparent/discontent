@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Timers a whole home shares, that ring on a locked phone: the model, the server's clock and pushes, and the page's part",
   "private": true,
-  "license": "ISC",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rogermparent/discontent.git",

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "The editors' SSRF guard: which URLs a server may fetch, the DNS step, per-hop manual redirects and a connection pinned to the checked addresses.",
   "private": true,
-  "license": "ISC",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rogermparent/discontent.git",

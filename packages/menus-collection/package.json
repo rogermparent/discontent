@@ -1,14 +1,14 @@
 {
   "name": "@discontent/menus-collection",
   "version": "1.0.0",
-  "description": "",
+  "description": "Navigation menus for a Discontent site, edited in the app.",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/rogermparent/discontent.git",
