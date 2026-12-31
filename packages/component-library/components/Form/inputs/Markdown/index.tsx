@@ -13,6 +13,7 @@ export function MarkdownInput({
   errors,
   Controls = DefaultControls,
   components,
+  Preview,
 }: MarkdownInputProps) {
   const [activeTab, setActiveTab] = useState<"edit" | "preview">("edit");
   const [textArea, setTextArea] = useState<HTMLTextAreaElement | null>(null);
@@ -58,9 +59,13 @@ export function MarkdownInput({
         </div>
         {activeTab === "preview" ? (
           <div className={"p-2 markdown-body"}>
-            <StyledMarkdown components={components}>
-              {textArea?.value || ""}
-            </StyledMarkdown>
+            {Preview ? (
+              <Preview>{textArea?.value || ""}</Preview>
+            ) : (
+              <StyledMarkdown components={components}>
+                {textArea?.value || ""}
+              </StyledMarkdown>
+            )}
           </div>
         ) : null}
       </div>

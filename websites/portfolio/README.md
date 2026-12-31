@@ -49,6 +49,14 @@ Keep a clip to a megabyte or two: it is fetched whole before it plays. Cloudflar
 Pages answers a request for part of a file with all of it, and Safari can refuse to
 play a video served that way, so the player doesn't leave the asking to Safari.
 
+### Sources in a page
+
+A page (not a project) can cite where a claim comes from. **Cite**, in the
+Content field's buttons, writes the mark and the source; the page numbers them
+and lists the sources at the end. A **Credits** box, closed until a reader opens
+it, says who helped. How to write both by hand:
+[citations.md](../../packages/pages-collection/docs/citations.md).
+
 ## Sub-packages
 
 | Package                                | Description                                                                                                                                                                                           |

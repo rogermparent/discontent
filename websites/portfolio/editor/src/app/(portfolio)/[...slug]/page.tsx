@@ -70,7 +70,7 @@ export default async function Page({
       {page.draft && <DraftNotice publish={publishPage.bind(null, slug)} />}
       <div className="flex flex-row grow w-full h-full">
         <div className="grow flex flex-col flex-nowrap items-center">
-          <PageView page={page} />
+          <PageView page={page} showProblems={Boolean(user)} />
         </div>
       </div>
       {user ? (

@@ -1,3 +1,4 @@
+import { readSources } from "@discontent/component-library/components/Citations/sources";
 import { normalizeLineEndings } from "@discontent/component-library/components/Markdown/normalize";
 import { compiler } from "markdown-to-jsx";
 import { isValidElement, type ReactNode } from "react";
@@ -43,9 +44,12 @@ const ALLOWED: Record<string, readonly string[]> = {
  * draw another (an unclosed comment before an `<img>` did it).
  */
 export function markdownProblem(markdown: string): string | undefined {
+  /* And as a page draws it, with its sources out: without their lines, what
+   * was code before could be drawn after. */
   const waiting: ReactNode[] = [
-    compiler(normalizeLineEndings(markdown), { forceWrapper: true }),
-  ];
+    normalizeLineEndings(markdown),
+    readSources(markdown).body,
+  ].map((text) => compiler(text, { forceWrapper: true }));
   while (waiting.length > 0) {
     const node = waiting.pop();
     if (Array.isArray(node)) {

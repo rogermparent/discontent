@@ -925,6 +925,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   which is public). Since 72c `/made` is the kitchen diary, the log by month
   with the cook's photos (`cooked/photos/`): signed in only, never through the
   site's image transforms, never on the public site.
+- `packages/pages-collection/docs/citations.md` — sources in a page's text:
+  `[^key]` marks and the source's own lines, why not a tag, what a source may
+  hold, the closed Credits box that keeps names off the screen (`[^credits]:`),
+  and the verdict label that isn't built.
 - `packages/cms/docs/site-history.md` — `/history` in the portfolio editor and
   the resume builder: what a row's "Put back" means, menus and site details in
   the history, and the private backup (a place the owner names, only where the
