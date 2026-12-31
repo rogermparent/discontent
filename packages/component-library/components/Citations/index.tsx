@@ -82,6 +82,7 @@ function drawArticle(
 ): { article: ReactNode; cited: Cited[] } {
   const cited = new Map<string, Cited>();
   const missing = new Set<string>();
+  const suggested = new Set<string>();
   /* The marks met inside a link so far: a link can't hold another. */
   let held: ReactNode[] | undefined;
 
@@ -93,6 +94,7 @@ function drawArticle(
       if (!missing.has(key)) {
         missing.add(key);
         const close = closestKey(key, sources.keys());
+        if (close) suggested.add(close);
         problems.push(
           /^credits?$/.test(key)
             ? `“${written}” is the Credits box, so it can't be cited.`
@@ -163,7 +165,7 @@ function drawArticle(
     renderRule,
   });
   for (const key of sources.keys()) {
-    if (!cited.has(key)) {
+    if (!cited.has(key) && !suggested.has(key)) {
       problems.push(`Nothing cites [^${key}], so it isn't in the list.`);
     }
   }
@@ -226,10 +228,10 @@ function SourceList({ heading, cited }: { heading: string; cited: Cited[] }) {
   return (
     <section
       role="doc-endnotes"
-      aria-labelledby="sources"
+      aria-labelledby="cited-sources"
       className="mt-10 border-t border-border pt-6"
     >
-      <h2 id="sources" className="font-display text-2xl font-semibold">
+      <h2 id="cited-sources" className="font-display text-2xl font-semibold">
         {heading}
       </h2>
       <ol className="mt-4 list-decimal space-y-4 pl-7 text-sm leading-relaxed marker:text-muted-foreground">
@@ -296,16 +298,16 @@ function SourceItem({ source, number, times }: Cited) {
           “{quote}”
         </blockquote>
       )}
-      <p className="flex flex-wrap items-center gap-x-4 text-muted-foreground">
+      <p className="text-muted-foreground">
         {archive && (
-          <span>
+          <span className="mr-4">
             <OutLink href={archive} label={`Archived copy of ${title}`}>
               Archived copy
             </OutLink>
           </span>
         )}
-        {read && <span>Read {readableDate(read)}</span>}
-        <span className="flex flex-wrap items-center gap-x-1 print:hidden">
+        {read && <span className="mr-4">Read {readableDate(read)}</span>}
+        <span className="inline-block print:hidden">
           {times === 1 ? (
             <BackLink
               source={source}
@@ -316,7 +318,7 @@ function SourceItem({ source, number, times }: Cited) {
             </BackLink>
           ) : (
             <>
-              Back to the text:
+              Back to the text:{" "}
               {Array.from({ length: times }, (_, index) => (
                 <BackLink
                   key={index}
@@ -351,7 +353,7 @@ function BackLink({
       href={to(markId(source.key, time))}
       role="doc-backlink"
       aria-label={label}
-      className={`inline-flex min-h-8 min-w-6 items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${LINK}`}
+      className={`inline-block min-w-6 py-1.5 text-center pointer-coarse:min-w-11 pointer-coarse:py-3 ${LINK}`}
     >
       {children}
     </a>

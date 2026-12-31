@@ -58,7 +58,7 @@ export function MarkdownInput({
           />
         </div>
         {activeTab === "preview" ? (
-          <div className={"p-2 markdown-body"}>
+          <div className={Preview ? "p-2" : "p-2 markdown-body"}>
             {Preview ? (
               <Preview>{textArea?.value || ""}</Preview>
             ) : (

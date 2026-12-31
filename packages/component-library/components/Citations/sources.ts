@@ -161,7 +161,7 @@ function readSource(
     const url = webAddress(from);
     if (!url) {
       problems.push(
-        `[^${written}] has an address that isn't one: “${from}”. It starts with https:// or http://.`,
+        `[^${written}] has an address that isn't one: “${from}”. An address starts with https:// or http://.`,
       );
     }
     return url;
