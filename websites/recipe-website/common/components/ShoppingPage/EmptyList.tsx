@@ -2,7 +2,13 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronRight, ListChecks, Search } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronRight,
+  History,
+  ListChecks,
+  Search,
+} from "lucide-react";
 import { upcomingPlans } from "../../controller/homepagePlans";
 import {
   formatDayShort,
@@ -25,6 +31,8 @@ export interface EmptyListNext {
   lists?: readonly ShoppingListSummary[];
   /** The dated plans that may still be ahead; the browser's day decides. */
   ahead?: readonly ShoppingPlanAhead[];
+  /** The list as it was (`docs/shopping-rewind.md`). */
+  rewind?: string;
 }
 
 /** At most this many of each: a way on, not another list to read. */
@@ -90,6 +98,7 @@ export function EmptyList({
   listId,
   lists = [],
   ahead = [],
+  rewind,
   add,
 }: EmptyListNext & {
   view: ShoppingView;
@@ -152,6 +161,14 @@ export function EmptyList({
             ))}
             {empty && (
               <>
+                {rewind && (
+                  <NextLink
+                    href={rewind}
+                    icon={<History aria-hidden className={icon} />}
+                  >
+                    See what was on it
+                  </NextLink>
+                )}
                 <NextLink
                   href="/groups"
                   icon={<CalendarDays aria-hidden className={icon} />}

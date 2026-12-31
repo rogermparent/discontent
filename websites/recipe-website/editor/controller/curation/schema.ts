@@ -1486,6 +1486,18 @@ export const ShoppingReplaceSchema = z.strictObject({
   expect: z.array(z.string().trim().min(1).max(64)).max(5000).optional(),
 });
 
+/** Rewind: lines put back as a save of the list's history had them. */
+export const ShoppingPutBackSchema = z.strictObject({
+  list: ShoppingListRefSchema.optional(),
+  save: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, {
+    message: "A save is a commit's full id",
+  }),
+  ids: z
+    .array(z.string().regex(/^[0-9a-z]{10,64}$/i))
+    .min(1)
+    .max(5000),
+});
+
 /** The other choice: the same `sources` as a new list, the old one kept. */
 export const ShoppingListFromSchema = z.strictObject({
   name: ShoppingListNameSchema,

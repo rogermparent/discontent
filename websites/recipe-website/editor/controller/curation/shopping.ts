@@ -164,6 +164,7 @@ import {
   TidyAcceptEditSchema,
   ShoppingMergeSchema,
   ShoppingPatchSchema,
+  ShoppingPutBackSchema,
   ShoppingReplaceSchema,
   ShoppingRefreshSchema,
   ShoppingSettingsPatchSchema,
@@ -179,6 +180,9 @@ import {
   noteShoppingWrite,
   watchFolders,
 } from "./shoppingWatch";
+import { readShoppingAt, readShoppingTimeline } from "./shoppingRewind";
+import { putBackItems } from "recipe-website-common/util/shoppingRewind";
+import type { Timeline } from "@discontent/cms/git/timelineView";
 
 /** Relative to the content directory — the paths `git add` is given. */
 export const SHOPPING_DIRECTORY = "shopping";
@@ -1587,6 +1591,81 @@ export async function replaceShopping(
       removed,
       ...(warnings.length > 0 ? { warnings } : {}),
     };
+  });
+}
+
+/** Every save of one list, for Rewind (`shoppingRewind.ts`). */
+export async function readShoppingHistory(
+  ctx: CurationContext,
+): Promise<Timeline> {
+  const scope = await resolveShoppingList(ctx);
+  return readShoppingTimeline(ctx, scope.paths);
+}
+
+/** What `putBackShopping` answers. */
+export interface ShoppingPutBackResult {
+  items: ShoppingItem[];
+  /** False when every line was on the list already: nothing written. */
+  changed: boolean;
+  /** The lines on the list again, to buy. */
+  back: ShoppingItem[];
+}
+
+/**
+ * Rewind (`docs/shopping-rewind.md`): lines as they were after one save of
+ * this list's history, on the list again to buy, in one commit. Read from the
+ * history here, never taken from the page. A change to how lines read (50a)
+ * that went with the last of its lines comes back with them.
+ */
+export async function putBackShopping(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingPutBackResult> {
+  const input = parseInput(ShoppingPutBackSchema, raw);
+  const scope = await resolveShoppingList(onList(ctx, input.list));
+  return withWriteLock(ctx.contentDirectory, "shopping: put back", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    await assertListWritable(ctx, scope);
+    const wanted = new Set(input.ids);
+    const past = await readShoppingAt(ctx, scope.paths, input.save);
+    const then = past.items.filter((item) => wanted.has(item.id));
+    if (then.length === 0) {
+      throw new NotFoundError("Those lines were not on the list then.");
+    }
+    const before = await itemsOf(ctx, scope);
+    const back = putBackItems(then, before);
+    const held = new Set(before.map((item) => item.id));
+    const again = new Set(
+      back.filter((item) => !held.has(item.id)).map((item) => item.id),
+    );
+    const cap = shoppingTestHooks.maxItems ?? MAX_SHOPPING_ITEMS;
+    if (before.length + again.size > cap) {
+      throw new ValidationError(
+        `The list would hold ${before.length + again.size} items; it holds at most ${cap}. Nothing was changed.`,
+      );
+    }
+    const here = new Set((await layersOf(ctx, scope)).map(({ id }) => id));
+    const layers = past.layers.filter(
+      (layer) => !here.has(layer.id) && !isStaleLayer(layer, again),
+    );
+    const changed = await applyFiles(
+      ctx,
+      [
+        ...back.map((item) => ({
+          relative: itemFile(scope, item.id),
+          bytes: serializeItem(item),
+        })),
+        ...layers.map((layer) => ({
+          relative: layerFile(scope, layer.id),
+          bytes: serializeLayer(layer),
+        })),
+      ],
+      listSubject(
+        scope,
+        `Update shopping list: ${describe(back.map((item) => `+${labelOf(item)}`))} (put back)`,
+      ),
+    );
+    return { items: await itemsOf(ctx, scope), changed, back };
   });
 }
 
