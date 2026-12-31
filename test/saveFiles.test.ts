@@ -25,13 +25,15 @@ import {
 } from "@discontent/cms/git/commit";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
-import { FILE_SAVES, PHOTO, PIE, SOUP } from "./support/fileSaves";
+import { COOKED_SAVES, PHOTO, PIE, SOUP } from "./support/cookedSaves";
+import { FILE_SAVES } from "./support/fileSaves";
 import { leftBehind, nextWrite } from "./support/leftBehind";
 
 const TSX = resolve(
   __dirname,
   "../websites/recipe-website/editor/node_modules/.bin/tsx",
 );
+const ALL_SAVES = { ...FILE_SAVES, ...COOKED_SAVES };
 const root = mkdtempSync(join(tmpdir(), "save-files-"));
 const site = join(root, "site");
 const author = { name: "Ann", email: "ann@test.local" };
@@ -188,8 +190,14 @@ function interrupt(
 const EVERY = Number(process.env.WHOLE_SAVES_EVERY ?? 5);
 
 /** Written as another here is: stopped with `WHOLE_SAVES_EVERY=1` only. */
-const ALIKE = ["cooking taken out", "tick off a plan", "plan started over"];
-const stopped = Object.keys(FILE_SAVES).filter(
+const ALIKE = [
+  "change of a cooking and its photo",
+  "cooking taken out",
+  "tick off a plan",
+  "plan started over",
+  "look back on a plan",
+];
+const stopped = Object.keys(ALL_SAVES).filter(
   (name) => EVERY === 1 || !ALIKE.includes(name),
 );
 
@@ -201,7 +209,7 @@ describe.each(stopped)("a %s stopped part-way", (name) => {
     async (how) => {
       const whole = copyOfSite();
       const before = stateOf(whole);
-      await FILE_SAVES[name](whole);
+      await ALL_SAVES[name](whole);
       const after = stateOf(whole);
       expect(after).not.toEqual(before);
       expect(leftovers(whole)).toEqual([]);
@@ -243,7 +251,7 @@ describe("saving files that are in no list", () => {
     };
   };
 
-  it.each(Object.entries(FILE_SAVES))(
+  it.each(Object.entries(ALL_SAVES))(
     "takes a %s back when its commit fails, and the same one then goes through",
     async (_name, save) => {
       const directory = copyOfSite();

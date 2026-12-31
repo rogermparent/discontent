@@ -349,6 +349,8 @@ describe("a write that fails", () => {
     return directory;
   }
 
+  /* A process of its own, then git's index waited for: 2 s with the machine
+   * to itself, 5 s beside another file's. */
   it("is put back while another git command holds the index", async () => {
     const directory = await halfRenamed();
     const lock = join(directory, ".git/index.lock");
@@ -362,7 +364,7 @@ describe("a write that fails", () => {
     const straight = copyOfSite();
     await dish(straight, "one", 30);
     expect(await stateOf(directory)).toEqual(await stateOf(straight));
-  });
+  }, 30_000);
 
   it("keeps an edit made by hand after the process died", async () => {
     const directory = await halfRenamed();
