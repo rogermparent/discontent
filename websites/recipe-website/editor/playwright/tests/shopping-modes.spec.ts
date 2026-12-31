@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { fillSignInForm } from "../support/helpers";
-import { snapshotPage } from "../support/visual";
+import { snapshotPage, withoutRewind } from "../support/visual";
 import { noWakeLock } from "../support/wakeLock";
 
 /*
@@ -503,6 +503,7 @@ test.describe("Shopping list: in the store @mobile", () => {
       .getByRole("button", { name: "Plan" })
       .click();
     await expect(page.getByTestId("shopping-on-list")).toBeVisible();
+    await withoutRewind(page);
     await inView(page, "shopping-plan.png");
   });
 });
@@ -651,6 +652,7 @@ test.describe("Shopping list: at home", () => {
       features: { onHand: true },
     });
     await expect(page.getByTestId("shopping-on-list")).toBeVisible();
+    await withoutRewind(page);
     await snapshotPage(page, "shopping-plan.png");
   });
 

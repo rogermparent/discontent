@@ -89,4 +89,38 @@ test.describe("Rewind on the shopping list", () => {
     await expect(page.getByText("6 eggs is on the list again.")).toBeVisible();
     await expect(rows(page)).toHaveCount(1);
   });
+
+  test("its button is on the list's Plan side, and fits @mobile", async ({
+    page,
+  }) => {
+    const response = await page.request.post("/api/shopping", {
+      headers: { authorization: `Bearer ${token}` },
+      data: { items: ["6 eggs", "1 gallon milk"] },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    await page.goto("/shopping");
+    await fillSignInForm(page);
+    await expect(page.getByTestId("shopping-page")).toHaveAttribute(
+      "data-ready",
+      "true",
+    );
+    await page
+      .getByRole("group", { name: "Mode" })
+      .getByRole("button", { name: "Plan" })
+      .click();
+    const button = page.getByRole("link", { name: "Rewind", exact: true });
+    await button.scrollIntoViewIfNeeded();
+    await expect(button).toBeVisible();
+    const box = (await button.boundingBox())!;
+    const width = page.viewportSize()!.width;
+    expect(box.height).toBeGreaterThanOrEqual(40);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await button.click();
+    await expect(page.getByRole("heading", { name: "Rewind" })).toBeVisible();
+    await expect(rows(page)).toHaveCount(2);
+  });
 });

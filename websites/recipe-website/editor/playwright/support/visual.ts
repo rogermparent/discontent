@@ -67,6 +67,20 @@ export async function withoutReadyBy(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The shopping list's Rewind button left out of a picture of the list, the same
+ * way. `shopping-rewind.spec.ts` covers what it says, where it sits and how it
+ * fits.
+ */
+export async function withoutRewind(page: Page): Promise<void> {
+  const button = page.getByRole("link", { name: "Rewind", exact: true });
+  await expect(button).toBeVisible();
+  await page.addStyleTag({
+    content: "a[href^='/shopping/rewind'] { display: none !important; }",
+  });
+  await expect(button).toBeHidden();
+}
+
 function defaultMasks(page: Page): Locator[] {
   return [
     page.locator("time"),
