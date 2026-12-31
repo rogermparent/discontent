@@ -254,6 +254,9 @@ await saveFiles({ author, message: "Update menu: header" }, async (files) => {
 });
 ```
 
+With `batch: { paths }` it makes no commit and adds what it touched to `paths`,
+for a bigger save that commits once, inside the same `allOrNothing`.
+
 It covers what goes through the engine and `fs/atomicWrite.ts`. A plain
 `writeFile` isn't noted, and neither is anything outside a repository, where
 there is no lock to write under. A power cut can still lose the last moment's

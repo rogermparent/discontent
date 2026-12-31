@@ -13,10 +13,10 @@
  * never touch the same file and git merges them by itself. `cooked/` is one
  * of `UNINDEXED_DIRECTORIES`: a synced entry costs no reindex.
  *
- * Every write is one write-lock scope and one commit, so the log has a
- * history and `git_revert` can undo it. A rename rewrites the entries in its
- * own commit (`repointCooked`); a delete leaves them, since the dish was
- * still cooked.
+ * Every write is one write-lock scope and one commit, whole or not at all
+ * (`commitCookedFiles`), so the log has a history and `git_revert` can undo
+ * it. A rename rewrites the entries in its own commit (`repointCooked`); a
+ * delete leaves them, since the dish was still cooked.
  *
  * An entry may name the plan row it was ticked off (72a: `plan`, `row`); it
  * is that row's tick then, on every device. `ticked` says the tick alone made
@@ -31,15 +31,12 @@
  * `readCookedLog` is the whole log, newest first: what the planner reads to
  * leave out what was just eaten (`recentDishes.ts`).
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
+import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
@@ -61,6 +58,7 @@ import { isChangeId } from "./committedBefore";
 import type { CurationContext } from "./context";
 import { cookedPhotoFiles, type CookedPhoto } from "./cookedPhoto";
 import { NotFoundError, UnknownRecipeError } from "./errors";
+import { saveFilesFor } from "./saveFilesFor";
 import { parseInput } from "./schema";
 
 /** Relative to the content directory. */
@@ -247,86 +245,51 @@ export async function readCooked(
   return (await readCookedLog(ctx)).filter(({ recipe }) => slugs.has(recipe));
 }
 
-/** One file under `cooked/`, before and after; `null` is no file. */
+/** One file under `cooked/` as it is to be; `null` is no file. */
 export interface CookedFileChange {
   /** Relative to the content directory. */
   file: string;
-  before: string | Uint8Array | null;
   after: string | Uint8Array | null;
 }
 
 /**
- * Write files under `cooked/` (`null` deletes one) as one commit, inside the
- * caller's write lock. A commit that fails puts every file back as it was, so
- * nothing is left uncommitted.
+ * Write files under `cooked/` as one save (`saveFiles`), inside the caller's
+ * write lock: one commit with every one of them, or all as they were.
  */
 export async function commitCookedFiles(
   ctx: CurationContext,
   changes: readonly CookedFileChange[],
   message: string,
 ): Promise<void> {
-  const put = (relative: string, bytes: string | Uint8Array | null) => {
-    const file = absolute(ctx.contentDirectory, relative);
-    return bytes === null
-      ? rm(file, { force: true })
-      : writeFileAtomic(file, bytes);
-  };
-  try {
-    for (const { file, after } of changes) await put(file, after);
-    await commitContentChanges(
-      message,
-      ctx.author,
-      changes.map(({ file }) => file),
-      ctx.contentDirectory,
-    );
-  } catch (error) {
-    for (const { file, before } of changes) await put(file, before);
-    throw error;
-  }
+  await saveFilesFor(ctx, message, async ({ write, remove }) => {
+    for (const { file, after } of changes) {
+      await (after === null ? remove(file) : write(file, after));
+    }
+  });
 }
 
-async function commitEntry(
-  ctx: CurationContext,
-  id: string,
-  { before, after }: Omit<CookedFileChange, "file">,
-  message: string,
-  photos: readonly CookedFileChange[] = [],
-): Promise<void> {
-  await commitCookedFiles(
-    ctx,
-    [...photos, { file: cookedFile(id), before, after }],
-    message,
-  );
-}
+const entryChange = (entry: CookedEntry): CookedFileChange => ({
+  file: cookedFile(entry.id),
+  after: serializeCooked(entry),
+});
 
 /** A new photo's two files. */
 function photoAdded({ name, full, small }: CookedPhoto): CookedFileChange[] {
   const files = cookedPhotoFiles(name);
   return [
-    { file: files.full, before: null, after: full },
-    { file: files.small, before: null, after: small },
+    { file: files.full, after: full },
+    { file: files.small, after: small },
   ];
 }
 
 /** An entry's photo deleted, git keeping it; nothing for one without. */
-async function photoRemoved(
-  ctx: CurationContext,
-  photo: string | undefined,
-): Promise<CookedFileChange[]> {
-  if (!photo) return [];
-  const changes: CookedFileChange[] = [];
-  for (const file of Object.values(cookedPhotoFiles(photo))) {
-    try {
-      changes.push({
+function photoRemoved(photo: string | undefined): CookedFileChange[] {
+  return photo
+    ? Object.values(cookedPhotoFiles(photo)).map((file) => ({
         file,
-        before: await readFile(absolute(ctx.contentDirectory, file)),
         after: null,
-      });
-    } catch (error) {
-      if (!isMissing(error)) throw error;
-    }
-  }
-  return changes;
+      }))
+    : [];
 }
 
 /** The recipe as stored, for an entry's name; one that is gone is refused. */
@@ -388,12 +351,10 @@ export async function addCooked(
     if (ticked) {
       if (Object.keys(added).length === 0 && !ticked.ticked) return ticked;
       const noted = { ...byHand(ticked), ...added };
-      await commitEntry(
+      await commitCookedFiles(
         ctx,
-        ticked.id,
-        { before: serializeCooked(ticked), after: serializeCooked(noted) },
+        [...photos, entryChange(noted)],
         `Update made it: ${noted.name} (${noted.date})`,
-        photos,
       );
       return noted;
     }
@@ -404,12 +365,10 @@ export async function addCooked(
       date: input.date,
       ...added,
     };
-    await commitEntry(
+    await commitCookedFiles(
       ctx,
-      entry.id,
-      { before: null, after: serializeCooked(entry) },
+      [...photos, entryChange(entry)],
       `Made it: ${entry.name} (${entry.date})`,
-      photos,
     );
     return entry;
   });
@@ -444,13 +403,9 @@ export async function tickCooked(
           row,
           ticked: true,
         };
-    await commitEntry(
+    await commitCookedFiles(
       ctx,
-      entry.id,
-      {
-        before: loose ? serializeCooked(loose) : null,
-        after: serializeCooked(entry),
-      },
+      [entryChange(entry)],
       `Made it: ${entry.name} (${entry.date}), off a plan`,
     );
     return entry;
@@ -478,13 +433,11 @@ const PlanRowsSchema = z.strictObject({
  * mistake, so the entry it made goes — unless the cook logged it by hand,
  * changed it or left a note, a photo or a time: that entry stays in the log and only
  * leaves the plan. "Start over" is the plan cooked again, so every entry stays
- * and leaves the plan. One commit.
+ * and leaves the plan. A deleted plan's do too (`deleteGroup`). One commit.
  */
 export async function untickCooked(
   ctx: CurationContext,
   raw: unknown,
-  /** All of them: the commit's words. */
-  allMessage = "Start a plan over: its cookings stay in the log",
 ): Promise<{ removed: number; kept: number }> {
   const { plans, tick } = parseInput(PlanRowsSchema, raw);
   return withWriteLock(ctx.contentDirectory, "cooked: untick", async () => {
@@ -506,11 +459,9 @@ export async function untickCooked(
         !entry.note &&
         !entry.photo &&
         !entry.minutes;
-      return {
-        file: cookedFile(entry.id),
-        before: serializeCooked(entry),
-        after: goes ? null : serializeCooked(loose),
-      };
+      return goes
+        ? { file: cookedFile(entry.id), after: null }
+        : entryChange(loose);
     });
     const removed = changes.filter(({ after }) => after === null).length;
     if (changes.length > 0) {
@@ -518,7 +469,7 @@ export async function untickCooked(
         ctx,
         changes,
         tick === undefined
-          ? allMessage
+          ? "Start a plan over: its cookings stay in the log"
           : `Untick made it: ${ticks[0].name} (${ticks[0].date})`,
       );
     }
@@ -557,13 +508,7 @@ export async function retickCooked(
       if (entry.plan !== plan || row === undefined || row === entry.row) {
         return [];
       }
-      return [
-        {
-          file: cookedFile(entry.id),
-          before: serializeCooked(entry),
-          after: serializeCooked({ ...entry, row }),
-        },
-      ];
+      return [entryChange({ ...entry, row })];
     });
     if (changes.length > 0) {
       await commitCookedFiles(
@@ -574,21 +519,6 @@ export async function retickCooked(
     }
     return { moved: changes.length };
   });
-}
-
-/**
- * A deleted plan's cookings leave it and stay in the log: a new plan at its
- * slug must not open with them ticked. `plans` as `untickCooked`'s.
- */
-export async function releaseDeletedPlan(
-  ctx: CurationContext,
-  plans: readonly string[],
-): Promise<void> {
-  await untickCooked(
-    ctx,
-    { plans },
-    `Delete group: ${plans[0]}: its cookings stay in the log`,
-  );
 }
 
 /** The entry, or a `NotFoundError`. Inside the caller's write lock. */
@@ -645,15 +575,14 @@ export async function updateCooked(
     });
     const after = serializeCooked(next);
     if (before !== after) {
-      await commitEntry(
+      await commitCookedFiles(
         ctx,
-        id,
-        { before, after },
-        `Update made it: ${next.name} (${next.date})`,
         [
           ...(photo ? photoAdded(photo) : []),
-          ...(photo === undefined ? [] : await photoRemoved(ctx, had)),
+          ...(photo === undefined ? [] : photoRemoved(had)),
+          { file: cookedFile(id), after },
         ],
+        `Update made it: ${next.name} (${next.date})`,
       );
     }
     return next;
@@ -668,12 +597,10 @@ export async function removeCooked(
   return withWriteLock(ctx.contentDirectory, "cooked: remove", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
     const entry = await existingCooked(ctx, id);
-    await commitEntry(
+    await commitCookedFiles(
       ctx,
-      id,
-      { before: serializeCooked(entry), after: null },
+      [...photoRemoved(entry.photo), { file: cookedFile(id), after: null }],
       `Remove made it: ${entry.name} (${entry.date})`,
-      await photoRemoved(ctx, entry.photo),
     );
     return entry;
   });
@@ -710,6 +637,8 @@ export async function repointCooked(
     for (const entry of await readCookedLog({ contentDirectory })) {
       if (entry.recipe !== previousSlug) continue;
       const relative = cookedFile(entry.id);
+      /* First: one that fails may be on the disk all the same. */
+      written.push(relative);
       await writeFileAtomic(
         absolute(contentDirectory, relative),
         serializeCooked({
@@ -720,7 +649,6 @@ export async function repointCooked(
             : {}),
         }),
       );
-      written.push(relative);
     }
   } catch (error) {
     warn(
@@ -744,11 +672,12 @@ export async function repointCookedPlan(
     for (const entry of await readCookedLog({ contentDirectory })) {
       if (entry.plan !== previousSlug) continue;
       const relative = cookedFile(entry.id);
+      /* First: one that fails may be on the disk all the same. */
+      written.push(relative);
       await writeFileAtomic(
         absolute(contentDirectory, relative),
         serializeCooked({ ...entry, plan: slug }),
       );
-      written.push(relative);
     }
   } catch (error) {
     warn(

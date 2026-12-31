@@ -6,12 +6,13 @@ import type { CurationContext } from "./context";
  * as one save: the read, the change and the commit are under one write lock
  * (34d, epic 34 D6), so two at once never both start from the old file, and it
  * is kept whole or not at all. `what` is what the lock says is going on; the
- * change names its commit with `files.message`.
+ * change names its commit with `files.message`. Inside a batch (`batch.ts`) it
+ * is part of the batch's commit.
  */
 export function saveFilesFor<T>(
-  { contentDirectory, author }: CurationContext,
+  { contentDirectory, author, batch }: CurationContext,
   what: string,
   change: (files: FileChanges) => Promise<T>,
 ): Promise<T> {
-  return saveFiles({ contentDirectory, author, message: what }, change);
+  return saveFiles({ contentDirectory, author, message: what, batch }, change);
 }

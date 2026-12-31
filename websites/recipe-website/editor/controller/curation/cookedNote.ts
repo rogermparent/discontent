@@ -98,7 +98,7 @@ export async function applyCookedNote(
       if (!marked) {
         await commitCookedFiles(
           ctx,
-          [{ file, before, after }],
+          [{ file, after }],
           `${input.applied ? "Done with a note" : "A note for next time again"}: ${entry.name}`,
         );
       }

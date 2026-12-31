@@ -9,6 +9,7 @@ import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { simpleGit, type SimpleGit } from "simple-git";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
+import { commitTestHooks } from "@discontent/cms/git/commit";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 
 import type { CurationContext } from "../websites/recipe-website/editor/controller/curation/context";
@@ -425,12 +426,42 @@ describe("saveLookBack", () => {
     ]);
   });
 
+  it("is as it was when the plan's rename or delete can't be saved", async () => {
+    await saveLookBack(
+      ctx,
+      answers([{ row: "recipe:roast", answer: "again", note: "Hotter" }]),
+    );
+    const before = await head();
+    const kept = [await readLookBacks(ctx), await readCookedLog(ctx)];
+    for (const change of [
+      () => updateGroup(ctx, "dinner", { slug: "feast" }),
+      () => deleteGroup(ctx, "dinner"),
+    ]) {
+      commitTestHooks.beforeUpdateRef = async () => {
+        commitTestHooks.beforeUpdateRef = undefined;
+        throw new Error("no room");
+      };
+      await expect(change()).rejects.toThrow(/no room/);
+      expect([await readLookBacks(ctx), await readCookedLog(ctx)]).toEqual(
+        kept,
+      );
+      expect(
+        await pathExists(join(contentDirectory, "groups/data/dinner")),
+      ).toBe(true);
+      expect(await head()).toBe(before);
+      expect((await git.status()).isClean()).toBe(true);
+    }
+  });
+
   it("goes with a deleted plan; the notes stay in the log", async () => {
     await saveLookBack(
       ctx,
       answers([{ row: "recipe:roast", answer: "again", note: "Hotter" }]),
     );
+    const count = (await subjects()).length;
     await deleteGroup(ctx, "dinner");
+    expect((await subjects())[0]).toBe("Delete group: dinner");
+    expect(await subjects()).toHaveLength(count + 1);
     expect(await readLookBacks(ctx)).toEqual([]);
     const log = await readCookedLog(ctx);
     expect(log).toEqual([expect.objectContaining({ note: "Hotter" })]);

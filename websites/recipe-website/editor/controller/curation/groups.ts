@@ -46,6 +46,7 @@ import type {
   RecipeEntryValue,
 } from "recipe-website-common/controller/types";
 import { fetchImageFilePaced, largeImageWarning } from "../imageImport";
+import { withBatchCommit } from "./batch";
 import {
   batchOptions,
   collectBatch,
@@ -53,7 +54,7 @@ import {
   groupUrl,
   type CurationContext,
 } from "./context";
-import { releaseDeletedPlan } from "./cooked";
+import { untickCooked } from "./cooked";
 import {
   GroupCycleError,
   NotFoundError,
@@ -1189,31 +1190,43 @@ export interface GroupDeleteResult {
  * items naming it stay, shown as missing (T31) — a plan row is a legitimate
  * dangling state; a feature is not.
  *
- * The group goes first, so a failure part-way leaves at worst the dangling
- * feature every delete used to leave, which `unfeature` still removes.
+ * What the cooked log says of it goes too (72a, 72b): its ticks are let go and
+ * its answers deleted, or a new plan at its slug would open with them. One
+ * commit, whole or not at all, so `git_revert` brings all of it back.
  */
 export async function deleteGroup(
   ctx: CurationContext,
   slug: string,
 ): Promise<GroupDeleteResult> {
-  const current = await requireGroup(ctx, slug);
-  const result = await deleteContent<Group, GroupEntryValue, GroupEntryKey>({
-    config: groupContentConfig,
-    slug,
-    indexKey: [current.date, slug],
-    contentDirectory: ctx.contentDirectory,
-    author: ctx.author,
-    commitMessage: `Delete group: ${slug}`,
-  });
-  ctx.onWrite?.({
-    contentType: groupContentConfig.contentType,
-    kind: "delete",
-    result,
-    slug,
-  });
-  const unfeatured = await unfeatureTarget(ctx, { group: slug });
-  const plans = [slug, ...(current.formerSlugs ?? [])];
-  await releaseDeletedPlan(ctx, plans);
-  await forgetLookBack(ctx, plans);
+  const unfeatured = await withBatchCommit(
+    ctx,
+    `Delete group: ${slug}`,
+    async (batchCtx) => {
+      const current = await requireGroup(ctx, slug);
+      const result = await deleteContent<Group, GroupEntryValue, GroupEntryKey>(
+        {
+          config: groupContentConfig,
+          slug,
+          indexKey: [current.date, slug],
+          contentDirectory: ctx.contentDirectory,
+          author: ctx.author,
+          ...batchOptions(batchCtx),
+        },
+      );
+      collectBatch(batchCtx, result);
+      ctx.onWrite?.({
+        contentType: groupContentConfig.contentType,
+        kind: "delete",
+        result,
+        slug,
+      });
+      const features = await unfeatureTarget(batchCtx, { group: slug });
+      const plans = [slug, ...(current.formerSlugs ?? [])];
+      await untickCooked(batchCtx, { plans });
+      await forgetLookBack(batchCtx, plans);
+      return features;
+    },
+    { whole: true },
+  );
   return { slug, deleted: true, unfeatured };
 }
