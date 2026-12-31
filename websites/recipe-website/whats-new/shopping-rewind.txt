@@ -1,0 +1,2 @@
+Your shopping list has a Rewind: drag back to any change, see the list as it was, and put lines back.
+/shopping/rewind

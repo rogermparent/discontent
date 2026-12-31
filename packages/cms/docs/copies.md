@@ -52,6 +52,11 @@ once: who, when, which records it changed, and every version of every record.
 400 saves of small records take about a tenth of a second and 73 KB. It stops at
 the newest 2,000 saves unless told otherwise, and says so (`more`).
 
+`readFilesTimeline(contentDirectory, { folders, keyOf, read, only })` is the same
+for JSON files that are no content type, as the recipe site's shopping list is.
+`only` leaves out the saves that touched nothing in those folders, so a list
+isn't lost among a thousand recipes.
+
 `git/timelineView.ts` is for the browser, and pure:
 
 - `recordsAtSave(timeline)(save)` is every record as it was right after a save;

@@ -40,23 +40,66 @@ function keyOf(
 
 const GONE = /^0+$/;
 
-export async function readTimeline(
+/** Which files a timeline is about, and how to read one. */
+export interface TimelineFiles {
+  /** The folders they are in, with `/`. */
+  folders: readonly string[];
+  /**
+   * Leave out the saves that touched nothing there, as a site whose other
+   * records have a long history of their own wants. Each save's parents are
+   * then the ones before it that did.
+   */
+  only?: boolean;
+  /** The record a path is, as `<contentType>/<slug>`; undefined for none. */
+  keyOf(path: string): string | undefined;
+  /** A stored version as the page takes it; undefined when it can't be read. */
+  read(key: string, record: StoredRecord): StoredRecord | undefined;
+}
+
+export function readTimeline(
   contentDirectory: string,
   types: readonly AnyContentTypeConfig[],
+  options: { limit?: number } = {},
+): Promise<Timeline> {
+  return readFilesTimeline(
+    contentDirectory,
+    {
+      folders: types.map(({ dataDirectory }) => dataDirectory),
+      keyOf: (path) => keyOf(types, path),
+      read: (key, record) => {
+        const [contentType, slug] = key.split("/");
+        const config = types.find((type) => type.contentType === contentType)!;
+        try {
+          return upgradeRecord(config, slug, record);
+        } catch {
+          /* No step can read it any more: shown as if it wasn't there. */
+          return undefined;
+        }
+      },
+    },
+    options,
+  );
+}
+
+/** `readTimeline` for JSON files that belong to no content type. */
+export async function readFilesTimeline(
+  contentDirectory: string,
+  { folders, only, keyOf, read }: TimelineFiles,
   { limit = TIMELINE_LIMIT }: { limit?: number } = {},
 ): Promise<Timeline> {
   if (!(await directoryIsGitRepo(contentDirectory))) return EMPTY;
   if (!(await hasCommits(contentDirectory))) return EMPTY;
   /*
-   * No path is named, so no commit is left out and each one's parents are in
-   * the list too. A merge is compared with its first parent: what the other
-   * side brought.
+   * With no folder named, no commit is left out and each one's parents are in
+   * the list too; with some, `--parents` gives the ones that are. A merge is
+   * compared with its first parent: what the other side brought.
    */
   const out = await runGit(contentDirectory, [
     "-c",
     "log.showRoot=true",
     "log",
     "--topo-order",
+    "--parents",
     `--max-count=${limit + 1}`,
     "--diff-merges=first-parent",
     "--raw",
@@ -64,6 +107,8 @@ export async function readTimeline(
     "--no-renames",
     "-z",
     "--format=%x01%H%x00%P%x00%at%x00%an%x00",
+    "--",
+    ...(only ? folders : []),
   ]);
   const saves = out
     .split("\x01")
@@ -73,7 +118,7 @@ export async function readTimeline(
       const changes: TimelineSave["changes"] = [];
       const tokens = rest.map((token) => token.trim()).filter(Boolean);
       for (let i = 0; i + 1 < tokens.length; i += 2) {
-        const key = keyOf(types, tokens[i + 1]);
+        const key = keyOf(tokens[i + 1]);
         /* ":100644 100644 <old> <new> M" */
         const blob = tokens[i].split(" ")[3];
         if (key) changes.push([key, GONE.test(blob) ? null : blob]);
@@ -97,7 +142,12 @@ export async function readTimeline(
     saves.flatMap(({ parents }) => parents.slice(0, 1)),
   )) {
     if (!known.has(parent)) {
-      starts[parent] = await recordsAt(contentDirectory, types, parent);
+      starts[parent] = await recordsAt(
+        contentDirectory,
+        folders,
+        keyOf,
+        parent,
+      );
     }
   }
 
@@ -112,22 +162,17 @@ export async function readTimeline(
   const texts = await readObjects(contentDirectory, blobs);
   const versions: Timeline["versions"] = {};
   blobs.forEach((blob, index) => {
-    const [contentType, slug] = keys.get(blob)!.split("/");
-    const config = types.find((type) => type.contentType === contentType)!;
     const record = parsed(texts[index]);
-    if (!record) return;
-    try {
-      versions[blob] = upgradeRecord(config, slug, record);
-    } catch {
-      /* A version no step can read any more: shown as if it wasn't there. */
-    }
+    const version = record && read(keys.get(blob)!, record);
+    if (version) versions[blob] = version;
   });
   return { saves, versions, starts, more };
 }
 
 async function recordsAt(
   contentDirectory: string,
-  types: readonly AnyContentTypeConfig[],
+  folders: readonly string[],
+  keyOf: TimelineFiles["keyOf"],
   commit: string,
 ): Promise<Record<string, string>> {
   const out = await runGit(contentDirectory, [
@@ -136,12 +181,12 @@ async function recordsAt(
     "-z",
     commit,
     "--",
-    ...types.map(({ dataDirectory }) => dataDirectory),
+    ...folders,
   ]);
   const found: Record<string, string> = {};
   for (const line of out.split("\0")) {
     const [about, path] = line.split("\t");
-    const key = path && keyOf(types, path);
+    const key = path && keyOf(path);
     if (key) found[key] = about.split(" ")[2];
   }
   return found;

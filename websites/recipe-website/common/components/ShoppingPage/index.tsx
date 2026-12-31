@@ -134,6 +134,7 @@ export function ShoppingPage({
   lists,
   listNamed = true,
   plansAhead,
+  rewindHref,
 }: {
   initial: ShoppingListState;
   actions: ShoppingPageActions;
@@ -162,6 +163,8 @@ export function ShoppingPage({
   listNamed?: boolean;
   /** The dated meal plans an empty list may point at. */
   plansAhead?: ShoppingPlanAhead[];
+  /** Where a list can be seen as it was (`docs/shopping-rewind.md`). */
+  rewindHref?: string;
 }) {
   const list = useShoppingList({ initial, actions, owner, reachable });
   const router = useRouter();
@@ -199,10 +202,16 @@ export function ShoppingPage({
   /* A shared text says "Main list" to nobody else: that one is the list. */
   const exportTitle =
     current.id === MAIN_SHOPPING_LIST ? "Shopping list" : current.name;
+  /* Rewind reads the editor's history, so it is there while the editor is. */
+  const rewind =
+    rewindHref && !list.offline
+      ? `${rewindHref}?list=${encodeURIComponent(current.id)}`
+      : undefined;
   const next: EmptyListNext = {
     listId: current.id,
     lists: knownLists,
     ahead: plansAhead,
+    rewind,
   };
   const asker = useShoppingAsk(list.canMerge ? ask : undefined);
   const [store, setStore] = useStoreChoice();
