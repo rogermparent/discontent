@@ -154,6 +154,12 @@ beforeAll(() => {
     title: "Soups",
     lines: [{ text: "Broth", pages: "3" }],
   });
+  for (const [id, text] of [
+    [PIE, "eggs"],
+    [SOUP, "milk"],
+  ]) {
+    json(`shopping/items/${id}.json`, { id, text });
+  }
   json("shopping/usuals.json", { items: ["milk"], declined: [] });
   mkdirSync(join(site, "cooked/photos"));
   writeFileSync(join(site, "cooked/photos", PHOTO), "photo 3");
@@ -213,6 +219,7 @@ const ALIKE = [
   "cookbook's line",
   "cookbook taken off the shelf",
   "change of the usuals",
+  "shopping done",
   '"two recipes" answer',
 ];
 const stopped = Object.keys(ALL_SAVES).filter(
