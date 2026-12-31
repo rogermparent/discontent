@@ -25,7 +25,7 @@ import {
 } from "@discontent/cms/git/commit";
 import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
 import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
-import { COOKED_SAVES, PHOTO, PIE, SOUP } from "./support/cookedSaves";
+import { KITCHEN_SAVES, PHOTO, PIE, SOUP } from "./support/kitchenSaves";
 import { FILE_SAVES } from "./support/fileSaves";
 import { leftBehind, nextWrite } from "./support/leftBehind";
 
@@ -33,7 +33,7 @@ const TSX = resolve(
   __dirname,
   "../websites/recipe-website/editor/node_modules/.bin/tsx",
 );
-const ALL_SAVES = { ...FILE_SAVES, ...COOKED_SAVES };
+const ALL_SAVES = { ...FILE_SAVES, ...KITCHEN_SAVES };
 const root = mkdtempSync(join(tmpdir(), "save-files-"));
 const site = join(root, "site");
 const author = { name: "Ann", email: "ann@test.local" };
@@ -143,6 +143,18 @@ beforeAll(() => {
     at: "2026-12-03",
     dishes: [{ row: "recipe:soup", recipe: "soup", answer: "again" }],
   });
+  json(`leftovers/${SOUP}.json`, {
+    recipe: "soup",
+    name: "Soup",
+    made: "2026-12-02",
+    portions: 1,
+    place: "fridge",
+  });
+  json(`books/${SOUP}.json`, {
+    title: "Soups",
+    lines: [{ text: "Broth", pages: "3" }],
+  });
+  json("shopping/usuals.json", { items: ["milk"], declined: [] });
   mkdirSync(join(site, "cooked/photos"));
   writeFileSync(join(site, "cooked/photos", PHOTO), "photo 3");
   writeFileSync(
@@ -196,6 +208,12 @@ const ALIKE = [
   "tick off a plan",
   "plan started over",
   "look back on a plan",
+  "leftovers put away",
+  "leftovers eaten up",
+  "cookbook's line",
+  "cookbook taken off the shelf",
+  "change of the usuals",
+  '"two recipes" answer',
 ];
 const stopped = Object.keys(ALL_SAVES).filter(
   (name) => EVERY === 1 || !ALIKE.includes(name),

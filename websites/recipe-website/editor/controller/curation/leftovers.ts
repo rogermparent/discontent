@@ -11,24 +11,19 @@
  * costs no reindex.
  *
  * One file each, so two devices never touch the same one and git merges them
- * by itself. Eaten up, the file goes; git keeps it. Every write is one
- * write-lock scope and one commit. A rename follows (`repointLeftovers`); a
+ * by itself. Eaten up, the file goes; git keeps it. Every write is one save
+ * (`saveFilesFor`), whole or not at all. A rename follows (`repointLeftovers`); a
  * deleted recipe leaves them, since the food is still there.
  *
  * How long it keeps is never stored: `leftoverView` works it out from the
  * recipe as it stands and `util/keepTimes.ts`, on each read. Only a day the
  * cook set by hand is (`eatBy`).
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -48,6 +43,7 @@ import {
 } from "recipe-website-common/util/leftovers";
 import type { CurationContext } from "./context";
 import { NotFoundError, UnknownRecipeError } from "./errors";
+import { saveFilesFor } from "./saveFilesFor";
 import { parseInput } from "./schema";
 
 /** Relative to the content directory. */
@@ -210,42 +206,13 @@ export async function readLeftoverViews(
   return views.sort(eatFirst);
 }
 
-/**
- * Write one entry's file (`null` deletes it) and commit it. A commit that
- * fails puts the file back as it was.
- */
-async function commitEntry(
-  ctx: CurationContext,
-  id: string,
-  { before, after }: { before: string | null; after: string | null },
-  message: string,
-): Promise<void> {
-  const relative = entryFile(id);
-  const file = path.join(ctx.contentDirectory, relative);
-  const put = (bytes: string | null) =>
-    bytes === null ? rm(file, { force: true }) : writeFileAtomic(file, bytes);
-  await put(after);
-  try {
-    await commitContentChanges(
-      message,
-      ctx.author,
-      [relative],
-      ctx.contentDirectory,
-    );
-  } catch (error) {
-    await put(before);
-    throw error;
-  }
-}
-
 /** Put something away: a recipe that exists, or a name typed in. */
 export async function addLeftover(
   ctx: CurationContext,
   raw: unknown,
 ): Promise<LeftoverEntry> {
   const { id, recipe, name, ...rest } = parseInput(LeftoverAddSchema, raw);
-  return withWriteLock(ctx.contentDirectory, "leftovers: add", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, "leftovers: add", async (files) => {
     const found = recipe ? await readRecipe(ctx, recipe) : null;
     /* An undo of a deleted recipe's brings its name; a new one can't. */
     if (recipe && !found && !name) {
@@ -258,15 +225,10 @@ export async function addLeftover(
       name: found?.name ?? name!,
       ...rest,
     };
-    const before = held && serialize(held);
     const after = serialize(entry);
-    if (before !== after) {
-      await commitEntry(
-        ctx,
-        entry.id,
-        { before, after },
-        `Leftovers: ${entry.name}, ${portionsText(entry.portions)} in the ${entry.place}`,
-      );
+    if (!held || serialize(held) !== after) {
+      files.message = `Leftovers: ${entry.name}, ${portionsText(entry.portions)} in the ${entry.place}`;
+      await files.write(entryFile(entry.id), after);
     }
     return entry;
   });
@@ -289,14 +251,15 @@ async function change(
     message: string;
   },
 ): Promise<LeftoverEntry | null> {
-  return withWriteLock(ctx.contentDirectory, `leftovers: ${what}`, async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, `leftovers: ${what}`, async (files) => {
     const current = await existing(ctx, id);
     const { entry, message } = next(current);
-    const before = serialize(current);
     const after = entry && serialize(entry);
-    if (before !== after) {
-      await commitEntry(ctx, id, { before, after }, message);
+    if (serialize(current) !== after) {
+      files.message = message;
+      await (after === null
+        ? files.remove(entryFile(id))
+        : files.write(entryFile(id), after));
     }
     return entry;
   });
@@ -402,11 +365,12 @@ export async function repointLeftovers(
     for (const entry of await readLeftovers({ contentDirectory })) {
       if (entry.recipe !== previousSlug) continue;
       const relative = entryFile(entry.id);
+      /* First: one that fails may be on the disk all the same. */
+      written.push(relative);
       await writeFileAtomic(
         path.join(contentDirectory, relative),
         serialize({ ...entry, recipe: slug }),
       );
-      written.push(relative);
     }
   } catch (error) {
     warn(
