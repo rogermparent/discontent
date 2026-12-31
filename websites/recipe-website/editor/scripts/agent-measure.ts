@@ -7,9 +7,10 @@
  *
  *   pnpm --filter recipe-editor exec tsx scripts/agent-measure.ts \
  *     --content-dir /scratch/content-clone --model qwen3:8b[,qwen3.5:9b] \
- *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] \
+ *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] [--repeat-misses] \
  *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
+ *     [--wait-room MINUTES] [--room room.json]
  *
  * `--model a,b` (or `--models a,b`; 51e) runs every ask on each model in
  * turn, on the configured server. When any case of the case file ran, the
@@ -17,6 +18,18 @@
  * repeats and the median run time (`summarizeRuns`, `formatSummary`) —
  * and writes them as JSON to `--summary`, else beside `--out`
  * (`runs.jsonl` → `runs.summary.json`). Each run's line is unchanged.
+ *
+ * `--repeat N` runs every ask N times. With `--repeat-misses` an ask that
+ * passes its first run is done, and only one that misses gets the other
+ * N - 1 (`measureRepeats.ts`), so its score is `1/1` or `x/N`.
+ *
+ * `--wait-room N` loads a local model once before its first ask. When it
+ * does not fit wholly on the graphics card, that is said with what is
+ * missing and which programs hold the card, and it is tried again for up to
+ * N minutes in all (`measureRoom.ts`). A run the card runs out of room under
+ * is not scored: it is done again once there is room. Out of time, nothing
+ * is scored, no summary is written, `--room` gets what was in the way as
+ * JSON, and the exit code is 75: try again later.
  *
  * `--intent` (51b) runs every ask with that intent (`auto`: guessed, as the
  * curator page will); unset, the open loop as before. A line then carries
@@ -50,7 +63,9 @@
  * tahini sets); it refuses when the indexes list none of what is on disk.
  * Between runs the clone is put back: `git reset --hard` to the commit it
  * started at, `git clean -fd`, and a reindex — so every run starts from the
- * same corpus. The clone must be a git repository with a clean tree.
+ * same corpus. The clone must be a git repository with a clean tree. A case
+ * with a `shoppingList` has the clone's list hold those lines, committed
+ * before its run and gone with the reset after it.
  *
  * A line: `{model, api, think, numCtx, ask, run, job, stopReason, error?,
  * turns, toolCalls: {total, valid, malformed, toolErrors, names}, calls,
@@ -90,6 +105,11 @@ import {
 } from "../controller/agent/transcript";
 import type { CurationContext } from "../controller/curation/context";
 import { freshIndexes, reindex } from "../controller/curation/reindex";
+import {
+  addToShopping,
+  clearShopping,
+  readShoppingItems,
+} from "../controller/curation/shopping";
 import { jobLabel, jobResources, jobTier } from "../controller/jobs/kinds";
 import { runJob } from "../controller/jobs/run";
 import { llmConfig } from "../controller/llm/client";
@@ -146,6 +166,13 @@ import {
   type CuratorCase,
   type ImportedRecipe,
 } from "./agentMeasure";
+import { runAgain } from "./measureRepeats";
+import {
+  NO_ROOM_EXIT,
+  noRoomMessage,
+  roomFor,
+  type NoRoom,
+} from "./measureRoom";
 
 const run = promisify(execFile);
 const EDITOR = path.resolve(__dirname, "..");
@@ -403,6 +430,30 @@ async function putBack(settings: Settings): Promise<boolean> {
   return true;
 }
 
+/**
+ * The clone's shopping list as the case has it, whatever the saved one held,
+ * read back before the run starts; answers the commit the run's own writes
+ * are counted from. `putBack` takes it off again after each try.
+ */
+async function withShoppingList(
+  ctx: CurationContext,
+  lines: string[],
+): Promise<string> {
+  await clearShopping(ctx, { scope: "all" });
+  await addToShopping(ctx, { items: lines });
+  const items = await readShoppingItems(ctx);
+  if (
+    items.length !== lines.length ||
+    items.some((item) => item.checked || !lines.includes(item.text))
+  ) {
+    throw new Error(
+      `the case's shopping list is not what it asks for: ${items.map((item) => item.text).join("; ") || "empty"}`,
+    );
+  }
+  const git = contentGit({ baseDir: ctx.contentDirectory });
+  return (await git.revparse(["HEAD"])).trim();
+}
+
 async function measure(
   ask: string,
   index: number,
@@ -412,6 +463,9 @@ async function measure(
   const fixtureUrl = `${settings.origin}${FIXTURE_PATH}`;
   const curatorCase = settings.cases.get(ask);
   const prompt = curatorCase?.ask ?? askPrompt(ask as AskId, fixtureUrl);
+  const start = curatorCase?.shoppingList
+    ? await withShoppingList(ctx, curatorCase.shoppingList)
+    : settings.start;
   /* 51a: the case's corpus facts, from before the run. */
   const bank = curatorCase ? await recipeBank(backend) : [];
 
@@ -466,6 +520,11 @@ async function measure(
           /* 53b: the scorers count held imports; the curator's own approval
            * of preferred sources would write them. */
           autoApprove: false,
+          /* Each case its own usual week, or none: never the saved one. */
+          usualWeek:
+            (curatorCase?.kind === "days"
+              ? curatorCase.usualWeek
+              : undefined) ?? {},
         }),
       { dir: settings.jobsDir, ...(settings.verbose ? {} : { mirror: null }) },
     ) as Promise<{ job: string; result: AgentJobResult }>;
@@ -541,7 +600,7 @@ async function measure(
     : [];
   const calls = callRecords(messages);
   const written = writesOf(calls);
-  const facts = await gitFacts(ctx.contentDirectory, settings.start);
+  const facts = await gitFacts(ctx.contentDirectory, start);
   const text = outcome?.result.text ?? "";
 
   let check: CheckResult & { checkedTerm?: boolean };
@@ -684,6 +743,7 @@ async function measure(
         ...(curatorCase.mealsPerCook !== undefined
           ? { mealsPerCook: curatorCase.mealsPerCook }
           : {}),
+        ...(curatorCase.usualWeek ? { usualWeek: curatorCase.usualWeek } : {}),
         ...(curatorCase.answerIncludes
           ? { answerIncludes: curatorCase.answerIncludes }
           : {}),
@@ -822,6 +882,8 @@ async function measure(
     ...(parent ? { parentJob: parent.job } : {}),
     stopReason: result?.stopReason ?? "crashed",
     ...(result?.error ? { error: result.error } : {}),
+    /* The card had no room for the model: no answer, so no score. */
+    ...(result?.gpuFull || parent?.result.gpuFull ? { gpuFull: true } : {}),
     turns: result?.turns ?? 0,
     toolCalls: {
       total: calls.length,
@@ -876,7 +938,7 @@ async function main() {
   const models = modelList(flag("model"), flag("models"));
   if (!given || models.length === 0) {
     fail(
-      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--verbose]",
+      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--repeat-misses] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--wait-room MINUTES] [--room file.json] [--verbose]",
     );
   }
   const contentDirectory = await checkedContentDirectory(given);
@@ -945,6 +1007,9 @@ async function main() {
   }
   const repeat = positiveInt(flag("repeat") ?? "1", 100);
   if (repeat === undefined) fail("--repeat takes a whole number from 1 to 100");
+  const missesOnly = has("repeat-misses");
+  if (missesOnly && repeat < 2)
+    fail("--repeat-misses needs --repeat 2 or more: the runs a miss gets");
   const maxTurnsText = flag("max-turns");
   /* Ec7: a caller may lower E3's 40 turns, never raise them. */
   const maxTurns =
@@ -955,6 +1020,12 @@ async function main() {
   const intent = flag("intent");
   if (intent !== undefined && !isAgentIntentChoice(intent)) {
     fail(`--intent takes ${AGENT_INTENT_CHOICES.join(", ")}`);
+  }
+  const waitText = flag("wait-room");
+  const waitRoom =
+    waitText === undefined ? undefined : positiveInt(waitText, 240);
+  if (waitText !== undefined && waitRoom === undefined) {
+    fail("--wait-room takes a whole number of minutes from 1 to 240");
   }
   const out = flag("out") ? path.resolve(flag("out")!) : undefined;
   if (out) await mkdir(path.dirname(out), { recursive: true });
@@ -1004,16 +1075,25 @@ async function main() {
   };
   /* 51e: every line, for the score summary at the end. */
   const lines: RunLine[] = [];
+  let noRoom: NoRoom | undefined;
   try {
-    for (const model of models) {
+    measuring: for (const model of models) {
       selectModel(model);
       const config = llmConfig();
       if (!config) fail(`no model configured for ${model}`);
       console.error(
         `agent-measure: ${config.api} ${config.model}, num_ctx ${numCtx}, think ${has("think") ? "on" : "off"}; ${contentDirectory} at ${start.slice(0, 8)}; jobs in ${jobsDir}; fixture ${origin}${FIXTURE_PATH}`,
       );
+      const room =
+        waitRoom === undefined
+          ? undefined
+          : roomFor(config, numCtx, waitRoom * 60_000);
+      noRoom = await room?.wait();
+      if (noRoom) break;
       for (const ask of asks) {
-        for (let index = 0; index < repeat; index += 1) {
+        const done: RunLine[] = [];
+        while (runAgain(done, { repeat, missesOnly })) {
+          const index = done.length;
           let line: Record<string, unknown>;
           const skipped = cases.has(ask)
             ? undefined
@@ -1040,14 +1120,38 @@ async function main() {
           const text = JSON.stringify(line);
           console.log(text);
           if (out) await appendFile(out, `${text}\n`);
+          if (room && line.gpuFull) {
+            console.error(
+              `agent-measure: ask ${ask}, run ${index + 1} is not scored: the card ran out of room for ${config.model}`,
+            );
+            noRoom = await room.again();
+            if (noRoom) break measuring;
+            continue;
+          }
           /* Keyed by the model asked for, whatever the line's says. */
-          lines.push({ ...(line as unknown as RunLine), model });
+          const scored = { ...(line as unknown as RunLine), model };
+          done.push(scored);
+          lines.push(scored);
         }
       }
     }
   } finally {
     server.close();
     await closeCachedEnvironments();
+  }
+  if (noRoom) {
+    const message = noRoomMessage(noRoom);
+    const roomFile = flag("room");
+    if (roomFile) {
+      await writeFile(
+        path.resolve(roomFile),
+        `${JSON.stringify({ at: new Date().toISOString(), message, ...noRoom }, null, 2)}\n`,
+      );
+    }
+    console.error(
+      `agent-measure: waiting for room, nothing scored. ${message}`,
+    );
+    return NO_ROOM_EXIT;
   }
   /*
    * 51e (D7): the scores, case × model — on stderr, so stdout stays one
@@ -1067,6 +1171,7 @@ async function main() {
             at: new Date().toISOString(),
             contentStart: start,
             repeat,
+            ...(missesOnly ? { repeatMisses: true } : {}),
             ...(intent ? { intent } : {}),
             ...summary,
           },
@@ -1083,7 +1188,7 @@ async function main() {
 }
 
 main().then(
-  () => process.exit(0),
+  (code) => process.exit(code ?? 0),
   (error) => {
     console.error(error);
     process.exit(1);

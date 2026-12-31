@@ -9,18 +9,12 @@
  * slugs, so an answer survives a rename or a fold without being rewritten.
  */
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { getDataDirectory } from "@discontent/cms/content/filesystem";
 import { formerSlugsOf } from "@discontent/cms/content/formerSlugs";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import type { ContentTypeConfig } from "@discontent/cms/content/types";
-import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { z } from "zod";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
@@ -35,6 +29,7 @@ import {
 import type { CurationContext } from "./context";
 import { readCookedLog } from "./cooked";
 import { NotFoundError, ValidationError } from "./errors";
+import { saveFilesFor } from "./saveFilesFor";
 
 /** Relative to the content directory. */
 export const TWO_RECIPES_DIRECTORY = "two-recipes";
@@ -248,21 +243,15 @@ export async function setApart(
   ctx: CurationContext,
   slugs: readonly [string, string],
 ): Promise<void> {
-  await withWriteLock(ctx.contentDirectory, "two recipes", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  const recipes = [...slugs].sort();
+  const message = `Two recipes, not one: ${recipes.join(" and ")}`;
+  await saveFilesFor(ctx, message, async ({ writeJson }) => {
     await requireBoth(ctx, slugs);
-    const recipes = [...slugs].sort();
     const file = `${createHash("sha256").update(recipes.join("\n")).digest("hex").slice(0, 16)}.json`;
-    const relative = path.join(TWO_RECIPES_DIRECTORY, file);
-    await writeFileAtomic(
-      path.join(ctx.contentDirectory, relative),
-      `${JSON.stringify({ recipes }, null, 2)}\n`,
-    );
-    await commitContentChanges(
-      `Two recipes, not one: ${recipes.join(" and ")}`,
-      ctx.author,
-      [relative],
-      ctx.contentDirectory,
+    await writeJson(
+      path.join(TWO_RECIPES_DIRECTORY, file),
+      { recipes },
+      { spaces: 2 },
     );
   });
 }
@@ -272,31 +261,21 @@ export async function unsetApart(
   ctx: CurationContext,
   slugs: readonly [string, string],
 ): Promise<void> {
-  await withWriteLock(ctx.contentDirectory, "two recipes", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  const message = `Maybe one recipe after all: ${[...slugs].sort().join(" and ")}`;
+  await saveFilesFor(ctx, message, async ({ remove }) => {
     const [one, other] = await requireBoth(ctx, slugs);
     const names = [
       new Set([slugs[0], ...formerSlugsOf(one)]),
       new Set([slugs[1], ...formerSlugsOf(other)]),
     ];
-    const gone: string[] = [];
     for (const { file, recipes } of await readAnswerFiles(ctx)) {
       const [a, b] = recipes;
       if (
         (names[0].has(a) && names[1].has(b)) ||
         (names[0].has(b) && names[1].has(a))
       ) {
-        const relative = path.join(TWO_RECIPES_DIRECTORY, file);
-        await rm(path.join(ctx.contentDirectory, relative), { force: true });
-        gone.push(relative);
+        await remove(path.join(TWO_RECIPES_DIRECTORY, file));
       }
     }
-    if (gone.length === 0) return;
-    await commitContentChanges(
-      `Maybe one recipe after all: ${[...slugs].sort().join(" and ")}`,
-      ctx.author,
-      gone,
-      ctx.contentDirectory,
-    );
   });
 }

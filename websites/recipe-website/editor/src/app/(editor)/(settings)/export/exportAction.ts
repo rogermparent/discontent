@@ -8,7 +8,7 @@ import { readInventory } from "recipe-editor/controller/curation/inventory";
 import { exportBuildEnv } from "recipe-editor/controller/exportEnv";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { RepositoryBusyError } from "@discontent/cms/git/writeLock";
-import { readHead } from "@discontent/cms/git/indexStamp";
+import { notExported } from "recipe-editor/controller/curation/unindexed";
 import { writeExportStamp } from "recipe-editor/controller/exportStamp";
 import { ensureSymlink } from "fs-extra";
 import { resolve } from "path";
@@ -76,19 +76,14 @@ export async function buildExport() {
 
   /*
    * Epic 39, D6: the commit this build reads, recorded once it succeeds, so
-   * the page can say how many commits the export is behind. Read after the
-   * rebuild, as the build's indexes describe it.
+   * the page can say how many commits the export is behind.
    */
-  const head = await readHead(contentDirectory);
-  return runCommand(
-    "build",
-    extraEnv,
-    head
-      ? () =>
-          writeExportStamp(contentDirectory, {
-            head,
-            at: new Date().toISOString(),
-          })
-      : undefined,
-  );
+  return runCommand("build", extraEnv, {
+    ignore: notExported,
+    onBuilt: async (head) => {
+      if (!head) return;
+      const at = new Date().toISOString();
+      await writeExportStamp(contentDirectory, { head, at });
+    },
+  });
 }

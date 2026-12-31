@@ -30,9 +30,17 @@ import { choiceSetId, offPath, useChoices } from "../Choices";
 import { LineSides } from "../Choices/LineSides";
 import { GramsEstimate, ShowGramsToggle } from "../Grams";
 import { TickBox, useCookAbout } from "../Ticks";
+import { prepTicks, type RecipePrep } from "../../../util/prepGroups";
+import { PrepGroups, PrepToggle, usePrepList } from "../Prep";
+import {
+  ChangeableItem,
+  ChangedByYou,
+  ChangeLinesToggle,
+  type PageLine,
+} from "../ChangeLines";
 import { ClearTicks } from "../Ticks/ClearTicks";
 import { ingredientTicks } from "../Ticks/cookProgress";
-import { SwapRow, useLineSwap } from "../Swaps";
+import { SwapRow, useLineSwap, useSwapLines } from "../Swaps";
 
 export function IngredientItem({
   ingredient,
@@ -44,7 +52,16 @@ export function IngredientItem({
   filled,
   about,
   tick,
+  note,
+  weight,
+  stored,
 }: Ingredient & {
+  /** Under the line: what it adds to its bowl, which says its grams too. */
+  weight?: React.ReactNode;
+  /** What the recipe itself says at `line`, for "Change a line". */
+  stored?: string;
+  /** Small words after the line. */
+  note?: string;
   /** Whose tick its box is (`TickBox`). */
   about: string;
   tick: string;
@@ -120,13 +137,24 @@ export function IngredientItem({
         </button>
       )}
       {/* Worked out for the first thing the line names. */}
-      {line !== undefined && !swap && !side ? (
+      {line !== undefined && !swap && !side && !weight ? (
         <GramsEstimate line={line} />
       ) : null}
+      {note && (
+        <span className="shrink-0 text-xs text-muted-foreground">{note}</span>
+      )}
     </label>
   );
+  const own: PageLine | undefined =
+    line === undefined || stored === undefined
+      ? undefined
+      : { place: { part: "ingredient", index: line }, stored, about, tick };
   return (
-    <li className="pointer-coarse:isolate" {...offPath(shown)}>
+    <ChangeableItem
+      line={own}
+      className="pointer-coarse:isolate"
+      {...offPath(shown)}
+    >
       {line === undefined || changed ? (
         label
       ) : (
@@ -134,8 +162,10 @@ export function IngredientItem({
           {label}
         </SwapRow>
       )}
+      {weight}
       {line !== undefined && <LineSides line={line} className="mb-3 pl-10" />}
-    </li>
+      {own && <ChangedByYou line={own} className="-mt-1 mb-2 pl-10" />}
+    </ChangeableItem>
   );
 }
 
@@ -196,6 +226,7 @@ export function BatchingNote({
 export function Ingredients({
   slug,
   ingredients,
+  prep,
   drink,
   actions,
   footer,
@@ -204,6 +235,8 @@ export function Ingredients({
   /** The recipe's: what its ticks are kept under. */
   slug: string;
   ingredients?: Ingredient[];
+  /** The groups its steps name, when any does. */
+  prep?: RecipePrep;
   drink?: DrinkSpec;
   /** Placement in the recipe page's grid (42c1). */
   className?: string;
@@ -247,6 +280,15 @@ export function Ingredients({
       ? choice.sides.findIndex((side) => side.slug === picked)
       : undefined;
   };
+  const { list: prepGroups, on: byGroup } = usePrepList(
+    ingredients ?? [],
+    prep,
+    context?.path,
+  );
+  const swapLines = useSwapLines();
+  /* By group, an amount split over two has a tick in each. */
+  const shownTicks =
+    prepGroups && byGroup ? prepTicks(prepGroups, ticks) : ticks;
   const shownIngredients = shownLines
     ? pathLines.filter((_, i) => shownLines[i] !== false)
     : pathLines;
@@ -299,33 +341,62 @@ export function Ingredients({
             <MultiplierInput fit={false} />
             {/* 51f: the bank's grams, at view time. */}
             <ShowGramsToggle />
+            {prep && <PrepToggle />}
           </div>
         </div>
-        <ul aria-label="Ingredients" className="text-lg print:text-sm">
-          {pathLines.map(({ ingredient, type }, i) => (
-            <IngredientItem
-              key={i}
-              ingredient={ingredient}
-              type={type}
-              shown={shownLines?.[i] !== false}
-              option={type === "heading" ? optionAt(i) : undefined}
-              line={i}
-              side={sideAt(i)}
-              filled={filledAt(i)}
-              about={about}
-              tick={ticks[i]}
-            />
-          ))}
-        </ul>
+        {prepGroups && byGroup ? (
+          <PrepGroups
+            list={prepGroups}
+            weights={prep?.weights}
+            lines={swapLines(pathLines)}
+            ticks={ticks}
+            about={about}
+            headingClassName="mt-3 text-lg"
+            className="mb-2 text-lg print:text-sm"
+            row={(line, tick, note, weight) => (
+              <IngredientItem
+                key={line}
+                ingredient={pathLines[line].ingredient}
+                line={line}
+                side={sideAt(line)}
+                filled={filledAt(line)}
+                about={about}
+                tick={tick}
+                note={note}
+                weight={weight}
+                stored={ingredients?.[line].ingredient}
+              />
+            )}
+          />
+        ) : (
+          <ul aria-label="Ingredients" className="text-lg print:text-sm">
+            {pathLines.map(({ ingredient, type }, i) => (
+              <IngredientItem
+                key={i}
+                ingredient={ingredient}
+                type={type}
+                shown={shownLines?.[i] !== false}
+                option={type === "heading" ? optionAt(i) : undefined}
+                line={i}
+                side={sideAt(i)}
+                filled={filledAt(i)}
+                about={about}
+                tick={ticks[i]}
+                stored={ingredients?.[i].ingredient}
+              />
+            ))}
+          </ul>
+        )}
         {/* Under the list: in the pinned header a thumb met it all the way
             down the page. */}
         <ClearTicks
           about={about}
           list="gathered"
-          ticks={ticks}
+          ticks={shownTicks}
           of="ingredients"
           className="my-2"
         />
+        <ChangeLinesToggle className="my-2" />
         <BatchingNote ingredients={shownIngredients ?? []} drink={drink} />
         {/* Below the list, not in the sticky header: a result line there
             would ride along over the recipe. */}

@@ -5,7 +5,7 @@ import { revalidateDerivedState } from "@discontent/cms/content/next/revalidateD
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { pageContentConfig } from "@discontent/pages-collection/controller/pageContentConfig";
 import { projectContentConfig } from "@discontent/projects-collection/controller/projectContentConfig";
-import { ensureDir, ensureSymlink, remove } from "fs-extra";
+import { ensureDir, ensureSymlink } from "fs-extra";
 import { resolve } from "path";
 import { auth, redirectToLogin } from "@/auth";
 import { readSettings } from "@/settings";
@@ -78,14 +78,6 @@ export async function buildExport() {
    * not.
    */
   revalidateDerivedState(portfolioContentTypes);
-
-  /*
-   * The export app's own copy of the same reads. `next build` keeps its data
-   * cache from one build to the next, and nothing expires it: without this a
-   * tag page went on listing a project by the name and address it had two
-   * builds ago, or one that is gone.
-   */
-  await remove(resolve(exportDirectory, ".next", "cache", "fetch-cache"));
 
   return runCommand("build", exportBuildEnv(await readSettings()));
 }

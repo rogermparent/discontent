@@ -1,0 +1,3 @@
+A meal plan says what to chop once for several of its dishes, and how long it keeps.
+/groups
+public

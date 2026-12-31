@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getProjectBySlug } from "@discontent/projects-collection/controller/data/read";
+import { getPublishedProject } from "@discontent/projects-collection/controller/data/read";
 import { readAllProjectIds } from "@discontent/projects-collection/controller/data/readAllProjectIds";
 import { readClips } from "@discontent/projects-collection/controller/data/readClips";
 import { ProjectView } from "@discontent/projects-collection/components/View";
@@ -25,7 +25,7 @@ export async function generateMetadata({
     return {};
   }
   try {
-    const project = await getProjectBySlug(slug);
+    const project = await getPublishedProject(slug);
     return { title: project.name, description: project.summary };
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
@@ -46,7 +46,7 @@ export default async function ProjectPage({
   }
   let project;
   try {
-    project = await getProjectBySlug(slug);
+    project = await getPublishedProject(slug);
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT") {
       notFound();

@@ -33,7 +33,9 @@ export function itemKindWords(item: WaitingItem): string {
     case "plan":
       return item.older ? "An older version of a plan" : "A new plan";
     case "replace":
-      return "Replace a plan";
+      return item.call.tool === "shopping_replace"
+        ? "Replace a shopping list"
+        : "Replace a plan";
     case "tag":
       return "A tagging";
     case "ready":
@@ -206,7 +208,9 @@ export function DecisionCard({
   const walk = size === "walk";
   const call = item.call;
   const pending = call.state === "pending";
-  const disabled = busy || line.live || !pending;
+  /* A plan's shopping add waits for the plan. */
+  const waits = call.waitsFor;
+  const disabled = busy || line.live || !pending || waits !== undefined;
   const takenId = `${headingId}-taken`;
   const taken = call.taken && call.offerSlug ? call.taken : undefined;
   const detail =
@@ -395,8 +399,10 @@ export function DecisionCard({
       {detail && <p className="text-sm text-muted-foreground">{detail}</p>}
       {item.kind === "replace" && (
         <p className="text-sm">
-          Its run shows the plan before and after; Replace is saved there, or it
-          can be saved as a new plan. Skip here skips both.
+          Its run shows the{" "}
+          {item.call.tool === "shopping_replace" ? "list" : "plan"} before and
+          after; Replace is saved there, or it can be saved as a new one. Skip
+          here skips both.
         </p>
       )}
       {item.kind === "tag" && (
@@ -416,6 +422,12 @@ export function DecisionCard({
         <p className="text-sm" data-testid="waiting-older">
           An older version: a later run planned this again. Save one of the two
           at most.
+        </p>
+      )}
+      {pending && waits && (
+        <p className="text-sm" data-testid="waiting-waits">
+          Save the plan{waits.name ? ` “${waits.name}”` : ""} first: this puts
+          it on the shopping list.
         </p>
       )}
       {error && (

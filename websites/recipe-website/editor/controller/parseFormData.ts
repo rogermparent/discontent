@@ -13,6 +13,13 @@ import {
   USES_MAX_NAME_LENGTH,
 } from "recipe-website-common/util/stepIngredients";
 import {
+  PREP_GROUPS_MAX,
+  PREP_NAME_MAX,
+  PREP_NOTE_MAX,
+  cleanPrep,
+} from "recipe-website-common/util/prepGroups";
+import { PrepGroupSchema } from "./curation/schema";
+import {
   NOTES_MAX,
   NOTE_MAX_CHARS,
   cleanNotes,
@@ -24,6 +31,7 @@ import {
   type Ingredient,
   type Instruction,
   type InstructionEntry,
+  type PrepGroup,
 } from "recipe-website-common/controller/types";
 
 const durationSchema = z
@@ -282,6 +290,34 @@ function usesOf(
   return { uses };
 }
 
+/** A step's prep groups, from their one hidden input of JSON. */
+function prepOf(
+  row: Record<string, unknown>,
+  path: (string | number)[],
+  step: number,
+  ctx: z.RefinementCtx,
+): { prep?: PrepGroup[] } {
+  const posted = textOf(row.prep).trim();
+  if (!posted) return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(posted);
+  } catch {
+    return {};
+  }
+  const read = z.array(PrepGroupSchema).max(PREP_GROUPS_MAX).safeParse(value);
+  if (!read.success) {
+    ctx.addIssue({
+      code: "custom",
+      path: [...path, "prep"],
+      message: `Step ${step} has a prep group that can't be saved: a name has up to ${PREP_NAME_MAX} characters, a note up to ${PREP_NOTE_MAX}`,
+    });
+    return {};
+  }
+  const prep = cleanPrep(read.data);
+  return prep ? { prep } : {};
+}
+
 /** A line's start, for a message: "Divide cold dough into four…". */
 function excerpt(text: string, max = 30): string {
   const line = text.replace(/\s+/g, " ").trim();
@@ -361,6 +397,7 @@ const instructionsSchema = z
           name: name || undefined,
           text,
           ...usesOf(entry, [index], step, ctx),
+          ...prepOf(entry, [index], step, ctx),
         });
         return;
       }
@@ -399,6 +436,7 @@ const instructionsSchema = z
           name: childName || undefined,
           text,
           ...usesOf(child, [index, "instructions", childIndex], step, ctx),
+          ...prepOf(child, [index, "instructions", childIndex], step, ctx),
         });
       });
       if (!name.trim() && steps.length === 0 && !refused) return;

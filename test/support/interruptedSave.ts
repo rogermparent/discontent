@@ -3,7 +3,7 @@
  * `test/saveFiles.test.ts`.
  *
  * `tsx interruptedSave.ts <contentDirectory> <save> <n> <kill|throw>` runs one
- * of `SAVES` or `FILE_SAVES` and stops it at the `n`th change it makes to the disk: before it
+ * of `SAVES`, `FILE_SAVES` or `KITCHEN_SAVES` and stops it at the `n`th change it makes to the disk: before it
  * when `n` is odd, just after it when even. Files, git's included, and lists
  * alike, and with `TEST_STORE=sqlite` each statement. `kill` ends the process with no chance to clean up; `throw` fails that
  * one change and lets the save deal with it. Exits 0 when the save was
@@ -19,6 +19,9 @@ async function main() {
   /* Loaded first: what importing it all writes is no part of the save. */
   const { SAVES } = await import("./wholeSaves");
   const { FILE_SAVES } = await import("./fileSaves");
+  const save =
+    { ...SAVES, ...FILE_SAVES }[name] ??
+    (await import("./kitchenSaves")).KITCHEN_SAVES[name];
   const { indexesOf } = await import("@discontent/cms/store/indexes");
   const sqlite = process.env.TEST_STORE === "sqlite";
   if (sqlite) (await import("@discontent/cms/store/sqlite")).keepInSqlite();
@@ -78,7 +81,7 @@ async function main() {
     sync(StatementSync.prototype, "run");
   }
 
-  await { ...SAVES, ...FILE_SAVES }[name](contentDirectory);
+  await save(contentDirectory);
   return count < Number(at);
 }
 

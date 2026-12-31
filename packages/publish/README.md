@@ -8,6 +8,9 @@ What the sites share to publish a static export.
   site it must never publish over. `--check`, `--account`, `--create` and
   `--login` are described at the top of the file. Wrangler is the export's own
   pinned dependency, not this package's.
+- **`forgetLastBuild.mjs`** is the first step of every site's `build` script.
+  It drops what `next build` kept of the last build's content, which would
+  otherwise go into the new one.
 - **`siteAddress.ts`** reads the public address a build bakes in as `ROOT_URL`,
   and refuses one that only this machine or network can open.
 

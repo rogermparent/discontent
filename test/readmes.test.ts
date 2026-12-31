@@ -23,6 +23,10 @@ const packages = foldersOf("packages").filter((folder) =>
   existsSync(join(ROOT, folder, "package.json")),
 );
 const websites = foldersOf("websites");
+/** The one in `LICENSE`, which every package says too. */
+const license = readFileSync(join(ROOT, "LICENSE"), "utf8").startsWith("MIT ")
+  ? "MIT"
+  : "the one LICENSE names";
 const front = readFileSync(join(ROOT, "README.md"), "utf8");
 
 /** What a README points at, less code samples, web addresses and anchors. */
@@ -54,6 +58,7 @@ describe("each package", () => {
     );
     expect(manifest.description?.trim()).toBeTruthy();
     expect(front).toContain(`[\`${manifest.name}\`](${folder})`);
+    expect(manifest.license).toBe(license);
   });
 });
 

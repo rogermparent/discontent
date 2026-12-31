@@ -19,13 +19,14 @@
  */
 import type { ReactNode } from "react";
 import { Button } from "@discontent/component-library/components/Button";
-import { numberList } from "../../../util/usesSuggestions";
+import { prepWords } from "../../../util/prepGroups";
+import { numberList, type StepChange } from "../../../util/usesSuggestions";
 
 /** Where one step's suggestion stands. */
 export interface StepSuggestion {
   status: "offered" | "accepted";
-  /** The names to store. */
-  uses: string[];
+  /** What accepting it stores: a list, prep groups, or both. */
+  change: StepChange;
   /** The ingredient lines they mean now. */
   lines: number[];
 }
@@ -36,10 +37,10 @@ export interface UsesSuggestions {
   /** `entry:step` → the suggestion in play there. */
   at: ReadonlyMap<string, StepSuggestion>;
   /** Note that the step's suggestion is being accepted, over `previous`. */
-  accept: (entry: number, step: number, previous: string[] | undefined) => void;
+  accept: (entry: number, step: number, previous: StepChange) => void;
   dismiss: (entry: number, step: number) => void;
   /** Forget the acceptance; answers what the step stored before it. */
-  undo: (entry: number, step: number) => string[] | undefined;
+  undo: (entry: number, step: number) => StepChange;
 }
 
 /** The dashed tape a suggestion wears until Save (45b's estimated tape). */
@@ -83,6 +84,8 @@ export function StepUsesSuggestion({
   onUndo: () => void;
 }) {
   const step = number === undefined ? "this step" : `step ${number}`;
+  const { uses, prep = [] } = suggestion.change;
+  const what = uses ? "ingredients" : "group";
   if (suggestion.status === "accepted") {
     return (
       <p
@@ -98,7 +101,7 @@ export function StepUsesSuggestion({
           data-uses-undo
           data-focus="uses-undo"
           className="h-7 px-2 text-xs max-sm:h-9"
-          aria-label={`Undo the suggested ingredients for ${step}`}
+          aria-label={`Undo the suggested ${what} for ${step}`}
           onClick={onUndo}
         >
           Undo
@@ -109,32 +112,50 @@ export function StepUsesSuggestion({
   return (
     <div
       role="group"
-      aria-label={`Suggested by ${model} for ${step}: uses ${
-        suggestion.lines.map((line) => labels[line]).join(", ") || "nothing"
-      }`}
+      aria-label={`Suggested by ${model} for ${step}: ${[
+        ...(uses
+          ? [
+              `uses ${
+                suggestion.lines.map((line) => labels[line]).join(", ") ||
+                "nothing"
+              }`,
+            ]
+          : []),
+        ...prep.map((group) => `group ${prepWords(group)}`),
+      ].join("; ")}`}
       className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
       data-testid="step-uses-suggestion"
       data-state="offered"
     >
       <Tape>suggested by {model}</Tape>
-      <span className="text-muted-foreground">uses</span>
-      {suggestion.lines.length ? (
-        <ul role="list" className="contents">
-          {suggestion.lines.map((line) => (
-            <li key={line} className={CHIP} data-testid="step-uses-offer">
-              {labels[line]}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <span className="text-muted-foreground">nothing</span>
+      {uses && (
+        <>
+          <span className="text-muted-foreground">uses</span>
+          {suggestion.lines.length ? (
+            <ul role="list" className="contents">
+              {suggestion.lines.map((line) => (
+                <li key={line} className={CHIP} data-testid="step-uses-offer">
+                  {labels[line]}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="text-muted-foreground">nothing</span>
+          )}
+        </>
       )}
+      {prep.map((group, g) => (
+        <span key={g} data-testid="step-prep-offer">
+          <span className="text-muted-foreground">group</span>{" "}
+          {prepWords(group)}
+        </span>
+      ))}
       <Button
         variant="outline"
         size="sm"
         data-uses-accept
         className="h-7 px-2 text-xs max-sm:h-9"
-        aria-label={`Accept the suggested ingredients for ${step}`}
+        aria-label={`Accept the suggested ${what} for ${step}`}
         onClick={onAccept}
       >
         Accept
@@ -144,7 +165,7 @@ export function StepUsesSuggestion({
         size="sm"
         data-uses-dismiss
         className="h-7 px-2 text-xs max-sm:h-9"
-        aria-label={`Dismiss the suggested ingredients for ${step}`}
+        aria-label={`Dismiss the suggested ${what} for ${step}`}
         onClick={onDismiss}
       >
         Dismiss
@@ -160,9 +181,12 @@ export function StepUsesSuggestion({
 export function UsesSuggestionsSummary({
   model,
   offered,
+  groups,
   onAcceptAll,
 }: {
   model: string;
+  /** Some of them suggest prep groups. */
+  groups: boolean;
   /** The numbers of the steps with a suggestion on offer. */
   offered: readonly number[];
   onAcceptAll: () => void;
@@ -180,7 +204,8 @@ export function UsesSuggestionsSummary({
           {model.charAt(0).toUpperCase() + model.slice(1)}
         </span>{" "}
         suggests what step{offered.length === 1 ? "" : "s"}{" "}
-        {numberList(offered)} use{offered.length === 1 ? "s" : ""}. Accept or
+        {numberList(offered)} use{offered.length === 1 ? "s" : ""}
+        {groups ? ", and groups to measure out together" : ""}. Accept or
         dismiss each under its step; nothing is saved until Save.
       </p>
       {offered.length > 1 ? (

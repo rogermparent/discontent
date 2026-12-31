@@ -29,6 +29,8 @@ export interface ReadProjectIndexResult {
 export default async function getProjects(options?: {
   limit?: number;
   offset?: number;
+  /** The drafts in place of the published ones: for the editor alone. */
+  drafts?: boolean;
   contentDirectory?: string;
 }): Promise<ReadProjectIndexResult> {
   const { entries, total, more } = await readContentIndex<
@@ -40,6 +42,7 @@ export default async function getProjects(options?: {
     limit: options?.limit,
     offset: options?.offset,
     reverse: true,
+    drafts: options?.drafts,
     contentDirectory: options?.contentDirectory,
     map: ({ key, value }) => ({ ...value, date: key[0], slug: key[1] }),
   });

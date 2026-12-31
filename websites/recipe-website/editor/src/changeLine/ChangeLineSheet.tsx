@@ -19,19 +19,13 @@ import {
 import {
   LINE_TEXT_MAX,
   lineWords,
+  type HeldLine,
   type LineChange,
-  type LinePlace,
 } from "recipe-website-common/util/changeLine";
 import { OfflineGate } from "@/pwa/OfflineGate";
 
 const UNREACHABLE =
   "Couldn't reach the editor. Check the connection and try again.";
-
-/** The line a reader held: where it is, and the stored text the page has. */
-export interface HeldLine {
-  place: LinePlace;
-  stored: string;
-}
 
 type Written = Extract<ChangeLineResult, { ok: true }>["written"];
 
@@ -63,11 +57,14 @@ export function ChangeLineSheet({
   recipe,
   line,
   onClose,
+  onWritten,
 }: {
   /** The recipe's slug. */
   recipe: string;
   line: HeldLine;
   onClose: () => void;
+  /** The recipe says something else there now, by a save or its Undo. */
+  onWritten?: (written: Written, undone: boolean) => void;
 }) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -89,6 +86,7 @@ export function ChangeLineSheet({
       if ("error" in answer) setFailed(answer);
       else {
         setHeld({ place: answer.written.place, stored: answer.written.text });
+        if (!answer.written.same) onWritten?.(answer.written, undo);
         if (undo) {
           setWritten(undefined);
           setText(lineWords(answer.written.text));

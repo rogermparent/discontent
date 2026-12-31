@@ -99,6 +99,22 @@ export function rowDays(
 const HOUR = 60;
 const DAY = 24 * HOUR;
 
+/**
+ * The plan's first day, where it says one: a whole-day plan's own, else the
+ * earliest day a row names. What `planSlots` counts from.
+ */
+export function planStart(
+  when: PlanWhen,
+  items: readonly GroupItem[],
+  now?: number,
+): string | undefined {
+  return hasPlanDays(items)
+    ? planDay(when.date)
+    : rowDays(when, items, now)
+        .flatMap((date) => date ?? [])
+        .sort()[0];
+}
+
 /** How long a wait may be and still fit on the day, by the meal. */
 function fitsTheDay(meal: string | undefined): number {
   if (/\b(?:breakfast|brunch)\b/i.test(meal ?? "")) return 2 * HOUR;

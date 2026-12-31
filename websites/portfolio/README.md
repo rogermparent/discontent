@@ -49,6 +49,14 @@ Keep a clip to a megabyte or two: it is fetched whole before it plays. Cloudflar
 Pages answers a request for part of a file with all of it, and Safari can refuse to
 play a video served that way, so the player doesn't leave the asking to Safari.
 
+### Sources in a page
+
+A page (not a project) can cite where a claim comes from. **Cite**, in the
+Content field's buttons, writes the mark and the source; the page numbers them
+and lists the sources at the end. A **Credits** box, closed until a reader opens
+it, says who helped. How to write both by hand:
+[citations.md](../../packages/pages-collection/docs/citations.md).
+
 ## Sub-packages
 
 | Package                                | Description                                                                                                                                                                                           |
@@ -87,6 +95,15 @@ pnpm run seed             # starter content (see below) — optional
 pnpm run dev              # development server
 ```
 
+### Drafts
+
+Tick **Keep as a draft, which only you can see** on a project or a page, and it
+is saved without being shown: a visitor gets "not found" at its address and at
+its picture's, and no list, tag or search names it. Signed in, you find it
+under **Drafts** at the top of its list, and its own page has a **Publish**
+button. Tick it again to take a published one back; the public site follows at
+the next build you publish.
+
 ### Starter content
 
 ```bash
@@ -122,7 +139,7 @@ Then open <http://localhost:3000>.
 
 ## Publishing
 
-**Settings → Export → Build.** That action does three things a raw `next build`
+**Settings → Export → Build.** That action does four things a raw `next build`
 does not:
 
 1. **Rebuilds the content index first.** The homepage _is_ the index, so it reads
@@ -144,6 +161,10 @@ does not:
    has no settings store; it reads `SITE_THEME`, `SITE_LAYOUT`, `SITE_CONTACT`,
    `ROOT_URL` and the `NEXT_PUBLIC_SITE_*` vars at build time.
 
+4. **Leaves drafts out.** They are in no list the build reads, and its last step
+   (`export/scripts/leave-out-drafts.mjs`) takes the pictures of a project with
+   no page out of `out/uploads`.
+
 **Settings → Export → Deploy** publishes the last finished build to Cloudflare
 Pages, live. It needs setting up once: [docs/deploy.md](docs/deploy.md).
 
@@ -159,6 +180,7 @@ pnpm --silent portfolio project_set_image '{"slug": "alpha", "file": "./alpha.pn
 The same fourteen are MCP tools, served over standard input and output by `pnpm --silent --filter portfolio-website-editor mcp`; no port is opened. `.mcp.json` registers them as `portfolio`. Claude Code asks before it starts that server and before it uses each tool, because `.claude/settings.json` turns neither on for you.
 
 - **What they cover:** projects and their pictures, pages, the masthead's menu, and the site's title, description, statement, layout and contact links.
+- **Drafts:** `"draft": true` keeps a project or a page as one, and `false` publishes it. The lists give the drafts apart, so a read-only token shows them too.
 - **What they leave out:** deleting, building and publishing, which stay buttons in the editor. What a tool writes shows in the editor at once, and on the public site only after the next build you publish. A tag page the editor already drew doesn't list a new project until you press Build.
 - **What the Markdown may hold:** pictures only from this site, and no HTML attributes, since either could fetch an address or cover the editor when the page is opened. HTML in a code block is fine.
 - **Pictures:** the file is opened as a picture, so nothing else can be put on the site this way, and SVGs are refused. The copy that is stored leaves out where and with what camera it was taken.

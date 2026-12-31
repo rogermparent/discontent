@@ -14,6 +14,7 @@ import {
   decideShoppingMerge,
   patchShopping,
   promoteShoppingLayer,
+  putBackShopping,
   readShopping,
   readShoppingPlanNames,
   readShoppingVersion,
@@ -32,6 +33,7 @@ import {
   type ShoppingListResult,
   type ShoppingMergeResult,
   type ShoppingPatchResult,
+  type ShoppingPutBackResult,
   type ShoppingRefreshResult,
   type ShoppingRuleResult,
   type ShoppingRulesResult,
@@ -297,4 +299,14 @@ export async function promoteShoppingListLayer(
   id: string,
 ): Promise<ShoppingActionResult<ShoppingRulesResult>> {
   return signedIn((email) => promoteShoppingLayer(on(email, list), { id }));
+}
+
+/** Rewind: lines put back as one save of the list's history had them. */
+export async function putBackOnShoppingList(
+  list: string,
+  input: { save: string; ids: string[] },
+): Promise<ShoppingActionResult<ShoppingPutBackResult>> {
+  return signedIn((email) =>
+    putBackShopping(on(email, list), { save: input.save, ids: input.ids }),
+  );
 }

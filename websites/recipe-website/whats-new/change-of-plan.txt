@@ -1,0 +1,2 @@
+Plans changed? Move a planned dinner to tomorrow, swap it, skip it or cook something else, with one tap and an Undo.
+/groups

@@ -33,7 +33,7 @@
  * `.git/discontent-index-version` beside it, says *which code* built them.
  * `computeIndexVersion(registry)` hashes what the registry **declares** about
  * every index it owns — each type's identity and directories, its
- * `indexVersion`, its `schema` version, the fields its references borrow, and the spec hash of
+ * `indexVersion`, its `schema` version, whether it has drafts, the fields its references borrow, and the spec hash of
  * every pagination index and aggregate (taxonomies included, through
  * `aggregatesOf`) — plus `ENGINE_INDEX_FORMAT`. Declared versions, never
  * function source: source text differs between a minified build and a dev
@@ -168,6 +168,7 @@ export function computeIndexVersion(
       indexDirectory: config.indexDirectory,
       dataFilename: config.dataFilename,
       indexVersion: config.indexVersion,
+      drafts: config.drafts,
       schemaVersion: config.schema?.version,
       references: config.references?.map((reference) => ({
         type: reference.config().contentType,

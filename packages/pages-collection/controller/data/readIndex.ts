@@ -26,6 +26,8 @@ export interface ReadPageIndexResult {
 export default async function getPages(options?: {
   limit?: number;
   offset?: number;
+  /** The drafts in place of the published ones: for the editor alone. */
+  drafts?: boolean;
   contentDirectory?: string;
 }): Promise<ReadPageIndexResult> {
   const { entries, total, more } = await readContentIndex<
@@ -37,6 +39,7 @@ export default async function getPages(options?: {
     limit: options?.limit,
     offset: options?.offset,
     reverse: true,
+    drafts: options?.drafts,
     contentDirectory: options?.contentDirectory,
     map: ({ key, value }) => ({ ...value, date: key[0], slug: key[1] }),
   });

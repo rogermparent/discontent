@@ -1,0 +1,2 @@
+Set Eat at on a meal plan, and your phone says when to start each dish, with Started and 10 min late.
+/settings/notifications

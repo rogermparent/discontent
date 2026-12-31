@@ -1,5 +1,6 @@
 import type { Key } from "../store/types";
 import { updateAggregates } from "../aggregates/updateAggregates";
+import { isDraftKey } from "../content/drafts";
 import type { AnyContentTypeConfig } from "../content/types";
 import { indexesOf, paginationSpace } from "../store/indexes";
 import { aggregatesOf } from "../taxonomies/aggregates";
@@ -74,7 +75,8 @@ export async function syncPaginationItems<TIndexValue, TKey extends Key>(
     ...(previousId !== undefined && previousId !== id
       ? [{ id: previousId }]
       : []),
-    { id, entry },
+    /* A draft is in no page: written as one, it leaves the ones it was in. */
+    entry && isDraftKey(entry.key) ? { id } : { id, entry },
   ]);
   /* Each index is a space of its own, so phase 1 across them never contends. */
   const indexStore = indexesOf(contentDirectory);

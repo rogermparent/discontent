@@ -31,6 +31,13 @@ export interface CookedEntry {
   ticked?: true;
   /** The cook's photo of it (72c): a file's name under `cooked/photos/`. */
   photo?: string;
+  /**
+   * The day the note was put into the recipe, or said to be: it is no longer
+   * for next time. Changing the note takes it off.
+   */
+  applied?: string;
+  /** How long it took, start to finish, as the cook said. */
+  minutes?: number;
 }
 
 /** A photo's name: a lowercase ULID, so a new photo is a new address. */
@@ -43,6 +50,9 @@ export function cookedPhotoHref(photo: string, small = false): string {
 
 /** The longest note kept. */
 export const COOKED_NOTE_MAX = 1000;
+
+/** The longest time kept: two days. */
+export const COOKED_MINUTES_MAX = 2 * 24 * 60;
 
 /** The longest plan row key kept. */
 export const COOKED_ROW_MAX = 500;
@@ -88,6 +98,38 @@ export function cookedSummary(
     : `Made ${entries.length} times, last on ${day}`;
 }
 
+/** Times back that count: how long a dish takes changes with the cook. */
+const LATEST_TIMES = 5;
+
+/**
+ * How long a dish takes this cook: the middle of the last five times it was
+ * kept. Undefined when it never was.
+ */
+export function cookedMinutes(
+  entries: readonly CookedEntry[],
+): { minutes: number; times: number } | undefined {
+  const latest = entries
+    .flatMap(({ minutes }) => minutes ?? [])
+    .slice(0, LATEST_TIMES)
+    .sort((a, b) => a - b);
+  if (latest.length === 0) return undefined;
+  const half = latest.length >> 1;
+  const middle =
+    latest.length % 2 === 1
+      ? latest[half]
+      : Math.round((latest[half - 1] + latest[half]) / 10) * 5;
+  return { minutes: middle, times: latest.length };
+}
+
+/** The newest entry with a note, newest first: applied, it asks no more. */
+export function newestNoted<T extends Pick<CookedEntry, "note">>(
+  entries: readonly T[],
+): (T & { note: string }) | undefined {
+  return entries.find((entry): entry is T & { note: string } =>
+    Boolean(entry.note),
+  );
+}
+
 /**
  * `cookedBefore` for `slugs`, from the whole log, newest first. A dish never
  * made has no key.
@@ -98,14 +140,18 @@ export function cookedBefore(
 ): Record<string, CookedBefore> {
   const wanted = new Set(slugs);
   const found: Record<string, CookedBefore> = {};
-  for (const { recipe, date, note } of log) {
+  /* The newest note is the one that counts, in the recipe by now or not. */
+  const noted = new Set<string>();
+  for (const { recipe, date, note: said, applied } of log) {
     if (!wanted.has(recipe)) continue;
+    const note = said && !applied && !noted.has(recipe) ? said : undefined;
+    if (said) noted.add(recipe);
     const before = found[recipe];
     if (!before)
       found[recipe] = { last: date, times: 1, ...(note ? { note } : {}) };
     else {
       before.times += 1;
-      if (note && !before.note) before.note = note;
+      if (note) before.note = note;
     }
   }
   return found;

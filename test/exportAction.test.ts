@@ -25,13 +25,9 @@ const mocks = vi.hoisted(() => ({
   ensureSymlink: vi.fn(async () => {}),
   exportUnavailableReason: vi.fn(async () => null),
   exportBuildEnv: vi.fn(),
-  readHead: vi.fn(async () => "0123456789abcdef0123456789abcdef01234567"),
   writeExportStamp: vi.fn(async () => {}),
 }));
 
-vi.mock("@discontent/cms/git/indexStamp", () => ({
-  readHead: mocks.readHead,
-}));
 vi.mock("../websites/recipe-website/editor/controller/exportStamp", () => ({
   writeExportStamp: mocks.writeExportStamp,
 }));
@@ -110,7 +106,7 @@ describe("buildExport", () => {
     expect(mocks.runCommand).toHaveBeenCalledWith(
       "build",
       env,
-      expect.any(Function),
+      expect.objectContaining({ onBuilt: expect.any(Function) }),
     );
     expect(env).toEqual({
       SITE_HOUSE_INVENTORY: "",
@@ -126,14 +122,16 @@ describe("buildExport", () => {
     auth.mockResolvedValue({ user: { email: "owner@example.com" } });
     await buildExport();
     expect(mocks.writeExportStamp).not.toHaveBeenCalled();
-    const onSuccess = (
+    const { onBuilt } = (
       mocks.runCommand.mock.calls[0] as unknown as [
         string,
         unknown,
-        () => Promise<void>,
+        { onBuilt: (head: string | null) => Promise<void> },
       ]
     )[2];
-    await onSuccess();
+    await onBuilt(null);
+    expect(mocks.writeExportStamp).not.toHaveBeenCalled();
+    await onBuilt("0123456789abcdef0123456789abcdef01234567");
     expect(mocks.writeExportStamp).toHaveBeenCalledWith(expect.any(String), {
       head: "0123456789abcdef0123456789abcdef01234567",
       at: expect.any(String),

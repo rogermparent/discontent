@@ -64,7 +64,10 @@ export function HomeDayProvider({
    * Every plan the page may show, by slug — the same record `Feasts`
    * draws, so the payload carries each date once (67a review).
    */
-  planViews: Record<string, { date: number }>;
+  planViews: Record<
+    string,
+    { date: number; lines?: ReadonlyArray<{ slug?: string }> }
+  >;
   /** 66a: the dated plans' spans and holidays. */
   plans: DayPlan[];
   featured: ShownFeature[];
@@ -80,13 +83,22 @@ export function HomeDayProvider({
   const browserDay = useToday(null);
   const today = browserDay ?? serverDay;
   const now = usePageTime();
-  /* 67a: each holiday's plans with their dates, for the day's order. */
+  /* 67a: each holiday's plans with their dates, for the day's order, and
+   * their lines, for the one that leads Next up. */
   const datedFeasts = useMemo<DayFeast[]>(
     () =>
       feasts.map((feast) => ({
         ...feast,
         plans: (feast.plans ?? []).flatMap((slug) =>
-          planViews[slug] ? [{ slug, date: planViews[slug].date }] : [],
+          planViews[slug]
+            ? [
+                {
+                  slug,
+                  date: planViews[slug].date,
+                  lines: planViews[slug].lines,
+                },
+              ]
+            : [],
         ),
       })),
     [feasts, planViews],

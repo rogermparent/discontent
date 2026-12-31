@@ -12,7 +12,7 @@
  * - **Which numbers scale.** The person types plain words; each number keeps
  *   the setting it had (`carryScaling`), and a new one is read as the form
  *   reads it.
- * - **A step's stored `uses`.** They are names. Where the new words answer to
+ * - **A step's stored `uses`**, and its prep groups'. They are names. Where the new words answer to
  *   none of them ("butter" now "olive oil"), the name is rewritten.
  * - **Fill-ins** whose words are still in the line; the rest are reported.
  *
@@ -44,6 +44,12 @@ export type LinePlace =
   | { part: "ingredient"; index: number }
   /** `step` is the place in a group; 0 for a step of its own. */
   | { part: "step"; entry: number; step: number };
+
+/** The line a reader picked: where it is, and the stored text the page has. */
+export interface HeldLine {
+  place: LinePlace;
+  stored: string;
+}
 
 export interface LineChange {
   place: LinePlace;
@@ -110,7 +116,7 @@ function ingredientText(was: string, text: string): string | undefined {
   return next === undefined ? undefined : carryScaling(was, next);
 }
 
-/** Each step with its stored `uses` still naming line `index`. */
+/** Each step with its stored `uses`, and its prep groups', still naming line `index`. */
 function renameUses(
   instructions: InstructionEntry[],
   before: readonly Ingredient[],
@@ -120,15 +126,20 @@ function renameUses(
   const namesBefore = lineNames(before);
   const namesAfter = lineNames(after);
   const renamed = (step: Instruction, section: string): Instruction => {
-    if (!step.uses?.length) return step;
     let moved = false;
-    const uses = step.uses.map((name) => {
+    const rename = (name: string) => {
       if (usesLine(before, name, section, namesBefore) !== index) return name;
       if (usesLine(after, name, section, namesAfter) === index) return name;
       moved = true;
       return usesName(after, index, "", section, namesAfter);
-    });
-    return moved ? { ...step, uses } : step;
+    };
+    const uses = step.uses?.map(rename);
+    const prep = step.prep?.map((group) =>
+      group.uses ? { ...group, uses: group.uses.map(rename) } : group,
+    );
+    return moved
+      ? { ...step, ...(uses ? { uses } : {}), ...(prep ? { prep } : {}) }
+      : step;
   };
   return instructions.map((entry) => {
     const section = stepSection(entry);

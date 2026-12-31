@@ -58,6 +58,7 @@ import {
   type PlanRowView,
 } from "../../util/planPage";
 import { useAllGroups, useAllRecipes } from "../SearchForm/searchCorpus";
+import type { PlanChanges } from "./planChange";
 import type { PlanCooked, PlanEditor } from "./types";
 import { PlanMerge } from "./PlanMerge";
 
@@ -461,14 +462,21 @@ function RowMenu({
   count,
   onMove,
   onRemove,
+  onChange,
+  blocked,
 }: {
   name: string;
   position: number;
   count: number;
   onMove: (to: number) => void;
   onRemove: () => void;
+  /** "Change of plan" (docs/plan-changes.md); absent where it has none. */
+  onChange?: (from: HTMLElement | null) => void;
+  /** The list has changes not saved, which a change of plan would lose. */
+  blocked: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const item = cn(
     "flex min-h-9 w-full items-center rounded-md px-2.5 max-sm:min-h-11 text-left text-sm hover:bg-accent hover:text-accent-foreground disabled:opacity-50 disabled:hover:bg-transparent",
     FOCUS,
@@ -481,6 +489,7 @@ function RowMenu({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={trigger}
           variant="ghost"
           size="icon-sm"
           className="max-sm:size-11"
@@ -520,6 +529,26 @@ function RowMenu({
               Remove from the plan
             </button>
           </li>
+          {onChange && (
+            <li className="border-t border-border pt-1">
+              <button
+                type="button"
+                className={item}
+                disabled={blocked}
+                onClick={() => {
+                  onChange(trigger.current);
+                  setOpen(false);
+                }}
+              >
+                Change of plan…
+              </button>
+              {blocked && (
+                <p className="px-2.5 pb-1.5 text-xs text-muted-foreground">
+                  Save or undo your changes first.
+                </p>
+              )}
+            </li>
+          )}
         </ul>
       </PopoverContent>
     </Popover>
@@ -727,6 +756,7 @@ export function PlanList({
   images,
   editor,
   before,
+  changes: planChanges,
 }: {
   slug: string;
   rows: PlanRowView[];
@@ -734,6 +764,7 @@ export function PlanList({
   editor?: PlanEditor;
   /** Each dish made before, for the note left on it (72a). */
   before?: PlanCooked["before"];
+  changes?: PlanChanges;
 }) {
   const router = useRouter();
   const items = useMemo(() => rows.map((row) => row.item), [rows]);
@@ -1057,6 +1088,13 @@ export function PlanList({
                                 removeRow(current, position),
                               )
                             }
+                            blocked={changes > 0 || busy}
+                            {...(planChanges?.offers(row)
+                              ? {
+                                  onChange: (from: HTMLElement | null) =>
+                                    planChanges.setOpen(row, from),
+                                }
+                              : {})}
                           />
                         )}
                       </div>

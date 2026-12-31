@@ -559,6 +559,8 @@ describe("the registry", () => {
         "fill-groups",
         /* 65i: "Get ready to cook" — groups, step uses and times. */
         "ready",
+        /* "Read everything": one read of every part, for one review. */
+        "read-all",
         /* 46f: the model looks for alternatives in a recipe's steps. */
         "choices",
         /* 51f: a recipe's lines weighed in grams by a model. */

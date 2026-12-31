@@ -91,7 +91,8 @@ export const portfolioTools = (
   tool({
     name: "project_list",
     title: "List projects",
-    description: "Every project, newest first, without its case study.",
+    description:
+      "Every project, newest first, without its case study. Drafts are listed apart, and only here.",
     inputSchema: paging,
     annotations: READ,
     run: async (page) => listProjects(at(), page),
@@ -132,7 +133,8 @@ export const portfolioTools = (
   tool({
     name: "page_list",
     title: "List pages",
-    description: "The standing pages, such as About.",
+    description:
+      "The standing pages, such as About. Drafts are listed apart, and only here.",
     inputSchema: paging,
     annotations: READ,
     run: async (page) => listPages(at(), page),

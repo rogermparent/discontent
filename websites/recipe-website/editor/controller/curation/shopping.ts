@@ -22,21 +22,19 @@
  * every read (D3); this module stores raw lines and flags only.
  *
  * Every write is one write-lock scope (34-D6) that refuses mid-merge before
- * touching a file, writes atomically (34-D8) and lands as exactly one commit
- * — "Update shopping list: +Chili ×2 (12 items)" — through the engine's
- * `commitContentChanges` with the literal paths it wrote or deleted. A write
- * that changes nothing commits nothing.
+ * touching a file and lands whole, as exactly one commit — "Update shopping
+ * list: +Chili ×2 (12 items)" — of the paths it wrote or deleted, or not at
+ * all (the engine's `saveFiles`). A write that changes nothing commits
+ * nothing.
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
+import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
+import type { z } from "zod";
 import { groupContentConfig } from "recipe-website-common/controller/groupContentConfig";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
@@ -144,6 +142,7 @@ import {
 } from "./errors";
 import { INVENTORY_FILE, readInventory } from "./inventory";
 import { readGramsBank } from "./conversions";
+import { saveFilesFor } from "./saveFilesFor";
 import {
   gramsPerCupTable,
   gramsTableOf,
@@ -158,12 +157,15 @@ import {
   ShoppingLeaveOffSchema,
   ShoppingListCreateSchema,
   ShoppingListEditSchema,
+  ShoppingListFromSchema,
   ShoppingListIdSchema,
   ShoppingRuleRemoveSchema,
   ShoppingRuleSetSchema,
   TidyAcceptEditSchema,
   ShoppingMergeSchema,
   ShoppingPatchSchema,
+  ShoppingPutBackSchema,
+  ShoppingReplaceSchema,
   ShoppingRefreshSchema,
   ShoppingSettingsPatchSchema,
   ShoppingSplitSchema,
@@ -178,6 +180,9 @@ import {
   noteShoppingWrite,
   watchFolders,
 } from "./shoppingWatch";
+import { readShoppingAt, readShoppingTimeline } from "./shoppingRewind";
+import { putBackItems } from "recipe-website-common/util/shoppingRewind";
+import type { Timeline } from "@discontent/cms/git/timelineView";
 
 /** Relative to the content directory — the paths `git add` is given. */
 export const SHOPPING_DIRECTORY = "shopping";
@@ -903,39 +908,11 @@ function serializeItem(item: ShoppingItem): string {
   return `${JSON.stringify(canonicalShoppingItem(item), null, 2)}\n`;
 }
 
-/** A file's bytes before a write touched it; `null` when it did not exist. */
-async function backup(file: string): Promise<string | null> {
-  try {
-    return await readFile(file, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-
-/** Put files back as `backup` read them. Best effort: errors are swallowed. */
-async function restore(
-  ctx: CurationContext,
-  backups: Map<string, string | null>,
-): Promise<void> {
-  for (const [relative, bytes] of backups) {
-    const file = absolute(ctx, relative);
-    await (
-      bytes === null ? rm(file, { force: true }) : writeFileAtomic(file, bytes)
-    ).catch(() => undefined);
-  }
-}
-
 /**
  * Write and delete item files, then commit exactly those paths — one commit,
- * or none when there was nothing to do. Called under the write lock.
- *
- * A failure never leaves files behind uncommitted (35c review). One part-way
- * through the files commits what was done as `<message> (partial)` and
- * rethrows, as `withBatchCommit` does (F34/D3), so `git_revert` undoes
- * exactly what landed. A commit that fails — the final one, or that partial
- * one — puts every touched file back as it was, so the tree is as before the
- * call.
+ * or none when there was nothing to do. Called under the write lock. It lands
+ * whole or not at all (`saveFiles`): one that fails, or whose process dies,
+ * leaves the list as it was.
  */
 async function applyItems(
   ctx: CurationContext,
@@ -987,62 +964,22 @@ async function layersGoingWith(
 }
 
 /**
- * `applyItems`' body, for any of the list's files: each step writes its
- * bytes atomically, or deletes the file (`bytes: null`), in order; then one
- * commit of exactly those paths. 49a's merge decisions go through it too.
+ * `applyItems`' body, for any of the list's files, in order; `bytes: null`
+ * deletes one. 49a's merge decisions go through it too.
  */
 async function applyFiles(
   ctx: CurationContext,
   steps: { relative: string; bytes: string | null }[],
   message: string,
 ): Promise<boolean> {
-  const done: string[] = [];
-  const backups = new Map<string, string | null>();
-  const commit = async (subject: string) => {
-    try {
-      await commitContentChanges(
-        subject,
-        ctx.author,
-        done,
-        ctx.contentDirectory,
-      );
-    } catch (error) {
-      await restore(ctx, backups);
-      throw error;
-    }
-  };
-  const step = async (
-    relative: string,
-    run: (file: string) => Promise<void>,
-  ) => {
-    await shoppingTestHooks.beforeFile?.(relative, done.length);
-    const file = absolute(ctx, relative);
-    backups.set(relative, await backup(file));
-    await run(file);
-    done.push(relative);
-  };
+  if (steps.length === 0) return false;
   try {
-    for (const { relative, bytes } of steps) {
-      /* Atomic (D8): a reader never sees half an item, a crash never leaves one. */
-      await step(relative, (file) =>
-        bytes === null
-          ? rm(file, { force: true })
-          : writeFileAtomic(file, bytes),
-      );
-    }
-  } catch (error) {
-    if (done.length > 0) {
-      /* The partial commit's own failure restored the files; the first error is the one to report. */
-      await commit(`${message} (partial)`).catch(() => undefined);
-    } else {
-      await restore(ctx, backups);
-    }
-    noteShoppingWrite(ctx.contentDirectory);
-    throw error;
-  }
-  if (done.length === 0) return false;
-  try {
-    await commit(message);
+    await saveFilesFor(ctx, message, async ({ write, remove }) => {
+      for (const [index, { relative, bytes }] of steps.entries()) {
+        await shoppingTestHooks.beforeFile?.(relative, index);
+        await (bytes === null ? remove(relative) : write(relative, bytes));
+      }
+    });
   } finally {
     /* Committed, or put back: the pages open on a list look again. */
     noteShoppingWrite(ctx.contentDirectory);
@@ -1433,6 +1370,303 @@ async function collectAdd(
   }
   warnings.push(...expansion.warnings);
   return { added, message, result, warnings };
+}
+
+/** Several sources' items, in order, as `collectAdd` works out each. */
+async function collectSources(
+  ctx: CurationContext,
+  sources: readonly ShoppingAddInput[],
+): Promise<Awaited<ReturnType<typeof collectAdd>>> {
+  const added: ShoppingItem[] = [];
+  const messages: string[] = [];
+  const warnings: string[] = [];
+  const recipes: string[] = [];
+  const groups: string[] = [];
+  const cycles: string[][] = [];
+  for (const source of sources) {
+    const one = await collectAdd(ctx, source);
+    added.push(...one.added);
+    messages.push(one.message);
+    for (const warning of one.warnings) {
+      if (!warnings.includes(warning)) warnings.push(warning);
+    }
+    recipes.push(...(one.result.missing?.recipes ?? []));
+    groups.push(...(one.result.missing?.groups ?? []));
+    cycles.push(...(one.result.cycles ?? []));
+  }
+  return {
+    added,
+    message: describe(messages),
+    result: {
+      ...(recipes.length + groups.length > 0
+        ? {
+            missing: {
+              recipes: [...new Set(recipes)],
+              groups: [...new Set(groups)],
+            },
+          }
+        : {}),
+      ...(cycles.length > 0 ? { cycles } : {}),
+    },
+    warnings,
+  };
+}
+
+/**
+ * Each meal plan with lines on a list, and that list's name: a page that
+ * offers to add a plan says it is there instead of adding it twice.
+ */
+export async function plansOnLists(
+  ctx: CurationContext,
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const lists = await readShoppingLists(ctx);
+  const items = await Promise.all(
+    lists.map((list) => readShoppingItems(onList(ctx, list.id))),
+  );
+  lists.forEach((list, at) => {
+    for (const item of items[at]) {
+      const plan = item.via?.[0];
+      if (plan && !(plan in out)) out[plan] = list.name;
+    }
+  });
+  return out;
+}
+
+/** One row of a list, as "Replace my shopping list" compares it. */
+export interface ShoppingCompareRow {
+  /** The ingredient it is, so one row can be found in the other list. */
+  key: string;
+  /** The row as the list shows it: "2 cups flour". */
+  text: string;
+  /** Ticked already (before only). */
+  checked?: true;
+}
+
+export interface ShoppingReplacePreview {
+  list: { id: string; name: string };
+  /** The list's items as they stand, for the write's `expect`. */
+  expect: string[];
+  before: ShoppingCompareRow[];
+  after: ShoppingCompareRow[];
+  warnings: string[];
+}
+
+/** A view's rows for a comparison: what is left to buy first, ticked last. */
+function compareRows(view: ShoppingView): ShoppingCompareRow[] {
+  const left = [
+    ...view.stores.flatMap((store) =>
+      store.sections.flatMap((section) => section.rows),
+    ),
+    ...view.onHand,
+  ];
+  return [
+    ...left.map((row) => ({ key: row.nameKey, text: row.label })),
+    ...view.checked.map((row) => ({
+      key: row.nameKey,
+      text: row.label,
+      checked: true as const,
+    })),
+  ];
+}
+
+/**
+ * What replacing a list with `sources` would leave, worked out and not
+ * written: the list's rows now and after, read the same way (its merges, its
+ * rules, its own changes that would stay), so only real changes differ.
+ */
+export async function previewShoppingReplace(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingReplacePreview> {
+  const input = parseInput(ShoppingReplaceSchema, raw);
+  const on = onList(ctx, input.list);
+  const scope = await resolveShoppingList(on);
+  const [shopping, inventory, bank, collected] = await Promise.all([
+    readShopping(on),
+    readInventory(ctx),
+    readGramsBank(ctx),
+    collectSources(ctx, input.sources),
+  ]);
+  const { items, settings, merges, rules } = shopping;
+  const grams = gramsPerCupTable(gramsTableOf(bank));
+  const gone = new Set(
+    await layersGoingWith(
+      ctx,
+      scope,
+      items,
+      new Set(items.map((item) => item.id)),
+    ),
+  );
+  const view = (own: ShoppingItem[], layers: ShoppingLayer[]) =>
+    buildShoppingView(
+      own,
+      settings,
+      inventory.items,
+      DEFAULT_STAPLES,
+      merges,
+      { layers, rules },
+      grams,
+    );
+  return {
+    list: {
+      id: scope.id,
+      name: scope.record?.name ?? MAIN_SHOPPING_LIST_NAME,
+    },
+    expect: items.map((item) => item.id),
+    before: compareRows(view(items, shopping.layers)),
+    after: compareRows(
+      view(
+        collected.added,
+        shopping.layers.filter((layer) => !gone.has(layer.id)),
+      ),
+    ),
+    warnings: collected.warnings,
+  };
+}
+
+/**
+ * Put `sources` in place of everything on a list — one commit, so one undo
+ * brings the old list back. With `expect`, a list that no longer holds
+ * exactly those items is left alone: someone added to it, or bought and
+ * cleared something, since the two were compared.
+ */
+export async function replaceShopping(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingAddResult & { removed: string[] }> {
+  const input = parseInput(ShoppingReplaceSchema, raw);
+  const scope = await resolveShoppingList(onList(ctx, input.list));
+  return withWriteLock(ctx.contentDirectory, "shopping: replace", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    await assertListWritable(ctx, scope);
+    const before = await itemsOf(ctx, scope);
+    if (input.expect) {
+      const expected = new Set(input.expect);
+      if (
+        expected.size !== before.length ||
+        before.some((item) => !expected.has(item.id))
+      ) {
+        throw new ValidationError(
+          `The shopping list changed since this was compared (${count(input.expect.length)} then, ${count(before.length)} now), so nothing was written. Ask again to see it as it is.`,
+        );
+      }
+    }
+    const { added, message, result, warnings } = await collectSources(
+      ctx,
+      input.sources,
+    );
+    if (added.length === 0) {
+      throw new ValidationError(
+        "Nothing would be on the new list, so the old one was left as it is.",
+      );
+    }
+    const cap = shoppingTestHooks.maxItems ?? MAX_SHOPPING_ITEMS;
+    if (added.length > cap) {
+      throw new ValidationError(
+        `The list would hold ${added.length} items; it holds at most ${cap}. Nothing was changed.`,
+      );
+    }
+    const removed = before.map((item) => item.id);
+    const changed = await applyItems(
+      ctx,
+      scope,
+      {
+        write: added,
+        remove: removed,
+        removeLayers: await layersGoingWith(
+          ctx,
+          scope,
+          before,
+          new Set(removed),
+        ),
+      },
+      `Replace shopping list: ${message}, in place of ${count(before.length)}`,
+    );
+    return {
+      added,
+      items: await itemsOf(ctx, scope),
+      changed,
+      ...result,
+      removed,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  });
+}
+
+/** Every save of one list, for Rewind (`shoppingRewind.ts`). */
+export async function readShoppingHistory(
+  ctx: CurationContext,
+): Promise<Timeline> {
+  const scope = await resolveShoppingList(ctx);
+  return readShoppingTimeline(ctx, scope.paths);
+}
+
+/** What `putBackShopping` answers. */
+export interface ShoppingPutBackResult {
+  items: ShoppingItem[];
+  /** False when every line was on the list already: nothing written. */
+  changed: boolean;
+  /** The lines on the list again, to buy. */
+  back: ShoppingItem[];
+}
+
+/**
+ * Rewind (`docs/shopping-rewind.md`): lines as they were after one save of
+ * this list's history, on the list again to buy, in one commit. Read from the
+ * history here, never taken from the page. A change to how lines read (50a)
+ * that went with the last of its lines comes back with them.
+ */
+export async function putBackShopping(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingPutBackResult> {
+  const input = parseInput(ShoppingPutBackSchema, raw);
+  const scope = await resolveShoppingList(onList(ctx, input.list));
+  return withWriteLock(ctx.contentDirectory, "shopping: put back", async () => {
+    await assertNoMergeInProgress(ctx.contentDirectory);
+    await assertListWritable(ctx, scope);
+    const wanted = new Set(input.ids);
+    const past = await readShoppingAt(ctx, scope.paths, input.save);
+    const then = past.items.filter((item) => wanted.has(item.id));
+    if (then.length === 0) {
+      throw new NotFoundError("Those lines were not on the list then.");
+    }
+    const before = await itemsOf(ctx, scope);
+    const back = putBackItems(then, before);
+    const held = new Set(before.map((item) => item.id));
+    const again = new Set(
+      back.filter((item) => !held.has(item.id)).map((item) => item.id),
+    );
+    const cap = shoppingTestHooks.maxItems ?? MAX_SHOPPING_ITEMS;
+    if (before.length + again.size > cap) {
+      throw new ValidationError(
+        `The list would hold ${before.length + again.size} items; it holds at most ${cap}. Nothing was changed.`,
+      );
+    }
+    const here = new Set((await layersOf(ctx, scope)).map(({ id }) => id));
+    const layers = past.layers.filter(
+      (layer) => !here.has(layer.id) && !isStaleLayer(layer, again),
+    );
+    const changed = await applyFiles(
+      ctx,
+      [
+        ...back.map((item) => ({
+          relative: itemFile(scope, item.id),
+          bytes: serializeItem(item),
+        })),
+        ...layers.map((layer) => ({
+          relative: layerFile(scope, layer.id),
+          bytes: serializeLayer(layer),
+        })),
+      ],
+      listSubject(
+        scope,
+        `Update shopping list: ${describe(back.map((item) => `+${labelOf(item)}`))} (put back)`,
+      ),
+    );
+    return { items: await itemsOf(ctx, scope), changed, back };
+  });
 }
 
 /**
@@ -1962,20 +2196,9 @@ export async function updateShoppingSettings(
     if (serializeSettings(settings) === serializeSettings(current)) {
       return { settings: current, path: file, changed: false };
     }
-    const before = await backup(file);
-    await writeFileAtomic(file, serializeSettings(settings));
-    try {
-      await commitContentChanges(
-        "Update shopping list settings",
-        ctx.author,
-        [SHOPPING_SETTINGS_FILE],
-        ctx.contentDirectory,
-      );
-    } catch (error) {
-      /* Never leave the change behind uncommitted (35c review). */
-      await restore(ctx, new Map([[SHOPPING_SETTINGS_FILE, before]]));
-      throw error;
-    }
+    await saveFilesFor(ctx, "Update shopping list settings", ({ write }) =>
+      write(SHOPPING_SETTINGS_FILE, serializeSettings(settings)),
+    );
     return { settings, path: file, changed: true };
   });
 }
@@ -3199,7 +3422,26 @@ export async function createShoppingList(
   ctx: CurationContext,
   raw: unknown,
 ): Promise<ShoppingListResult> {
-  const input = parseInput(ShoppingListCreateSchema, raw);
+  return createList(ctx, parseInput(ShoppingListCreateSchema, raw));
+}
+
+/**
+ * A new list made of `sources` (recipes, plans, typed lines), one commit:
+ * what "Save as a new list" writes when a list was to be replaced.
+ */
+export async function createShoppingListFrom(
+  ctx: CurationContext,
+  raw: unknown,
+): Promise<ShoppingListResult> {
+  const { name, sources } = parseInput(ShoppingListFromSchema, raw);
+  return createList(ctx, { name }, sources);
+}
+
+async function createList(
+  ctx: CurationContext,
+  input: z.infer<typeof ShoppingListCreateSchema>,
+  sources?: readonly ShoppingAddInput[],
+): Promise<ShoppingListResult> {
   return withWriteLock(ctx.contentDirectory, "shopping: lists", async () => {
     await assertNoMergeInProgress(ctx.contentDirectory);
     const records = await readShoppingListRecords(ctx);
@@ -3210,7 +3452,11 @@ export async function createShoppingList(
     }
     let name = input.name ? cleanListName(input.name) : "";
     let collected: Awaited<ReturnType<typeof collectAdd>> | undefined;
-    if (input.plan !== undefined) {
+    if (sources) {
+      collected = await collectSources(ctx, sources);
+      /* A name in use gets a number, as a plan's own list does. */
+      name = freeName(name, records);
+    } else if (input.plan !== undefined) {
       collected = await collectAdd(ctx, {
         group: input.plan,
         ...(input.scale !== undefined ? { scale: input.scale } : {}),
@@ -3441,8 +3687,9 @@ export async function repointShoppingRecipe(
           moved = true;
         }
         if (!moved) continue;
-        await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
+        /* First: one that fails may be on the disk all the same. */
         written.push(relative);
+        await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
       } catch (error) {
         warn(
           `Could not repoint the item ${match[1]} on ${list}, so it still names ${previousSlug}: ${reason(error)}`,

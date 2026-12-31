@@ -18,10 +18,12 @@ import type {
   SentPhoto,
 } from "recipe-editor/controller/actions/cooked";
 import {
+  COOKED_MINUTES_MAX,
   COOKED_NOTE_MAX,
   cookedPhotoHref,
   localDay,
 } from "recipe-website-common/util/cookedEntry";
+import { formatDurationLong } from "recipe-website-common/util/formatDuration";
 
 interface PickedPhoto {
   file: File;
@@ -96,6 +98,89 @@ function PhotoField({
   );
 }
 
+/** What the cook's own ticks say it took, beside the recipe's time. */
+export interface TickedTime {
+  minutes: number;
+  /** The recipe's own, when it gives one. */
+  says?: number;
+}
+
+const digits = (text: string) => text.replace(/\D/g, "").slice(0, 4);
+
+/** Hours and minutes, with the ticks' own time a press away. */
+function TimeField({
+  hours,
+  minutes,
+  ticked,
+  disabled,
+  onChange,
+}: {
+  hours: string;
+  minutes: string;
+  ticked?: TickedTime;
+  disabled: boolean;
+  onChange: (next: { hours: string; minutes: string }) => void;
+}) {
+  const id = useId();
+  const parts = [
+    ["hr", "Hours", hours, (text: string) => ({ hours: text, minutes })],
+    ["min", "Minutes", minutes, (text: string) => ({ hours, minutes: text })],
+  ] as const;
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-2" disabled={disabled}>
+      <legend className="mb-1 text-sm font-medium">
+        How long it took (optional)
+      </legend>
+      <div className="flex flex-row items-center gap-2">
+        {parts.map(([unit, name, value, changed]) => (
+          <label
+            key={unit}
+            htmlFor={`${id}-${unit}`}
+            className="flex flex-row items-center gap-1.5 text-sm"
+          >
+            <Input
+              id={`${id}-${unit}`}
+              aria-label={name}
+              inputMode="numeric"
+              autoComplete="off"
+              value={value}
+              className="w-16"
+              onChange={(event) =>
+                onChange(changed(digits(event.target.value)))
+              }
+            />
+            <span aria-hidden="true">{unit}</span>
+          </label>
+        ))}
+      </div>
+      {ticked && (
+        <div className="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-sm text-muted-foreground">
+            Your ticks say about {formatDurationLong(ticked.minutes)}
+            {ticked.says
+              ? `; the recipe says ${formatDurationLong(ticked.says)}`
+              : ""}
+            .
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onChange(clockParts(ticked.minutes))}
+          >
+            Use {formatDurationLong(ticked.minutes)}
+          </Button>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+const clockParts = (total?: number | null) => ({
+  hours: total && total >= 60 ? String(Math.floor(total / 60)) : "",
+  minutes: total && total % 60 > 0 ? String(total % 60) : "",
+});
+
 const UNREACHABLE =
   "Couldn't reach the editor. Check the connection and try again.";
 
@@ -115,17 +200,20 @@ export function useFocusBack(open: boolean) {
 }
 
 /**
- * The day, the note and the photo, for a new entry or one being changed. A save
+ * The day, the note, the time and the photo, for a new entry or one being changed. A save
  * that fails leaves them as they are and says why. Escape, or Back on a phone, closes
  * this form alone, not the cook view it may stand in.
  */
 export function CookedForm({
   start,
+  ticked,
   save,
   remove,
   onClose,
 }: {
   start: CookedFields & { photo?: string };
+  /** Offered, never filled in by itself. */
+  ticked?: TickedTime;
   save: (fields: CookedFields, photo?: SentPhoto) => Promise<CookedResult>;
   /** Offered on an entry that exists. */
   remove?: () => Promise<CookedResult>;
@@ -135,6 +223,9 @@ export function CookedForm({
   const id = useId();
   const [date, setDate] = useState(start.date);
   const [note, setNote] = useState(start.note);
+  const [took, setTook] = useState(() => clockParts(start.minutes));
+  const minutes =
+    Number(took.hours || 0) * 60 + Number(took.minutes || 0) || null;
   /* A new picture, none (taken off), or the entry's own, untouched. */
   const [picked, setPicked] = useState<PickedPhoto | null>();
   const [busy, setBusy] = useState(false);
@@ -174,10 +265,16 @@ export function CookedForm({
       data-testid="made-it-form"
       onSubmit={(event: FormEvent) => {
         event.preventDefault();
-        void run(
-          () => save({ date, note }, picked && photoData(picked.file)),
-          "Saved",
-        );
+        if ((minutes ?? 0) > COOKED_MINUTES_MAX) {
+          setError("That is over two days. Is it hours and minutes?");
+          return;
+        }
+        const fields = {
+          date,
+          note,
+          ...(minutes === (start.minutes ?? null) ? {} : { minutes }),
+        };
+        void run(() => save(fields, picked && photoData(picked.file)), "Saved");
       }}
       onKeyDown={(event: KeyboardEvent) => {
         if (event.key !== "Escape") return;
@@ -209,6 +306,7 @@ export function CookedForm({
           onChange={(event) => setNote(event.target.value)}
         />
       </div>
+      <TimeField {...took} ticked={ticked} disabled={busy} onChange={setTook} />
       <PhotoField
         shown={
           picked

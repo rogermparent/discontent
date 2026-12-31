@@ -51,6 +51,8 @@ answers is a setting.
   curator reads, sent with `built` as the panel's were. Those for new recipes
   show only where something can search the web. A test holds each to the kind
   it runs as.
+- "5 dinners that use up what I have" is under Plan dinners and Something else
+  while something is on hand. It is a plan, so it is not under Cook what I have.
 - `readAsk.ts` reads an ask with no job, over the curator's own `guessAsk`.
   That one goes by the first words that match, so "find new chicken recipes
   with rice" was a search of your own recipes ("recipes with"). Here "new" is
@@ -97,6 +99,32 @@ as 44 px parts, one panel open at a time.
 
 Then come the results, then the one box, "Change it, or ask for more"
 (right under them, never sticky: Roger, 66c), then the work log and notes.
+
+## "Import it anyway" (`ImportAnyway.tsx`)
+
+Roger, 2026-12-30: ""import it anyway" should import in one click like the
+regular import in curator", and "Allow for adding the site name at the end to
+easily avoid overlap without switching screens". It used to open the import
+form.
+
+A page set aside as close to one of yours was never held, so the review lists
+it apart (`close`, `controller/agent/closeImports.ts`) and counts it nowhere:
+not in Waiting, not on the badge, and it can't be skipped. One press queues it
+as a held Import is, with the same job, states, Done row and Retry.
+
+- **"Add the site's name"** shows the whole name before the press, "Shrimp
+  Scampi (Serious Eats)". It starts ticked only where the two would share a
+  name or a page address. A name you have with the site's on it too is
+  numbered: "… (Serious Eats) 2".
+- **The site's name** is what most of your recipes from it call it, else its
+  known name, else its address ("example.com"), so there always is one.
+- **Unticked with a clash**, it keeps the page's name and is saved at
+  `<slug>-<site>`, said on the card. Yours is never touched.
+- The address is read again at the press. One that moved since the card was
+  drawn writes nothing (409) and the card shows the new one. A page that is one
+  of your recipes by now is said, not imported twice.
+- A failed one offers the form as well, for a page the import can't read alone.
+- It gets no tags from the ask: a set-aside page was never judged for them.
 
 ## Traps
 

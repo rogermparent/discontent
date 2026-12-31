@@ -12,6 +12,8 @@ export const PLAN_LINES = 6;
 export interface PlanLine {
   href: string;
   name: string;
+  /** The row's own words for its place ("Mon · Dinner", "Starter"). */
+  label?: string;
   /** For a recipe line: its slug and photo, for the thumbnail. */
   recipe?: { slug: string; image?: string };
 }

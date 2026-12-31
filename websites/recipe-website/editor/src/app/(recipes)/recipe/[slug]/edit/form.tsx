@@ -17,7 +17,10 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { withSlugConflict } from "recipe-website-common/components/Form/sections";
+import {
+  changedFields,
+  withSlugConflict,
+} from "recipe-website-common/components/Form/sections";
 import {
   recipeToFormValues,
   useRecipeForm,
@@ -83,7 +86,12 @@ import { saveRecipe } from "../../../../../../controller/actions";
 import { useKeptEdit, type KeptEditForm } from "@/outbox/useKeptEdit";
 import FillFromSource, { type FillOutcome } from "./FillFromSource";
 import AddGroups from "../../../new-recipe/AddGroups";
+import ReadEverything, {
+  type ReadableForm,
+} from "../../../new-recipe/ReadEverything";
 import ReadyToCook from "../../../new-recipe/ReadyToCook";
+import { SubmitOnce } from "../../../new-recipe/SubmitOnce";
+import type { ReadAllReview } from "recipe-editor/controller/curation/readAllReview";
 import {
   ReadyFormBridge,
   FormMarksProvider,
@@ -137,6 +145,14 @@ import {
   nutritionStartAction,
   saveNutritionToBankAction,
 } from "./nutritionActions";
+
+/** The read a reload of this page follows, in its address. */
+function followRead(job: string | undefined) {
+  const url = new URL(window.location.href);
+  if (job) url.searchParams.set("read", job);
+  else url.searchParams.delete("read");
+  window.history.replaceState(window.history.state, "", url);
+}
 
 /** A fill the form holds (45b): what it was remounted with, and its marks. */
 interface AppliedFill {
@@ -280,6 +296,9 @@ export default function EditRecipeForm({
   usesModel,
   away,
   initialFillJob,
+  initialReadJob,
+  readModel,
+  initialRequest,
   choicesModel,
   choicesUnavailable,
   editModels,
@@ -306,6 +325,12 @@ export default function EditRecipeForm({
   away?: string;
   /** `?fill=<job>`: a fill to follow, or to apply again (45b). */
   initialFillJob?: string;
+  /** `?read=<job>`: a "Read everything" to follow, or to look over again. */
+  initialReadJob?: string;
+  /** Who "Read everything" asks; none, it is not offered. */
+  readModel?: string;
+  /** What "Edit with AI" opens with: a Made it note. */
+  initialRequest?: string;
   /** Who "Look for alternatives with the model" asks (46f). */
   choicesModel?: string;
   /** Why it is off, when no model is set up (46f). */
@@ -738,6 +763,51 @@ export default function EditRecipeForm({
     [remountWith],
   );
 
+  /* "Read everything": the parts taken, laid in at once, then saved. */
+  const readable = (): ReadableForm | undefined => {
+    const reading = readForm.current?.();
+    if (!reading) return undefined;
+    const { values, pictures } = reading;
+    const touched = pictureTouched(pictures, recipe);
+    const held = appliedNow.current?.recipe;
+    return {
+      values,
+      hasImage: !!(recipe.image || held?.imageImportUrl || touched.image),
+      hasVideo: !!(recipe.video || held?.videoImportUrl || touched.video),
+      unsaved:
+        changedFields(baseline, values).length > 0 ||
+        touched.image ||
+        touched.video,
+    };
+  };
+  const [submitting, setSubmitting] = useState(false);
+  const submitted = useCallback(() => setSubmitting(false), []);
+  const onReadAll = (review: ReadAllReview, how: "save" | "form") => {
+    const reading = readForm.current?.();
+    if (!reading) return;
+    const now = editValuesOf(reading.values);
+    const { changed: fields, imports } = review;
+    const { marks } = stackEdit(appliedNow.current?.marks, now, now, {
+      fields,
+      change: review.values,
+      request: { request: "Read everything", model: readModel ?? "the model" },
+    });
+    remountWith(
+      reading,
+      { ...reading.values, ...review.values },
+      {
+        ...fields.reduce(acceptEdit, marks),
+        filled: [
+          ...marks.filled,
+          ...(imports.imageImportUrl ? (["image"] as const) : []),
+          ...(imports.videoImportUrl ? (["video"] as const) : []),
+        ],
+      },
+      imports,
+    );
+    if (how === "save") setSubmitting(true);
+  };
+
   const onUndo = useCallback(() => {
     remounts.current += 1;
     setApplied(null);
@@ -909,6 +979,18 @@ export default function EditRecipeForm({
             </p>
           ) : null}
           <DraftBar keeper={keeper} view={drafts} noun="recipe" />
+          {readModel ? (
+            <ReadEverything
+              slug={slug}
+              model={readModel}
+              sourceUrl={fillSource}
+              initialJob={initialReadJob}
+              saveWords="save"
+              readForm={readable}
+              onAccept={onReadAll}
+              onFollow={followRead}
+            />
+          ) : null}
           <EditWithAi
             slug={slug}
             models={editModels ?? {}}
@@ -919,6 +1001,21 @@ export default function EditRecipeForm({
             onUses={onUses}
             onAccept={onAcceptEdit}
             onUndo={onUndoEdit}
+            initialRequest={initialRequest}
+            foldParts={!!readModel}
+            partsOpen={!!initialFillJob}
+            moreParts={
+              <>
+                {groupsSource ? (
+                  <AddGroups
+                    sourceUrl={groupsSource}
+                    model="the model set for other AI tasks"
+                  />
+                ) : null}
+                {/* 65i: groups, step uses and times for the cook view, in one job. */}
+                <ReadyToCook />
+              </>
+            }
             fill={
               fillSource
                 ? (active) => (
@@ -944,14 +1041,6 @@ export default function EditRecipeForm({
                 : undefined
             }
           />
-          {groupsSource ? (
-            <AddGroups
-              sourceUrl={groupsSource}
-              model="the model set for other AI tasks"
-            />
-          ) : null}
-          {/* 65i: groups, step uses and times for the cook view, in one job. */}
-          <ReadyToCook />
           <ModelChoicesProvider value={modelChoices}>
             <GramsProvider value={gramsSurface}>
               {/* 51f review finding 2: the gram marks outlive the shell's
@@ -988,6 +1077,9 @@ export default function EditRecipeForm({
                           since={refused ? undefined : outdated?.at}
                           onMerge={onMerge}
                         />
+                      ) : null}
+                      {submitting && !failed ? (
+                        <SubmitOnce onDone={submitted} />
                       ) : null}
                       <GroupsFormBridge />
                       <ReadyFormBridge />

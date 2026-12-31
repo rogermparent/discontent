@@ -72,6 +72,7 @@ import { ReviewPanel, useReview } from "./ReviewPanel";
 import {
   cardCallIds,
   ResultCards,
+  setAsideCount,
   type CuratorShopping,
   type Held,
 } from "./ResultCards";
@@ -575,6 +576,9 @@ export function RunView({
     [conversation.items],
   );
   const ended = loaded && !live;
+  const setAside = setAsideCount(
+    (meta?.result as Partial<AgentJobResult> | undefined)?.outcome,
+  );
   const shownHere = poll.shown === id;
   const [savedTimes, setSavedTimes] = useState(0);
   /* 51d review 2: one of the cards and the panel saves at a time. */
@@ -582,7 +586,9 @@ export function RunView({
   const reviewState = useReview(
     shownHere ? id : undefined,
     `${heldCount}:${ended}`,
-    heldCount > 0 && ended,
+    /* Pages set aside as close to yours are read there too: a run may hold
+     * nothing else. */
+    (heldCount > 0 || setAside > 0) && ended,
   );
   const review = reviewState.review;
 
@@ -601,13 +607,19 @@ export function RunView({
   );
   /* 62k: a queued Import that lands while the page is open counts in
    * "What changed" as it lands. */
+  const importedAnyway =
+    review?.close?.filter((each) => each.call.state === "applied").length ?? 0;
   const appliedNow =
-    review?.calls.filter((call) => call.state === "applied").length ?? 0;
+    (review?.calls.filter((call) => call.state === "applied").length ?? 0) +
+    importedAnyway;
   const writtenKey = `${written.commits}:${changeCount(written)}:${written.terms.length}:${live}:${savedTimes}:${appliedNow}`;
   const changes = useRunChanges(
     shownHere ? id : undefined,
     writtenKey,
-    changesToShow(written) || savedTimes > 0 || heldCount > 0,
+    changesToShow(written) ||
+      savedTimes > 0 ||
+      heldCount > 0 ||
+      importedAnyway > 0,
     carryFrom,
   );
 

@@ -13,18 +13,12 @@
  * **Lines only.** No photo and no text of a page is kept here, and
  * `parseIndexText` keeps nothing of a page that is not an index.
  *
- * Every write is one write-lock scope and one commit, on the file as it is
- * then: two photos read at once both land, and `git_revert` can undo either.
+ * Every write is one save (`saveFilesFor`), whole or not at all, on the file as
+ * it is then: two photos read at once both land, and `git_revert` can undo either.
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import {
   BOOK_LINES_MAX,
@@ -42,6 +36,7 @@ import {
 import { fold } from "recipe-website-common/util/fold";
 import type { CurationContext } from "../curation/context";
 import { NotFoundError, ValidationError } from "../curation/errors";
+import { saveFilesFor } from "../curation/saveFilesFor";
 import { parseInput } from "../curation/schema";
 
 /** Relative to the content directory. */
@@ -199,35 +194,6 @@ export async function readBook(
     : undefined;
 }
 
-/**
- * Write a book's file (`null` deletes it) and commit it. A commit that fails
- * puts the file back as it was, so nothing is left uncommitted.
- */
-async function commitBook(
-  ctx: CurationContext,
-  id: string,
-  before: string | null,
-  after: string | null,
-  message: string,
-): Promise<void> {
-  const relative = bookFile(id);
-  const file = path.join(ctx.contentDirectory, relative);
-  const put = (bytes: string | null) =>
-    bytes === null ? rm(file, { force: true }) : writeFileAtomic(file, bytes);
-  await put(after);
-  try {
-    await commitContentChanges(
-      message,
-      ctx.author,
-      [relative],
-      ctx.contentDirectory,
-    );
-  } catch (error) {
-    await put(before);
-    throw error;
-  }
-}
-
 function sameBook(
   a: Pick<CookBook, "title" | "author">,
   b: Pick<CookBook, "title" | "author">,
@@ -254,8 +220,7 @@ export async function addBook(
   raw: unknown,
 ): Promise<CookBook> {
   const { title, author } = parseInput(BookDetailsSchema, raw);
-  return withWriteLock(ctx.contentDirectory, "books: add", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, `Add cookbook: ${title}`, async (files) => {
     const book: CookBook = {
       id: ulid().toLowerCase(),
       title,
@@ -263,13 +228,7 @@ export async function addBook(
       lines: [],
     };
     await assertNotOnShelf(ctx, book);
-    await commitBook(
-      ctx,
-      book.id,
-      null,
-      serialize(book),
-      `Add cookbook: ${title}`,
-    );
+    await files.write(bookFile(book.id), serialize(book));
     return book;
   });
 }
@@ -287,14 +246,17 @@ async function changeBook<T>(
     answer: T;
   }>,
 ): Promise<T> {
-  return withWriteLock(ctx.contentDirectory, "books: change", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, "books: change", async (files) => {
     const book = await readBook(ctx, id);
     if (!book) throw new NotFoundError("That book is gone from the shelf.");
     const { next, message, answer } = await change(book);
-    const before = serialize(book);
     const after = next && serialize(next);
-    if (before !== after) await commitBook(ctx, id, before, after, message);
+    if (serialize(book) !== after) {
+      files.message = message;
+      await (after === null
+        ? files.remove(bookFile(id))
+        : files.write(bookFile(id), after));
+    }
     return answer;
   });
 }

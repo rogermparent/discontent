@@ -9,14 +9,24 @@ import {
 
 export interface RenderedPageProps {
   page: Page;
+  /** Over the page: that it is a draft. */
+  notice?: ReactNode;
   actions?: ReactNode;
+  /** For its editor: say which citations need putting right. */
+  showProblems?: boolean;
 }
 
-export default function RenderedPage({ page, actions }: RenderedPageProps) {
+export default function RenderedPage({
+  page,
+  notice,
+  actions,
+  showProblems,
+}: RenderedPageProps) {
   return (
     <PageMain>
       <PageSection maxWidth="none" className="py-0" grow>
-        <PageView page={page} />
+        {notice}
+        <PageView page={page} showProblems={showProblems} />
       </PageSection>
       {actions && <PageActions>{actions}</PageActions>}
     </PageMain>

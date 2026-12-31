@@ -301,6 +301,7 @@ export default function ShoppingWithModel({
       lists={surface}
       listNamed={listNamed}
       plansAhead={plansAhead}
+      rewindHref="/shopping/rewind"
       {...(ask ? { ask } : {})}
       {...(tidy ? { tidy } : {})}
     />

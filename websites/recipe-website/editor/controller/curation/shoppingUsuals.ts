@@ -9,13 +9,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
 import { contentGit } from "@discontent/cms/git/client";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
-import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { inventoryKey } from "recipe-website-common/util/inventoryText";
 import { shoppingNameOf } from "recipe-website-common/util/shoppingView";
 import {
@@ -32,6 +26,7 @@ import {
 import type { CurationContext } from "./context";
 import { ValidationError } from "./errors";
 import { INVENTORY_FILE } from "./inventory";
+import { saveFilesFor } from "./saveFilesFor";
 import { parseInput } from "./schema";
 
 export const SHOPPING_USUALS_FILE = path.join("shopping", "usuals.json");
@@ -81,8 +76,7 @@ export async function changeShoppingUsuals(
   raw: unknown,
 ): Promise<ShoppingUsuals> {
   const input = parseInput(UsualsPatchSchema, raw);
-  return withWriteLock(ctx.contentDirectory, "shopping: usuals", async () => {
-    await assertNoMergeInProgress(ctx.contentDirectory);
+  return saveFilesFor(ctx, "shopping: usuals", async (files) => {
     const before = await readShoppingUsuals(ctx);
     const without = (lines: string[], gone: string[] = []) => {
       const keys = new Set(gone.map(usualKey));
@@ -108,7 +102,7 @@ export async function changeShoppingUsuals(
     const after = { items, declined };
     if (JSON.stringify(after) === JSON.stringify(before)) return before;
     const label = (text: string) => shoppingNameOf(text).label;
-    const message = describe([
+    files.message = `Update shopping usuals: ${describe([
       ...items
         .filter((line) => !before.items.includes(line))
         .map((line) => `+${label(line)}`),
@@ -116,17 +110,8 @@ export async function changeShoppingUsuals(
       ...without(declined, [...before.declined, ...before.items]).map(
         (line) => `not ${label(line)}`,
       ),
-    ]);
-    await writeFileAtomic(
-      path.join(ctx.contentDirectory, SHOPPING_USUALS_FILE),
-      `${JSON.stringify(after, null, 2)}\n`,
-    );
-    await commitContentChanges(
-      `Update shopping usuals: ${message}`,
-      ctx.author,
-      [SHOPPING_USUALS_FILE],
-      ctx.contentDirectory,
-    );
+    ])}`;
+    await files.writeJson(SHOPPING_USUALS_FILE, after, { spaces: 2 });
     return after;
   });
 }

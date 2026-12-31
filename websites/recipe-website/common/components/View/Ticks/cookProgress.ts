@@ -19,6 +19,7 @@ import {
   type Choices,
   type Picks,
 } from "../../../util/alternatives";
+import { markTicks } from "./cookClock";
 
 export const NO_PROGRESS: CookProgress = { done: [], gathered: [] };
 
@@ -76,7 +77,9 @@ export function changeProgress(
   about: string,
   update: (kept: CookProgress) => CookProgress,
 ): void {
-  const next = update(appState().get(cookProgress, about) ?? NO_PROGRESS);
+  const before = appState().get(cookProgress, about) ?? NO_PROGRESS;
+  const next = update(before);
+  markTicks(about, before, next);
   const empty =
     next.done.length === 0 &&
     next.gathered.length === 0 &&
@@ -99,6 +102,26 @@ export function toggled(
       ? ticks.filter((each) => each !== tick)
       : [...ticks, tick],
   };
+}
+
+/**
+ * The tick of a line whose words were changed, on its new words, and so its
+ * ticks in the prep groups (`prepTick`).
+ */
+export function moveTick(
+  about: string,
+  list: TickList,
+  was: string,
+  now: string,
+): void {
+  const ofLine = (tick: string) => tick === was || tick.startsWith(`${was}\n@`);
+  if (!appState().get(cookProgress, about)?.[list].some(ofLine)) return;
+  changeProgress(about, (kept) => ({
+    ...kept,
+    [list]: kept[list].map((tick) =>
+      ofLine(tick) ? now + tick.slice(was.length) : tick,
+    ),
+  }));
 }
 
 /**

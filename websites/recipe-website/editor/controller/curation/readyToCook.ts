@@ -64,6 +64,7 @@ import {
   type StepUsesAnswer,
 } from "recipe-website-common/util/usesSuggestions";
 import type { FetchedPage } from "recipe-website-common/util/importRecipeData";
+import { cleanPrep } from "recipe-website-common/util/prepGroups";
 import type { ModelUsed } from "recipe-website-common/util/modelUsed";
 import { jobContext, type JobContext, type JobRun } from "../jobs/context";
 import type { chatJson, LlmConfig } from "../llm/client";
@@ -193,6 +194,13 @@ export interface ReadyOptions {
     chat: typeof chatJson;
     signal?: AbortSignal;
   };
+  /**
+   * "Read everything": the page was read already and has no card the code
+   * reads, said in these words. Nothing is fetched for its groups.
+   */
+  noCard?: string;
+  /** "Read everything" estimates the times itself, with the yield. */
+  withoutTimes?: boolean;
   /** Tests: the page, instead of a fetch. */
   page?: FetchedPage;
   /** Tests: stand-ins for the model steps (never a real model in tests). */
@@ -292,6 +300,8 @@ async function groupsPart(
   if (atHand) {
     if (atHand.ingredients || atHand.steps) groups = atHand;
     else cardNote = "the page's recipe card lists them flat";
+  } else if (options.noCard) {
+    cardNote = options.noCard;
   } else {
     const url = groupsSourceUrl(draft.url);
     if (url) {
@@ -519,7 +529,8 @@ export async function readyToCook(
           entry && "instructions" in entry
             ? entry.instructions[step.step]
             : entry;
-        return !Array.isArray(one?.uses);
+        /* A stored list stands, and may still have no groups. */
+        return !one?.uses || (one.uses.length > 1 && !cleanPrep(one.prep));
       });
       if (open.length === 0) {
         return {
@@ -584,7 +595,7 @@ export async function readyToCook(
       return {
         status: changed.length ? "done" : "nothing",
         said: changed.length
-          ? `${read.model} read what ${changed.length === 1 ? "step" : "steps"} ${changed.join(", ")} ${changed.length === 1 ? "uses" : "use"}; the other steps already show it.`
+          ? `${read.model} read what ${changed.length === 1 ? "step" : "steps"} ${changed.join(", ")} ${changed.length === 1 ? "uses" : "use"}${changes.changed.some(({ prep }) => prep) ? ", and named what to measure out together" : ""}; the other steps already show it.`
           : `${read.model} read every step: the page already shows what each uses.`,
         model: read.model,
         answers,
@@ -599,6 +610,9 @@ export async function readyToCook(
     job,
     "ready.times",
     async (): Promise<ReadyTimesPart> => {
+      if (options.withoutTimes) {
+        return { status: "nothing", said: "The times were read already." };
+      }
       const recipe: Partial<ImportedRecipe> = {
         name: draft.name,
         ...lists,

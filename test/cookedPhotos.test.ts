@@ -3,7 +3,7 @@
 // 72c: the cook's photos in the Made it log. What is kept of a picture, and
 // that its files come and go with the entry, in the entry's own commit.
 
-import { mkdtemp, readdir, readFile, rm, writeFile } from "fs-extra";
+import { mkdtemp, readdir, readFile, readJson, rm, writeFile } from "fs-extra";
 import { createRequire } from "node:module";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -167,6 +167,23 @@ describe("an entry's photo", () => {
     expect(await photos()).toEqual([]);
     expect(await commits()).toBe(start + 6);
     expect(await clean()).toBe(true);
+  });
+
+  it("doesn't stop its entry being removed when its files were never here", async () => {
+    const entry = await addCooked(ctx, { recipe: "pie", date: "2026-12-12" });
+    const file = join(contentDirectory, "cooked", `${entry.id}.json`);
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...(await readJson(file)),
+        photo: `${entry.id}.webp`,
+      }),
+    );
+    await git.add(".");
+    await git.commit("Synced without its photo");
+    await removeCooked(ctx, entry.id);
+    expect(await readCookedLog(ctx)).toEqual([]);
+    expect((await git.status()).isClean()).toBe(true);
   });
 
   it("goes on the plan's own tick that day, and outlives the untick", async () => {

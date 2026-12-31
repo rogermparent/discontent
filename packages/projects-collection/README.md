@@ -17,23 +17,24 @@ Ready-made portfolio projects for a Discontent site: the content type, its form,
 | `status`   | `shipped`, `wip` or `archived`                                            |
 | `featured` | Whether to mark it as one of the best                                     |
 | `links`    | A list of `{ label, url }`                                                |
+| `draft`    | Kept back: only its editor sees it                                        |
 
-Only `name`, `date` and `content` are required. Lists carry everything but `content` and `links`, so showing a list never loads the full stories.
+Only `name`, `date` and `content` are required. Lists carry everything but `content` and `links`, so showing a list never loads the full stories. A draft is in no list. Ask for the drafts to get those.
 
 ## What's in it
 
 The content type and what reads it are in `controller/`:
 
-| Module                                     | What it holds                                                                              |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `projectContentConfig`                     | The `ContentTypeConfig` to hand to `@discontent/cms`, with its numbered pages and its tags |
-| `types`                                    | `Project`, `ProjectLink`, and the shape of a list entry                                    |
-| `data/read`                                | `getProjectBySlug(slug)`                                                                   |
-| `data/readIndex`                           | The list of projects, newest first, whole or a page at a time                              |
-| `data/readAllProjectIds`                   | Every slug, for `generateStaticParams`                                                     |
-| `data/readTagIndex`                        | The tags and the projects under each one                                                   |
-| `parseFormData`, `formState`, `createSlug` | Checking a submitted form, what it answers, and the first guess at a slug                  |
-| `uploadUrl`                                | `getProjectUploadUrl(slug, filename)`, the address of a project's picture                  |
+| Module                                     | What it holds                                                                                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `projectContentConfig`                     | The `ContentTypeConfig` to hand to `@discontent/cms`, with its numbered pages and its tags                                    |
+| `types`                                    | `Project`, `ProjectLink`, and the shape of a list entry                                                                       |
+| `data/read`                                | `getProjectBySlug(slug)`, a draft's too, and `getPublishedProject(slug)` for a page anyone can open, where a draft is missing |
+| `data/readIndex`                           | The list of projects, newest first, whole or a page at a time                                                                 |
+| `data/readAllProjectIds`                   | Every slug, for `generateStaticParams`                                                                                        |
+| `data/readTagIndex`                        | The tags and the projects under each one                                                                                      |
+| `parseFormData`, `formState`, `createSlug` | Checking a submitted form, what it answers, and the first guess at a slug                                                     |
+| `uploadUrl`                                | `getProjectUploadUrl(slug, filename)`, the address of a project's picture                                                     |
 
 The parts to show are in `components/`:
 

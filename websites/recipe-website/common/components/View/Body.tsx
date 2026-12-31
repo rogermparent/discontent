@@ -26,7 +26,10 @@ import { tagSearchHref } from "../SearchForm/queryLanguage";
 import { tagLabel, type TagLabels } from "../../controller/tagRefs";
 import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
-import { stepUses } from "../../util/stepIngredients";
+import { stepPrep, stepUses } from "../../util/stepIngredients";
+import { hasPrep, type RecipePrep } from "../../util/prepGroups";
+import { bowlWeights } from "../../util/lineWeights";
+import { doneWhen } from "../../util/doneTemps";
 import { headsUpCandidates } from "../../util/headsUp";
 import { readAnyOrLine } from "../../util/orLines";
 import { readVariations } from "../../util/readChoices";
@@ -168,6 +171,10 @@ export function RecipeViewBody({
   /* 42c1 (D3): worked out here, so neither the matcher nor `ingredientNames`
      ships to a page the server renders. */
   const stepLines = stepUses(ingredients, instructions);
+  /* The USDA's number where meat finishes cooking; a drink cooks none. */
+  const done = isDrinkRecipe(recipe)
+    ? undefined
+    : doneWhen(ingredients, instructions);
   /* 45e: every heads-up sentence, where it was found; the notes on the
      reader's path are chosen in the browser (`PathHeadsUpNotes`). */
   const headsUps = headsUpCandidates(instructions, timelines);
@@ -223,6 +230,26 @@ export function RecipeViewBody({
     ? []
     : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
+  /* Nothing at all for a recipe whose steps nobody grouped. */
+  const prepGroups = stepPrep(ingredients, instructions, stepLines);
+  const prep: RecipePrep | undefined =
+    instructions && hasPrep(prepGroups)
+      ? {
+          instructions,
+          uses: stepLines,
+          groups: prepGroups,
+          /* A drink is poured by the ounce, not weighed. */
+          ...(isDrink
+            ? {}
+            : {
+                weights: bowlWeights(
+                  ingredients ?? [],
+                  choices.lines ?? [],
+                  gramsTable,
+                ),
+              }),
+        }
+      : undefined;
   /* "My pan" and "What I have", beside a food's scaler. */
   const scaleHelp = isDrink ? undefined : scaleHelpOf(recipe, gramsShown);
 
@@ -320,6 +347,8 @@ export function RecipeViewBody({
                             ingredients={ingredients}
                             instructions={instructions}
                             uses={stepLines}
+                            prep={prep}
+                            doneWhen={done}
                             notes={notes}
                             afterCooking={afterCooking}
                           />
@@ -436,6 +465,7 @@ export function RecipeViewBody({
                     <Ingredients
                       slug={slug}
                       ingredients={ingredients}
+                      prep={prep}
                       drink={recipe.drink}
                       actions={ingredientActions}
                       footer={
@@ -452,6 +482,8 @@ export function RecipeViewBody({
                           instructions={instructions}
                           ingredients={ingredients}
                           uses={stepLines}
+                          prep={prep}
+                          done={done}
                           noteCount={notes.length}
                         />
                         <RecipeNotes notes={notes} />
@@ -462,6 +494,8 @@ export function RecipeViewBody({
                         instructions={instructions}
                         ingredients={ingredients}
                         uses={stepLines}
+                        prep={prep}
+                        done={done}
                         className="recipe-area-steps"
                       />
                     )}

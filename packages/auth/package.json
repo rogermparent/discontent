@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Better Auth for the discontent editors: a users-directory adapter, session storage outside the content repo, and same-host sign-in helpers.",
   "private": true,
-  "license": "ISC",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rogermparent/discontent.git",

@@ -1,0 +1,1 @@
+On a recipe’s edit page, “Read everything” finds all that’s missing at once. Check it on one screen, then accept it in one press.

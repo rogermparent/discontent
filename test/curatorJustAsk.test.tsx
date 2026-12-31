@@ -481,7 +481,12 @@ describe("the ask", () => {
 describe("the ready asks", () => {
   it("are ones the curator reads as the kind they run as, and can send as they are", () => {
     for (const { id, intent: kind } of JOBS) {
-      for (const { words, prompt, intent, spec } of readyAsks(id, 2, true)) {
+      for (const { words, prompt, intent, spec } of readyAsks(
+        id,
+        2,
+        true,
+        true,
+      )) {
         expect(guessAsk(prompt)?.id, words).toBe(intent);
         /* A job's own asks are its kind. */
         if (kind) expect(intent, words).toBe(kind);
@@ -491,6 +496,16 @@ describe("the ready asks", () => {
         expect(wishReads(spec, prompt).every(({ held }) => held)).toBe(true);
       }
     }
+  });
+
+  it("offer a week that uses up what's on hand only when something is (R15)", () => {
+    const words = "5 dinners that use up what I have";
+    const offered = (shelf: boolean) =>
+      (["plan", "ask"] as const).map((job) =>
+        readyAsks(job, 2, true, shelf).some((ask) => ask.words === words),
+      );
+    expect(offered(true)).toEqual([true, true]);
+    expect(offered(false)).toEqual([false, false]);
   });
 
   it("offer no new recipes where nothing can search the web", () => {

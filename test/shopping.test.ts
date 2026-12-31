@@ -1083,34 +1083,30 @@ describe("review round (35c)", () => {
     expect((await addToShopping(ctx, { items: ["eggs"] })).changed).toBe(true);
   });
 
-  it("commits what a failed patch wrote as (partial), leaving the tree clean", async () => {
+  it("leaves the list as it was when a change fails part-way", async () => {
     const { added } = await addToShopping(ctx, {
       items: ["eggs", "milk", "bread"],
     });
-    shoppingTestHooks.beforeFile = (_path, index) => {
+    const failAtTheSecond = (_path: string, index: number) => {
       if (index === 1) throw new Error("disk full");
     };
-    await expect(
-      patchShopping(ctx, { check: added.map((item) => item.id) }),
-    ).rejects.toThrow("disk full");
-    expect((await messages())[0]).toBe(
-      "Update shopping list: ✓egg ✓milk ✓bread (partial)",
-    );
+    const check = { check: added.map((item) => item.id) };
+    let before = await messages();
+    shoppingTestHooks.beforeFile = failAtTheSecond;
+    await expect(patchShopping(ctx, check)).rejects.toThrow("disk full");
+    expect(await messages()).toEqual(before);
     expect((await git.status()).isClean()).toBe(true);
-    const { items } = await readShopping(ctx);
-    expect(items.filter((item) => item.checked)).toHaveLength(1);
+    expect((await readShopping(ctx)).items).toEqual(added);
 
     /* The same for a clear's deletions. */
-    const fail = shoppingTestHooks.beforeFile;
     shoppingTestHooks.beforeFile = undefined;
-    await patchShopping(ctx, { check: added.map((item) => item.id) });
-    shoppingTestHooks.beforeFile = fail;
+    await patchShopping(ctx, check);
+    before = await messages();
+    shoppingTestHooks.beforeFile = failAtTheSecond;
     await expect(clearShopping(ctx)).rejects.toThrow("disk full");
-    expect((await messages())[0]).toBe(
-      "Clear shopping list: 3 checked (partial)",
-    );
+    expect(await messages()).toEqual(before);
     expect((await git.status()).isClean()).toBe(true);
-    expect((await readShopping(ctx)).items).toHaveLength(2);
+    expect((await readShopping(ctx)).items).toHaveLength(3);
   });
 
   it("puts every file back when the commit itself fails", async () => {

@@ -47,6 +47,10 @@ A theme is a few choices (accent hue, neutral, corner radius, fonts), and `deriv
 
 `History` is the page that lists every save of a site, with what changed, a way to put it back, and a backup. `Rewind` is a strip along the bottom of a page to drag back through its past. Both show what the engine reads from git.
 
+## Citations (`components/Citations/`)
+
+Numbers the `[^key]` marks in a page's Markdown, lists the sources at its end, and has the button that writes them. [How to write one](../pages-collection/docs/citations.md).
+
 ## Utilities (`lib/`)
 
 | Export          | Description                                                             |

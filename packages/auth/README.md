@@ -1,6 +1,6 @@
 # @discontent/auth
 
-Password sign-in for a Discontent editor, built on [Better Auth](https://www.better-auth.com). The recipe editor, the portfolio editor and the todo app use it. It isn't on npm.
+Password sign-in for a Discontent editor, built on [Better Auth](https://www.better-auth.com). The recipe, portfolio and articles editors use it, and so does the todo app. It isn't on npm.
 
 - **Users are files.** Each one is `<content>/users/<email>`, a JSON file with a bcrypt hash. Signing in only ever reads it. There is no open sign-up: someone is added with an editor's `create-user` script, or by a one-time link.
 - **Sessions stay out of the content.** They live in an LMDB store in a folder you choose, so they are never committed or synced with the content.

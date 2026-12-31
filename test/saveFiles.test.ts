@@ -1,7 +1,8 @@
 // @vitest-environment node
 //
 // Files that are in no list (menus and the like) saved through `saveFiles`:
-// whole or not at all, in one commit of exactly what was touched.
+// whole or not at all, in one commit of exactly what was touched. The cooked
+// log's saves are among them, a plan's rename and delete too, which it follows.
 
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -15,13 +16,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { saveFiles } from "@discontent/cms/content/saveFiles";
 import {
   commitTestHooks,
   MergeInProgressError,
 } from "@discontent/cms/git/commit";
+import { derivedContentPaths } from "@discontent/cms/content/derivedPaths";
+import { recipeContentTypes } from "../websites/recipe-website/editor/controller/contentTypes";
+import { KITCHEN_SAVES, PHOTO, PIE, SOUP } from "./support/kitchenSaves";
 import { FILE_SAVES } from "./support/fileSaves";
 import { leftBehind, nextWrite } from "./support/leftBehind";
 
@@ -29,6 +33,7 @@ const TSX = resolve(
   __dirname,
   "../websites/recipe-website/editor/node_modules/.bin/tsx",
 );
+const ALL_SAVES = { ...FILE_SAVES, ...KITCHEN_SAVES };
 const root = mkdtempSync(join(tmpdir(), "save-files-"));
 const site = join(root, "site");
 const author = { name: "Ann", email: "ann@test.local" };
@@ -49,6 +54,10 @@ function copyOfSite(): string {
   return directory;
 }
 
+/** What is built from the files: `wholeSaves.test.ts` compares those. */
+const DERIVED =
+  /^([a-z-]+\/(index|pagination|aggregates)\/|\.pagination-changes)/;
+
 /** Every file and folder, HEAD's tree and what git calls changed. */
 function stateOf(directory: string): string[] {
   const entries = readdirSync(directory, {
@@ -62,7 +71,7 @@ function stateOf(directory: string): string[] {
         ? `${name}/`
         : `${name} ${readFileSync(path, "utf8")}`;
     })
-    .filter((line) => !line.startsWith(".git/"))
+    .filter((line) => !line.startsWith(".git/") && !DERIVED.test(line))
     .sort();
   return [
     ...entries,
@@ -100,6 +109,68 @@ beforeAll(() => {
   );
   writeFileSync(join(site, "notes/one.json"), '{"n":1}\n');
   writeFileSync(join(site, "notes/old.txt"), "old");
+  const json = (path: string, value: unknown) => {
+    mkdirSync(dirname(join(site, path)), { recursive: true });
+    writeFileSync(join(site, path), `${JSON.stringify(value, null, 2)}\n`);
+  };
+  json("recipes/data/pie/recipe.json", {
+    name: "Pie",
+    date: 1,
+    ingredients: [{ ingredient: "1 tsp pepper" }],
+  });
+  json("recipes/data/soup/recipe.json", { name: "Soup", date: 2 });
+  json("groups/data/feast/group.json", {
+    name: "Feast",
+    date: 3,
+    items: [{ recipe: "pie" }, { recipe: "soup" }],
+  });
+  json(`cooked/${PIE}.json`, {
+    recipe: "pie",
+    name: "Pie",
+    date: "2026-12-01",
+    note: "More pepper",
+    photo: PHOTO,
+  });
+  json(`cooked/${SOUP}.json`, {
+    recipe: "soup",
+    name: "Soup",
+    date: "2026-12-01",
+    plan: "feast",
+    row: "recipe:soup",
+    ticked: true,
+  });
+  json("cooked/plans/feast.json", {
+    at: "2026-12-03",
+    dishes: [{ row: "recipe:soup", recipe: "soup", answer: "again" }],
+  });
+  json(`leftovers/${SOUP}.json`, {
+    recipe: "soup",
+    name: "Soup",
+    made: "2026-12-02",
+    portions: 1,
+    place: "fridge",
+  });
+  json(`books/${SOUP}.json`, {
+    title: "Soups",
+    lines: [{ text: "Broth", pages: "3" }],
+  });
+  for (const [id, text] of [
+    [PIE, "eggs"],
+    [SOUP, "milk"],
+  ]) {
+    json(`shopping/items/${id}.json`, { id, text });
+  }
+  json("shopping/usuals.json", { items: ["milk"], declined: [] });
+  mkdirSync(join(site, "cooked/photos"));
+  writeFileSync(join(site, "cooked/photos", PHOTO), "photo 3");
+  writeFileSync(
+    join(site, "cooked/photos", PHOTO.replace(".webp", ".small.webp")),
+    "small 3",
+  );
+  writeFileSync(
+    join(site, ".gitignore"),
+    derivedContentPaths(recipeContentTypes),
+  );
   git(site, "init", "-q", "-b", "main");
   git(site, "config", "user.name", "Test Curator");
   git(site, "config", "user.email", "curator@test.local");
@@ -136,13 +207,34 @@ function interrupt(
 /* `WHOLE_SAVES_EVERY=1` stops at every change, as in `wholeSaves.test.ts`. */
 const EVERY = Number(process.env.WHOLE_SAVES_EVERY ?? 5);
 
-describe.each(Object.keys(FILE_SAVES))("a %s stopped part-way", (name) => {
-  it.each(["kill", "throw"] as const)(
+/** Written as another here is: stopped with `WHOLE_SAVES_EVERY=1` only. */
+const ALIKE = [
+  "change of a cooking and its photo",
+  "cooking taken out",
+  "tick off a plan",
+  "plan started over",
+  "look back on a plan",
+  "leftovers put away",
+  "leftovers eaten up",
+  "cookbook's line",
+  "cookbook taken off the shelf",
+  "change of the usuals",
+  "shopping done",
+  '"two recipes" answer',
+];
+const stopped = Object.keys(ALL_SAVES).filter(
+  (name) => EVERY === 1 || !ALIKE.includes(name),
+);
+
+describe.each(stopped)("a %s stopped part-way", (name) => {
+  /* A rename goes through without what follows it, and says so (52b, Db6). */
+  const ways = name === "plan's rename" ? ["kill"] : ["kill", "throw"];
+  it.each(ways as ("kill" | "throw")[])(
     "leaves all of it or none of it: %s",
     async (how) => {
       const whole = copyOfSite();
       const before = stateOf(whole);
-      await FILE_SAVES[name](whole);
+      await ALL_SAVES[name](whole);
       const after = stateOf(whole);
       expect(after).not.toEqual(before);
       expect(leftovers(whole)).toEqual([]);
@@ -184,7 +276,7 @@ describe("saving files that are in no list", () => {
     };
   };
 
-  it.each(Object.entries(FILE_SAVES))(
+  it.each(Object.entries(ALL_SAVES))(
     "takes a %s back when its commit fails, and the same one then goes through",
     async (_name, save) => {
       const directory = copyOfSite();

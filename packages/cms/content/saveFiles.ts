@@ -34,6 +34,11 @@ export interface SaveFilesOptions {
   author?: CommitAuthor;
   /** The commit's subject, and what the write lock says is going on. */
   message: string;
+  /**
+   * For a save that is part of a bigger one: no commit, and the paths it
+   * touched go here for the one its caller makes, inside the same lock.
+   */
+  batch?: { paths: string[] };
 }
 
 /**
@@ -54,6 +59,7 @@ export async function saveFiles<T>(
     contentDirectory = getContentDirectory(),
     author,
     message,
+    batch,
   }: SaveFilesOptions,
   change: (files: FileChanges) => Promise<T>,
 ): Promise<T> {
@@ -80,7 +86,8 @@ export async function saveFiles<T>(
         },
       };
       const result = await change(files);
-      if (touched.size > 0) {
+      if (batch) batch.paths.push(...touched);
+      else if (touched.size > 0) {
         await commitContentChanges(
           files.message,
           author,

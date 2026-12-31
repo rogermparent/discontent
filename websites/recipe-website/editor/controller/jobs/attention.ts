@@ -130,6 +130,7 @@ export function kindGroup(kind: string): Exclude<KindFilter, "all"> {
     kind === "fill" ||
     kind === "fill-groups" ||
     kind === "ready" ||
+    kind === "read-all" ||
     kind === "choices" ||
     kind === "grams" ||
     kind === "nutrition" ||
