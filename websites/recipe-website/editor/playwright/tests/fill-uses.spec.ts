@@ -2,9 +2,16 @@ import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { fillSignInForm, markdownEditorReady } from "../support/helpers";
+import {
+  fillSignInForm,
+  markdownEditorReady,
+  openOnePart,
+} from "../support/helpers";
 import { expectHydrated } from "../support/hydration";
-import { expectNoViolations } from "../support/a11y";
+import {
+  expectNoViolations,
+  expectNoViolationsScrolled,
+} from "../support/a11y";
 import { standInChat } from "../fixtures/llm/standInModel";
 
 /*
@@ -112,6 +119,7 @@ async function openEdit(page: Page) {
 }
 
 async function fill(page: Page) {
+  await openOnePart(page);
   const button = page.getByRole("button", {
     name: "Fill gaps from the source",
     exact: true,
@@ -196,7 +204,8 @@ test.describe("Fill gaps suggests what each step uses (47g)", () => {
     await expect(page.getByTestId("recipe-form-changes")).toHaveText(
       "1 change · not saved",
     );
-    await expectNoViolations(page);
+    /* The fold puts the page part-way down, under the pinned header. */
+    await expectNoViolationsScrolled(page);
 
     /* Accept by keyboard: the chips become the suggestion, the mark stays
      * with Undo, and focus lands on Undo. */

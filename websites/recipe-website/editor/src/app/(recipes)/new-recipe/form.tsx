@@ -95,7 +95,9 @@ import {
 import { GroupsFormBridge } from "recipe-website-common/components/Form/groupsMark";
 import { hasHeadings } from "recipe-website-common/util/lineGroups";
 import AddGroups from "./AddGroups";
+import ReadEverything, { type ReadableForm } from "./ReadEverything";
 import ReadyToCook from "./ReadyToCook";
+import { SubmitOnce } from "./SubmitOnce";
 import {
   ReadyFormBridge,
   FormMarksProvider,
@@ -107,6 +109,7 @@ import { LinkedSummary } from "./LinkedSummary";
 import { LinkedPicker } from "./LinkedPicker";
 import type { LinkedImportAnswer } from "./roundupActions";
 import type { LinkedReport } from "recipe-editor/controller/curation/linkedImport";
+import type { ReadAllReview } from "recipe-editor/controller/curation/readAllReview";
 import {
   applyLinkedMarks,
   relinkReading,
@@ -956,6 +959,38 @@ export default function NewOrImportRecipeForm({
     !importedRecipe.partial &&
     (importedRecipe.instructions?.length ?? 0) > 0;
 
+  /* One read of every part, where the import filled one whole recipe. */
+  const readAllModel =
+    readyOffered && groupsModel
+      ? !aiModels
+        ? anyReader
+        : aiModels.claude.available && !aiModels.local.available
+          ? "Claude"
+          : "the model in your settings"
+      : undefined;
+  const partStrips = (
+    <>
+      {/* 62n: the page's groups, for lines that came in flat. */}
+      {groupsOffered && groupsSource ? (
+        <AddGroups
+          key={importState?.job ?? activeJob}
+          sourceUrl={groupsSource}
+          atHand={cardGroupsAtHand}
+          model="the model set for other AI tasks"
+          saveLabel="Create recipe"
+        />
+      ) : null}
+      {/* 65i: groups, step uses and times for the cook view. */}
+      {readyOffered ? (
+        <ReadyToCook
+          key={`ready-${importState?.job ?? activeJob}`}
+          atHand={importedRecipe?.sourceGroups}
+          saveLabel="Create recipe"
+        />
+      ) : null}
+    </>
+  );
+
   const startStatus = importPending
     ? { text: "running", tone: "active" as const }
     : filled
@@ -1049,6 +1084,46 @@ export default function NewOrImportRecipeForm({
       setMode(start.mode === "text" && anyReader ? "text" : "url");
     }
     parts.restore(held?.parts ?? {});
+  };
+  /* "Read everything" after an import: the parts taken go in like a draft. */
+  const readable = (): ReadableForm | undefined => {
+    const reading = readForm.current?.();
+    if (!reading) return undefined;
+    const { values, pictures, image } = reading;
+    const touched = pictureTouched(pictures, {});
+    return {
+      values,
+      hasImage: !!(image || imageFile || touched.image),
+      hasVideo: !!(
+        (restored?.recipe ?? recipe)?.videoImportUrl || touched.video
+      ),
+      unsaved: false,
+    };
+  };
+  const [creating, setCreating] = useState(false);
+  const created = useCallback(() => setCreating(false), []);
+  const onReadAll = (review: ReadAllReview, how: "save" | "form") => {
+    const reading = readForm.current?.();
+    if (!reading) return;
+    const values = { ...reading.values, ...review.values };
+    const pictures = pictureCarry(
+      reading.pictures,
+      pictureTouched(reading.pictures, {}),
+    );
+    draftCount.current += 1;
+    setPassedState(answeredState);
+    setDraftHeld({
+      key: `read-${draftCount.current}`,
+      over: importState,
+      recipe: {
+        ...valuesAsRecipe(shownRecipe ?? {}, values),
+        ...(reading.image ? { imageImportUrl: reading.image } : {}),
+        ...review.imports,
+      },
+      slug: values.slug,
+      ...(pictures ? { pictures } : {}),
+    });
+    if (how === "save") setCreating(true);
   };
   const drafts = useDraft(
     keeper,
@@ -1547,24 +1622,36 @@ export default function NewOrImportRecipeForm({
                         onRunningChange={setLinkedRunning}
                       />
                     ) : null}
-                    {/* 62n: the page's groups, for lines that came in flat. */}
-                    {groupsOffered && groupsSource ? (
-                      <AddGroups
-                        key={importState?.job ?? activeJob}
-                        sourceUrl={groupsSource}
-                        atHand={cardGroupsAtHand}
-                        model="the model set for other AI tasks"
-                        saveLabel="Create recipe"
-                      />
-                    ) : null}
-                    {/* 65i: groups, step uses and times for the cook view. */}
-                    {readyOffered ? (
-                      <ReadyToCook
-                        key={`ready-${importState?.job ?? activeJob}`}
-                        atHand={importedRecipe?.sourceGroups}
-                        saveLabel="Create recipe"
-                      />
-                    ) : null}
+                    {readAllModel ? (
+                      <>
+                        <ReadEverything
+                          key={`read-${importState?.job ?? activeJob}`}
+                          model={readAllModel}
+                          sourceUrl={importedRecipe?.source?.url}
+                          atHand={{
+                            ...(cardGroupsAtHand
+                              ? { sourceGroups: cardGroupsAtHand }
+                              : {}),
+                            ...(importedRecipe?.suggestedTags
+                              ? { suggestedTags: importedRecipe.suggestedTags }
+                              : {}),
+                          }}
+                          saveWords="create the recipe"
+                          readForm={readable}
+                          onAccept={onReadAll}
+                        />
+                        <details data-testid="one-part">
+                          <summary className="flex min-h-12 cursor-pointer items-center text-sm font-semibold">
+                            One part at a time
+                          </summary>
+                          <div className="flex flex-col gap-3 pb-2">
+                            {partStrips}
+                          </div>
+                        </details>
+                      </>
+                    ) : (
+                      partStrips
+                    )}
                   </>
                 ) : undefined
               }
@@ -1760,6 +1847,9 @@ export default function NewOrImportRecipeForm({
             <FromBatchFields from={fromBatch} />
             <GroupsFormBridge />
             <ReadyFormBridge />
+            {creating && !linkedRunning && !submissionState.formData ? (
+              <SubmitOnce onDone={created} />
+            ) : null}
             <LinkedRenames renames={renames} />
             <LinkedBatchLines
               marks={batchLinks?.marks ?? NO_MARKS}

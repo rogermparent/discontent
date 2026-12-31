@@ -860,6 +860,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (Settings › Tools): the page you have open, signed in or not, into the
   new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
   `form-clip` job).
+- `websites/recipe-website/docs/read-everything.md` — "Read everything" on the edit
+  page and after an import: one job for every AI part (`readAll.ts`), one review
+  with a before and after each (`readAllReview.ts`, over the form as it is now),
+  one press that takes them all and saves; the older actions folded under it.
 - `websites/recipe-website/docs/reread-source.md` — a page whose recipe data has
   the ingredients and no steps (or stops short of what it shows): how an import
   reads the rest, "Re-read the page" on the edit page, which never replaces a

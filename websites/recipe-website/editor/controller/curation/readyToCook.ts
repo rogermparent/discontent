@@ -194,6 +194,13 @@ export interface ReadyOptions {
     chat: typeof chatJson;
     signal?: AbortSignal;
   };
+  /**
+   * "Read everything": the page was read already and has no card the code
+   * reads, said in these words. Nothing is fetched for its groups.
+   */
+  noCard?: string;
+  /** "Read everything" estimates the times itself, with the yield. */
+  withoutTimes?: boolean;
   /** Tests: the page, instead of a fetch. */
   page?: FetchedPage;
   /** Tests: stand-ins for the model steps (never a real model in tests). */
@@ -293,6 +300,8 @@ async function groupsPart(
   if (atHand) {
     if (atHand.ingredients || atHand.steps) groups = atHand;
     else cardNote = "the page's recipe card lists them flat";
+  } else if (options.noCard) {
+    cardNote = options.noCard;
   } else {
     const url = groupsSourceUrl(draft.url);
     if (url) {
@@ -601,6 +610,9 @@ export async function readyToCook(
     job,
     "ready.times",
     async (): Promise<ReadyTimesPart> => {
+      if (options.withoutTimes) {
+        return { status: "nothing", said: "The times were read already." };
+      }
       const recipe: Partial<ImportedRecipe> = {
         name: draft.name,
         ...lists,

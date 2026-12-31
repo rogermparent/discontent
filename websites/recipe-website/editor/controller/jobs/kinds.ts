@@ -40,6 +40,7 @@ import type {
 import type { FillResult } from "../curation/fillRecipe";
 import type { FillGroupsResult, GroupsDraft } from "../curation/fillGroups";
 import type { ReadyDraft, ReadyProposal } from "../curation/readyToCook";
+import type { ReadAllDraft, ReadAllResult } from "../readAll";
 import type { LinkedScanResult } from "../curation/linkedImport";
 import type { FormLinkedMode } from "../curation/linkedMode";
 import type { NutritionBackfillResult } from "../curation/nutritionBackfill";
@@ -348,6 +349,20 @@ export type JobSpec =
       noClaude?: true;
     })
   /**
+   * "Read everything" on the edit page and the new-recipe form: the source
+   * page, times, groups, step uses, grams, nutrition and tags, read over the
+   * recipe as the form holds it (`draft`). Writes nothing: the form shows
+   * each part's before and after, and accepting them is the write.
+   */
+  | (CorpusSpec & {
+      kind: "read-all";
+      /** The edit page's recipe; a new one has no address yet. */
+      slug?: string;
+      draft: ReadAllDraft;
+      /** 61b: Auto, Local or Claude; unset, Settings' "AI model for other tasks". */
+      model?: ModelChoice;
+    })
+  /**
    * The model looks for alternatives in a recipe's steps (46f): the edit
    * page's "Look for alternatives with the model". The steps as the form
    * holds them, as an outline (`choiceOutline`); one model call, nothing
@@ -498,6 +513,7 @@ export interface JobResults {
   fill: FillResult;
   "fill-groups": FillGroupsResult;
   ready: ReadyProposal;
+  "read-all": ReadAllResult;
   choices: DetectChoicesResult;
   grams: GramsModelResult;
   nutrition: NutritionModelResult;
@@ -853,6 +869,15 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       job,
     );
   },
+  async "read-all"(spec, { ctx, job }) {
+    const { readAll } = await import("../readAll");
+    return readAll(
+      contextFor(spec, ctx),
+      spec.draft,
+      spec.slug ? { slug: spec.slug } : {},
+      job,
+    );
+  },
   async choices(spec, { job }) {
     const { detectChoices } = await import("../llm/detectChoices");
     return detectChoices(spec.name, spec.outline, { job });
@@ -1118,6 +1143,8 @@ export function jobLabel(spec: JobSpec): string {
       return spec.slug
         ? `get ${spec.slug} ready to cook`
         : `get ${spec.draft?.name?.trim() || "a recipe"} ready to cook`;
+    case "read-all":
+      return `read everything about ${spec.slug ?? (spec.draft.name?.trim() || "a new recipe")}`;
     case "choices":
       return `look for alternatives in ${spec.slug}`;
     case "grams":
@@ -1383,6 +1410,8 @@ export function taskModelAsk(
         choice: spec.model,
         ...(spec.noClaude ? { noClaude: true } : {}),
       };
+    case "read-all":
+      return { task: "fill", choice: spec.model };
     case "choices":
       return { task: "alternatives", choice: spec.model };
     case "grams":
@@ -1461,6 +1490,9 @@ async function withTaskModel<T>(
   /* 65i: a proposal that asked no model (code's groups, nothing else to
    * do) names none either. */
   if (spec.kind === "ready" && !(result as ReadyProposal).modelAsked) {
+    return result;
+  }
+  if (spec.kind === "read-all" && !(result as ReadAllResult).modelAsked) {
     return result;
   }
   return result && typeof result === "object" && !Array.isArray(result)

@@ -152,7 +152,9 @@ export interface FillResult {
 }
 
 /** Only the fields a fill may take, from the importer's reading. */
-function fillable(draft: Partial<ImportedRecipe>): Partial<ImportedRecipe> {
+export function fillable(
+  draft: Partial<ImportedRecipe>,
+): Partial<ImportedRecipe> {
   const keep: (keyof ImportedRecipe)[] = [
     "description",
     "recipeYield",
