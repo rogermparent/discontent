@@ -18,7 +18,7 @@
  * answers in its own commit (`repointLookBacks`), and a plan's moves them
  * (`followPlanRename`).
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { readAggregate } from "@discontent/cms/aggregates/readAggregate";
@@ -26,6 +26,7 @@ import type { RenameContext } from "@discontent/cms/content/types";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
 import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
+import { removeFolder } from "@discontent/cms/git/journal";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import { ulid } from "@discontent/cms/util/ulid";
@@ -316,7 +317,7 @@ export async function saveLookBack(
         ...(applied && words === said ? { applied } : {}),
       });
       if (before !== after) {
-        changes.push({ file: cookedFile(entry.id), before, after });
+        changes.push({ file: cookedFile(entry.id), after });
       }
     }
 
@@ -330,7 +331,7 @@ export async function saveLookBack(
       const file = lookBackFile(name);
       const before = await readText(ctx.contentDirectory, file);
       const after = name === plan ? serialize(lookBack) : null;
-      if (before !== after) changes.push({ file, before, after });
+      if (before !== after) changes.push({ file, after });
     }
     if (changes.length > 0) {
       await commitCookedFiles(ctx, changes, `How it went: ${group.name}`);
@@ -352,8 +353,9 @@ export async function forgetLookBack(
     const changes: CookedFileChange[] = [];
     for (const plan of plans) {
       const file = lookBackFile(plan);
-      const before = await readText(ctx.contentDirectory, file);
-      if (before !== null) changes.push({ file, before, after: null });
+      if ((await readText(ctx.contentDirectory, file)) !== null) {
+        changes.push({ file, after: null });
+      }
     }
     if (changes.length === 0) return;
     await assertNoMergeInProgress(ctx.contentDirectory);
@@ -430,6 +432,7 @@ export async function followPlanRename({
   if (answers === null) return written;
   const to = lookBackFile(slug);
   await writeFileAtomic(path.join(contentDirectory, to), answers);
-  await rm(path.join(contentDirectory, from));
+  /* Put back with the rest, should the rename fail after this. */
+  await removeFolder(path.join(contentDirectory, from));
   return [...written, to, from];
 }

@@ -19,7 +19,8 @@
  * `git_revert` of that commit undoes exactly what landed, and `git_status`
  * never reports a half-applied seat as uncommitted changes. The write that
  * failed is put back by the engine first, and if the commit itself fails the
- * whole batch is (`allOrNothing`).
+ * whole batch is (`allOrNothing`). With `whole`, for a seat whose first part
+ * means nothing without the rest, nothing is committed and all of it is put back.
  *
  * **Nothing written, nothing committed.** An assign whose carriers already
  * said so writes nothing; committing then would hand `commitContentChanges` an
@@ -50,6 +51,7 @@ export async function withBatchCommit<T>(
   ctx: CurationContext,
   message: BatchMessage,
   fn: (batchCtx: CurationContext) => Promise<T>,
+  { whole = false }: { whole?: boolean } = {},
 ): Promise<T> {
   if (ctx.batch) return fn(ctx);
 
@@ -66,6 +68,7 @@ export async function withBatchCommit<T>(
         try {
           result = await fn(batchCtx);
         } catch (error) {
+          if (whole) throw error;
           try {
             await commitBatch(ctx, batch, `${messageText()} (partial)`);
           } catch {

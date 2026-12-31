@@ -40,6 +40,14 @@ photos.
   entries with it, in the rename's own commit (`followPlanRename`), so neither
   does one made at its old address.
 
+- **A save is whole or it isn't there.** An entry, its photo's two files, the
+  plan's answers and the commit are one step (`commitCookedFiles`, on the
+  engine's `saveFiles`): one that fails is put back at once, and one cut off
+  by a crash is put back by the next save. So a "Made it" sent again from a
+  phone never finds an entry that was written and not committed. Deleting a
+  plan is one commit too, its features, ticks and answers with it, so
+  `git_revert` brings all of it back.
+
 ## How did it go? (72b)
 
 - **The questions** are on the plan's own page from the day after it was eaten,
