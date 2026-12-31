@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
 import { expectMode, expectNoViolations } from "../support/a11y";
 import { signIn } from "../support/helpers";
@@ -398,6 +398,76 @@ test.describe("Homepage — the next feast and the plans", () => {
     /* A 2026 plan exists: no "Start a 2026 plan". */
     await expect(page.getByTestId("feast-plan-start-year")).toHaveCount(0);
     await expectNoViolations(page);
+  });
+
+  test("Thanksgiving's plan leads with its recipes, the menu's as smaller ideas", async ({
+    page,
+    request,
+    createApiToken,
+  }) => {
+    const created = await request.post("/api/groups", {
+      headers: { authorization: `Bearer ${await createApiToken()}` },
+      data: {
+        name: "Thanksgiving Dinner",
+        slug: "thanksgiving-dinner",
+        kind: "meal-plan",
+        tags: ["thanksgiving"],
+        date: "2026-11-26",
+        items: [
+          { recipe: "roast-turkey", label: "Carved at 5" },
+          "stir-fry",
+          "pumpkin-pie",
+        ],
+      },
+    });
+    expect(created.status()).toBe(201);
+    for (const size of [
+      { width: 1280, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto("/");
+      await counted(page);
+      /* Its recipes in its own order, each with its label or its course. */
+      const dishes = nextUp(page).getByTestId("lead-dish");
+      await expect(dishes).toHaveText([
+        /Carved at 5\s*Roast Turkey/,
+        /Mains\s*Weeknight Stir Fry/,
+        /Desserts\s*Pumpkin Pie/,
+      ]);
+      await expect(nextUp(page).getByTestId("feast-course")).toHaveCount(0);
+      /* The ideas are the menu's, none of them on the plan. */
+      const ideas = nextUp(page).getByTestId("feast-suggestions");
+      await expect(ideas.getByRole("listitem").getByRole("link")).toHaveCount(
+        4,
+      );
+      await expect(ideas).toContainText(
+        "Cornbread Stuffing · Honey Butter Rolls · Cranberry Pie Bars · Mulled Cider",
+      );
+      const box = async (locator: Locator) => (await locator.boundingBox())!;
+      const dish = await box(dishes.first().locator("div").first());
+      const idea = await box(ideas.getByRole("listitem").first());
+      expect(idea.y).toBeGreaterThan(dish.y);
+      expect(idea.width).toBeLessThanOrEqual(dish.width);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+      await expect(
+        nextUp(page).getByRole("link", { name: "Open the plan" }),
+      ).toHaveAttribute("href", "/group/thanksgiving-dinner");
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const mode of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: mode });
+      await page.goto("/");
+      await expectMode(page, mode);
+      await counted(page);
+      await expectNoViolations(page);
+    }
   });
 
   for (const mode of ["light", "dark"] as const) {

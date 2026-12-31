@@ -14,8 +14,8 @@ import {
  * every section agrees. Pure and dependency-light: the browser imports it.
  *
  * **A recipe shows once on the page, and the earliest section wins**, in
- * the page's reading order: the next holiday's courses, the holidays after
- * it, Featured, New in the collection. A plan shown above (under its
+ * the page's reading order: the next holiday's plan, its courses, the
+ * holidays after it, Featured, New in the collection. A plan shown above (under its
  * holiday, or as a dated entry) is not shown again in "On the plan" or
  * Featured.
  */
@@ -54,9 +54,14 @@ export interface DayFeast {
   top: string[];
   /**
    * The plans filed under it, each with its group's `date` (67a: the day
-   * orders them by year, `holidayPlanYears`).
+   * orders them by year, `holidayPlanYears`) and its lines, where they were
+   * read: a recipe's has a `slug`, a plan's within it none.
    */
-  plans?: Array<{ slug: string; date: number }>;
+  plans?: Array<{
+    slug: string;
+    date: number;
+    lines?: ReadonlyArray<{ slug?: string }>;
+  }>;
 }
 
 /**
@@ -117,7 +122,10 @@ export interface HomepageDay {
   next?: {
     slug: string;
     days: number;
+    /** With a `lead`, a card whose dishes are all on the plan has no pick. */
     cards: Array<{ slug: string; pick?: string }>;
+    /** The first of its plans, when it has recipes to lead the section with. */
+    lead?: string;
     plans: string[];
     planYears: PlanYears;
   };
@@ -142,9 +150,11 @@ const unique = (slugs: string[]) => [...new Set(slugs)];
 /**
  * The day's answer.
  *
- * - **Next up**: the soonest holiday within the 180-day window; each card
- *   takes its first candidate nothing above shows, else its first (a
- *   course with a card still shows its dish).
+ * - **Next up**: the soonest holiday within the 180-day window. With a plan
+ *   (`lead`, the first of its plans below) the plan's recipes come first and
+ *   the cards are suggestions beside it, never a dish the plan has. With
+ *   none, each card takes its first candidate nothing above shows, else its
+ *   first (a course with a card still shows its dish).
  * - **Then**: the `THEN_LIMIT` after it; a holiday with plans shows them,
  *   one without its first `THEN_PICKS` unshown recipes. **After that**: the
  *   one after those.
@@ -278,16 +288,28 @@ export function homepageDay({
     };
   };
 
-  const next = first && {
-    slug: first.slug,
-    days: first.days,
-    cards: first.cards.map((card) => {
-      const pick = card.picks.find((slug) => !shown.has(slug)) ?? card.picks[0];
-      if (pick) shown.add(pick);
-      return { slug: card.slug, ...(pick ? { pick } : {}) };
-    }),
-    ...plansOf(first),
+  const nextOf = (feast: DayFeast & { days: number }) => {
+    const feastPlans = plansOf(feast);
+    const lines =
+      feast.plans?.find((plan) => plan.slug === feastPlans.plans[0])?.lines ??
+      [];
+    const led = lines.length > 0;
+    for (const line of lines) if (line.slug) shown.add(line.slug);
+    return {
+      slug: feast.slug,
+      days: feast.days,
+      ...(led ? { lead: feastPlans.plans[0] } : {}),
+      cards: feast.cards.map((card) => {
+        const pick =
+          card.picks.find((slug) => !shown.has(slug)) ??
+          (led ? undefined : card.picks[0]);
+        if (pick) shown.add(pick);
+        return { slug: card.slug, ...(pick ? { pick } : {}) };
+      }),
+      ...feastPlans,
+    };
   };
+  const next = first && nextOf(first);
   const holidays = thenFeasts.map((feast): HolidayEntry => {
     const feastPlans = plansOf(feast);
     if (feastPlans.plans.length > 0) {

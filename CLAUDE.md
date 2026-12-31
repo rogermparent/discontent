@@ -838,6 +838,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   searched by their own indexes: photos read free unless Claude is picked (no
   Auto there), what is kept (dishes and pages, never a page's text), and why it
   is no content type.
+- `websites/recipe-website/docs/homepage-holiday.md` — Next up on the homepage: a
+  holiday's plan leads with its recipes and the menu's are smaller ideas under
+  them; which plan that is, and what the public site shows of it.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
