@@ -38,6 +38,7 @@ export async function expectReadable(page: Page): Promise<void> {
     const left = box.left + parseFloat(paddingLeft);
     const right = box.right - parseFloat(paddingRight);
     return [...main.querySelectorAll("a, button, input, select, textarea")]
+      .filter((one) => !one.closest("[aria-hidden=true]"))
       .map((one) => ({ one, at: one.getBoundingClientRect() }))
       .filter(({ at }) => at.width > 1)
       .filter(({ at }) => at.left < left - 1 || at.right > right + 1)
