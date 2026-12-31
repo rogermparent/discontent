@@ -33,9 +33,10 @@ import {
   tickedByDefault,
 } from "./DecisionCard";
 import { heldKey, useLater } from "./laterStore";
+import { ImportAnyway } from "./ImportAnyway";
 import { OneAtATime } from "./OneAtATime";
 import { runStateWords } from "./RecentRuns";
-import { queuedWords } from "./ResultCards";
+import { queuedWords } from "./queuedWords";
 import { ReviewThumb } from "./RunParts";
 import { When } from "./time";
 import { useWaiting, type WaitingDecision } from "./useWaiting";
@@ -413,6 +414,11 @@ export function WaitingView({ initialTab = "waiting" }: { initialTab?: Tab }) {
                   }
                   onOpen={open}
                   onPick={setPicked}
+                  onAnyway={(decision) =>
+                    decide(new Map([[line.run, [decision]]])).then((refused) =>
+                      refused.get(line.run),
+                    )
+                  }
                   onSkip={(item) =>
                     void send([
                       {
@@ -529,6 +535,7 @@ function LineGroup({
   onOpen,
   onPick,
   onSkip,
+  onAnyway,
 }: {
   line: WaitingLine;
   items: WaitingItem[];
@@ -538,6 +545,8 @@ function LineGroup({
   onOpen: (item: WaitingItem) => void;
   onPick: (id: string) => void;
   onSkip: (item: WaitingItem) => void;
+  /** "Import it anyway" on a page the line's run set aside. */
+  onAnyway: (decision: WaitingDecision) => Promise<string | undefined>;
 }) {
   const groupId = useId();
   /* 71h: what One at a time put off, now or on an earlier visit. */
@@ -669,13 +678,15 @@ function LineGroup({
               : {close.name}
               {close.site ? ` (${close.site})` : ""}, not counted.
             </span>
-            <Link
-              href={`/new-recipe?import=${encodeURIComponent(close.url)}`}
-              className="inline-flex min-h-6 items-center text-foreground underline underline-offset-2"
-            >
-              Import it anyway
-              <span className="sr-only">: {close.name}</span>
-            </Link>
+            <div className="w-full text-foreground">
+              <ImportAnyway
+                name={close.name}
+                url={close.url}
+                {...(close.anyway ? { anyway: close.anyway } : {})}
+                disabled={line.live}
+                onDecide={onAnyway}
+              />
+            </div>
           </li>
         ))}
       </ul>

@@ -38,11 +38,14 @@ import {
 } from "../websites/recipe-website/editor/controller/agent/job";
 import {
   ONLINE_PICK_MEETS_SCHEMA,
+  ONLINE_REPLACE_READS,
   onlineAnswer,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import {
   ONLINE_PICK_SAME_LINE,
+  askForms,
+  checkKinds,
   checkSame,
   choiceFit,
   differInMethod,
@@ -50,6 +53,9 @@ import {
   choiceQueries,
   coverOrder,
   dishCore,
+  pageChoices,
+  restatesForms,
+  withAskForms,
   kindMusts,
   listPageUrl,
   offWords,
@@ -80,9 +86,10 @@ import {
   jobTier,
 } from "../websites/recipe-website/editor/controller/jobs/kinds";
 import { runJob } from "../websites/recipe-website/editor/controller/jobs/run";
-import type {
-  ChatJsonRequest,
-  ChatJsonResult,
+import {
+  GpuFullError,
+  type ChatJsonRequest,
+  type ChatJsonResult,
 } from "../websites/recipe-website/editor/controller/llm/client";
 import { setFetchGuardTesting } from "../websites/recipe-website/editor/controller/urlGuard";
 import {
@@ -743,6 +750,75 @@ describe("cases z9–z13 and their pick rules (63c)", () => {
   });
 });
 
+describe("the kinds of dish an ask names, in its own words", () => {
+  it("reads a list joined by or, and nothing a dish comes with", () => {
+    for (const [ask, forms] of [
+      ["Find 2 lentil soups, stews or curries", "soups stews curries"],
+      ["recipes for soup or stew, please", "soup stew"],
+      ["4 wraps/sandwiches/bowls for lunch", "wraps sandwiches bowls"],
+      ["soup, salad, or sandwich ideas", "soup salad sandwich"],
+      ["I want turkey chili or a big grain bowl", "chili bowl"],
+      [
+        "fritters, patties or a hash that use leftovers",
+        "fritters patties hash",
+      ],
+      ["3 salmon or white fish dinners", ""],
+      ["fish tacos", ""],
+      ["soup with bread or rolls", ""],
+      ["toppings for burgers or tacos", ""],
+      ["burger or taco toppings", ""],
+      ["no soup or stew, just salads", ""],
+      ["something with pasta or noodles", ""],
+    ]) {
+      expect(askForms(ask).join(" "), ask).toBe(forms);
+    }
+  });
+
+  it("puts them back in a subject that lost them, and in no other", () => {
+    const ask = "2 lentil soups, stews or curries";
+    const whole = "lentil soups, stews or curries";
+    expect(withAskForms("lentil soup stew curry", ask)).toBe(whole);
+    expect(withAskForms("lentil", ask)).toBe(whole);
+    expect(withAskForms("lentil soup or stew", ask)).toBe(whole);
+    /* Read whole, or another dish: as it was. */
+    expect(withAskForms("lentil curry, soup or stew", ask)).toBe(
+      "lentil curry, soup or stew",
+    );
+    expect(withAskForms("lentil salad", ask)).toBe("lentil salad");
+    expect(withAskForms("pulled pork", "3 pulled pork recipes")).toBe(
+      "pulled pork",
+    );
+    expect(restatesForms("a soup, stew or curry", whole)).toBe(true);
+    expect(restatesForms("a spicy soup", whole)).toBe(false);
+  });
+
+  it("checks pages against them when the subject can't hold them", () => {
+    const ask = "4 vegetarian wraps, sandwiches or bowls";
+    expect(pageChoices("vegetarian wrap sandwich bowl", ask)).toEqual({
+      foods: [],
+      forms: ["wrap", "sandwich", "bowl"],
+    });
+    expect(pageChoices("caesar salad", ask)).toBeUndefined();
+    expect(
+      pageChoices("salmon or white fish dinner", "salmon or white fish"),
+    ).toEqual(subjectChoices("salmon or white fish dinner"));
+  });
+
+  it("takes only a kind asked for, or none, from the check", () => {
+    const pages = [
+      { n: 1, kind: "Stew" },
+      { n: 2, kind: "none" },
+      { n: 3, kind: "salad" },
+      { n: 9, kind: "soup" },
+    ];
+    expect([...checkKinds({ pages }, 4, ["soup", "stew"])]).toEqual([
+      [1, 1],
+      [2, -1],
+    ]);
+    expect(checkKinds("no", 4, ["soup"]).size).toBe(0);
+  });
+});
+
 describe("the answer names what was left out as not asked for (63c)", () => {
   it("lists each page with why", () => {
     const outcome: OnlineOutcome = {
@@ -1181,6 +1257,7 @@ afterEach(async () => {
 });
 
 /** The stand-in's answers by schema name; every request it saw. */
+/** An answer that is a function answers by the request it was asked. */
 function standInChat(answers: Record<string, unknown>) {
   const calls: ChatJsonRequest[] = [];
   const chat = async (request: ChatJsonRequest): Promise<ChatJsonResult> => {
@@ -1188,8 +1265,12 @@ function standInChat(answers: Record<string, unknown>) {
     if (!(request.schemaName! in answers)) {
       throw new Error(`no stand-in answer for ${request.schemaName}`);
     }
+    const answer = answers[request.schemaName!];
     return {
-      data: answers[request.schemaName!],
+      data:
+        typeof answer === "function"
+          ? (answer as (request: ChatJsonRequest) => unknown)(request)
+          : answer,
       model: "qwen3.5:9b",
       durationMs: 2,
       promptTokens: 50,
@@ -1346,6 +1427,133 @@ describe("online: an ask of alternatives (63c, F5 and F14)", () => {
     ).toEqual([]);
   });
 
+  describe("the kinds of dish the ask names, when the read loses them", () => {
+    /* What each page is, as the kind check says it: by name, or none. */
+    const kindsOf =
+      (kinds: Record<string, string>) => (request: ChatJsonRequest) => ({
+        pages: [...request.user.matchAll(/^(\d+)\. (.*?) — /gm)].flatMap(
+          ([, n, name]) =>
+            name in kinds ? [{ n: Number(n), kind: kinds[name] }] : [],
+        ),
+      });
+    /** A run over `pages`, all found by the subject's own search. */
+    async function runOver(
+      ask: string,
+      read: { subject: string; count: number; constraints?: string[] },
+      pages: Record<string, string[]>,
+      kinds?: Record<string, string>,
+    ) {
+      const rows = await Promise.all(
+        Object.entries(pages).map(async ([name, lines]) => ({
+          title: `${name} - Site`,
+          url: await site(recipePage(name, lines)),
+        })),
+      );
+      const asked = await searchOf((key) => (/#|^best /.test(key) ? [] : rows));
+      const { chat, calls } = standInChat({
+        intent_online_ask: { constraints: [], ...read },
+        ...(kinds ? { intent_online_kind: kindsOf(kinds) } : {}),
+      });
+      const { result } = await run(ask, chat);
+      expect(result.stopReason).toBe("done");
+      const outcome = result.outcome as OnlineOutcome;
+      return {
+        asked,
+        calls,
+        outcome,
+        held: outcome.proposed.map((item) => item.name).sort(),
+      };
+    }
+
+    it("puts them back, and holds no other dish", async () => {
+      const { asked, calls, outcome, held } = await runOver(
+        "4 lentil soups, stews or curries I don't already have",
+        /* As qwen3.5:9b read z13: the comma and the "or" gone. */
+        { subject: "lentil soup stew curry", count: 4 },
+        {
+          "Smoky Red Lentil Stew": ["2 cups red lentils"],
+          "Lentil and Sweet Potato Bake": ["1 cup lentils", "2 sweet potatoes"],
+          "Marinated Lentils": ["1 cup lentils", "3 tbsp vinegar"],
+          "Coconut Curried Lentils": ["1 cup split lentils", "1 tsp cumin"],
+        },
+        { "Marinated Lentils": "none", "Coconut Curried Lentils": "curry" },
+      );
+      expect(outcome.subject).toBe("lentil soups, stews or curries");
+      expect(asked).toEqual(
+        expect.arrayContaining([
+          "lentil soups recipe",
+          "lentil stews recipe",
+          "lentil curries recipe",
+        ]),
+      );
+      /* Any one of the kinds will do: a stew alone, and a curry alone. */
+      expect(held).toEqual([
+        "Coconut Curried Lentils",
+        "Smoky Red Lentil Stew",
+      ]);
+      const check = calls.find(
+        (call) => call.schemaName === "intent_online_kind",
+      )!;
+      /* Asked only of the two whose names don't say. */
+      expect(check.user).toContain("Kinds: soup, stew, curry");
+      expect(check.user).not.toContain("Smoky Red Lentil Stew");
+      expect(outcome.offAsk?.map(({ name, why }) => [name, why])).toEqual(
+        expect.arrayContaining([
+          ["Marinated Lentils", "it is not a soup, stew or curry"],
+        ]),
+      );
+    });
+
+    it("reads them as a wish the read made of them, once", async () => {
+      const { outcome, held } = await runOver(
+        "2 pork or chicken tacos, bowls or wraps",
+        {
+          subject: "pork or chicken dinner",
+          count: 2,
+          constraints: ["tacos, bowls or wraps"],
+        },
+        {
+          "Pulled Pork Tacos": ["2 lb pork"],
+          "Chicken Pot Pie": ["1 lb chicken"],
+          "Chicken Shawarma Bowls": ["1 lb chicken"],
+        },
+      );
+      expect(outcome.subject).toBe("pork or chicken tacos, bowls or wraps");
+      expect(outcome.constraints ?? []).toEqual([]);
+      expect(held).toEqual(["Chicken Shawarma Bowls", "Pulled Pork Tacos"]);
+    });
+
+    it("keeps a page the check says nothing of", async () => {
+      const { held } = await runOver(
+        "2 mushroom risottos or pastas",
+        { subject: "mushroom", count: 2 },
+        {
+          "Mushroom Risotto": ["1 lb mushrooms"],
+          "Creamy Mushroom Orzo": ["1 lb mushrooms", "1 cup orzo"],
+        },
+        {},
+      );
+      expect(held).toEqual(["Creamy Mushroom Orzo", "Mushroom Risotto"]);
+    });
+
+    it("asks nothing more of an ask that names no kinds", async () => {
+      const { asked, calls, outcome, held } = await runOver(
+        "2 salmon or white fish dinners I don't already have",
+        { subject: "salmon or white fish dinner", count: 2 },
+        {
+          "Easy Salmon Florentine": SALMON,
+          "Lemon Butter Cod": ["4 cod fillets"],
+        },
+      );
+      expect(calls.map((call) => call.schemaName)).toEqual([
+        "intent_online_ask",
+      ]);
+      expect(outcome.subject).toBe("salmon or white fish dinner");
+      expect(asked).toContain("salmon dinner recipe");
+      expect(held).toEqual(["Easy Salmon Florentine", "Lemon Butter Cod"]);
+    });
+  });
+
   it("z9: reads on for the alternative no page is yet, and holds one of each", async () => {
     const florentine = await site(recipePage("Easy Salmon Florentine", SALMON));
     const dill = await site(
@@ -1483,12 +1691,288 @@ describe("online: an ask of alternatives (63c, F5 and F14)", () => {
           name: "Easy Salmon Florentine",
           site: expect.any(String),
         },
+        /* R39: it looked for another, and there was none to find. */
+        looked: true,
       },
     ]);
     expect(result.text).toContain("**The same dish as one above** (left out):");
     expect(result.text).toContain(
-      "I found 2 of the 3 you asked for that you don't already have, each a different dish: 1 more page was the same dish as one of these.",
+      "I found 2 of the 3 you asked for that you don't already have, each a different dish: 1 more page was the same dish as one of these. I looked for another dish in place of what I left out, and found none that fits.",
     );
+  });
+
+  describe("another dish in a near twin's place (R39)", () => {
+    const subject = "salmon dinner";
+    const SPINACH = [
+      "4 salmon fillets",
+      "2 cups baby spinach",
+      "1/2 cup heavy cream",
+    ];
+    /* A salmon florentine, its twin under another name, and what the later
+     * searches give. */
+    async function pages(later: Record<string, string>) {
+      const florentine = await site(
+        recipePage("Easy Salmon Florentine", SALMON),
+      );
+      const creamy = await site(
+        recipePage(
+          "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+          SPINACH,
+        ),
+      );
+      const asked = await searchOf((key) =>
+        !key.startsWith(subject)
+          ? []
+          : key.includes("#")
+            ? Object.entries(later).map(([title, url]) => ({ title, url }))
+            : [
+                { title: "Easy Salmon Florentine - Fitness", url: florentine },
+                {
+                  title: "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+                  url: creamy,
+                },
+              ],
+      );
+      return { florentine, creamy, asked };
+    }
+    /* The judge: page 2 is page 1's dish; a second check says what `again`
+     * does of the page found, the last one shown. */
+    const judge = (again: Record<string, unknown>) => {
+      let checks = 0;
+      return () => {
+        checks += 1;
+        return checks === 1
+          ? {
+              picks: [
+                { n: 1, why: "Creamy spinach.", meets: ["A"], same: 0 },
+                { n: 2, why: "The same.", meets: ["A"], same: 1 },
+              ],
+            }
+          : {
+              picks: [
+                { n: 1, why: "Creamy spinach.", meets: ["A"] },
+                { n: 2, why: "Found.", ...again },
+              ],
+            };
+      };
+    };
+    const ask = "2 kid friendly salmon dinners I don't already have";
+    const read = { subject, count: 2, constraints: ["kid friendly"] };
+
+    it("finds one, has it judged beside the page kept, and says whose place it takes", async () => {
+      const cakes = await site(
+        recipePage("Crispy Salmon Cakes with Dill", [
+          "1 lb salmon",
+          "1 cup breadcrumbs",
+          "dill",
+        ]),
+      );
+      const { florentine, creamy } = await pages({
+        "Crispy Salmon Cakes with Dill - Cakes Site": cakes,
+      });
+      const { chat, calls } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: judge({ meets: ["A"] }),
+      });
+      const { result, records } = await run(ask, chat);
+      const outcome = result.outcome as OnlineOutcome;
+      expect(heldUrls(records)).toEqual([florentine, cakes]);
+      expect(outcome.proposed[1]).toMatchObject({
+        name: "Crispy Salmon Cakes with Dill",
+        meets: ["kid friendly"],
+        inPlaceOf: {
+          name: "Pan Seared Salmon with Creamy Spinach and Tomatoes",
+          like: "Easy Salmon Florentine",
+        },
+      });
+      expect(outcome.alike).toMatchObject([
+        { url: creamy, looked: true, by: { url: cakes } },
+      ]);
+      const checks = calls.filter(
+        (call) => call.schemaName === "intent_online_pick",
+      );
+      expect(checks).toHaveLength(2);
+      expect(checks[1].user).toContain("1. Easy Salmon Florentine");
+      expect(checks[1].user).toContain("2. Crispy Salmon Cakes with Dill");
+      expect(checks[1].user).not.toContain("Creamy Spinach and Tomatoes");
+      expect(result.text).toContain(
+        "In its place: “Crispy Salmon Cakes with Dill”",
+      );
+      expect(result.text).not.toContain("I found 1 of the 2");
+    });
+
+    it("never puts a second near twin in the first one's place", async () => {
+      const skillet = await site(recipePage("Tuscan Skillet Salmon", SPINACH));
+      const { florentine } = await pages({
+        "Tuscan Skillet Salmon - Third Site": skillet,
+      });
+      const { chat } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: judge({ meets: ["A"], same: 1 }),
+      });
+      const { result, records } = await run(ask, chat);
+      const outcome = result.outcome as OnlineOutcome;
+      expect(heldUrls(records)).toEqual([florentine]);
+      expect(outcome.alike).toHaveLength(2);
+      expect(result.text).toContain("found none that fits");
+    });
+
+    it("keeps the page it had when the GPU fills on the extra check", async () => {
+      const cakes = await site(
+        recipePage("Crispy Salmon Cakes with Dill", ["1 lb salmon", "dill"]),
+      );
+      const { florentine } = await pages({
+        "Crispy Salmon Cakes with Dill - Cakes Site": cakes,
+      });
+      const first = judge({ meets: ["A"] });
+      let checks = 0;
+      const { chat } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: () => {
+          checks += 1;
+          if (checks > 1) {
+            throw new GpuFullError({
+              model: "qwen3.5:9b",
+              freeBytes: 2_800_000_000,
+              neededBytes: 7_400_000_000,
+              sizeBytes: 6_600_000_000,
+              sizeFrom: "weights",
+              othersBytes: 5_800_000_000,
+              vramUsed: 5_800_000_000,
+              vramTotal: 8_573_157_376,
+            });
+          }
+          return first();
+        },
+      });
+      const { result, records } = await run(ask, chat);
+      expect(checks).toBe(2);
+      expect(result.stopReason).toBe("done");
+      expect(heldUrls(records)).toEqual([florentine]);
+    });
+
+    /* z13 with a twin among its three pages, and what the later searches
+     * give: main held the two that fit, and so must a run that looks on. */
+    async function beanRun(
+      later: [name: string, lines: string[]][],
+      again: Record<string, unknown>,
+    ) {
+      const beans = "black bean or chickpea burger, taco or bowl";
+      const row = async ([name, lines]: [string, string[]]) => ({
+        title: `${name} - Bean Site`,
+        url: await site(recipePage(name, lines)),
+      });
+      const first = [
+        await row([
+          "Chickpea Taco Bowls with Avocado Crema",
+          ["2 cans chickpeas"],
+        ]),
+        await row(["Smoky Black Bean Burgers", ["2 cans black beans"]]),
+        await row([
+          "Zesty Chickpea Tacos with Lime Slaw",
+          ["2 cans chickpeas"],
+        ]),
+      ];
+      const more = await Promise.all(later.map(row));
+      await searchOf((key) =>
+        key.startsWith(beans) ? (key.includes("#") ? more : first) : [],
+      );
+      let checks = 0;
+      const { chat } = standInChat({
+        intent_online_ask: {
+          subject: beans,
+          count: 3,
+          constraints: ["a dinner dish"],
+        },
+        intent_online_pick: () => {
+          checks += 1;
+          const page = (n: number, rest: object) => ({
+            n,
+            why: "Beans.",
+            meets: ["A"],
+            ...rest,
+          });
+          return {
+            picks: [
+              page(1, {}),
+              page(2, {}),
+              page(3, checks === 1 ? { same: 1 } : again),
+            ],
+          };
+        },
+      });
+      const { result } = await run(caseOf("z13").ask, chat);
+      const { proposed } = result.outcome as OnlineOutcome;
+      return {
+        checks,
+        text: result.text,
+        held: proposed.map((item) => item.name),
+        faults: checkPickRules(proposed, caseOf("z13").picks!, result.text),
+      };
+    }
+    const FIT = [
+      "Chickpea Taco Bowls with Avocado Crema",
+      "Smoky Black Bean Burgers",
+    ];
+
+    it("z13: takes no page whose name names no form asked for, and reads on", async () => {
+      const pitas: [string, string[]] = [
+        "Crispy Chickpea Pitas",
+        ["2 cans chickpeas"],
+      ];
+      const none = await beanRun([pitas], {});
+      expect(none.held).toEqual(FIT);
+      expect(none.faults).toEqual([]);
+      expect(none.checks).toBe(1);
+      expect(none.text).toContain("found none that fits");
+
+      const tacos = await beanRun(
+        [pitas, ["Black Bean Tacos with Mango", ["2 cans black beans"]]],
+        {},
+      );
+      expect(tacos.held).toEqual([...FIT, "Black Bean Tacos with Mango"]);
+      expect(tacos.faults).toEqual([]);
+    });
+
+    it("takes no page the judge says misses something asked", async () => {
+      const { held, checks, text } = await beanRun(
+        [["Black Bean Tacos with Mango", ["2 cans black beans"]]],
+        { meets: [] },
+      );
+      expect(checks).toBe(2);
+      expect(held).toEqual(FIT);
+      expect(text).toContain("found none that fits");
+    });
+
+    it("reads no more than its own few pages", async () => {
+      /* Pages with no recipe: each is a read that gives nothing. */
+      const later: Record<string, string> = {};
+      for (let index = 0; index < 9; index += 1) {
+        later[`Fish Supper Number ${index}`] = await site(
+          "<html><body><p>No recipe here.</p></body></html>",
+        );
+      }
+      const { asked } = await pages(later);
+      const { chat, calls } = standInChat({
+        intent_online_ask: read,
+        intent_online_pick: judge({ meets: ["A"] }),
+      });
+      const { result, records } = await run(ask, chat);
+      expect(result.stopReason).toBe("done");
+      expect(heldUrls(records)).toHaveLength(1);
+      /* Nothing found, so nothing to judge again. */
+      expect(
+        calls.filter((call) => call.schemaName === "intent_online_pick"),
+      ).toHaveLength(1);
+      const reads = records.filter(
+        (record) =>
+          record.type === "message" &&
+          record.message.role === "tool" &&
+          record.message.name === "page_inspect",
+      );
+      expect(reads.length).toBeLessThanOrEqual(2 + ONLINE_REPLACE_READS);
+      expect(asked.length).toBeLessThan(8);
+    });
   });
 
   it("sets a soup aside as its stew's twin, and calls the Times' beans close to yours", async () => {

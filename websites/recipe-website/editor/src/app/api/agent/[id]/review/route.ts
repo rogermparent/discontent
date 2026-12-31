@@ -34,6 +34,10 @@
  *   `failed`. A second decision on a queued call is 400. `retry: true` also
  *   tries again an Import that failed any other way, as it was held.
  *   Without `queue` (drive.sh, older clients) an Import is waited for.
+ *   A page the run set aside as close to yours is in the review's `close`,
+ *   not `calls`: its `call.id` with `apply: true` imports it anyway, and
+ *   `siteName` says whether its site's name goes on the end of its name
+ *   (unset: only where it would clash). It can't be skipped; it isn't held.
  *
  * `<id>` as `GET /api/agent/<id>` takes it. Not an agent run is 404.
  */
@@ -75,6 +79,9 @@ const ReviewRequestSchema = z.strictObject({
         name: z.string().max(2000).optional(),
         /* 62k: an Import queued as its own job; the answer doesn't wait. */
         queue: z.boolean().optional(),
+        /* "Import it anyway" (the review's `close`): with its site's name on
+         * the end of its name, or without. */
+        siteName: z.boolean().optional(),
       }),
     )
     .min(1)

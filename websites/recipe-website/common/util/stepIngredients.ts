@@ -46,6 +46,12 @@ import {
   toName,
   withoutCanned,
 } from "./ingredientNames";
+import {
+  cleanPrep,
+  shareLines,
+  type StepPrep,
+  type StepPrepGroup,
+} from "./prepGroups";
 
 /** Entry → step → the indices (into `ingredients`) of the lines it uses. */
 export type StepLines = number[][][];
@@ -498,6 +504,24 @@ export function usesName(
   return stripMarkup(ingredients[index]?.ingredient ?? "").trim();
 }
 
+/** The lines a stored list of names means, once each, and the names it misses. */
+function namedLines(
+  stored: unknown,
+  ingredients: readonly Ingredient[],
+  names: readonly LineNames[],
+  section: string,
+): { lines: number[]; missing: string[] } {
+  const lines: number[] = [];
+  const missing: string[] = [];
+  for (const name of Array.isArray(stored) ? stored : []) {
+    if (typeof name !== "string" || !name.trim()) continue;
+    const line = resolveName(name, ingredients, names, section);
+    if (line === undefined) missing.push(name);
+    else if (!lines.includes(line)) lines.push(line);
+  }
+  return { lines, missing };
+}
+
 /** What `resolveStepUses` knows about every step, entry → step. */
 export interface ResolvedStepUses {
   /** The lines each step brings in: its stored `uses`, else the guess. */
@@ -518,6 +542,9 @@ export interface ResolvedStepUses {
  * mention of a line that says it is used more than once, where a stored list
  * stands for its step's mentions. The options of one set of alternatives
  * are parallel, so each starts from what came before the set.
+ *
+ * A line that one of a step's prep groups names is one the step brings in,
+ * after the others.
  */
 export function resolveStepUses(
   ingredients: readonly Ingredient[] = [],
@@ -530,21 +557,31 @@ export function resolveStepUses(
     names.filter((line) => line.repeats).map((line) => line.index),
   );
   const unresolved: string[][][] = [];
+  /* The lines each step's prep groups name. */
+  const grouped = instructions.map((entry) =>
+    entrySteps(entry).map((step) =>
+      guessOnly || !Array.isArray(step?.prep)
+        ? []
+        : step.prep.flatMap(
+            (group) =>
+              namedLines(group?.uses, ingredients, names, stepSection(entry))
+                .lines,
+          ),
+    ),
+  );
   const set: (number[] | undefined)[][] = instructions.map((entry, i) => {
     const section = stepSection(entry);
     unresolved.push([]);
     return entrySteps(entry).map((step) => {
-      const missing: string[] = [];
+      const stored = guessOnly ? undefined : step?.uses;
+      const { lines, missing } = namedLines(
+        stored,
+        ingredients,
+        names,
+        section,
+      );
       unresolved[i].push(missing);
-      if (guessOnly || !Array.isArray(step?.uses)) return undefined;
-      const lines: number[] = [];
-      for (const name of step.uses) {
-        if (typeof name !== "string" || !name.trim()) continue;
-        const line = resolveName(name, ingredients, names, section);
-        if (line === undefined) missing.push(name);
-        else if (!lines.includes(line)) lines.push(line);
-      }
-      return lines;
+      return Array.isArray(stored) ? lines : undefined;
     });
   });
   /* Lines brought in so far; inside a set, `before` is the state at its
@@ -564,16 +601,14 @@ export function resolveStepUses(
     if (key) seen = new Set(before);
     const out = steps.map((mentioned, j) => {
       const stored = set[i][j];
-      if (stored) {
-        for (const line of stored) seen.add(line);
-        return stored;
-      }
-      return mentioned.filter((line) => {
-        if (repeats.has(line)) return true;
-        if (seen.has(line)) return false;
-        seen.add(line);
-        return true;
-      });
+      const own =
+        stored ??
+        mentioned.filter((line) => repeats.has(line) || !seen.has(line));
+      const lines = grouped[i][j].length
+        ? [...new Set([...own, ...grouped[i][j]])]
+        : own;
+      for (const line of lines) seen.add(line);
+      return lines;
     });
     if (key) for (const line of seen) inSet.add(line);
     return out;
@@ -582,7 +617,7 @@ export function resolveStepUses(
     lines,
     mentions: textMentions.map((steps, i) =>
       steps.map((mentioned, j) => [
-        ...new Set([...mentioned, ...(set[i][j] ?? [])]),
+        ...new Set([...mentioned, ...(set[i][j] ?? []), ...grouped[i][j]]),
       ]),
     ),
     stored: set.map((steps) => steps.map((step) => step !== undefined)),
@@ -599,6 +634,40 @@ export function stepUses(
   instructions: readonly InstructionEntry[] = [],
 ): StepLines {
   return resolveStepUses(ingredients, instructions).lines;
+}
+
+/**
+ * Each step's prep groups with the lines they hold: `lines` (`stepUses`'
+ * answer) shared out among them, none twice. A group that names no lines has
+ * those no other group names; lines still over are a group without a name.
+ * A step nobody grouped has none.
+ */
+export function stepPrep(
+  ingredients: readonly Ingredient[] = [],
+  instructions: readonly InstructionEntry[] = [],
+  lines: StepLines = stepUses(ingredients, instructions),
+): StepPrep {
+  let names: LineNames[] | undefined;
+  return instructions.map((entry, i) =>
+    entrySteps(entry).map((step, j) => {
+      const groups = cleanPrep(step?.prep);
+      if (!groups) return [];
+      names ??= lineNames(ingredients);
+      const section = stepSection(entry);
+      const shared = shareLines(
+        groups,
+        lines[i]?.[j] ?? [],
+        (uses) => namedLines(uses, ingredients, names!, section).lines,
+      );
+      const out = groups.map(({ name, note }, g): StepPrepGroup => ({
+        ...(name ? { name } : {}),
+        ...(note ? { note } : {}),
+        lines: shared.groups[g],
+      }));
+      if (shared.over.length > 0) out.push({ lines: shared.over });
+      return out;
+    }),
+  );
 }
 
 /** The guess alone, whatever the steps store (`stepUses` is the answer). */

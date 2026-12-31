@@ -53,6 +53,8 @@ export interface HeldChange {
     | "shopping_add"
     | "shopping_check"
     | "shopping_remove"
+    | "shopping_replace"
+    | "shopping_list_new"
     | "group_remove_item";
   /** The change in words: "Add Campari to what's on hand". */
   words: string;
@@ -344,10 +346,7 @@ export function splitNames(text: string): string[] {
     .slice(0, CHANGE_NAMES_MAX);
 }
 
-/** The ask's words, lowercased, its quotes straightened. */
-export function plainAsk(ask: string): string {
-  return ask.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
-}
+export { plainAsk } from "./askWords";
 
 /* ------------------------------------------------------------------ */
 /* On hand and on the list                                              */

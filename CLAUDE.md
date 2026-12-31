@@ -232,7 +232,8 @@ survives a cleared context.
   pick a job, then ask. One empty box, asks that run on a tap, "From your own
   recipes, or new ones online?" when no job is picked and the words don't say,
   "How I read it" as parts to tap and change, and who answers as a setting.
-  Nothing there may ever write in the box for the person.
+  Nothing there may ever write in the box for the person. "Import it anyway"
+  on a page close to yours is one press too, with its site's name on the end.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.
@@ -921,6 +922,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.
+- `websites/recipe-website/docs/usual-week.md` — your usual week: a line for each
+  weekday's dinner in Settings › My days (`usualWeek`), how it is read, and how
+  every plan follows it unless the ask says otherwise.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export. Since 72a a

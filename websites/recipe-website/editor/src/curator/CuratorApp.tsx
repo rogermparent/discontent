@@ -137,6 +137,7 @@ export function CuratorApp({
   maxTurns,
   shopping,
   people = 1,
+  shelf = false,
   ideas,
   whoSetting,
 }: {
@@ -144,6 +145,8 @@ export function CuratorApp({
   people?: number;
   /** Settings › Tools › "Who answers the curator", when it was saved. */
   whoSetting?: CuratorModelSetting;
+  /** R15: something is on hand, so a ready plan can use it up. */
+  shelf?: boolean;
   /** 66e: Tonight's ideas (server-drawn), under the jobs. */
   ideas?: ReactNode;
   /**
@@ -638,7 +641,7 @@ export function CuratorApp({
               </PromptForm>
             </section>
             <ReadyAsks
-              asks={readyAsks(job.id, people, canSearch)}
+              asks={readyAsks(job.id, people, canSearch, shelf)}
               pages={READY_PAGES[job.id] ?? []}
               onStart={tap}
               busy={starting || who?.problem !== undefined}

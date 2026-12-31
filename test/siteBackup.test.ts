@@ -381,6 +381,13 @@ esac
     vi.stubEnv("GIT_SSL_CAINFO", undefined);
     git(content, "config", "http.sslCAInfo", place("cert.pem"));
   }
+  /** A port of this machine's that nothing listens on. */
+  async function shut() {
+    const server = createServer();
+    const port = await listen(server);
+    await new Promise((done) => server.close(done));
+    return port;
+  }
   const arrived = () => git(place("there"), "for-each-ref").length > 0;
 
   beforeEach(() => {
@@ -429,6 +436,10 @@ esac
 
   it("gets nothing when there is no way to ask", async () => {
     await standIn("nowhere.invalid");
+    /* A way out that is shut: looking the name up took a slow machine 5 s. */
+    vi.stubEnv("no_proxy", "");
+    vi.stubEnv("NO_PROXY", "");
+    git(content, "config", "http.proxy", `http://127.0.0.1:${await shut()}`);
     await expect(setBackup(content, typed)).rejects.toThrow(
       "no way to make sure",
     );

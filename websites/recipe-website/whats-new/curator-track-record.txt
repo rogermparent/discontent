@@ -1,0 +1,2 @@
+See how much of the curator's work you kept, changed or skipped, at the top of its history.
+/curator/history

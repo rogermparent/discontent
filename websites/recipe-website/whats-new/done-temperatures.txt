@@ -1,0 +1,2 @@
+A step that finishes cooking meat, poultry or fish now says how hot the USDA wants it inside.
+public

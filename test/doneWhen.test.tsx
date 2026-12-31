@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { DoneWhen } from "recipe-website-common/components/View/DoneWhen";
-import { DONE_SOURCE, doneWhen } from "recipe-website-common/util/doneTemps";
+import { doneWhen } from "recipe-website-common/util/doneTemps";
+import { DONE_SOURCE } from "recipe-website-common/util/doneWords";
 
 describe("DoneWhen", () => {
   it("gives the number, whose it is, and the chart", () => {

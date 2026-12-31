@@ -3,7 +3,7 @@
  * that cooks them.
  *
  * Two parts. `USDA_TEMPS` is the table, copied from the USDA's own chart
- * (`DONE_SOURCE`). `doneWhen` finds the step each raw piece finishes cooking
+ * (`DONE_SOURCE`, `doneWords.ts`). `doneWhen` finds the step each raw piece finishes cooking
  * in and what the recipe itself says there.
  *
  * **The recipe's own number is never replaced.** Where it is lower than the
@@ -29,31 +29,11 @@
  */
 import type { Ingredient, InstructionEntry } from "../controller/types";
 import { detectHeading } from "./detectHeading";
+import type { DoneKind, DoneTemp, DoneWhen } from "./doneWords";
 import { sentences } from "./headsUp";
 import { readableLine } from "./ingredientNames";
 import { NOT_RAW_RE, STORAGE_RE, TIP_RE } from "./prepSteps";
 import { findStepTimes } from "./timeText";
-
-/**
- * "USDA Recommended Safe Minimum Internal Temperatures", page 22 of the
- * USDA's "Food Safety: A Need-to-Know Guide for Those at Risk", slightly
- * revised March 2025. Read 25 December 2026, and the same in its "Kitchen
- * Companion" (page 19), which gives the Celsius.
- */
-export const DONE_SOURCE = {
-  name: "USDA temperature chart",
-  href: "https://www.fsis.usda.gov/sites/default/files/media_file/2021-04/at-risk-booklet.pdf",
-} as const;
-
-export type DoneKind = "poultry" | "ground" | "cut" | "fish";
-
-export interface DoneTemp {
-  /** Degrees inside, by a food thermometer. */
-  f: number;
-  c: number;
-  /** Minutes to rest once off the heat: part of the USDA's number. */
-  rest?: number;
-}
 
 export const USDA_TEMPS: Readonly<Record<DoneKind, DoneTemp>> = {
   /* "Turkey, chicken & duck (whole, pieces, and ground)" */
@@ -65,21 +45,6 @@ export const USDA_TEMPS: Readonly<Record<DoneKind, DoneTemp>> = {
   /* "Fish" */
   fish: { f: 145, c: 63 },
 };
-
-/** One piece of meat or fish, on the step it finishes cooking in. */
-export interface DoneWhen {
-  /** As its line names it: "chicken thighs", "flank steak". */
-  food: string;
-  kind: DoneKind;
-  temp: DoneTemp;
-  /** The recipe's own temperature for it. */
-  page?: {
-    /** "130°F", "125–130°F". */
-    text: string;
-    /** It is under the USDA's. */
-    lower: boolean;
-  };
-}
 
 /** Entry → step → what it finishes cooking, as `stepUses` is laid out. */
 export type StepDoneWhen = DoneWhen[][][];
@@ -511,20 +476,4 @@ export function doneWhen(
     else out[entry][step].push({ food, kind, temp, ...(page ? { page } : {}) });
   }
   return out;
-}
-
-const restWords = ({ rest }: DoneTemp) =>
-  rest ? `, then ${rest} minutes’ rest` : "";
-
-/**
- * The note as one sentence: "USDA says 165°F inside for chicken thighs."
- * Always the USDA's word, beside the recipe's own where they differ.
- */
-export function doneWords({ food, temp, page }: DoneWhen): string {
-  const celsius = page?.text.endsWith("C") ?? false;
-  const degrees = celsius ? `${temp.c}°C` : `${temp.f}°F`;
-  if (page?.lower) {
-    return `This recipe says ${page.text} for the ${food}. USDA says ${degrees} inside${restWords(temp)}.`;
-  }
-  return `USDA says ${degrees} inside for ${food}${restWords(temp)}.`;
 }

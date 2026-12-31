@@ -147,6 +147,25 @@ describe("changeLine", () => {
     expect(recipe.ingredients![1]).toEqual(SOUP.ingredients![0]);
   });
 
+  it("keeps the line in the prep group it was put in", () => {
+    const grouped: Recipe = {
+      ...SOUP,
+      instructions: [
+        {
+          text: "Melt the butter with the salt.",
+          prep: [{ name: "Pan", uses: ["butter"] }, { name: "Seasoning" }],
+        },
+      ],
+    };
+    const { recipe } = done(ingredient(3, "2 tbsp olive oil"), grouped);
+    expect(recipe.instructions).toEqual([
+      {
+        text: "Melt the butter with the salt.",
+        prep: [{ name: "Pan", uses: ["olive oil"] }, { name: "Seasoning" }],
+      },
+    ]);
+  });
+
   it("refuses a line that says something else now, or is in two places", () => {
     const answer = { ok: false, problem: "changed" };
     expect(changeLine(SOUP, ingredient(1, "x", "4 tsp salt"))).toEqual(answer);

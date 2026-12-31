@@ -204,6 +204,30 @@ function waitingFixture(
           name: "Shrimp Scampi",
           site: "other.example",
           like: { slug: "honey-garlic-shrimp", name: "Honey Garlic Shrimp" },
+          anyway: {
+            url: "https://other.example/shrimp-scampi",
+            call: call("close:scampi", OLD, {
+              input: { url: "https://other.example/shrimp-scampi" },
+              held: {
+                url: "https://other.example/shrimp-scampi",
+                name: "Shrimp Scampi",
+              },
+              ...(gone.has("close:scampi") ? { state: "queued" } : {}),
+            }),
+            ...(gone.has("close:scampi")
+              ? {}
+              : {
+                  offer: {
+                    site: "other.example",
+                    clash: false,
+                    named: {
+                      name: "Shrimp Scampi (other.example)",
+                      slug: "shrimp-scampi-other-example",
+                    },
+                    plain: { name: "Shrimp Scampi", slug: "shrimp-scampi" },
+                  },
+                }),
+          },
         },
       ],
     },
@@ -408,12 +432,14 @@ test.describe("Curator: waiting on you (65e)", () => {
     await expect(page.getByTestId("curator-waiting-close")).toContainText(
       "Set aside, close to your Honey Garlic Shrimp: Shrimp Scampi (other.example), not counted.",
     );
+    /* One press away; no clash, so the site's name is only offered. */
+    const anyway = page.getByRole("button", {
+      name: /^Import it anyway\W+Shrimp Scampi$/,
+    });
+    await expect(anyway).toBeEnabled();
     await expect(
-      page.getByRole("link", { name: /^Import it anyway\W+Shrimp Scampi$/ }),
-    ).toHaveAttribute(
-      "href",
-      `/new-recipe?import=${encodeURIComponent("https://other.example/shrimp-scampi")}`,
-    );
+      page.getByRole("checkbox", { name: /^Add the site's name/ }),
+    ).not.toBeChecked();
 
     /* The pane: the first row, then the close call beside yours. */
     const pane = page.getByTestId("curator-waiting-pane");
@@ -479,10 +505,29 @@ test.describe("Curator: waiting on you (65e)", () => {
     });
     await expect(row(page, "call_2")).toHaveCount(0);
 
+    /* The set-aside one, imported from the list. */
+    await anyway.click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1]).toEqual({
+      run: OLD,
+      decisions: [
+        {
+          call: "close:scampi",
+          apply: true,
+          queue: true,
+          siteName: false,
+          slug: "shrimp-scampi",
+        },
+      ],
+    });
+    await expect(page.getByTestId("import-anyway-state")).toContainText(
+      "Queued.",
+    );
+
     /* One bar: Import 2 — one POST per run, each queued. */
     await bar.getByRole("button", { name: "Import 2" }).click();
-    await expect.poll(() => posts.length).toBe(3);
-    expect(posts.slice(1)).toEqual(
+    await expect.poll(() => posts.length).toBe(4);
+    expect(posts.slice(2)).toEqual(
       expect.arrayContaining([
         { run: NEW, decisions: [{ call: "call_9", apply: true, queue: true }] },
         { run: OLD, decisions: [{ call: "call_1", apply: true, queue: true }] },
@@ -505,8 +550,8 @@ test.describe("Curator: waiting on you (65e)", () => {
     await expect(name).toHaveValue("Dinners, Dec 14–16");
     await name.fill("Weeknights");
     await name.press("Enter");
-    await expect.poll(() => posts.length).toBe(4);
-    expect(posts[3]).toEqual({
+    await expect.poll(() => posts.length).toBe(5);
+    expect(posts[4]).toEqual({
       run: OLD,
       decisions: [{ call: "call_3", apply: true, name: "Weeknights" }],
     });
@@ -525,8 +570,8 @@ test.describe("Curator: waiting on you (65e)", () => {
       .nth(1)
       .getByRole("button", { name: "Retry importing Red Lentil Soup" })
       .click();
-    await expect.poll(() => posts.length).toBe(5);
-    expect(posts[4]).toEqual({
+    await expect.poll(() => posts.length).toBe(6);
+    expect(posts[5]).toEqual({
       run: NEW,
       decisions: [{ call: "call_8", apply: true, retry: true, queue: true }],
     });

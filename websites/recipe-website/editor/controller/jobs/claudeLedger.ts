@@ -27,23 +27,14 @@
  * this nor the kept-jobs line. A failure here is warned and never fails the
  * job.
  */
-import { mkdir, readFile, rename } from "node:fs/promises";
+import { readFile, rename } from "node:fs/promises";
 import path from "node:path";
-import {
-  acquireLock,
-  processIdentity,
-  releaseLock,
-  type LockRecord,
-} from "@discontent/cms/git/fileLock";
 import { writeJsonAtomic } from "@discontent/cms/fs/atomicWrite";
-import { ulid } from "@discontent/cms/util/ulid";
+import { withLedgerLock } from "./ledgerLock";
 import { listJobs, type JobMeta } from "./store";
 
 export const CLAUDE_LEDGER_FILE = "claude-ledger.json";
 const LEDGER_LOCK_FILE = "claude-ledger.lock";
-const LEDGER_LOCK_ID = "ledgerId";
-/** A write takes milliseconds; this is a crashed holder's. */
-const LEDGER_LOCK_STALE_MS = 30_000;
 export const LEDGER_LOCK_WAIT_MS = 10_000;
 /** Job ids remembered against a second count: more than the store keeps. */
 export const LEDGER_RECENT_IDS = 1_000;
@@ -193,31 +184,6 @@ export function corruptLedgerName(at = Date.now()): string {
   return `claude-ledger.corrupt-${at}.json`;
 }
 
-async function withLedgerLock<T>(
-  dir: string,
-  waitMs: number,
-  fn: () => Promise<T>,
-): Promise<T> {
-  await mkdir(dir, { recursive: true });
-  const file = path.join(dir, LEDGER_LOCK_FILE);
-  const id = ulid();
-  const record: LockRecord & Record<string, unknown> = {
-    ...processIdentity(),
-    [LEDGER_LOCK_ID]: id,
-    op: "claude ledger",
-  };
-  await acquireLock(file, record, {
-    idKey: LEDGER_LOCK_ID,
-    deadline: Date.now() + waitMs,
-    staleMs: LEDGER_LOCK_STALE_MS,
-  });
-  try {
-    return await fn();
-  } finally {
-    await releaseLock(file, LEDGER_LOCK_ID, id).catch(() => undefined);
-  }
-}
-
 function add(ledger: ClaudeLedger, meta: JobMeta): boolean {
   const usd = jobCostUsd(meta);
   if (usd === undefined || !(usd > 0) || ledger.recent.includes(meta.id)) {
@@ -246,34 +212,38 @@ export async function recordClaudeSpend(
     return false;
   }
   try {
-    return await withLedgerLock(dir, waitMs, async () => {
-      const found = await loadLedger(dir);
-      let ledger: ClaudeLedger;
-      if ("ledger" in found) {
-        ledger = found.ledger;
-      } else if ("missing" in found) {
-        ledger = { v: 1, startedAt: Date.now(), months: {}, recent: [] };
-        /* Start from the jobs kept, oldest first: their months as whole as the store allows. */
-        const kept = (await listJobs(dir).catch(() => [] as JobMeta[]))
-          .filter((each) => each.endedAt !== undefined && each.id !== meta.id)
-          .reverse();
-        for (const each of kept) add(ledger, each);
-      } else {
-        /* 65d review: unreadable — set aside, never rebuilt from the kept
-         * jobs over its earlier months. A new ledger counts from now; one
-         * that can't be moved stops the write (warned below). */
-        const aside = corruptLedgerName();
-        await rename(ledgerPath(dir), path.join(dir, aside));
-        console.warn(
-          `[job ${meta.id}] the Claude ledger was unreadable (${found.bad}); set aside as ${aside}, and a new one counts from now`,
-        );
-        ledger = { v: 1, startedAt: Date.now(), months: {}, recent: [] };
-      }
-      if (!add(ledger, meta)) return false;
-      ledger.recent = ledger.recent.slice(-LEDGER_RECENT_IDS);
-      await writeJsonAtomic(ledgerPath(dir), ledger);
-      return true;
-    });
+    return await withLedgerLock(
+      dir,
+      { file: LEDGER_LOCK_FILE, op: "claude ledger", waitMs },
+      async () => {
+        const found = await loadLedger(dir);
+        let ledger: ClaudeLedger;
+        if ("ledger" in found) {
+          ledger = found.ledger;
+        } else if ("missing" in found) {
+          ledger = { v: 1, startedAt: Date.now(), months: {}, recent: [] };
+          /* Start from the jobs kept, oldest first: their months as whole as the store allows. */
+          const kept = (await listJobs(dir).catch(() => [] as JobMeta[]))
+            .filter((each) => each.endedAt !== undefined && each.id !== meta.id)
+            .reverse();
+          for (const each of kept) add(ledger, each);
+        } else {
+          /* 65d review: unreadable — set aside, never rebuilt from the kept
+           * jobs over its earlier months. A new ledger counts from now; one
+           * that can't be moved stops the write (warned below). */
+          const aside = corruptLedgerName();
+          await rename(ledgerPath(dir), path.join(dir, aside));
+          console.warn(
+            `[job ${meta.id}] the Claude ledger was unreadable (${found.bad}); set aside as ${aside}, and a new one counts from now`,
+          );
+          ledger = { v: 1, startedAt: Date.now(), months: {}, recent: [] };
+        }
+        if (!add(ledger, meta)) return false;
+        ledger.recent = ledger.recent.slice(-LEDGER_RECENT_IDS);
+        await writeJsonAtomic(ledgerPath(dir), ledger);
+        return true;
+      },
+    );
   } catch (error) {
     console.warn(
       `[job ${meta.id}] could not add its Claude spend to the month's ledger: ${error instanceof Error ? error.message : String(error)}`,

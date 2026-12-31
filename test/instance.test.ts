@@ -6,6 +6,7 @@
 // (a shell commit reindexed without the editor; a workstation commit reaching
 // its mirror with no one asking).
 
+import { writeFileSync } from "fs";
 import { createServer, type Server } from "http";
 import { chmod, mkdtemp, outputFile, rm, writeFile } from "fs-extra";
 import { tmpdir } from "os";
@@ -327,6 +328,21 @@ describe("watchRefs", () => {
   it("reports one change for a burst of commits, and none without one", async () => {
     const dir = await scratchDir("watch-");
     const repo = await initRepo(dir);
+    /* The commits are made first and only their arrival is watched: made one
+     * by one, a slow machine leaves longer than `debounceMs` between them. */
+    const at = async () => (await repo.revparse(["HEAD"])).trim();
+    const start = await at();
+    const burst: string[] = [];
+    for (const name of ["a.txt", "b.txt", "c.txt"]) {
+      await shellCommit(repo, dir, name);
+      burst.push(await at());
+    }
+    await repo.reset(["--hard", start]);
+    const branch = join(
+      dir,
+      ".git",
+      (await repo.raw(["symbolic-ref", "HEAD"])).trim(),
+    );
     const changes: string[] = [];
     const watcher = await watchRefs(dir, {
       debounceMs: 300,
@@ -335,17 +351,14 @@ describe("watchRefs", () => {
       },
     });
     try {
-      await shellCommit(repo, dir, "a.txt");
-      await shellCommit(repo, dir, "b.txt");
-      await shellCommit(repo, dir, "c.txt");
-      const head = (await repo.revparse(["HEAD"])).trim();
+      for (const commit of burst) writeFileSync(branch, `${commit}\n`);
       await eventually(
         async () => changes,
         (list) => list.length > 0,
         5_000,
       );
       await new Promise((resolve) => setTimeout(resolve, 600));
-      expect(changes).toEqual([head]);
+      expect(changes).toEqual([burst[2]]);
       await watcher.check();
       expect(changes).toHaveLength(1);
     } finally {

@@ -21,7 +21,7 @@ import type {
   AgentToolResultMessage,
   AgentWriteSummary,
 } from "./types";
-import type { AgentToolName } from "./tools/names";
+import { CURATOR_ONLY_WRITES, type AgentToolName } from "./tools/names";
 
 /**
  * The writes a held run holds: every tool of the grant (E1) the registry
@@ -57,7 +57,11 @@ export const HELD_WRITE_TOOLS = [
 /** The one write of the grant that is not held: it writes no content. */
 export const UNHELD_WRITES = ["git_fetch"] as const;
 
-const HELD: ReadonlySet<string> = new Set(HELD_WRITE_TOOLS);
+/* Beside the grant's, the two writes only an intent's code holds. */
+const HELD: ReadonlySet<string> = new Set([
+  ...HELD_WRITE_TOOLS,
+  ...CURATOR_ONLY_WRITES,
+]);
 
 /** Whether a held run holds `name`. */
 export function isHeldTool(name: string): boolean {
@@ -347,11 +351,21 @@ export function heldPhrase(
       return "Take things off what's on hand";
     /* 50d: a saved list is named; the main list reads as before. */
     case "shopping_add":
-      return `Add to the shopping list${onList(input)}`;
+      return held.afterPlan
+        ? `Add the plan${held.name ? ` ${quoted(held.name)}` : ""} to the shopping list${onList(input)}`
+        : `Add to the shopping list${onList(input)}`;
     case "shopping_check":
       return `Tick the shopping list${onList(input)}`;
     case "shopping_remove":
       return `Take things off the shopping list${onList(input)}`;
+    case "shopping_replace":
+      return held.name && str(input.list)
+        ? `Replace the shopping list ${quoted(held.name)}`
+        : "Replace the shopping list";
+    case "shopping_list_new":
+      return str(input.name)
+        ? `Make the shopping list ${quoted(String(input.name))}`
+        : "Make a new shopping list";
     default:
       return `Run ${call.name}`;
   }
@@ -677,6 +691,27 @@ export const PLAN_NAME_MAX = 80;
 export interface SavedPlan {
   name: string;
   slug: string;
+}
+
+/**
+ * Where the plan a held shopping add waits for (`afterPlan`) was saved: its
+ * `group_create`, or another version of it (a follow-up planned it again)
+ * saved in its place. `undefined` while none is.
+ */
+export function planSavedFor(
+  call: Pick<HeldCall, "held">,
+  calls: readonly HeldCall[],
+  decisions: ReadonlyMap<string, HeldDecision>,
+): SavedPlan | undefined {
+  const wanted = call.held.afterPlan?.call;
+  if (!wanted) return undefined;
+  const versions = supersedeGroups(calls).get(wanted) ?? [];
+  for (const id of [wanted, ...versions]) {
+    const create = calls.find((each) => each.id === id);
+    const saved = create && savedPlan(create, decisions.get(id));
+    if (saved) return saved;
+  }
+  return undefined;
 }
 
 /**

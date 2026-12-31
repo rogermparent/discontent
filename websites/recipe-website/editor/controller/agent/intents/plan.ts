@@ -63,6 +63,7 @@ import {
   spanSaid,
   type PlanDaysOutcome,
 } from "./planDays";
+import { asksUseUp } from "./useUpAsk";
 import {
   INTENT_COUNT_MAX,
   SERVINGS_MAX,
@@ -231,6 +232,8 @@ export interface PlanOutcome {
    * alone, never the saved plan.
    */
   lately?: string[];
+  /** R15: a menu asked to use something up, which a menu does not weigh. */
+  useUpNote?: string;
   /** The group was created (or held); false when there was nothing to plan. */
   proposed: boolean;
   /**
@@ -1208,6 +1211,7 @@ export async function runPlan(
     ...(ask ? { ask } : {}),
     ...carried,
   });
+  if (asksUseUp(words)) outcome.useUpNote = MENU_USES_NOTHING_UP;
   if (items.length === 0) {
     return {
       text: planAnswer(outcome, items, run.hold, undefined, names, lead),
@@ -1234,6 +1238,10 @@ export async function runPlan(
     outcome,
   };
 }
+
+/** R15: a holiday's menu is its dishes, whatever is on hand. */
+const MENU_USES_NOTHING_UP =
+  "A menu is picked by its dishes, so I didn't weigh what there is to use up: ask for days or dinners (“plan 4 dinners that use up what's on hand”).";
 
 /** The run's answer, in the page's Markdown. */
 export function planAnswer(
@@ -1312,5 +1320,6 @@ export function planHeads(
     heads.push(`No recipe found for: ${outcome.empty.join(", ")}.`);
   }
   heads.push(...(outcome.lately ?? []));
+  if (outcome.useUpNote) heads.push(outcome.useUpNote);
   return heads;
 }

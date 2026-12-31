@@ -17,7 +17,12 @@ import {
   createSavedShoppingList,
 } from "recipe-editor/controller/actions/shopping";
 import { curationContextFor } from "recipe-editor/controller/apiContext";
-import { readShoppingLists } from "recipe-editor/controller/curation/shopping";
+import {
+  plansOnLists,
+  readShoppingLists,
+} from "recipe-editor/controller/curation/shopping";
+import { readInventory } from "recipe-editor/controller/curation/inventory";
+import { shelfFoods } from "recipe-website-common/util/planUseUp";
 import { readCuratorModelSetting } from "recipe-editor/controller/llm/curatorModelSetting";
 import { readMyDays } from "recipe-editor/controller/agent/myDays";
 import { recipeTagReads } from "recipe-website-common/controller/data/readRecipeTagIndex";
@@ -86,18 +91,32 @@ export default async function CuratorPage({
   }
   /* 51d: a mine card adds a recipe to a list (50d's picker, as the recipe
    * page's); a failed read offers the main list. Read beside the runs. */
-  const [runs, lists, { myDays }, byRecipeTag, termTree, whoSetting] =
-    await Promise.all([
-      listCuratorRuns({ limit: RECENT_RUNS }),
-      readShoppingLists(curationContextFor(session.user.email)).catch(
-        () => undefined,
-      ),
-      /* 66e: the ready asks' people, and Tonight's ideas. */
-      readMyDays(),
-      recipeTagReads.byTerm.read(),
-      tagTermReads.tree.read(),
-      readCuratorModelSetting(),
-    ]);
+  const [
+    runs,
+    lists,
+    plansListed,
+    shelf,
+    { myDays },
+    byRecipeTag,
+    termTree,
+    whoSetting,
+  ] = await Promise.all([
+    listCuratorRuns({ limit: RECENT_RUNS }),
+    readShoppingLists(curationContextFor(session.user.email)).catch(
+      () => undefined,
+    ),
+    plansOnLists(curationContextFor(session.user.email)).catch(() => undefined),
+    /* R15: a ready plan starts from what's on hand, if anything is. */
+    readInventory(curationContextFor(session.user.email)).then(
+      ({ items }) => shelfFoods(items).length > 0,
+      () => false,
+    ),
+    /* 66e: the ready asks' people, and Tonight's ideas. */
+    readMyDays(),
+    recipeTagReads.byTerm.read(),
+    tagTermReads.tree.read(),
+    readCuratorModelSetting(),
+  ]);
   const intent = param(query.intent);
   const handed =
     prompt && isAgentIntent(intent) && intent !== "any" ? intent : undefined;
@@ -116,6 +135,7 @@ export default async function CuratorPage({
             : {})}
           people={myDays.people}
           {...(whoSetting ? { whoSetting } : {})}
+          shelf={shelf}
           ideas={
             <TonightIdeas
               candidates={tonightCandidates({
@@ -131,6 +151,7 @@ export default async function CuratorPage({
             add: addToShoppingList,
             createList: createSavedShoppingList,
             ...(lists ? { lists } : {}),
+            ...(plansListed ? { plans: plansListed } : {}),
           }}
         />
       </PageSection>
