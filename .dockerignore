@@ -19,6 +19,7 @@ node_modules
 # injected at `docker run`.
 websites/resume-builder
 websites/todo
+websites/articles
 websites/recipe-website/*/content
 websites/recipe-website/*/test-content
 websites/recipe-website/*/test-settings
