@@ -293,6 +293,41 @@ test("a timer runs on every page, and in the app that was closed", async ({
   await expect(tray(page)).toHaveCount(0);
 });
 
+test("two timers outlive the windows they were started in", async ({
+  context,
+}) => {
+  let page = await open(context, `/recipe/${SLUG}`);
+  const start = page.getByRole("button", { name: /^Start timer: 20 minutes/ });
+  await expectHydrated(start);
+  await start.click();
+
+  /* The other in a browser tab, which keeps it over a reload too. */
+  const tab = await context.newPage();
+  await tab.goto("/drinks?tab");
+  await expectHydrated(
+    tab.getByRole("button", { name: /^Search \d+ recipes/ }),
+  );
+  await tab.keyboard.press("ControlOrMeta+k");
+  await tab.getByPlaceholder(/Search recipes or jump/).fill("new timer");
+  await tab.getByRole("option", { name: "New timer" }).click();
+  const sheet = tab.getByRole("dialog", { name: "New timer" });
+  await sheet.getByLabel("What is it for?").fill("Rice");
+  await sheet.getByRole("button", { name: /^Start \d+ minutes/ }).click();
+  const rice = (of: Page) => of.getByRole("timer", { name: /^Rice:/ });
+  await expect(rice(tab)).toHaveCount(1);
+  await tab.reload();
+  await expect(rice(tab)).toHaveCount(1);
+  /* Each stays where it was started, so nothing rings twice. */
+  await expect(tray(tab).getByRole("timer")).toHaveCount(1);
+  await expect(tray(page).getByRole("timer")).toHaveCount(1);
+
+  await tab.close({ runBeforeUnload: true });
+  page = await reopen(page);
+  await expect(tray(page).getByRole("timer")).toHaveCount(2);
+  await expect(rice(page)).toHaveCount(1);
+  await expect(tray(page)).toContainText("Step 1 · 20 minutes");
+});
+
 test("two searches in one window keep their own words", async ({ context }) => {
   let page = await open(context, "/search");
   const field = (of: Page) =>

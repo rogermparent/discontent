@@ -36,8 +36,8 @@
  * back saying so, and says so for as long as it rings. An iPhone shows no
  * buttons: a tap opens the app, whose own row has them.
  *
- * A timer still counting has a note too, once the app is left
- * ("timer-counting" from `TimerPush`): silent, the time it rings (a page can't
+ * A timer still counting has a note too ("timer-counting" from `TimerPush`),
+ * which stays when the app is closed: silent, the time it rings (a page can't
  * draw a countdown there), with the same two buttons. The alert takes its
  * place when it rings. A tap opens the app and leaves the note; a swipe takes
  * the note away and nothing else. A timer the editor doesn't have says it
@@ -286,24 +286,43 @@
     );
   }
 
-  /** The app was left with these counting. */
-  async function onCounting(timers) {
+  /**
+   * These are counting: a note for each that hasn't one saying so. With
+   * `update`, only the notes that are there are put right.
+   */
+  async function onCounting(timers, update) {
     for (var i = 0; i < timers.length; i++) {
       var message = timerOfPage(timers[i]);
       if (!message || (await wasHeard(message))) continue;
       /* Its alert is there already, or due now. */
       if (endOf(message.run) <= Date.now()) continue;
       if ((await shownRun(message)).length > 0) continue;
+      var note = await countingNote(message.tag);
+      if (note ? saysSo(note.data.message, message) : update) continue;
       await showCounting(message);
     }
   }
 
-  async function closeCounting(tag) {
-    if (!tag) return;
+  /** The note of a timer still counting, if it is there. */
+  async function countingNote(tag) {
     var shown = await scope.registration.getNotifications({ tag: tag });
-    shown.forEach(function (notification) {
-      if (notification.data && notification.data.counting) notification.close();
+    return shown.find(function (notification) {
+      return notification.data && notification.data.counting;
     });
+  }
+
+  /** Whether a note says what `message` would: the same run, rung the same. */
+  function saysSo(noted, message) {
+    return (
+      noted.run === message.run &&
+      Boolean(noted.lost) === message.lost &&
+      noted.keepRinging === message.keepRinging
+    );
+  }
+
+  async function closeCounting(tag) {
+    var note = tag && (await countingNote(tag));
+    if (note) note.close();
   }
 
   function pathOf(url) {
@@ -925,7 +944,7 @@
     var data = event.data;
     if (!data) return;
     if (data.type === "timer-counting" && Array.isArray(data.timers)) {
-      event.waitUntil(onCounting(data.timers));
+      event.waitUntil(onCounting(data.timers, data.update === true));
     } else if (data.type === "timer-done") {
       var message = timerOfPage(data.timer);
       if (message) event.waitUntil(onTimer(message));

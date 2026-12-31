@@ -47,6 +47,12 @@ const note = (over = {}) => ({
   lost: false,
   ...over,
 });
+const second = () =>
+  note({
+    timer: "step-2-0",
+    label: "Step 2 · 10 minutes",
+    run: String(T0 + 10 * MINUTE),
+  });
 const showNote = (counting: boolean) => {
   const one = {
     tag: TAG,
@@ -67,8 +73,43 @@ const press = async (name: RegExp | string) => {
   fireEvent.click(screen.getByRole("button", { name }));
   await pass(0);
 };
+/** What the worker was asked to show; `update` only puts right what is there. */
+const shownNotes = () =>
+  posted.mock.calls.map(([message]) => message).filter((m) => !m.update);
 const calls = (method: string) =>
   call.mock.calls.filter(([, init]) => init.method === method);
+
+const open = () =>
+  render(
+    <TimerPush>
+      <KitchenTimers>
+        <TimersProvider page="/recipe/pie" recipe="Pie">
+          <TimerButton
+            id="step-1-0"
+            step={1}
+            text="25 minutes"
+            seconds={25 * 60}
+          />
+          <TimerButton
+            id="step-2-0"
+            step={2}
+            text="10 minutes"
+            seconds={10 * 60}
+          />
+        </TimersProvider>
+      </KitchenTimers>
+    </TimerPush>,
+  );
+/** The phone ends the app, and it is opened again `ms` later. */
+async function reopen(ms = 0) {
+  cleanup();
+  await pass(ms);
+  posted.mockClear();
+  call.mockClear();
+  visible = "visible";
+  open();
+  await pass(0);
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 });
@@ -98,20 +139,7 @@ beforeEach(() => {
     configurable: true,
     value: container,
   });
-  render(
-    <TimerPush>
-      <KitchenTimers>
-        <TimersProvider page="/recipe/pie" recipe="Pie">
-          <TimerButton
-            id="step-1-0"
-            step={1}
-            text="25 minutes"
-            seconds={25 * 60}
-          />
-        </TimersProvider>
-      </KitchenTimers>
-    </TimerPush>,
-  );
+  open();
 });
 afterEach(() => {
   cleanup();
@@ -123,28 +151,60 @@ afterEach(() => {
 });
 
 describe("a timer the editor has", () => {
-  it("is noted once the app is left, once for each run", async () => {
-    await press(/^Start timer/);
-    expect(posted).not.toHaveBeenCalled();
+  it("is noted once the app is left", async () => {
+    await press(/^Start timer: 25/);
+    expect(shownNotes()).toEqual([]);
     await look("hidden");
-    expect(posted.mock.calls).toEqual([
-      [{ type: "timer-counting", timers: [note()] }],
+    expect(shownNotes()).toEqual([
+      { type: "timer-counting", timers: [note()] },
     ]);
-    /* Swiped away, it stays away. */
+    /* Swiped away or cleared with the rest, it is back the next time. */
     await look("visible");
     await look("hidden");
-    expect(posted).toHaveBeenCalledTimes(1);
+    expect(shownNotes()).toHaveLength(2);
     /* Given more time here, the note there says so. */
     await look("visible");
     await press(/^Add time to/);
     await press(/^\+5 min/);
-    expect(posted.mock.calls[1][0]).toMatchObject({
+    expect(posted.mock.lastCall![0]).toMatchObject({
+      update: true,
       timers: [{ run: String(T0 + 30 * MINUTE) }],
     });
   });
 
+  it("is noted as it starts on Android, which may end the app at any time", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 16) Chrome/149.0 Mobile",
+    );
+    await press(/^Start timer: 25/);
+    expect(shownNotes().at(-1).timers).toEqual([note()]);
+    await press(/^Start timer: 10/);
+    expect(shownNotes().at(-1).timers).toEqual([note(), second()]);
+    await press(/^Pause timer: 25/);
+    await look("hidden");
+    expect(shownNotes().at(-1).timers).toEqual([second()]);
+  });
+
+  it("is noted though the app is left before the editor answers", async () => {
+    let arrive: (response: Response) => void = () => undefined;
+    answer = () => new Promise((done) => (arrive = done));
+    await press(/^Start timer: 25/);
+    await look("hidden");
+    expect(shownNotes()).toEqual([
+      { type: "timer-counting", timers: [note()] },
+    ]);
+    /* This device has its timer alerts off after all. */
+    const shown = showNote(true);
+    arrive(Response.json({ scheduled: false, reason: "timers-off" }));
+    await pass(0);
+    expect(shown.close).toHaveBeenCalled();
+    await look("visible");
+    await look("hidden");
+    expect(shownNotes()).toHaveLength(1);
+  });
+
   it("keeps its note in view, and loses it paused or done", async () => {
-    await press(/^Start timer/);
+    await press(/^Start timer: 25/);
     await look("hidden");
     const kept = showNote(true);
     await look("visible");
@@ -152,35 +212,71 @@ describe("a timer the editor has", () => {
     await press(/^Pause timer/);
     expect(kept.close).toHaveBeenCalled();
     await look("hidden");
-    expect(posted).toHaveBeenCalledTimes(1);
+    expect(shownNotes()).toHaveLength(1);
     await look("visible");
     await press(/^Resume timer/);
     const done = showNote(true);
     await pass(25 * MINUTE);
     expect(done.close).toHaveBeenCalled();
     /* Its alert is the push's: the page adds none. */
-    expect(posted).toHaveBeenCalledTimes(1);
+    expect(shownNotes()).toHaveLength(1);
+  });
+});
+
+describe("the app closed with timers going", () => {
+  it.each([1, 2])("%i of them still there, and still noted", async (count) => {
+    await press(/^Start timer: 25/);
+    if (count === 2) await press(/^Start timer: 10/);
+    const all = [note(), second()].slice(0, count);
+    await reopen(3 * MINUTE);
+    expect(screen.getAllByRole("timer").map((one) => one.textContent)).toEqual(
+      ["22:00", "7:00"].slice(0, count),
+    );
+    /* The editor is told again: it may have lost them, or this device. */
+    expect(
+      calls("POST").map(([, init]) => JSON.parse(init.body)),
+    ).toMatchObject(
+      all.map(({ timer, run }) => ({
+        timer,
+        run,
+        remainingMs: Number(run) - T0 - 3 * MINUTE,
+      })),
+    );
+    await look("hidden");
+    expect(shownNotes().at(-1).timers).toEqual(all);
+    /* Once is enough. */
+    await look("visible");
+    expect(calls("POST")).toHaveLength(count);
   });
 
-  it("isn't noted again when the worker moved it", async () => {
-    await press(/^Start timer/);
-    await look("hidden");
-    const next = String(T0 + 30 * MINUTE);
-    container.dispatchEvent(
-      new MessageEvent("message", {
-        data: {
-          type: "timer-heard",
-          timer: "step-1-0",
-          url: "/recipe/pie?cook=1",
-          run,
-          gone: false,
-          next,
-        },
+  it("leaves out one stopped on its notification meanwhile", async () => {
+    await press(/^Start timer: 25/);
+    await press(/^Start timer: 10/);
+    const heard = {
+      timer: "step-2-0",
+      url: "/recipe/pie?cook=1",
+      run: second().run,
+      gone: true,
+    };
+    vi.stubGlobal("caches", {
+      has: async () => true,
+      open: async () => ({
+        keys: async () => ["heard"],
+        match: async () => Response.json(heard),
       }),
-    );
-    await look("visible");
-    await look("hidden");
-    expect(posted).toHaveBeenCalledTimes(1);
+    });
+    await reopen();
+    expect(screen.getAllByRole("timer")).toHaveLength(1);
+    expect(calls("POST")).toHaveLength(1);
+    await reopen();
+    expect(screen.getAllByRole("timer")).toHaveLength(1);
+  });
+
+  it("doesn't bring back one that was cancelled", async () => {
+    await press(/^Start timer: 25/);
+    await press("Cancel Step 1 · 25 minutes");
+    await reopen();
+    expect(screen.queryByRole("timer")).toBeNull();
   });
 });
 
@@ -199,7 +295,7 @@ describe("a device that gets no timer alerts", () => {
     ],
   ])("notes nothing and warns of nothing: %s", async (_, set) => {
     set();
-    await press(/^Start timer/);
+    await press(/^Start timer: 25/);
     await look("hidden");
     expect(posted).not.toHaveBeenCalled();
     expect(screen.queryByTestId("timer-lost")).toBeNull();
@@ -211,13 +307,13 @@ describe("a timer the editor couldn't be told of", () => {
 
   it("says so on the page and the note, and tries again", async () => {
     answer = away;
-    await press(/^Start timer/);
+    await press(/^Start timer: 25/);
     const words =
       "Keep the app open to hear Step 1 · 25 minutes: the editor couldn’t set its alert.";
     expect(screen.getByTestId("timer-lost")).toHaveTextContent(words);
     expect(screen.getByTestId("timer-announcer")).toHaveTextContent(words);
     await look("hidden");
-    expect(posted.mock.calls[0][0].timers).toEqual([note({ lost: true })]);
+    expect(shownNotes()[0].timers).toEqual([note({ lost: true })]);
 
     await pass(RETRY_MS);
     expect(calls("POST")).toHaveLength(2);
@@ -231,7 +327,7 @@ describe("a timer the editor couldn't be told of", () => {
       run,
       remainingMs: 25 * MINUTE - RETRY_MS,
     });
-    expect(posted.mock.calls[1][0].timers).toEqual([note()]);
+    expect(posted.mock.lastCall![0].timers).toEqual([note()]);
     await pass(10 * RETRY_MS);
     expect(calls("POST")).toHaveLength(3);
   });
@@ -252,7 +348,7 @@ describe("a timer the editor couldn't be told of", () => {
         setTimeout(() => late.abort(), ms);
         return late.signal;
       });
-    await press(/^Start timer/);
+    await press(/^Start timer: 25/);
     expect(screen.queryByTestId("timer-lost")).toBeNull();
     await pass(TIMER_WAIT_MS);
     expect(timeout).toHaveBeenCalledWith(TIMER_WAIT_MS);
@@ -261,7 +357,7 @@ describe("a timer the editor couldn't be told of", () => {
 
   it("has its alert shown by the page, behind another app", async () => {
     answer = away;
-    await press(/^Start timer/);
+    await press(/^Start timer: 25/);
     await look("hidden");
     await pass(25 * MINUTE);
     expect(posted.mock.calls.at(-1)).toEqual([
@@ -271,9 +367,9 @@ describe("a timer the editor couldn't be told of", () => {
 
   it("only rings here when the app is in view", async () => {
     answer = away;
-    await press(/^Start timer/);
+    await press(/^Start timer: 25/);
     await pass(25 * MINUTE);
-    expect(posted).not.toHaveBeenCalled();
+    expect(shownNotes()).toEqual([]);
     expect(screen.queryByTestId("timer-lost")).toBeNull();
   });
 });

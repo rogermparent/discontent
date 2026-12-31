@@ -51,14 +51,6 @@ const SAYS: Record<State, string> = {
   changed: "A newer one is here.",
 };
 
-function timersRunning(): boolean {
-  return (
-    document.querySelector(
-      '[data-timer-status="running"], [data-timer-status="paused"]',
-    ) !== null
-  );
-}
-
 /**
  * The line over a page served from this device: that it is a kept copy, how
  * old it is, and what became of the newer one. A kept page always has it; the
@@ -78,7 +70,6 @@ export function KeptNote() {
 
 function KeptCopyNote({ kept }: { kept: KeptCopy }) {
   const [state, setState] = useState<State>(kept.slow ? "looking" : "away");
-  const [sure, setSure] = useState(false);
   const settled = useRef(false);
 
   useEffect(() => {
@@ -118,10 +109,6 @@ function KeptCopyNote({ kept }: { kept: KeptCopy }) {
 
   const from = keptFrom(kept.at);
   const show = async () => {
-    if (!sure && timersRunning()) {
-      setSure(true);
-      return;
-    }
     await askWorker({ type: "show", path: kept.path }, 2_000);
     window.location.reload();
   };
@@ -130,7 +117,7 @@ function KeptCopyNote({ kept }: { kept: KeptCopy }) {
       action={
         state === "changed" && (
           <Button type="button" size="sm" className="min-h-11" onClick={show}>
-            {sure ? "Show it anyway" : "Show it"}
+            Show it
           </Button>
         )
       }
@@ -146,7 +133,7 @@ function KeptCopyNote({ kept }: { kept: KeptCopy }) {
       ) : (
         "an earlier visit"
       )}
-      . {sure ? "Timers are running, and this stops them." : SAYS[state]}
+      . {SAYS[state]}
     </NoteLine>
   );
 }

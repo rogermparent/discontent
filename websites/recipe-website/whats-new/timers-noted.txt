@@ -1,0 +1,1 @@
+On an Android phone with timer alerts on, each timer has a notification for as long as it runs.

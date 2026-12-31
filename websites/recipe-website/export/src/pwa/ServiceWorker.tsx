@@ -42,15 +42,6 @@ export function shouldRegister(
   return active === undefined || active === page || latest === page;
 }
 
-/** Kitchen timers running or paused on the page: a reload would lose them. */
-function timersRunning(): boolean {
-  return (
-    document.querySelector(
-      '[data-timer-status="running"], [data-timer-status="paused"]',
-    ) !== null
-  );
-}
-
 async function latestBuild(): Promise<string | undefined> {
   try {
     const response = await fetch("/app-version", { cache: "no-store" });
@@ -75,14 +66,13 @@ async function latestBuild(): Promise<string | undefined> {
  * - A new worker of *this page's* build (a fresh page under an old worker)
  *   takes over at once and quietly: nothing to reload. One of a newer build
  *   waits, and **Update ready — Reload** shows once it is installed and the
- *   host says this page is old. Reload asks first while kitchen timers run.
+ *   host says this page is old.
  *   A waiting worker also takes over quietly when the page is hidden.
  * - Production only: `next dev`'s `/_next/static/` files are not hashed, and
  *   a cache-first copy would serve stale code.
  */
 export function ServiceWorker({ mode }: { mode?: string } = {}) {
   const [ready, setReady] = useState(false);
-  const [asking, setAsking] = useState(false);
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const reloading = useRef(false);
 
@@ -189,12 +179,8 @@ export function ServiceWorker({ mode }: { mode?: string } = {}) {
 
   if (!ready) return null;
 
-  const reload = (force = false) => {
-    if (!force && timersRunning()) {
-      setAsking(true);
-      return;
-    }
-    setAsking(false);
+  /* Kitchen timers come back with the page (`timerKeeper.ts`). */
+  const reload = () => {
     reloading.current = true;
     const waiting = registration.current?.waiting;
     if (waiting) {
@@ -212,44 +198,15 @@ export function ServiceWorker({ mode }: { mode?: string } = {}) {
       data-testid="app-update"
       className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-sm flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-lg md:bottom-4 print:hidden"
     >
-      {asking ? (
-        <>
-          <span className="flex-1">
-            Timers are running — reload anyway? They would stop.
-          </span>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="min-h-11 min-w-11"
-              onClick={() => setAsking(false)}
-            >
-              Later
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="min-h-11 min-w-11"
-              onClick={() => reload(true)}
-            >
-              Reload anyway
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <span className="flex-1">Update ready</span>
-          <Button
-            type="button"
-            size="sm"
-            className="min-h-11 min-w-11"
-            onClick={() => reload()}
-          >
-            Reload
-          </Button>
-        </>
-      )}
+      <span className="flex-1">Update ready</span>
+      <Button
+        type="button"
+        size="sm"
+        className="min-h-11 min-w-11"
+        onClick={() => reload()}
+      >
+        Reload
+      </Button>
     </div>
   );
 }

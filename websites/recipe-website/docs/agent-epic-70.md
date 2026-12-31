@@ -723,7 +723,8 @@ For the pages, in `common/`, which knows nothing of the shell:
   card and answers, 12 hours; the search box, per page.
 - **Kitchen timers are above the pages** in the editor (`KitchenTimers`):
   they run on across pages, in a tray on each that links back to the recipe,
-  and come back with the session.
+  and come back with the session (now from the app's stored state:
+  `app-state.md`).
 
 ### Decisions
 
@@ -735,7 +736,8 @@ For the pages, in `common/`, which knows nothing of the shell:
 - **Dc3: what a page keeps goes with it across its own addresses**
   (`/curator` to `?run=`): it stays mounted. Two open pages at one path are
   told apart by mounting the page anew on a switch between them.
-- **Dc4: timers in a browser tab outlive their page too**, but are not kept.
+- **Dc4: timers in a browser tab outlive their page too**, but are not kept
+  (since 2026-12-31 they are, everywhere: `app-state.md`, "Kitchen timers").
   A page with a timer no longer holds a launch back (Db2): leaving it loses
   nothing now. Forms and the curator still do, until 70d.
 - **Dc5: a timer that ended or was paused over 12 hours ago is dropped;** one

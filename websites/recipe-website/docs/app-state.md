@@ -101,6 +101,23 @@ What is typed in a form and not saved (70d; the decisions are in
 - **`set` answers whether it was kept.** A form on a device with no room says
   so instead of promising.
 
+## Kitchen timers
+
+`kitchen-timer`, an entry a timer, since 2026-12-31. They were in the shell's
+session, which only the installed app's main window writes: a timer in a browser
+tab, in a second window or after a sign-in ran out was gone with its page.
+
+- **Kept anywhere**, the public site and a browser tab too, as they change
+  (`View/Timers/timerKeeper.ts`). Two timers are two keys, so neither writes
+  over the other.
+- **One window has each**, the one that rings for it, and holds a browser lock
+  while it does. Once that window is closed, or a phone ends it, a window in
+  view takes its timers over. A reloaded one has two seconds to take its own
+  back.
+- **A reload asks nothing** about timers any more: they come back.
+- One that ended or was paused over 12 hours ago is dropped, and signing out
+  clears them all.
+
 ## Still to move
 
 Each works today; moving one is a kind, a `before` that reads the old key, and
@@ -108,8 +125,6 @@ its own store code deleted.
 
 - **About a recipe or a plan:** the pick among alternatives (`recipe-pick:`),
   a plan's made and mixed ticks (`plan-made:`, `plan-mixed:`).
-- **Kitchen timers**, the last thing in the session's `wide`: after 70e and 70f
-  are merged, since they rewrite the shell.
 - **The device's settings:** units, the nutrition panel, Keep screen on, list or
   grid, sticky headers and wide columns (read before first paint: the script
   must read the new key), the plan's and the shopping list's mode, the store

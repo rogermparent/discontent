@@ -473,7 +473,12 @@ export function canNoteTimers(): boolean {
 /** Have the worker show timers still counting, or one that is done. */
 export async function noteTimers(
   message:
-    | { type: "timer-counting"; timers: NotedTimer[] }
+    | {
+        type: "timer-counting";
+        timers: NotedTimer[];
+        /** Only the notes that are there. */
+        update?: boolean;
+      }
     | { type: "timer-done"; timer: NotedTimer },
 ): Promise<void> {
   const registration = await pushRegistration();

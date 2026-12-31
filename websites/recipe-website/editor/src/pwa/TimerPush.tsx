@@ -8,7 +8,6 @@ import {
 } from "recipe-website-common/components/View/Timers";
 import { cookHref } from "recipe-website-common/components/CookingNow/cookingNow";
 import {
-  lostTimers,
   timerKey,
   timerOnPage,
   timerRun,
@@ -17,6 +16,8 @@ import {
   type TimerAlert,
 } from "recipe-website-common/util/kitchenTimers";
 import { keepsRinging } from "recipe-website-common/components/View/Timers/ringPreference";
+import { appState } from "recipe-website-common/state/appState";
+import { timerAlertsOff } from "recipe-website-common/state/kinds";
 import {
   allowPushTestSeam,
   canNoteTimers,
@@ -70,6 +71,15 @@ function inView(): boolean {
 }
 
 /**
+ * On Android a silent note goes to the shade without a word, and a phone may
+ * end the app before anything it does on being left. On a computer the same
+ * note pops up over the app, so there it waits until the app is left.
+ */
+function notedInView(): boolean {
+  return /Android/i.test(navigator.userAgent);
+}
+
+/**
  * 69n: kitchen timers that ring from another app. Around every page of a
  * signed-in editor with push set up (the root layout), so the cook view's
  * timers (42c2) tell the editor when each ends: a device that gets
@@ -91,10 +101,15 @@ function inView(): boolean {
  * page, and "+5 min" there, once the editor has it, moves the page's timer to
  * the same end.
  *
- * Leaving the app (another one, a locked phone) with timers counting has the
- * worker show each as a quiet note, "Rice rings at 6:42 PM": once for each run,
- * so one swiped away stays away. It goes when the timer is paused, stopped or
- * done here, and the alert that rings takes its place.
+ * Each timer counting has a quiet note the worker shows, "Rice rings at
+ * 6:42 PM": on Android as soon as it starts, elsewhere once the app is left. It
+ * outlasts the app, and one swiped away or cleared is back when the app is next
+ * opened or left. It goes when the timer is paused, stopped or done here, and
+ * the alert that rings takes its place.
+ *
+ * Timers brought back (the app was closed, the page reloaded) are told to the
+ * editor again: the same run in the same place, unless it was answered on its
+ * notification meanwhile.
  *
  * A timer the editor couldn't be told of (away from home) is marked "lost":
  * the tray and the note say only the open app will ring it, the editor is
@@ -118,38 +133,42 @@ export function TimerPush({
      never lands reversed, and one waiting for an editor out of reach holds up
      no other. */
   const chains = useRef(new Map<string, Promise<unknown>>());
-  /** The run noted for each tag, and whether as lost. */
-  const noted = useRef(new Map<string, string>());
+  /** The runs the editor was told of from this page, by tag. */
+  const told = useRef(new Map<string, string>());
   const held = useCallback(
     () => [...attached.current.keys()].flatMap((timers) => timers()),
     [],
   );
 
-  /* The timers counting, for the lock screen: all of them once the app is
-     left; in view, only a note already there that says something else now. */
+  /* A note for each timer counting. The worker leaves one that says this
+     already, and with `update` puts right only those there. */
   const note = useCallback(async () => {
-    if (!canNoteTimers() || !(await currentSubscription())) return;
+    if (!canNoteTimers() || appState().get(timerAlertsOff)) return;
+    if (!(await currentSubscription())) return;
+    const update = inView() && !notedInView();
     const timers = held().flatMap((timer): NotedTimer[] => {
       const run = timerRun(timer);
-      if (timer.status !== "running" || !timer.alert || !run) return [];
-      const tag = tagOf(timer);
-      const as = `${run} ${timer.alert}`;
-      const before = noted.current.get(tag);
-      if (before === as || (inView() && before === undefined)) return [];
-      noted.current.set(tag, as);
+      if (timer.status !== "running" || !run) return [];
+      /* In view, the editor's answer is worth the moment it takes. */
+      if (!timer.alert && inView()) return [];
       return [notedTimer(timer, run)];
     });
-    if (timers.length > 0) await noteTimers({ type: "timer-counting", timers });
+    if (timers.length === 0) return;
+    await noteTimers({
+      type: "timer-counting",
+      timers,
+      ...(update ? { update } : {}),
+    });
   }, [held]);
 
   /* In front (again), or timers just brought back: what was answered
      meanwhile, and the page's own alarm in place of the notifications of
      the timers it holds. */
   const settle = useCallback(async () => {
-    if (!inView()) return;
     for (const heard of await readHeardTimers()) {
       attached.current.forEach((to) => to.heard(heard));
     }
+    if (!inView()) return;
     /* A timer still counting keeps its note. */
     const counts = new Map(
       held().map((timer) => [tagOf(timer), timer.status === "running"]),
@@ -191,7 +210,9 @@ export function TimerPush({
       keepRinging,
     }: Parameters<TimerEvents["started"]>[0]) => {
       const url = urlOf(page);
-      return inTurn(timerTag(url, id), async (endpoint) => {
+      const tag = timerTag(url, id);
+      told.current.set(tag, run);
+      return inTurn(tag, async (endpoint) => {
         const alert = await scheduleTimerPush(endpoint, {
           timer: id,
           url,
@@ -206,6 +227,9 @@ export function TimerPush({
             scheduled ? "set" : undefined,
           (): TimerAlert => "lost",
         );
+        if (alert !== "lost") {
+          appState().set(timerAlertsOff, "", alert ? undefined : true);
+        }
         attached.current.forEach((to) =>
           to.alerted?.(timerKey(page, id), run, alert),
         );
@@ -215,6 +239,12 @@ export function TimerPush({
             again.current();
           }, RETRY_MS);
         }
+        /* Shown while the answer was on its way. */
+        if (!alert) {
+          await closeTimerNotifications(
+            (shown, counting) => counting && shown === tag,
+          );
+        }
         await note();
       });
     },
@@ -222,9 +252,14 @@ export function TimerPush({
   );
 
   const retry = useCallback(() => {
-    for (const timer of lostTimers(held())) {
+    for (const timer of held()) {
+      if (timer.status !== "running") continue;
       const run = timerRun(timer);
       const { endsAt = 0 } = timer;
+      /* Told from this page already, and not in vain. */
+      if (timer.alert !== "lost" && told.current.get(tagOf(timer)) === run) {
+        continue;
+      }
       /* Ended while the page slept, or being asked about now. */
       if (!run || endsAt <= Date.now()) continue;
       if (chains.current.has(tagOf(timer))) continue;
@@ -250,7 +285,7 @@ export function TimerPush({
       stopped(id, page, run) {
         const url = urlOf(page);
         const tag = timerTag(url, id);
-        noted.current.delete(tag);
+        told.current.delete(tag);
         void inTurn(tag, (endpoint) =>
           cancelTimerPush(endpoint, {
             timer: id,
@@ -263,7 +298,6 @@ export function TimerPush({
       finished(timer) {
         const tag = tagOf(timer);
         const run = timerRun(timer);
-        noted.current.delete(tag);
         if (inView()) {
           void closeTimerNotifications(
             (shown, counting) => counting && shown === tag,
@@ -277,14 +311,14 @@ export function TimerPush({
       },
       attach(timers, heard, alerted) {
         attached.current.set(timers, { heard, alerted });
-        void settle();
-        retry();
+        /* First what was answered on a notification: that one is over. */
+        void settle().then(retry).then(note);
         return () => {
           attached.current.delete(timers);
         };
       },
     }),
-    [inTurn, retry, schedule, settle],
+    [inTurn, note, retry, schedule, settle],
   );
 
   /* The worker asks whether a timer in front still rings here. */
@@ -299,11 +333,11 @@ export function TimerPush({
         const heard = heardTimer(data);
         if (!heard) return;
         attached.current.forEach((to) => to.heard(heard));
-        /* The worker has noted its new end itself, unless this is in front. */
+        /* The editor moved it first; the worker has noted its new end itself,
+           unless this is in front. */
         const moved = held().find(({ id }) => id === heard.id);
-        if (moved && heard.next && !(inView() && document.hasFocus())) {
-          noted.current.set(tagOf(moved), `${heard.next} set`);
-        }
+        if (moved && heard.next) told.current.set(tagOf(moved), heard.next);
+        void note();
         return;
       }
       if (data?.type !== "timer-ringing?") return;
@@ -330,13 +364,12 @@ export function TimerPush({
     };
     container.addEventListener("message", onMessage);
     return () => container.removeEventListener("message", onMessage);
-  }, [held]);
+  }, [held, note]);
 
   useEffect(() => {
     const onChange = () => {
       if (!inView()) return void note();
-      void settle();
-      retry();
+      void settle().then(retry).then(note);
     };
     document.addEventListener("visibilitychange", onChange);
     return () => document.removeEventListener("visibilitychange", onChange);
