@@ -52,6 +52,7 @@ export default async function Page({
   return (
     <RenderedPage
       page={page}
+      showProblems={Boolean(user)}
       notice={
         page.draft && <DraftNotice publish={publishPage.bind(null, slug)} />
       }

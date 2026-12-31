@@ -22,6 +22,8 @@ export interface MarkdownInputProps {
   errors?: string[];
   Controls?: (props: MarkdownControlsProps) => ReactNode;
   components?: MarkdownToJSX.Overrides;
+  /** Draws the preview, for text that is more than plain Markdown. */
+  Preview?: (props: { children: string }) => ReactNode;
 }
 
 export function FormatButton({

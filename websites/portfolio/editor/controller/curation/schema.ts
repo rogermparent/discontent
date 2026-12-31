@@ -109,9 +109,13 @@ export const ProjectPatchSchema = z
   .strictObject({ name, content: body(), date: day, ...clearable })
   .partial();
 
+const pageBody = body().describe(
+  "Markdown. Pictures only from this site (/…), and no HTML attributes. Cite a source with [^key] after a claim, and describe it once on lines of its own: [^key]: Title, then by:, url:, published:, read:, archive: and quote:, all optional, up to a blank line. Credit people last of all, in a box the page keeps closed: [^credits]: and then a line each, Name: what they did.",
+);
+
 export const PageInputSchema = z.strictObject({
   name,
-  content: body(),
+  content: pageBody,
   date: day.optional(),
   draft: draft.optional(),
 });

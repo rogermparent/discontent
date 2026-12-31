@@ -9,6 +9,8 @@ import { CheckboxInput } from "@discontent/component-library/components/Form/inp
 import { DateTimeInput } from "@discontent/component-library/components/Form/inputs/DateTime";
 import { TextInput } from "@discontent/component-library/components/Form/inputs/Text";
 import { MarkdownInput } from "@discontent/component-library/components/Form/inputs/Markdown";
+import { CiteControls } from "@discontent/component-library/components/Citations/CiteControls";
+import { CitationPreview } from "@discontent/component-library/components/Citations/CitationPreview";
 import { StaticImageProps } from "@discontent/next-static-image/src";
 import { useCurrentTimezone } from "@discontent/cms/hooks/useCurrentTimezone";
 
@@ -54,6 +56,8 @@ export default function PageFields({
         name="content"
         id="page-form-content"
         defaultValue={content}
+        Controls={CiteControls}
+        Preview={CitationPreview}
         errors={state.errors?.content}
       />
       <details className="py-1 my-1" open>
