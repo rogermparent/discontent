@@ -41,6 +41,15 @@ export const UNINDEXED_DIRECTORIES = [
   "leftovers",
 ] as const;
 
+/**
+ * Whether the public site shows nothing of a file, so that a save to it does
+ * not change a build under way. The gram bank is read as it builds, and
+ * what's on hand comes with its settings.
+ */
+export function notExported(path: string): boolean {
+  return isUnindexed(path) && !path.startsWith("conversions/");
+}
+
 function isUnindexed(path: string): boolean {
   return UNINDEXED_DIRECTORIES.some((directory) =>
     path.startsWith(`${directory}/`),

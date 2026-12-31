@@ -1,4 +1,5 @@
 import { execa } from "execa";
+import { buildAtOneRevision } from "@discontent/cms/content/buildAtOneRevision";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { unstable_noStore } from "next/cache";
 import { auth, redirectToLogin } from "@/auth";
@@ -17,6 +18,9 @@ export type StreamActionResult = string | ReadableStream<Uint8Array>;
  * `"use server"` export is a public POST, and would take the command and the
  * environment from whoever sent it. Only server code (`buildExport` and
  * `deployExport`) calls it.
+ *
+ * A build is of one state of the content: if something is saved while it runs,
+ * it runs again (`buildAtOneRevision`).
  */
 export async function runCommand(
   command: "build" | "deploy",
@@ -36,25 +40,35 @@ export async function runCommand(
   }
   const contentDirectory = getContentDirectory();
   const cwd = resolve("..", "export");
-  const newBuild = execa({
-    cwd,
-    all: true,
-    env: {
-      NODE_ENV: "production",
-      CONTENT_DIRECTORY: contentDirectory,
-      /* This server's own, which `next build --webpack` refuses to run beside. */
-      TURBOPACK: undefined,
-      ...extraEnv,
-    },
-  })`pnpm run ${command}`;
-  if (!newBuild.all) {
-    throw new Error("Run has no all stream");
+  const start = () =>
+    execa({
+      cwd,
+      all: true,
+      env: {
+        NODE_ENV: "production",
+        CONTENT_DIRECTORY: contentDirectory,
+        /* This server's own, which `next build --webpack` refuses to run beside. */
+        TURBOPACK: undefined,
+        ...extraEnv,
+      },
+    })`pnpm run ${command}`;
+  let output: Readable;
+  let finished: Promise<unknown>;
+  if (command === "build") {
+    ({ output, finished } = buildAtOneRevision({
+      contentDirectory,
+      build: start,
+    }));
+  } else {
+    const run = start();
+    output = run.all;
+    finished = run;
   }
-  const webStream = Readable.toWeb(newBuild.all);
+  const webStream = Readable.toWeb(output);
   currentStream = webStream as ReadableStream;
   /* A refused deploy or a failed build says so in the log, not as an
      unhandled rejection. */
-  newBuild
+  finished
     .catch(() => undefined)
     .finally(() => {
       currentStream = undefined;
