@@ -2828,6 +2828,11 @@ const ALLOWED: RegExp[] = [
   /* `run` joined with folding two recipes: the engine's bare `spawn("git")`,
    * which `commit` above is made of, for the reads its Undo needs. */
   /^@discontent\/cms\/git\/run$/,
+  /* The timeline joined with the shopping list's Rewind (`shoppingRewind.ts`):
+   * the saves that touched some files, and the files as they stood, read
+   * through `run` above with string parsing on top. `timelineView` is types and
+   * pure functions. No Next API. */
+  /^@discontent\/cms\/git\/(timeline|timelineView|objects)$/,
   /* The write lock and atomic writes joined at 34d (epic 34, D6/D8): plain
    * Node — `fs`, `AsyncLocalStorage`, the engine's own `run` — and the locks
    * the batch, inventory, git and reindex seats take. */
