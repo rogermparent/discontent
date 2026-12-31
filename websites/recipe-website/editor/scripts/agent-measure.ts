@@ -11,6 +11,7 @@
  *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
  *     [--wait-room MINUTES] [--room room.json]
+ *     [--web saved|save|live] [--web-dir DIR] [--web-fresh]
  *
  * `--model a,b` (or `--models a,b`; 51e) runs every ask on each model in
  * turn, on the configured server. When any case of the case file ran, the
@@ -30,6 +31,17 @@
  * is not scored: it is done again once there is room. Out of time, nothing
  * is scored, no summary is written, `--room` gets what was in the way as
  * JSON, and the exit code is 75: try again later.
+ *
+ * `--web` says which web the asks see (`savedWeb.ts`; a local model's runs
+ * only). `saved`, the default, answers every search, recipe page and video
+ * from what was saved in `--web-dir`, and asks the live web nothing. `save`
+ * is the step that saves it, run by a person now and then: it reads the live
+ * web for what is not saved yet, a search every 20 s, stops searching when the
+ * engines say "too many requests" (exit 75: run it again later, it goes on
+ * from there), and scores nothing. `--web-fresh` with it asks again for all
+ * that was saved before. `live` is the web itself, as the editor sees it.
+ * A line's `web` says what the try used; one that failed and wanted something
+ * not saved is not scored (`skipped`), and the summary's `web` names its case.
  *
  * `--intent` (51b) runs every ask with that intent (`auto`: guessed, as the
  * curator page will); unset, the open loop as before. A line then carries
@@ -79,13 +91,16 @@ import { execFile } from "node:child_process";
 import {
   appendFile,
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
   realpath,
+  rm,
   stat,
   writeFile,
 } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { contentGit } from "@discontent/cms/git/client";
@@ -105,6 +120,7 @@ import {
 } from "../controller/agent/transcript";
 import type { CurationContext } from "../controller/curation/context";
 import { freshIndexes, reindex } from "../controller/curation/reindex";
+import { SiteState, setPacingTesting } from "../controller/curation/sitePacing";
 import {
   addToShopping,
   clearShopping,
@@ -114,6 +130,7 @@ import { jobLabel, jobResources, jobTier } from "../controller/jobs/kinds";
 import { runJob } from "../controller/jobs/run";
 import { llmConfig } from "../controller/llm/client";
 import { setFetchGuardTesting } from "../controller/urlGuard";
+import { resolveYtdlpBinary } from "../controller/ytdlp";
 import { tagSlug } from "recipe-website-common/controller/tagSlug";
 import { sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { existingBySource } from "../controller/curation/importList";
@@ -173,6 +190,17 @@ import {
   roomFor,
   type NoRoom,
 } from "./measureRoom";
+import {
+  SAVE_REFUSED_MAX,
+  SavedWeb,
+  WEB_MODES,
+  isWebMode,
+  notScored,
+  webDirectory,
+  webReport,
+  type WebMode,
+  type WebUse,
+} from "./savedWeb";
 
 const run = promisify(execFile);
 const EDITOR = path.resolve(__dirname, "..");
@@ -929,6 +957,124 @@ async function measure(
 }
 
 /* ------------------------------------------------------------------ */
+/* The web the asks see (`savedWeb.ts`)                                 */
+/* ------------------------------------------------------------------ */
+
+interface Web {
+  saved: SavedWeb;
+  directory: string;
+  /** Before a try: each is its own, whatever sites the last one met. */
+  begin(): void;
+  /** After it: what it used. */
+  end(): Promise<WebUse>;
+  close(): Promise<void>;
+}
+
+/**
+ * From here on this process reads the web through what is saved: its `fetch`,
+ * its yt-dlp and (`saved`) its site pacing and name lookups are stand-ins.
+ * Call it after `loadEditorEnv`, before the first ask.
+ */
+async function openWeb(
+  mode: Exclude<WebMode, "live">,
+  directory: string,
+): Promise<Web> {
+  const inside = await nearestRepository(directory);
+  if (inside) {
+    fail(
+      `--web-dir ${directory} is inside the repository ${inside}: it holds copies of other sites' pages, which are never committed`,
+    );
+  }
+  const scratch = await mkdtemp(path.join(tmpdir(), "curator-web-"));
+  /* No service is asked in `saved`, but the plan searches only with one set. */
+  process.env.RECIPE_SEARCH_URL =
+    process.env.RECIPE_SEARCH_URL?.trim() || "http://127.0.0.1:8888";
+  const modelUrl = process.env.RECIPE_LLM_URL?.trim();
+  const saved = new SavedWeb({
+    mode,
+    directory,
+    searchUrl: process.env.RECIPE_SEARCH_URL,
+    passOrigins: [
+      ...(modelUrl && URL.canParse(modelUrl) ? [new URL(modelUrl).origin] : []),
+      "https://api.anthropic.com",
+    ],
+    fresh: has("web-fresh"),
+    fetch: globalThis.fetch,
+  });
+  await saved.load();
+  globalThis.fetch = saved.fetch;
+
+  const videosUsed = path.join(scratch, "videos.jsonl");
+  const ytdlp = path.join(scratch, "yt-dlp");
+  process.env.CURATOR_WEB_YTDLP = await resolveYtdlpBinary();
+  process.env.CURATOR_WEB_MODE = mode;
+  process.env.CURATOR_WEB_DIRECTORY = directory;
+  process.env.CURATOR_WEB_VIDEOS_USED = videosUsed;
+  await writeFile(
+    ytdlp,
+    `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, "savedYtdlp.mjs")}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  process.env.YTDLP_PATH = ytdlp;
+  /* The searches start with the preferred sites, a setting: the saved ones and
+   * every check use the default, never what this checkout's editor has saved. */
+  process.env.SETTINGS_DIRECTORY = path.join(scratch, "settings");
+  if (mode === "saved") {
+    process.env.RECIPE_SEARCH_GAP_MS = "0";
+    process.env.RECIPE_FETCH_403_DELAY_MS = "0";
+    setFetchGuardTesting({
+      allowHosts: ["127.0.0.1"],
+      /* Nothing is connected to: a public address, for the guard. */
+      lookup: async () => ["203.0.113.10"],
+    });
+  }
+  return {
+    saved,
+    directory,
+    begin() {
+      saved.takeUse();
+      if (mode === "saved") {
+        setPacingTesting({ gapMs: 0, shared: false, state: new SiteState() });
+      }
+    },
+    async end() {
+      const use = saved.takeUse();
+      const text = await readFile(videosUsed, "utf8").catch(() => "");
+      await rm(videosUsed, { force: true });
+      for (const line of text.split("\n").filter(Boolean)) {
+        const { how, url } = JSON.parse(line) as { how: string; url: string };
+        if (how === "missing") use.missing.push(`the video ${url}`);
+        else use[how === "live" ? "live" : "saved"].videos += 1;
+      }
+      return use;
+    },
+    close: () => rm(scratch, { recursive: true, force: true }),
+  };
+}
+
+/** The repository `directory` is in, or would be once it is made. */
+async function nearestRepository(
+  directory: string,
+): Promise<string | undefined> {
+  for (let at = directory; ; at = path.dirname(at)) {
+    if (await stat(at).catch(() => undefined)) {
+      return gitPath(at, ["--show-toplevel"]);
+    }
+    if (at === path.dirname(at)) return undefined;
+  }
+}
+
+const day = (at: string | undefined) => at?.slice(0, 10) ?? "never";
+
+/** What is saved, in a line. */
+async function savedWords({ saved, directory }: Web): Promise<string> {
+  const about = await saved.about();
+  return about.searches + about.pages + about.videos === 0
+    ? `nothing is saved in ${directory}`
+    : `${about.searches} searches, ${about.pages} pages and ${about.videos} videos in ${directory}, read from the web ${day(about.from)} to ${day(about.to)} (${about.id})`;
+}
+
+/* ------------------------------------------------------------------ */
 /* main                                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -938,7 +1084,7 @@ async function main() {
   const models = modelList(flag("model"), flag("models"));
   if (!given || models.length === 0) {
     fail(
-      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--repeat-misses] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--wait-room MINUTES] [--room file.json] [--verbose]",
+      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--repeat-misses] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--wait-room MINUTES] [--room file.json] [--web saved|save|live] [--web-dir DIR] [--web-fresh] [--verbose]",
     );
   }
   const contentDirectory = await checkedContentDirectory(given);
@@ -993,9 +1139,22 @@ async function main() {
       );
     });
   const cases = new Map(caseList.map((entry) => [entry.id, entry] as const));
+  const webMode = flag("web") ?? "saved";
+  if (!isWebMode(webMode)) fail(`--web takes ${WEB_MODES.join(", ")}`);
+  if (has("web-fresh") && webMode !== "save") {
+    fail("--web-fresh goes with --web save");
+  }
   const asks = (
     flag("asks") ??
-    (flag("cases") ? caseList.map((entry) => entry.id).join(",") : "a,b,c,d")
+    (webMode === "save"
+      ? /* What is saved is for the cases that look for new recipes. */
+        caseList
+          .filter((entry) => entry.kind === "new-imports")
+          .map((entry) => entry.id)
+          .join(",")
+      : flag("cases")
+        ? caseList.map((entry) => entry.id).join(",")
+        : "a,b,c,d")
   )
     .split(",")
     .map((id) => id.trim())
@@ -1026,6 +1185,17 @@ async function main() {
     waitText === undefined ? undefined : positiveInt(waitText, 240);
   if (waitText !== undefined && waitRoom === undefined) {
     fail("--wait-room takes a whole number of minutes from 1 to 240");
+  }
+  for (const model of models) {
+    selectModel(model);
+    if (webMode !== "live" && llmConfig()?.api === "anthropic") {
+      fail(
+        `--web ${webMode} is for a local model: Claude searches with its own web search, which can't be saved. Give --web live for ${model}`,
+      );
+    }
+  }
+  if (webMode === "save" && !process.env.RECIPE_SEARCH_URL?.trim()) {
+    fail("--web save needs RECIPE_SEARCH_URL, the search service it asks");
   }
   const out = flag("out") ? path.resolve(flag("out")!) : undefined;
   if (out) await mkdir(path.dirname(out), { recursive: true });
@@ -1061,6 +1231,17 @@ async function main() {
     fail(`the indexes do not describe the clone: ${prepared.refusal}`);
   }
   const { server, origin } = await serveFixtures();
+  const web =
+    webMode === "live"
+      ? undefined
+      : await openWeb(webMode, webDirectory(flag("web-dir")));
+  if (web) {
+    console.error(
+      webMode === "save"
+        ? `agent-measure: saving what the live web answers; ${await savedWords(web)}`
+        : `agent-measure: the web is what was saved: ${await savedWords(web)}`,
+    );
+  }
   const settings: Settings = {
     ctx,
     backend,
@@ -1074,7 +1255,7 @@ async function main() {
     verbose: has("verbose"),
   };
   /* 51e: every line, for the score summary at the end. */
-  const lines: RunLine[] = [];
+  const lines: (RunLine & { web?: WebUse })[] = [];
   let noRoom: NoRoom | undefined;
   try {
     measuring: for (const model of models) {
@@ -1091,7 +1272,9 @@ async function main() {
       noRoom = await room?.wait();
       if (noRoom) break;
       for (const ask of asks) {
-        const done: RunLine[] = [];
+        const done: (RunLine & { unsaved?: boolean })[] = [];
+        /* The engines turned the searches away: nothing more to save now. */
+        if (web?.saved.refusedBy) break measuring;
         while (runAgain(done, { repeat, missesOnly })) {
           const index = done.length;
           let line: Record<string, unknown>;
@@ -1110,7 +1293,13 @@ async function main() {
             console.error(
               `agent-measure: ${config.model}, ask ${ask}, run ${index + 1}…`,
             );
+            web?.begin();
             line = await measure(ask, index, settings);
+            if (web) {
+              line.web = await web.end();
+              const why = notScored(line);
+              if (why) Object.assign(line, { unsaved: true, skipped: why });
+            }
             if (await putBack(settings)) {
               console.error(
                 `agent-measure: put the clone back at ${start.slice(0, 8)}`,
@@ -1137,6 +1326,7 @@ async function main() {
     }
   } finally {
     server.close();
+    await web?.close();
     await closeCachedEnvironments();
   }
   if (noRoom) {
@@ -1153,6 +1343,20 @@ async function main() {
     );
     return NO_ROOM_EXIT;
   }
+  if (web && webMode === "save") {
+    const about = await web.saved.about();
+    const { refusedBy } = web.saved;
+    console.error(
+      `agent-measure: saved, nothing scored: ${await savedWords(web)}${about.toAskAgain > 0 ? `; ${about.toAskAgain} of them are second best and are asked again by the next --web save` : ""}`,
+    );
+    if (refusedBy) {
+      console.error(
+        `agent-measure: stopped early: ${refusedBy} answered "too many requests" ${SAVE_REFUSED_MAX} times in a row. Run the same command again in a few hours; it goes on from there.`,
+      );
+      return NO_ROOM_EXIT;
+    }
+    return 0;
+  }
   /*
    * 51e (D7): the scores, case × model — on stderr, so stdout stays one
    * JSON line per run — and as JSON beside `--out` (or `--summary`).
@@ -1163,6 +1367,22 @@ async function main() {
     console.error(
       `agent-measure: scores (passes / runs · median time)\n${formatSummary(summary)}`,
     );
+    const report = web ? webReport(lines) : undefined;
+    for (const left of report?.notScored ?? []) {
+      console.error(
+        `agent-measure: ${left.case} not scored in ${left.tries} of ${left.of} tries, not saved: ${left.missing.join("; ")}`,
+      );
+    }
+    if (report && report.notScored.length > 0) {
+      console.error(
+        "agent-measure: --web save reads those from the live web once and saves them",
+      );
+    }
+    for (const { case: id, asked, answeredBy } of report?.close ?? []) {
+      console.error(
+        `agent-measure: ${id} searched “${asked}”, answered by the saved “${answeredBy}”`,
+      );
+    }
     if (summaryFile) {
       await writeFile(
         summaryFile,
@@ -1173,6 +1393,10 @@ async function main() {
             repeat,
             ...(missesOnly ? { repeatMisses: true } : {}),
             ...(intent ? { intent } : {}),
+            /* Scores are of one web only when the `id` is the same. */
+            web: web
+              ? { mode: webMode, ...(await web.saved.about()), ...report }
+              : { mode: webMode },
             ...summary,
           },
           null,

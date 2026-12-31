@@ -24,7 +24,8 @@
     "when": [
       "^websites/recipe-website/editor/controller/agent/",
       "^websites/recipe-website/editor/scripts/curator-cases\\.json$",
-      "^websites/recipe-website/editor/scripts/agentMeasure\\.ts$"
+      "^websites/recipe-website/editor/scripts/(agentMeasure|agent-measure|savedWeb)\\.ts$",
+      "^websites/recipe-website/editor/scripts/savedYtdlp\\.mjs$"
     ],
     "cwd": "websites/recipe-website/editor",
     "cmd": [
@@ -46,6 +47,8 @@
       "--repeat",
       "3",
       "--repeat-misses",
+      "--web",
+      "saved",
       "--jobs-dir",
       "{scratch}/jobs",
       "--out",

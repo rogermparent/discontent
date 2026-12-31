@@ -42,4 +42,17 @@ describe("runAgain", () => {
     expect(runs([{}, pass, pass], options)).toHaveLength(3);
     expect(runs([{ skipped: "no search" }], options)).toHaveLength(1);
   });
+
+  test("a try that is not scored for want of something saved decides nothing", () => {
+    const unsaved: RepeatLine = {
+      matched: false,
+      skipped: "not saved",
+      unsaved: true,
+    };
+    const options = { repeat: 3, missesOnly: true };
+    expect(runs([unsaved, pass, miss], options)).toEqual([unsaved, pass]);
+    expect(runs([unsaved, miss, pass], options)).toEqual([unsaved, miss, pass]);
+    expect(runs([unsaved, unsaved, unsaved], options)).toHaveLength(3);
+    expect(runs([miss, unsaved, pass], options)).toHaveLength(3);
+  });
 });
