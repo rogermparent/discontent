@@ -36,7 +36,7 @@
  * only). `saved`, the default, answers every search, recipe page and video
  * from what was saved in `--web-dir`, and asks the live web nothing. `save`
  * is the step that saves it, run by a person now and then: it reads the live
- * web for what is not saved yet, a search every 20 s, stops searching when the
+ * web for what is not saved yet, one search a minute, stops searching when the
  * engines say "too many requests" (exit 75: run it again later, it goes on
  * from there), and scores nothing. `--web-fresh` with it asks again for all
  * that was saved before. `live` is the web itself, as the editor sees it.

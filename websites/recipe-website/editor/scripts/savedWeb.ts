@@ -69,8 +69,11 @@ export function webDirectory(
   );
 }
 
-/** The least time between two live searches while saving. */
-export const SAVE_SEARCH_GAP_MS = 20_000;
+/**
+ * The least time between two live searches while saving. The check that got
+ * refused asked one every 15 s, on average, for an hour.
+ */
+export const SAVE_SEARCH_GAP_MS = 60_000;
 /** This many searches in a row that an engine turned away end the saving. */
 export const SAVE_REFUSED_MAX = 3;
 /** A live search's own clock: the wait before it is not the caller's. */

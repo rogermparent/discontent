@@ -342,7 +342,7 @@ describe("a search in other words", () => {
 });
 
 describe("saving, and saving again", () => {
-  it("leaves 20 seconds between two searches of the live web", async () => {
+  it("leaves a minute between two searches of the live web", async () => {
     const { slept } = await open(
       "save",
       liveWeb({ a: rows([PORK]), b: rows([PORK]), c: rows([PORK]) }),

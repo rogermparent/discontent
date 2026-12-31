@@ -12,11 +12,11 @@ SearXNG, so it can come up short too.
 
 Now what the web answers is saved once, on purpose, and every check reads that.
 
-|                       | asks the live web                              | scores |
-| --------------------- | ---------------------------------------------- | ------ |
-| `--web saved` (usual) | never                                          | yes    |
-| `--web save`          | for what is not saved yet, a search every 20 s | no     |
-| `--web live`          | for everything, as the editor does             | yes    |
+|                       | asks the live web                            | scores |
+| --------------------- | -------------------------------------------- | ------ |
+| `--web saved` (usual) | never                                        | yes    |
+| `--web save`          | for what is not saved yet, a search a minute | no     |
+| `--web live`          | for everything, as the editor does           | yes    |
 
 `scripts/agent-measure.ts` takes the flag; `scripts/savedWeb.ts` is the web it
 reads. The ship gate passes `--web saved` (`.ship-runner.json`).
@@ -38,6 +38,13 @@ It runs the cases that look for new recipes, three tries each, because the model
 words its searches a little differently from one try to the next. What an earlier
 try saved is not asked again.
 
+- **It takes hours, not minutes.** One search a minute (the check that got
+  refused asked one every 15 s), and 15 s between two pages of one site. The
+  first time is roughly 100 to 200 searches and as many pages, so two to four
+  hours. Both are estimates from that check; nobody has run it yet.
+- **It is resumable.** Stopped at any point, it keeps what it saved. A case with
+  many searches can reach the curator's 20 minutes for one run; its next try
+  goes on from there.
 - **It stops searching** when the engines say "too many requests" three times
   running, says so, and exits 75. Run the same command a few hours later: it
   goes on from there.
