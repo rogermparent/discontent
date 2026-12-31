@@ -10,6 +10,7 @@
  *     [--think] [--num-ctx 12288|16384] [--asks a,b,c,d,e,f,g,h] [--cases file.json] [--repeat N] [--repeat-misses] \
  *     [--max-turns N] [--newer-web-tools] [--intent online|mine|plan|organize|homepage|pantry|shopping|ready|any|auto]
  *     [--jobs-dir DIR] [--out runs.jsonl] [--summary scores.json] [--verbose]
+ *     [--wait-room MINUTES] [--room room.json]
  *
  * `--model a,b` (or `--models a,b`; 51e) runs every ask on each model in
  * turn, on the configured server. When any case of the case file ran, the
@@ -21,6 +22,14 @@
  * `--repeat N` runs every ask N times. With `--repeat-misses` an ask that
  * passes its first run is done, and only one that misses gets the other
  * N - 1 (`measureRepeats.ts`), so its score is `1/1` or `x/N`.
+ *
+ * `--wait-room N` loads a local model once before its first ask. When it
+ * does not fit wholly on the graphics card, that is said with what is
+ * missing and which programs hold the card, and it is tried again for up to
+ * N minutes in all (`measureRoom.ts`). A run the card runs out of room under
+ * is not scored: it is done again once there is room. Out of time, nothing
+ * is scored, no summary is written, `--room` gets what was in the way as
+ * JSON, and the exit code is 75: try again later.
  *
  * `--intent` (51b) runs every ask with that intent (`auto`: guessed, as the
  * curator page will); unset, the open loop as before. A line then carries
@@ -151,6 +160,12 @@ import {
   type ImportedRecipe,
 } from "./agentMeasure";
 import { runAgain } from "./measureRepeats";
+import {
+  NO_ROOM_EXIT,
+  noRoomMessage,
+  roomFor,
+  type NoRoom,
+} from "./measureRoom";
 
 const run = promisify(execFile);
 const EDITOR = path.resolve(__dirname, "..");
@@ -833,6 +848,8 @@ async function measure(
     ...(parent ? { parentJob: parent.job } : {}),
     stopReason: result?.stopReason ?? "crashed",
     ...(result?.error ? { error: result.error } : {}),
+    /* The card had no room for the model: no answer, so no score. */
+    ...(result?.gpuFull || parent?.result.gpuFull ? { gpuFull: true } : {}),
     turns: result?.turns ?? 0,
     toolCalls: {
       total: calls.length,
@@ -887,7 +904,7 @@ async function main() {
   const models = modelList(flag("model"), flag("models"));
   if (!given || models.length === 0) {
     fail(
-      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--repeat-misses] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--verbose]",
+      "usage: tsx scripts/agent-measure.ts --content-dir <clone> --model <name>[,<name>…] [--think] [--num-ctx N] [--asks a,b,c,d] [--cases file.json] [--repeat N] [--repeat-misses] [--max-turns N] [--newer-web-tools] [--intent <id|auto>] [--jobs-dir DIR] [--out file.jsonl] [--summary file.json] [--wait-room MINUTES] [--room file.json] [--verbose]",
     );
   }
   const contentDirectory = await checkedContentDirectory(given);
@@ -970,6 +987,12 @@ async function main() {
   if (intent !== undefined && !isAgentIntentChoice(intent)) {
     fail(`--intent takes ${AGENT_INTENT_CHOICES.join(", ")}`);
   }
+  const waitText = flag("wait-room");
+  const waitRoom =
+    waitText === undefined ? undefined : positiveInt(waitText, 240);
+  if (waitText !== undefined && waitRoom === undefined) {
+    fail("--wait-room takes a whole number of minutes from 1 to 240");
+  }
   const out = flag("out") ? path.resolve(flag("out")!) : undefined;
   if (out) await mkdir(path.dirname(out), { recursive: true });
   /* 51e: the score summary's JSON, beside `--out` unless named. */
@@ -1018,14 +1041,21 @@ async function main() {
   };
   /* 51e: every line, for the score summary at the end. */
   const lines: RunLine[] = [];
+  let noRoom: NoRoom | undefined;
   try {
-    for (const model of models) {
+    measuring: for (const model of models) {
       selectModel(model);
       const config = llmConfig();
       if (!config) fail(`no model configured for ${model}`);
       console.error(
         `agent-measure: ${config.api} ${config.model}, num_ctx ${numCtx}, think ${has("think") ? "on" : "off"}; ${contentDirectory} at ${start.slice(0, 8)}; jobs in ${jobsDir}; fixture ${origin}${FIXTURE_PATH}`,
       );
+      const room =
+        waitRoom === undefined
+          ? undefined
+          : roomFor(config, numCtx, waitRoom * 60_000);
+      noRoom = await room?.wait();
+      if (noRoom) break;
       for (const ask of asks) {
         const done: RunLine[] = [];
         while (runAgain(done, { repeat, missesOnly })) {
@@ -1056,6 +1086,14 @@ async function main() {
           const text = JSON.stringify(line);
           console.log(text);
           if (out) await appendFile(out, `${text}\n`);
+          if (room && line.gpuFull) {
+            console.error(
+              `agent-measure: ask ${ask}, run ${index + 1} is not scored: the card ran out of room for ${config.model}`,
+            );
+            noRoom = await room.again();
+            if (noRoom) break measuring;
+            continue;
+          }
           /* Keyed by the model asked for, whatever the line's says. */
           const scored = { ...(line as unknown as RunLine), model };
           done.push(scored);
@@ -1066,6 +1104,20 @@ async function main() {
   } finally {
     server.close();
     await closeCachedEnvironments();
+  }
+  if (noRoom) {
+    const message = noRoomMessage(noRoom);
+    const roomFile = flag("room");
+    if (roomFile) {
+      await writeFile(
+        path.resolve(roomFile),
+        `${JSON.stringify({ at: new Date().toISOString(), message, ...noRoom }, null, 2)}\n`,
+      );
+    }
+    console.error(
+      `agent-measure: waiting for room, nothing scored. ${message}`,
+    );
+    return NO_ROOM_EXIT;
   }
   /*
    * 51e (D7): the scores, case × model — on stderr, so stdout stays one
@@ -1102,7 +1154,7 @@ async function main() {
 }
 
 main().then(
-  () => process.exit(0),
+  (code) => process.exit(code ?? 0),
   (error) => {
     console.error(error);
     process.exit(1);

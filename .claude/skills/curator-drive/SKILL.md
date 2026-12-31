@@ -264,5 +264,8 @@ pnpm exec tsx scripts/agent-measure.ts --content-dir "$SCRATCH/content" \
 `--model a,b` compares models. The end prints the scores on stderr (case ×
 model, passes over the repeats, the median time) and writes
 `runs.summary.json` beside `--out`. `--repeat-misses` runs a case that passes
-its first run only that once (the ship gate runs the cases this way). Put the table in the PR; delete the
+its first run only that once (the ship gate runs the cases this way). `--wait-room 10`
+loads a local model once first: when it does not fit wholly on the graphics card
+it says what is missing and which programs hold the card, tries again for up to
+10 minutes in all, and else ends unscored with exit 75 (never as a miss). Put the table in the PR; delete the
 clone afterwards. `$SCRATCH` is a directory on disk, not `/tmp`.

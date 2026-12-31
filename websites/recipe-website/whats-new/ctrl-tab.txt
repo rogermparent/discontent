@@ -1,0 +1,2 @@
+In the installed app, Ctrl+Tab goes to the next tab and Ctrl+Shift+Tab to the one before.
+public

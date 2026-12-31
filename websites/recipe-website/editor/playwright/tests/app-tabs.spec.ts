@@ -120,6 +120,90 @@ test.describe("70e: the tab strip", () => {
     await expect(tabs(page)).toHaveCount(1);
   });
 
+  test("Ctrl+Tab goes round the tabs, and Ctrl+Shift+Tab back", async ({
+    page,
+    context,
+  }) => {
+    await open(context, page, "/");
+    /* With one tab there is nowhere to go. */
+    await page.keyboard.press("Control+Tab");
+    await expect(page).toHaveURL(/\/$/);
+    await link(page, "Drinks").click({ button: "middle" });
+    await link(page, "Plans").click({ button: "middle" });
+    await expect(tabs(page)).toHaveCount(3);
+
+    await page.keyboard.press("Control+Tab");
+    await expect(page).toHaveURL(/\/drinks$/);
+    await page.keyboard.press("Control+Tab");
+    await expect(page).toHaveURL(/\/groups$/);
+    await page.keyboard.press("Control+Tab");
+    await expect(page).toHaveURL(/\/$/);
+    await page.keyboard.press("Control+Shift+Tab");
+    await expect(page).toHaveURL(/\/groups$/);
+
+    /* Pressed twice at once it goes two on, and there and back stays. */
+    await page.keyboard.press("Control+Tab");
+    await page.keyboard.press("Control+Tab");
+    await expect(page).toHaveURL(/\/drinks$/);
+    await expect(tab(page, /^Drinks/)).toHaveAttribute("aria-current", "page");
+    await page.keyboard.press("Control+Tab");
+    await page.keyboard.press("Control+Shift+Tab");
+    await page.waitForLoadState("networkidle");
+    await expect(page).toHaveURL(/\/drinks$/);
+    await expect(tab(page, /^Drinks/)).toHaveAttribute("aria-current", "page");
+    await expect(tabs(page)).toHaveCount(3);
+
+    /* Tab alone still moves the focus, not the tab. */
+    const search = page.getByRole("button", { name: /^Search \d+ recipes/ });
+    await expectHydrated(search);
+    await search.focus();
+    await page.keyboard.press("Tab");
+    await expect(search).not.toBeFocused();
+    await expect(page).toHaveURL(/\/drinks$/);
+  });
+
+  test("Ctrl+Tab from a form keeps what was typed, and asks where it can't", async ({
+    page,
+    context,
+  }) => {
+    await asApp(context);
+    await page.goto("/");
+    await signIn(page);
+    await expect(
+      page.getByRole("button", { name: "Sign Out", exact: true }),
+    ).toBeVisible();
+    await page.goto("/new-recipe");
+    await shellReady(page);
+    await link(page, "Drinks").click({ button: "middle" });
+    /* The start page it signed in on, the form, and Drinks. */
+    await expect(tabs(page)).toHaveCount(3);
+    const name = page.getByLabel("Name", { exact: true }).first();
+    await expectHydrated(name);
+    await name.pressSequentially("Half a recipe");
+    /* From the field itself, at once. */
+    await page.keyboard.press("Control+Tab");
+    await expect(page).toHaveURL(/\/drinks$/);
+    await page.keyboard.press("Control+Shift+Tab");
+    await expect(page).toHaveURL(/\/new-recipe$/);
+    await expect(name).toHaveValue("Half a recipe");
+
+    /* A picked photo can't be kept (70d). */
+    await expectHydrated(name);
+    await page
+      .locator('input[type="file"][name="image"]')
+      .setInputFiles(fixturePath("images", "recipe-6-test-image.png"));
+    await expect(page.locator("[data-holds-work]")).not.toHaveCount(0);
+    await name.focus();
+    await page.keyboard.press("Control+Tab");
+    await expect(question(page)).toBeVisible();
+    /* While it asks, the keys do nothing. */
+    await page.keyboard.press("Control+Tab");
+    await question(page).getByRole("button", { name: "Stay here" }).click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/new-recipe$/);
+    await expect(name).toHaveValue("Half a recipe");
+  });
+
   test("leaving a form with a picked photo asks; an untouched one doesn't", async ({
     page,
     context,
