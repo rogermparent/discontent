@@ -1,0 +1,2 @@
+After the curator makes a plan, one tap puts it on your shopping list.
+/curator

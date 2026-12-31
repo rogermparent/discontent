@@ -20,6 +20,9 @@ A pnpm workspace: a reusable CMS engine plus the sites built on it.
   server in `.mcp.json`, built on `packages/content-tools`; the READMEs say
   what they leave out. Never run one on Roger's own content for a test: name
   a folder with `--content-dir`.
+- `websites/articles` — a small site of articles, with a private overview of the
+  cases behind them. Nothing in its private folder may reach the public site:
+  its README, and `test/articlesExport.test.ts`, before changing either.
 
 **Content lives in a separate repo.** `websites/recipe-website/editor/content`
 is a symlink to it (and is gitignored here). Never commit anything under
@@ -229,7 +232,8 @@ survives a cleared context.
   pick a job, then ask. One empty box, asks that run on a tap, "From your own
   recipes, or new ones online?" when no job is picked and the words don't say,
   "How I read it" as parts to tap and change, and who answers as a setting.
-  Nothing there may ever write in the box for the person.
+  Nothing there may ever write in the box for the person. "Import it anyway"
+  on a page close to yours is one press too, with its site's name on the end.
 - `websites/recipe-website/docs/agent-mcp.md` — the Recipe MCP epic (23a–23f:
   curation seats, the stdio server, nested groups, git seats, MCP over HTTP,
   the skill rewrite): decisions, traps, gate results.
@@ -838,6 +842,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   searched by their own indexes: photos read free unless Claude is picked (no
   Auto there), what is kept (dishes and pages, never a page's text), and why it
   is no content type.
+- `websites/recipe-website/docs/homepage-holiday.md` — Next up on the homepage: a
+  holiday's plan leads with its recipes and the menu's are smaller ideas under
+  them; which plan that is, and what the public site shows of it.
 - `websites/recipe-website/docs/goes-with.md` — "What goes with this" under a
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
@@ -853,6 +860,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   (Settings › Tools): the page you have open, signed in or not, into the
   new-recipe form; what is trusted on the way (`/new-recipe/clip`, the
   `form-clip` job).
+- `websites/recipe-website/docs/read-everything.md` — "Read everything" on the edit
+  page and after an import: one job for every AI part (`readAll.ts`), one review
+  with a before and after each (`readAllReview.ts`, over the form as it is now),
+  one press that takes them all and saves; the older actions folded under it.
 - `websites/recipe-website/docs/reread-source.md` — a page whose recipe data has
   the ingredients and no steps (or stops short of what it shows): how an import
   reads the rest, "Re-read the page" on the edit page, which never replaces a
@@ -915,6 +926,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
 - `websites/recipe-website/docs/photo-move.md` — a card's photo grows into the
   recipe's page and shrinks back on Back: when it runs, why it isn't the
   browser's view transition, and that nothing ever waits for it.
+- `websites/recipe-website/docs/usual-week.md` — your usual week: a line for each
+  weekday's dinner in Settings › My days (`usualWeek`), how it is read, and how
+  every plan follows it unless the ask says otherwise.
 - `websites/recipe-website/docs/made-it.md` — the cooked log (71f): "Made it"
   on the recipe page and in the cook view, one committed file per cooking in
   `<content>/cooked/`, never indexed and never on the export. Since 72a a
@@ -925,6 +939,10 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   which is public). Since 72c `/made` is the kitchen diary, the log by month
   with the cook's photos (`cooked/photos/`): signed in only, never through the
   site's image transforms, never on the public site.
+- `packages/pages-collection/docs/citations.md` — sources in a page's text:
+  `[^key]` marks and the source's own lines, why not a tag, what a source may
+  hold, the closed Credits box that keeps names off the screen (`[^credits]:`),
+  and the verdict label that isn't built.
 - `packages/cms/docs/site-history.md` — `/history` in the portfolio editor and
   the resume builder: what a row's "Put back" means, menus and site details in
   the history, and the private backup (a place the owner names, only where the

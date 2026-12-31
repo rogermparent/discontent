@@ -24,6 +24,7 @@
  * is printed and written only with `--yes` (Dn3); `--dry-run` writes
  * nothing.
  */
+import { prepSuffix } from "recipe-website-common/util/prepGroups";
 import { UsageError } from "../../controller/curation/errors";
 import { fieldList } from "recipe-website-common/components/Form/fillMarks";
 import { numberList } from "recipe-website-common/util/usesSuggestions";
@@ -241,7 +242,7 @@ export const fillCommand: CommandDef<FillCommandResult> = {
         : undefined,
       ...suggested.map(
         (answer) =>
-          `  step ${answer.number}: ${answer.uses.length > 0 ? answer.uses.join(", ") : "nothing"}${uses?.replaced?.includes(answer.number) ? " (replaces its stored list)" : ""}`,
+          `  step ${answer.number}: ${answer.uses.length > 0 ? answer.uses.join(", ") : "nothing"}${uses?.replaced?.includes(answer.number) ? " (replaces its stored list)" : ""}${prepSuffix(answer.prep)}`,
       ),
       uses && suggested.length === 0
         ? `uses: ${uses.model} read ${uses.answers.length} step${uses.answers.length === 1 ? "" : "s"} and suggests no change`

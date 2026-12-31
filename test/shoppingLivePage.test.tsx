@@ -248,3 +248,24 @@ it("listens only while the page is in view", async () => {
   expect(streams).toHaveLength(2);
   hidden.mockRestore();
 });
+
+it("says nothing to a page that has gone, when the look for the editor answers late", async () => {
+  let lose: ((why: Error) => void) | undefined;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise((_, reject) => (lose = reject))),
+  );
+  await open();
+  await waitFor(() => expect(lose).toBeDefined());
+  cleanup();
+  /* As when a test file ends: React has no window left to draw in. */
+  const failed: unknown[] = [];
+  const hear = (why: unknown) => failed.push(why);
+  process.on("unhandledRejection", hear);
+  vi.stubGlobal("window", undefined);
+  lose!(new TypeError("offline"));
+  await new Promise((done) => setTimeout(done, 20));
+  process.off("unhandledRejection", hear);
+  vi.unstubAllGlobals();
+  expect(failed).toEqual([]);
+});

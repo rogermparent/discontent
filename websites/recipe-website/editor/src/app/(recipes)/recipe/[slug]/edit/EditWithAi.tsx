@@ -128,6 +128,9 @@ export default function EditWithAi({
   onAccept,
   onUndo,
   fill,
+  foldParts = false,
+  partsOpen = false,
+  moreParts,
   initialRequest = "",
 }: {
   slug: string;
@@ -143,6 +146,12 @@ export default function EditWithAi({
   onUndo(fields: readonly EditField[]): EditUndone;
   /** The fill strip, when the recipe has a source (45b). */
   fill?: (slot: FillSlot) => ReactNode;
+  /** "Read everything" covers the ready-made actions: they are folded. */
+  foldParts?: boolean;
+  /** … but start open: one of them is running, or has just run. */
+  partsOpen?: boolean;
+  /** The other actions over one part of the recipe, with these. */
+  moreParts?: ReactNode;
   /** The words it opens with: a Made it note, brought from the recipe. */
   initialRequest?: string;
 }) {
@@ -173,6 +182,7 @@ export default function EditWithAi({
   const [said, setSaid] = useState("");
   const [latest, setLatest] = useState<"fill" | "edit">();
   const [fillRunning, setFillRunning] = useState(false);
+  const [partsShown, setPartsShown] = useState(partsOpen);
   const [unfollowed, setUnfollowed] = useState<
     (UnfollowedImport & { job: string }) | undefined
   >();
@@ -384,108 +394,22 @@ export default function EditWithAi({
   /* No model here: nothing to ask — the fill strip alone, as before 47i
    * (a source is still read; nothing is estimated), or nothing at all. */
   if (!asked) {
-    return fill
-      ? fill({
+    return (
+      <>
+        {fill?.({
           fill: true,
           busy: false,
           startedFill: () => undefined,
           fillRunning: setFillRunning,
           nested: false,
-        })
-      : null;
+        })}
+        {moreParts}
+      </>
+    );
   }
 
-  return (
-    <section
-      aria-labelledby={titleId}
-      className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5"
-      data-testid="edit-with-ai"
-    >
-      <div>
-        <h2
-          id={titleId}
-          className="font-display text-base leading-6 font-semibold tracking-[-0.01em]"
-        >
-          Edit with AI
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Ask for a change in your own words: {asked} reads the form as it is
-          now and proposes it, marked for you to accept or undo. Nothing is
-          saved until you press Save.
-        </p>
-      </div>
-
-      <form className="flex flex-col gap-2" onSubmit={send}>
-        <label htmlFor={requestId} className="text-sm font-medium">
-          What should change?
-        </label>
-        <div className="flex flex-wrap items-start gap-2">
-          <Textarea
-            ref={requestField}
-            id={requestId}
-            name="request"
-            rows={2}
-            maxLength={EDIT_REQUEST_MAX}
-            value={request}
-            onChange={(event) => setRequest(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                (event.metaKey || event.ctrlKey) &&
-                !busy
-              ) {
-                event.preventDefault();
-                void start("request");
-              }
-            }}
-            placeholder="e.g. remove the parentheses from the ingredients"
-            className="min-h-11 min-w-0 flex-1 basis-64"
-          />
-          <Button
-            type="submit"
-            className="h-11 shrink-0 px-5 sm:h-9"
-            disabled={busy}
-          >
-            Send
-          </Button>
-        </div>
-        <div
-          className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm"
-          role="group"
-          aria-label="Example requests"
-        >
-          <span className="text-muted-foreground">Try:</span>
-          {EDIT_EXAMPLES.map((example) => (
-            <Button
-              key={example}
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-8 rounded-full px-3 font-normal"
-              onClick={() => {
-                setRequest(example);
-                requestField.current?.focus();
-              }}
-            >
-              {example}
-            </Button>
-          ))}
-        </div>
-        {both && models.registry ? (
-          <AiModelChoice
-            models={models.registry}
-            value={choice}
-            onChange={(next) => {
-              setChoice(next);
-              setPicked(true);
-            }}
-            legend="Ask with"
-            testId="edit-model-choice"
-            autoText={taskAutoWords(models.registry)}
-          />
-        ) : null}
-      </form>
-
+  const partActions = (
+    <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
         {usesAsk && "model" in usesAsk ? (
           <>
@@ -499,8 +423,8 @@ export default function EditWithAi({
               Suggest step uses
             </Button>
             <span className="text-muted-foreground">
-              {usesAsk.model} suggests what each step brings in; nothing is
-              stored unless you accept it.
+              {usesAsk.model} suggests what each step brings in, and what to
+              measure out together; nothing is stored unless you accept it.
             </span>
           </>
         ) : usesAsk ? (
@@ -520,100 +444,223 @@ export default function EditWithAi({
         fillRunning: setFillRunning,
         nested: true,
       })}
+    </>
+  );
 
-      {latest === "edit" && job ? (
-        <ImportProgress
-          key={job}
-          job={job}
-          words={words(asking, task)}
-          onSettled={settled === job ? undefined : onSettled}
-          unfollowed={
-            unfollowed?.job === job
-              ? { ...(unfollowed.status ? { status: unfollowed.status } : {}) }
-              : undefined
-          }
-        />
-      ) : null}
-
-      {latest === "edit" && message ? (
-        <p
-          role="alert"
-          className="border-l-2 border-destructive pl-2 text-sm"
-          data-testid="edit-message"
-        >
-          {message}
-        </p>
-      ) : null}
-
-      {/* Mounted before the result arrives, so its words are announced
-          (47i review): the summary, a refusal or a failure alike. */}
-      <div role="status" className="empty:hidden">
-        {result ? <ResultLine result={result} applied={last?.applied} /> : null}
-      </div>
-
-      {tryClaude ? (
+  return (
+    <>
+      <section
+        aria-labelledby={titleId}
+        className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:px-5"
+        data-testid="edit-with-ai"
+      >
         <div>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 px-4 sm:h-9"
-            disabled={busy}
-            onClick={() => void start("request", { model: "claude" })}
+          <h2
+            id={titleId}
+            className="font-display text-base leading-6 font-semibold tracking-[-0.01em]"
           >
-            Try with Claude
-          </Button>
+            Edit with AI
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Ask for a change in your own words: {asked} reads the form as it is
+            now and proposes it, marked for you to accept or undo. Nothing is
+            saved until you press Save.
+          </p>
         </div>
-      ) : null}
 
-      {changedFields.length > 0 && edited ? (
-        <div
-          className="flex flex-col gap-2 rounded-r-md border-l-2 border-primary bg-muted px-3 py-2.5"
-          data-testid="edit-changes"
-        >
-          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-            <div className="min-w-0 flex-1 basis-64 text-sm">
-              <h3 className="font-semibold">Changed by AI — not saved yet</h3>
-              <ul className="text-muted-foreground">
-                {edited.requests.map((one, index) => (
-                  <li key={index}>
-                    “{one.request}” — {one.model}
-                    {one.note ? `: ${one.note}` : ""}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            {changedFields.length > 1 ? (
+        <form className="flex flex-col gap-2" onSubmit={send}>
+          <label htmlFor={requestId} className="text-sm font-medium">
+            What should change?
+          </label>
+          <div className="flex flex-wrap items-start gap-2">
+            <Textarea
+              ref={requestField}
+              id={requestId}
+              name="request"
+              rows={2}
+              maxLength={EDIT_REQUEST_MAX}
+              value={request}
+              onChange={(event) => setRequest(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !busy
+                ) {
+                  event.preventDefault();
+                  void start("request");
+                }
+              }}
+              placeholder="e.g. remove the parentheses from the ingredients"
+              className="min-h-11 min-w-0 flex-1 basis-64"
+            />
+            <Button
+              type="submit"
+              className="h-11 shrink-0 px-5 sm:h-9"
+              disabled={busy}
+            >
+              Send
+            </Button>
+          </div>
+          <div
+            className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm"
+            role="group"
+            aria-label="Example requests"
+          >
+            <span className="text-muted-foreground">Try:</span>
+            {EDIT_EXAMPLES.map((example) => (
               <Button
+                key={example}
                 type="button"
                 variant="outline"
                 size="sm"
-                className="min-h-9"
-                onClick={() => undo(changedFields)}
+                className="min-h-8 rounded-full px-3 font-normal"
+                onClick={() => {
+                  setRequest(example);
+                  requestField.current?.focus();
+                }}
               >
-                Undo all
+                {example}
               </Button>
-            ) : null}
-          </div>
-          <ul className="flex flex-col gap-2">
-            {changedFields.map((field) => (
-              <FieldChange
-                key={field}
-                field={field}
-                accepted={edited.accepted.includes(field)}
-                before={edited.before[field]}
-                after={edited.after[field]}
-                onAccept={() => accept(field)}
-                onUndo={() => undo([field])}
-              />
             ))}
-          </ul>
-        </div>
-      ) : null}
+          </div>
+          {both && models.registry ? (
+            <AiModelChoice
+              models={models.registry}
+              value={choice}
+              onChange={(next) => {
+                setChoice(next);
+                setPicked(true);
+              }}
+              legend="Ask with"
+              testId="edit-model-choice"
+              autoText={taskAutoWords(models.registry)}
+            />
+          ) : null}
+        </form>
 
-      <p role="status" className="text-sm empty:hidden" data-testid="edit-said">
-        {said}
-      </p>
-    </section>
+        {foldParts ? null : partActions}
+
+        {latest === "edit" && job ? (
+          <ImportProgress
+            key={job}
+            job={job}
+            words={words(asking, task)}
+            onSettled={settled === job ? undefined : onSettled}
+            unfollowed={
+              unfollowed?.job === job
+                ? {
+                    ...(unfollowed.status ? { status: unfollowed.status } : {}),
+                  }
+                : undefined
+            }
+          />
+        ) : null}
+
+        {latest === "edit" && message ? (
+          <p
+            role="alert"
+            className="border-l-2 border-destructive pl-2 text-sm"
+            data-testid="edit-message"
+          >
+            {message}
+          </p>
+        ) : null}
+
+        {/* Mounted before the result arrives, so its words are announced
+          (47i review): the summary, a refusal or a failure alike. */}
+        <div role="status" className="empty:hidden">
+          {result ? (
+            <ResultLine result={result} applied={last?.applied} />
+          ) : null}
+        </div>
+
+        {tryClaude ? (
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 px-4 sm:h-9"
+              disabled={busy}
+              onClick={() => void start("request", { model: "claude" })}
+            >
+              Try with Claude
+            </Button>
+          </div>
+        ) : null}
+
+        {changedFields.length > 0 && edited ? (
+          <div
+            className="flex flex-col gap-2 rounded-r-md border-l-2 border-primary bg-muted px-3 py-2.5"
+            data-testid="edit-changes"
+          >
+            <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-64 text-sm">
+                <h3 className="font-semibold">Changed by AI — not saved yet</h3>
+                <ul className="text-muted-foreground">
+                  {edited.requests.map((one, index) => (
+                    <li key={index}>
+                      “{one.request}” — {one.model}
+                      {one.note ? `: ${one.note}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {changedFields.length > 1 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9"
+                  onClick={() => undo(changedFields)}
+                >
+                  Undo all
+                </Button>
+              ) : null}
+            </div>
+            <ul className="flex flex-col gap-2">
+              {changedFields.map((field) => (
+                <FieldChange
+                  key={field}
+                  field={field}
+                  accepted={edited.accepted.includes(field)}
+                  before={edited.before[field]}
+                  after={edited.after[field]}
+                  onAccept={() => accept(field)}
+                  onUndo={() => undo([field])}
+                />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <p
+          role="status"
+          className="text-sm empty:hidden"
+          data-testid="edit-said"
+        >
+          {said}
+        </p>
+      </section>
+      {foldParts ? (
+        <details
+          className="rounded-lg border border-border bg-card px-4 sm:px-5"
+          open={partsShown}
+          onToggle={(event) => setPartsShown(event.currentTarget.open)}
+          data-testid="one-part"
+        >
+          <summary className="flex min-h-12 cursor-pointer items-center font-semibold">
+            One part at a time
+          </summary>
+          <div className="flex flex-col gap-3 pb-3">
+            {partActions}
+            {moreParts}
+          </div>
+        </details>
+      ) : (
+        moreParts
+      )}
+    </>
   );
 }
 

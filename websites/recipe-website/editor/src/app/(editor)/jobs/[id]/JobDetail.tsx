@@ -600,15 +600,18 @@ export function JobDetail({
               Open in the form
             </Link>
           )}
-          {/* 45b: a fill reopens on its recipe's edit page, its marks with it. */}
-          {!live && kind === "fill" && fillSlug(meta?.result) && (
-            <Link
-              href={`/recipe/${encodeURIComponent(fillSlug(meta?.result)!)}/edit?fill=${id}`}
-              className="text-sm underline underline-offset-2"
-            >
-              Open in the form
-            </Link>
-          )}
+          {/* 45b: a fill reopens on its recipe's edit page, its marks with it; so does
+              the review of a "Read everything". */}
+          {!live &&
+            (kind === "fill" || kind === "read-all") &&
+            fillSlug(meta?.result) && (
+              <Link
+                href={`/recipe/${encodeURIComponent(fillSlug(meta?.result)!)}/edit?${kind === "fill" ? "fill" : "read"}=${id}`}
+                className="text-sm underline underline-offset-2"
+              >
+                Open in the form
+              </Link>
+            )}
         </div>
         {why && (
           <p

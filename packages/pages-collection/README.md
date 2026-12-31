@@ -55,4 +55,10 @@ interface Page {
 | `UpdatePageForm` | Standalone form for editing an existing page                      |
 | `PageView`       | Display component that renders the page name and markdown content |
 
+## Citations
+
+A page can cite its sources with `[^key]` marks, which it numbers and lists at
+the end, and credit people in a box that is closed until it is opened:
+[docs/citations.md](docs/citations.md).
+
 ## Part of [Discontent](https://github.com/rogermparent/discontent)

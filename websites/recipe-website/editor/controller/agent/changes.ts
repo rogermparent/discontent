@@ -387,6 +387,8 @@ function collect(
     case "shopping_add":
     case "shopping_check":
     case "shopping_remove":
+    case "shopping_replace":
+    case "shopping_list_new":
       if (result.changed === false) return;
       into.place("shopping");
       into.commits += 1;

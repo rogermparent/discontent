@@ -387,7 +387,13 @@ const USES_DESCRIPTION =
   "guesses them from the step's text; set it only where the guess is wrong, and " +
   "`[]` for a step that brings nothing in. A name no ingredient line goes by is " +
   "kept and shown nowhere but the edit form. recipe_get answers each step's " +
-  "`uses` as stored.";
+  "`uses` as stored. A step may also carry `prep`: its ingredients in groups to " +
+  "measure out before cooking starts, listed up front on the page, each " +
+  '`{name?, note?, uses?}` ("Dry mix", note "large bowl" for what they go ' +
+  "straight into, and which of the step's lines by name; leave `uses` out of one " +
+  "group and it has the lines no other group names). Groups of the same name on " +
+  "two steps are listed as one. Send a step's `prep` back as recipe_get gave it, " +
+  "or the groups are lost.";
 /** A recipe's own notes on recipe_create / recipe_update (47j). */
 const NOTES_DESCRIPTION =
   "`notes` is the recipe's own notes — tips, substitutions, storage, make-ahead — " +

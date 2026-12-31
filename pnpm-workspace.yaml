@@ -7,6 +7,9 @@ packages:
   - websites/recipe-website/export
   - websites/resume-builder
   - websites/todo
+  - websites/articles/common
+  - websites/articles/editor
+  - websites/articles/export
   - packages/component-library
   - packages/next-static-image
   - packages/projects-collection

@@ -47,6 +47,7 @@ jobs:
       portfolio: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.portfolio == 'true' }}
       resume: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.resume == 'true' }}
       todo: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.todo == 'true' }}
+      articles: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.articles == 'true' }}
       demo: ${{ steps.tested.outputs.done != 'true' && steps.filter.outputs.demo == 'true' }}
       # 66t2: which Recipe specs run, and on how many shards.
       recipe-e2e: ${{ steps.affected.outputs.run }}
@@ -120,6 +121,15 @@ jobs:
               - '!packages/pages-collection/**'
               - '!packages/projects-collection/**'
               - '!packages/publish/**'
+              - '!packages/cms/demo/**'
+            articles:
+              - *shared
+              - 'websites/articles/**'
+              - '!packages/content-tools/**'
+              - '!packages/menus-collection/**'
+              - '!packages/projects-collection/**'
+              - '!packages/timers/**'
+              - '!packages/todo-collection/**'
               - '!packages/cms/demo/**'
             demo:
               - *shared
@@ -762,6 +772,67 @@ jobs:
           path: |
             websites/todo/playwright-report
             websites/todo/test-results
+          retention-days: 14
+
+  # The articles site's editor, over a made-up site. That its public build holds
+  # nothing private is `test/articlesExport.test.ts`, among the unit tests.
+  articles:
+    name: Articles
+    needs: changes
+    if: ${{ needs.changes.outputs.articles == 'true' }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure git
+        # The editor asks git whether its private folder is ignored.
+        run: |
+          git config --global user.name "Playwright Tester"
+          git config --global user.email "playwright@example.com"
+          git config --global init.defaultBranch main
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # Node and corepack exact, as the workstation runs them (Node 22.24.0).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+
+      - name: Enable pnpm
+        # A current corepack first: an older bundled one cannot verify pnpm's
+        # signing keys (Dockerfile.playwright).
+        run: npm install -g corepack@0.37.0 && corepack enable
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the image matches @playwright/test
+        working-directory: websites/articles/editor
+        run: ../../../scripts/check-playwright-image.sh
+
+      - name: Run Playwright tests
+        working-directory: websites/articles/editor
+        env:
+          PLAYWRIGHT_BUILD: "1"
+        run: pnpm exec playwright test --reporter=list
+
+      # Every page at a phone's width and a desktop's, and what a failure left.
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: articles-pictures
+          path: websites/articles/editor/test-results
           retention-days: 14
 
   # `packages/cms/demo` is the CMS's own suite — the only place the core is

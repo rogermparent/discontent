@@ -10,7 +10,11 @@ import {
   readTagVocabulary,
 } from "../../controller/data/readTermPage";
 import { tagTermReads } from "../../controller/data/readTagTerms";
-import { aliasedRows, vocabularyOfRows } from "../../controller/tagVocabulary";
+import {
+  aliasedRows,
+  subtreeKeys,
+  vocabularyOfRows,
+} from "../../controller/tagVocabulary";
 import { groupItems } from "../../controller/data/readGroupItem";
 import {
   resolveGroupItems,
@@ -24,6 +28,7 @@ import {
   findTermNode,
   termSummary,
 } from "../../controller/homepageComingUp";
+import { DRINK_ROOT } from "../../controller/drinksPage";
 import { holidayChildren } from "../../controller/holidaysPage";
 import { feastCounts, feastEntries } from "../../controller/homepageFeasts";
 import {
@@ -34,6 +39,7 @@ import {
   DATED_CANDIDATES,
   datedCandidates,
   explicitShape,
+  mayLead,
   planDay,
   planSpan,
   yearLeads,
@@ -71,6 +77,7 @@ import type { FeastView, PlanView } from "./Feasts";
 import type { AskedPlan } from "./HomeLookBack";
 import type { NewRecipe } from "./NewInCollection";
 import type { PlanLine } from "./PlanPanel";
+import { LEAD_LINES, STRIP_LINES, distinctLines } from "./planLines";
 import { RecipeThumb } from "./RecipeThumb";
 import type { PlanTask } from "../PlanPrep";
 
@@ -117,6 +124,7 @@ async function readPlan(
               ? `/recipe/${item.recipe}?scale=${encodeURIComponent(scale.value)}`
               : `/recipe/${item.recipe}`,
             name: recipe.name,
+            ...(item.label ? { label: item.label } : {}),
             recipe: {
               slug: item.recipe,
               ...(recipe.image ? { image: recipe.image } : {}),
@@ -125,7 +133,13 @@ async function readPlan(
         ];
       }
       if (!child) return [];
-      return [{ href: `/group/${item.group}`, name: child.name }];
+      return [
+        {
+          href: `/group/${item.group}`,
+          name: child.name,
+          ...(item.label ? { label: item.label } : {}),
+        },
+      ];
     },
   );
   return { group, lines, resolved };
@@ -564,13 +578,37 @@ export async function homepageRoute({
     const read = candidateReads[index];
     return read ? [{ row, read }] : [];
   });
-  const datedReads = datedFound.map(({ read }) => read);
   const prep = editor.signedIn
     ? await readHomePrep(datedFound, serverToday)
     : [];
   const howItWent = editor.lookBacks
     ? await readHowItWent(datedFound, editor.lookBacks, serverToday)
     : [];
+
+  /*
+   * The plans that may lead Next up with their recipes (`mayLead`): these
+   * hand over every line, and larger pictures; the rest only a strip's. From
+   * the day before the server's, since a reader may be a time zone behind.
+   */
+  const leading = new Set(
+    feastPlans.flatMap(({ filed }, index) => [
+      ...mayLead(filed, feasts[index].rule, addDays(serverToday, -1)),
+    ]),
+  );
+
+  /* What a plan's row is when it doesn't say: a plan, a drink, or its course. */
+  const drinks = new Set(
+    subtreeKeys(termTree, DRINK_ROOT).flatMap((key) =>
+      (byKey(key)?.items ?? []).map((recipe) => recipe.slug),
+    ),
+  );
+  const lineLabel = (line: PlanLine): string | undefined => {
+    if (line.label) return line.label;
+    if (!line.recipe) return "Plan";
+    return drinks.has(line.recipe.slug)
+      ? "Drinks"
+      : courses.get(line.recipe.slug);
+  };
 
   /* Every plan the page may show, by slug: name, count, days and lines. */
   const planViews: Record<string, PlanView> = {};
@@ -602,11 +640,18 @@ export async function homepageRoute({
         : {}),
       ...(read
         ? {
-            lines: read.lines.slice(0, 6).map((line) => ({
-              href: line.href,
-              name: line.name,
-              ...(line.recipe ? { slug: line.recipe.slug } : {}),
-            })),
+            lines: (leading.has(row.slug)
+              ? distinctLines(read.lines)
+              : read.lines.slice(0, STRIP_LINES)
+            ).map((line) => {
+              const label = leading.has(row.slug) ? lineLabel(line) : undefined;
+              return {
+                href: line.href,
+                name: line.name,
+                ...(line.recipe ? { slug: line.recipe.slug } : {}),
+                ...(label ? { label } : {}),
+              };
+            }),
           }
         : {}),
     };
@@ -646,8 +691,8 @@ export async function homepageRoute({
    * The pictures any island may show, rendered here (an image transform is
    * a server's job) and handed down once by slug: small squares for the
    * holidays' top recipes and the plans' lines; larger ones for the course
-   * candidates. A
-   * recipe without a photo gets its monogram in the island.
+   * candidates and the recipes of a plan that may lead. A recipe without a
+   * photo gets its monogram in the island.
    */
   const small = new Map<string, { image?: string; name: string }>();
   const large = new Map<string, { image?: string; name: string }>();
@@ -661,11 +706,24 @@ export async function homepageRoute({
       if (recipe) large.set(slug, recipe);
     }
   }
-  for (const read of [...feastLeads.flat(), ...datedReads]) {
-    /* As many as a plan's strip shows (`planThumbs`). */
-    for (const line of read?.lines.slice(0, 6) ?? []) {
+  const shownReads = [
+    ...leadRows.flatMap((rows, index) =>
+      rows.map((row, at) => ({ row, read: feastLeads[index][at] })),
+    ),
+    ...datedFound,
+  ];
+  for (const { row, read } of shownReads) {
+    if (!read) continue;
+    /* As many as a plan's strip shows (`planThumbs`), or as Next up does. */
+    for (const line of read.lines.slice(0, STRIP_LINES)) {
       if (line.recipe) {
         small.set(line.recipe.slug, { ...line.recipe, name: line.name });
+      }
+    }
+    if (!leading.has(row.slug)) continue;
+    for (const line of distinctLines(read.lines).slice(0, LEAD_LINES)) {
+      if (line.recipe) {
+        large.set(line.recipe.slug, { ...line.recipe, name: line.name });
       }
     }
   }

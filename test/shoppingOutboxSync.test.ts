@@ -103,7 +103,7 @@ function setup({
     backgroundSync: background,
   });
   const last = () => snapshots.at(-1) ?? sync.snapshot();
-  return { sync, server, store, items, last, background, shelf };
+  return { sync, server, store, items, last, background, shelf, snapshots };
 }
 
 /** A store in memory that says it is IndexedDB (owner checks apply). */
@@ -749,5 +749,19 @@ describe("OutboxSync", () => {
     await run(0);
     expect(server.writes()[0].keepalive).toBe(true);
     expect(background).toHaveBeenCalled();
+  });
+
+  it("a page that went away is told nothing more, and one that came back is", async () => {
+    const { sync, server, snapshots, last } = setup();
+    server.answer(() => "offline");
+    await sync.attach();
+    /* The look for the editor is still out when the page goes. */
+    const look = sync.probe();
+    sync.detach();
+    const told = snapshots.length;
+    expect(await look).toBe(false);
+    expect(snapshots).toHaveLength(told);
+    await sync.attach();
+    expect(last().reachable).toBe(false);
   });
 });

@@ -42,6 +42,8 @@ export const JOB_KIND_NAMES = [
   "fill-groups",
   /* 65i: "Get ready to cook" (the forms, `recipes ready`). */
   "ready",
+  /* "Read everything" on the forms: every part of the above in one read. */
+  "read-all",
   /* 46f: the model looks for alternatives in a recipe's steps (the edit page). */
   "choices",
   /* 51f: grams for a recipe's lines asked of a model, one line at a time. */

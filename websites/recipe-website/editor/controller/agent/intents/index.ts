@@ -117,6 +117,12 @@ async function runPart(
   if (part.intent === "plan") {
     return runPlan(run, context);
   }
+  /* "Put them on my list": what an earlier part gave. */
+  if (part.intent === "shopping") {
+    return runShopping(run, {
+      ...(context.before ? { before: context.before } : {}),
+    });
+  }
   return (await PLANS[part.intent](run)) as PartRun;
 }
 
@@ -177,8 +183,23 @@ async function runAsked(
           unread: { text, ...(why ? { why } : {}) },
         });
       }
+      const replace = replaceAsk(run.prompt);
+      if (!replace) {
+        /* "Find three soups online and put them on my list", with no web. */
+        const outcome: ChangesOutcome = {
+          kind: "shopping",
+          changes: [],
+          notes: [
+            `“${text}” can't run here${why ? `, as ${why}` : ""}, so I changed nothing.`,
+          ],
+        };
+        return Promise.resolve({
+          text: changesAnswer(outcome, run.hold),
+          outcome,
+        });
+      }
       return runPlanReplace(run, {
-        ...replaceAsk(run.prompt)!,
+        ...replace,
         unread: { text, ...(why ? { why } : {}) },
       });
     };

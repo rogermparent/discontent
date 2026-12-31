@@ -112,6 +112,28 @@ export function yearLeads<T extends { date: number; slug: string }>(
 }
 
 /**
+ * Which of a holiday's plans may lead Next up on `today` or a day after it
+ * (the static export is read for a while after its build): any for the next
+ * occurrence's year or a later one, and, when there is none for that year,
+ * the latest earlier year's. The server draws the larger pictures for these
+ * plans' recipes alone; which one leads is the browser's call.
+ */
+export function mayLead<T extends { date: number; slug: string }>(
+  rows: readonly T[],
+  rule: string,
+  today: CalendarDay,
+): Set<string> {
+  const year = nextOccurrence(rule, today)?.year ?? today.year;
+  const yearOf = rows.map((row) => planOccurrenceYear(row.date, rule));
+  const from = yearOf.includes(year)
+    ? year
+    : Math.max(...yearOf.filter((y) => y < year), -Infinity);
+  return new Set(
+    rows.filter((_, index) => yearOf[index] >= from).map((row) => row.slug),
+  );
+}
+
+/**
  * A holiday's plans on the reader's day (67a, Roger's a09: "show this year
  * top priority, future indicated next to catch possible mistakes, then
  * past"), by the occurrence year each serves (`planOccurrenceYear`):

@@ -41,6 +41,12 @@ function MarkdownTable({ children }: { children?: ReactNode }) {
   );
 }
 
+/** What the sites draw in place of a Markdown link and table. */
+export const markdownOverrides: MarkdownToJSX.Overrides = {
+  a: { component: MarkdownLink },
+  table: { component: MarkdownTable },
+};
+
 export default function StyledMarkdown({
   children,
   components,
@@ -68,15 +74,7 @@ export default function StyledMarkdown({
     <Markdown
       className={className}
       options={{
-        overrides: {
-          a: {
-            component: MarkdownLink,
-          },
-          table: {
-            component: MarkdownTable,
-          },
-          ...components,
-        },
+        overrides: { ...markdownOverrides, ...components },
         forceWrapper,
         forceInline,
         forceBlock,

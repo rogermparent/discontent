@@ -7,13 +7,10 @@ On the step that finishes cooking a piece of meat, poultry or fish, a recipe
 can say "USDA says 165°F inside for chicken thighs." A whole cut's note has its
 rest too, since that is part of the USDA's number.
 
-**Not on the page yet.** The table, the matching and the note itself are here
-and tested; the recipe page and the cook view don't show them. What is left:
-
-1. `Body.tsx`: `doneWhen(ingredients, instructions)` beside `stepUses`, on the
-   server, passed the same way (entry → step).
-2. `Instructions/index.tsx` and `FocusView/index.tsx`: `<DoneWhen done={…} />`
-   under a step's "Uses".
+It is under that step's "Uses" on the recipe page, printed too, and in the cook
+view when the step comes up. `Body.tsx` works it out on the server beside
+`stepUses`, so the page's scripts carry the words and not the matching. Not on a
+drink, and not in the small window or what is read aloud.
 
 ## The numbers
 
@@ -79,6 +76,8 @@ Better no note than a wrong one:
 
 ## Code
 
-- `common/util/doneTemps.ts`: the table, the matching, the words. Pure.
+- `common/util/doneTemps.ts`: the table and the matching. Pure.
+- `common/util/doneWords.ts`: the words, and the chart they come from.
 - `common/components/View/DoneWhen.tsx`: the note.
-- `test/doneTemps.test.ts`, `test/doneWhen.test.tsx`.
+- `test/doneTemps.test.ts`, `test/doneWhen.test.tsx`,
+  `test/changeLines.test.tsx`.

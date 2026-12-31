@@ -8,12 +8,12 @@
  * with no record (38-Tb5) answers through a bounded long-poll. Signed in,
  * as every editor action; nothing is written (Save, or Create, is).
  */
-import { z } from "zod";
 import { authenticateUser } from "recipe-editor/controller/actions/shared";
 import type {
   ReadyDraft,
   ReadyProposal,
 } from "recipe-editor/controller/curation/readyToCook";
+import { ReadyDraftSchema } from "recipe-editor/controller/curation/readyDraft";
 import { startSpec } from "recipe-editor/controller/jobs/kinds";
 import {
   keepUnstored,
@@ -35,58 +35,6 @@ export interface ReadyOutcome {
   cancelled?: true;
 }
 
-/** A form's lists hold at most this many rows (a sanity bound, not a rule). */
-const MAX_ROWS = 400;
-const MAX_TEXT = 4_000;
-const MAX_MINUTES = 100_000;
-
-/* What a proposal reads: each line's text, a heading's mark, a group's
- * name and its steps' text, name and stored uses (a stored list is kept),
- * the times and the yield. The form keeps its own objects: the answer is
- * laid over them by text, in the browser. */
-const LineSchema = z.object({
-  ingredient: z.string().max(MAX_TEXT),
-  type: z.literal("heading").optional(),
-  choice: z.string().max(MAX_TEXT).optional(),
-});
-const StepSchema = z.object({
-  text: z.string().max(MAX_TEXT),
-  name: z.string().max(MAX_TEXT).optional(),
-  uses: z.array(z.string().max(MAX_TEXT)).max(MAX_ROWS).optional(),
-});
-const EntrySchema = z.union([
-  z.object({
-    name: z.string().max(MAX_TEXT),
-    instructions: z.array(StepSchema).max(MAX_ROWS),
-    choice: z.string().max(MAX_TEXT).optional(),
-  }),
-  StepSchema,
-]);
-const SectionSchema = z.object({
-  name: z.string().max(MAX_TEXT).optional(),
-  lines: z.array(z.string().max(MAX_TEXT)).max(MAX_ROWS),
-});
-const DraftSchema = z.object({
-  url: z.string().max(2_048).optional(),
-  name: z.string().max(MAX_TEXT).optional(),
-  ingredients: z.array(LineSchema).max(MAX_ROWS),
-  instructions: z.array(EntrySchema).max(MAX_ROWS),
-  prepTime: z.number().min(0).max(MAX_MINUTES).optional(),
-  cookTime: z.number().min(0).max(MAX_MINUTES).optional(),
-  totalTime: z.number().min(0).max(MAX_MINUTES).optional(),
-  recipeYield: z.string().max(MAX_TEXT).optional(),
-  /* The card's groups the import read (62n): laid with no fetch. Only a
-   * card's — a model's or the steps' are never taken from a client. */
-  sourceGroups: z
-    .object({
-      how: z.literal("card"),
-      by: z.string().max(200),
-      ingredients: z.array(SectionSchema).max(MAX_ROWS).optional(),
-      steps: z.array(SectionSchema).max(MAX_ROWS).optional(),
-    })
-    .optional(),
-});
-
 /** Start getting the form's recipe ready to cook. */
 export async function readyStartAction(
   draft: ReadyDraft,
@@ -94,7 +42,7 @@ export async function readyStartAction(
   if (!(await authenticateUser())) {
     return { message: "Sign in to get a recipe ready to cook." };
   }
-  const parsed = DraftSchema.safeParse(draft);
+  const parsed = ReadyDraftSchema.safeParse(draft);
   if (!parsed.success) {
     return { message: "The form's recipe could not be read." };
   }

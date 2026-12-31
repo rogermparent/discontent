@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   doneWhen,
-  doneWords,
   readRawPiece,
   USDA_TEMPS,
 } from "recipe-website-common/util/doneTemps";
+import { doneWords } from "recipe-website-common/util/doneWords";
 import type { InstructionEntry } from "recipe-website-common/controller/types";
 
 /*
