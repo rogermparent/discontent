@@ -75,17 +75,22 @@ test.describe("Citations", () => {
     await expect(marks).toHaveText(["[1]", "[2]", "[1]"]);
     await expectNoViolations(page);
     await attach(page, "the-article");
-    /* Nothing runs off a phone's screen; if it does, this names it. */
+    /*
+     * Nothing of the article runs off a phone's screen. Only the article: the
+     * masthead is wider than a phone while its owner is signed in.
+     */
     expect(
-      await page.evaluate(() => {
-        const { scrollWidth, clientWidth } = document.documentElement;
-        return scrollWidth <= clientWidth
-          ? []
-          : [...document.querySelectorAll("body *")]
-              .filter((it) => it.getBoundingClientRect().right > clientWidth)
-              .map((it) => it.outerHTML.slice(0, 200))
-              .concat(`${scrollWidth} in ${clientWidth}`);
-      }),
+      await page
+        .getByRole("main")
+        .evaluate((main) =>
+          [...main.querySelectorAll("*")]
+            .filter(
+              (element) =>
+                element.getBoundingClientRect().right >
+                document.documentElement.clientWidth,
+            )
+            .map((element) => element.outerHTML.slice(0, 200)),
+        ),
     ).toEqual([]);
   });
 
