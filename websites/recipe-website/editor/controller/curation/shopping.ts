@@ -22,19 +22,16 @@
  * every read (D3); this module stores raw lines and flags only.
  *
  * Every write is one write-lock scope (34-D6) that refuses mid-merge before
- * touching a file, writes atomically (34-D8) and lands as exactly one commit
- * — "Update shopping list: +Chili ×2 (12 items)" — through the engine's
- * `commitContentChanges` with the literal paths it wrote or deleted. A write
- * that changes nothing commits nothing.
+ * touching a file and lands whole, as exactly one commit — "Update shopping
+ * list: +Chili ×2 (12 items)" — of the paths it wrote or deleted, or not at
+ * all (the engine's `saveFiles`). A write that changes nothing commits
+ * nothing.
  */
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { readContentFileOrNull } from "@discontent/cms/content/readContentFile";
 import { writeFileAtomic } from "@discontent/cms/fs/atomicWrite";
-import {
-  assertNoMergeInProgress,
-  commitContentChanges,
-} from "@discontent/cms/git/commit";
+import { assertNoMergeInProgress } from "@discontent/cms/git/commit";
 import { withWriteLock } from "@discontent/cms/git/writeLock";
 import { ulid } from "@discontent/cms/util/ulid";
 import type { z } from "zod";
@@ -182,6 +179,7 @@ import {
   noteShoppingWrite,
   watchFolders,
 } from "./shoppingWatch";
+import { saveFilesFor } from "./saveFilesFor";
 import { readShoppingAt, readShoppingTimeline } from "./shoppingRewind";
 import { putBackItems } from "recipe-website-common/util/shoppingRewind";
 import type { Timeline } from "@discontent/cms/git/timelineView";
@@ -910,39 +908,11 @@ function serializeItem(item: ShoppingItem): string {
   return `${JSON.stringify(canonicalShoppingItem(item), null, 2)}\n`;
 }
 
-/** A file's bytes before a write touched it; `null` when it did not exist. */
-async function backup(file: string): Promise<string | null> {
-  try {
-    return await readFile(file, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return null;
-    throw error;
-  }
-}
-
-/** Put files back as `backup` read them. Best effort: errors are swallowed. */
-async function restore(
-  ctx: CurationContext,
-  backups: Map<string, string | null>,
-): Promise<void> {
-  for (const [relative, bytes] of backups) {
-    const file = absolute(ctx, relative);
-    await (
-      bytes === null ? rm(file, { force: true }) : writeFileAtomic(file, bytes)
-    ).catch(() => undefined);
-  }
-}
-
 /**
  * Write and delete item files, then commit exactly those paths — one commit,
- * or none when there was nothing to do. Called under the write lock.
- *
- * A failure never leaves files behind uncommitted (35c review). One part-way
- * through the files commits what was done as `<message> (partial)` and
- * rethrows, as `withBatchCommit` does (F34/D3), so `git_revert` undoes
- * exactly what landed. A commit that fails — the final one, or that partial
- * one — puts every touched file back as it was, so the tree is as before the
- * call.
+ * or none when there was nothing to do. Called under the write lock. It lands
+ * whole or not at all (`saveFiles`): one that fails, or whose process dies,
+ * leaves the list as it was.
  */
 async function applyItems(
   ctx: CurationContext,
@@ -994,62 +964,22 @@ async function layersGoingWith(
 }
 
 /**
- * `applyItems`' body, for any of the list's files: each step writes its
- * bytes atomically, or deletes the file (`bytes: null`), in order; then one
- * commit of exactly those paths. 49a's merge decisions go through it too.
+ * `applyItems`' body, for any of the list's files, in order; `bytes: null`
+ * deletes one. 49a's merge decisions go through it too.
  */
 async function applyFiles(
   ctx: CurationContext,
   steps: { relative: string; bytes: string | null }[],
   message: string,
 ): Promise<boolean> {
-  const done: string[] = [];
-  const backups = new Map<string, string | null>();
-  const commit = async (subject: string) => {
-    try {
-      await commitContentChanges(
-        subject,
-        ctx.author,
-        done,
-        ctx.contentDirectory,
-      );
-    } catch (error) {
-      await restore(ctx, backups);
-      throw error;
-    }
-  };
-  const step = async (
-    relative: string,
-    run: (file: string) => Promise<void>,
-  ) => {
-    await shoppingTestHooks.beforeFile?.(relative, done.length);
-    const file = absolute(ctx, relative);
-    backups.set(relative, await backup(file));
-    await run(file);
-    done.push(relative);
-  };
+  if (steps.length === 0) return false;
   try {
-    for (const { relative, bytes } of steps) {
-      /* Atomic (D8): a reader never sees half an item, a crash never leaves one. */
-      await step(relative, (file) =>
-        bytes === null
-          ? rm(file, { force: true })
-          : writeFileAtomic(file, bytes),
-      );
-    }
-  } catch (error) {
-    if (done.length > 0) {
-      /* The partial commit's own failure restored the files; the first error is the one to report. */
-      await commit(`${message} (partial)`).catch(() => undefined);
-    } else {
-      await restore(ctx, backups);
-    }
-    noteShoppingWrite(ctx.contentDirectory);
-    throw error;
-  }
-  if (done.length === 0) return false;
-  try {
-    await commit(message);
+    await saveFilesFor(ctx, message, async ({ write, remove }) => {
+      for (const [index, { relative, bytes }] of steps.entries()) {
+        await shoppingTestHooks.beforeFile?.(relative, index);
+        await (bytes === null ? remove(relative) : write(relative, bytes));
+      }
+    });
   } finally {
     /* Committed, or put back: the pages open on a list look again. */
     noteShoppingWrite(ctx.contentDirectory);
@@ -2266,20 +2196,9 @@ export async function updateShoppingSettings(
     if (serializeSettings(settings) === serializeSettings(current)) {
       return { settings: current, path: file, changed: false };
     }
-    const before = await backup(file);
-    await writeFileAtomic(file, serializeSettings(settings));
-    try {
-      await commitContentChanges(
-        "Update shopping list settings",
-        ctx.author,
-        [SHOPPING_SETTINGS_FILE],
-        ctx.contentDirectory,
-      );
-    } catch (error) {
-      /* Never leave the change behind uncommitted (35c review). */
-      await restore(ctx, new Map([[SHOPPING_SETTINGS_FILE, before]]));
-      throw error;
-    }
+    await saveFilesFor(ctx, "Update shopping list settings", ({ write }) =>
+      write(SHOPPING_SETTINGS_FILE, serializeSettings(settings)),
+    );
     return { settings, path: file, changed: true };
   });
 }
@@ -3768,8 +3687,9 @@ export async function repointShoppingRecipe(
           moved = true;
         }
         if (!moved) continue;
-        await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
+        /* First: one that fails may be on the disk all the same. */
         written.push(relative);
+        await writeFileAtomic(absolute(ctx, relative), serializeItem(next));
       } catch (error) {
         warn(
           `Could not repoint the item ${match[1]} on ${list}, so it still names ${previousSlug}: ${reason(error)}`,
