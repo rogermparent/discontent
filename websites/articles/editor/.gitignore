@@ -1,0 +1,16 @@
+/node_modules
+/.next/
+*.tsbuildinfo
+next-env.d.ts
+.env*.local
+.env
+
+# The articles: a repository of their own, if any.
+/content
+# The private folder: cases, settings, who may sign in. Never in a repository
+# that is pushed where others can read it.
+/settings
+/test-site
+
+/playwright-report
+/test-results

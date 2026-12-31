@@ -23,6 +23,7 @@ websites/recipe-website/export
 websites/portfolio
 websites/resume-builder
 websites/todo
+websites/articles
 packages/cms/demo/test-content
 # Not part of the app: editing them should not rerun `next build`.
 deploy

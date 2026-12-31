@@ -20,6 +20,9 @@ A pnpm workspace: a reusable CMS engine plus the sites built on it.
   server in `.mcp.json`, built on `packages/content-tools`; the READMEs say
   what they leave out. Never run one on Roger's own content for a test: name
   a folder with `--content-dir`.
+- `websites/articles` — a small site of articles, with a private overview of the
+  cases behind them. Nothing in its private folder may reach the public site:
+  its README, and `test/articlesExport.test.ts`, before changing either.
 
 **Content lives in a separate repo.** `websites/recipe-website/editor/content`
 is a symlink to it (and is gitignored here). Never commit anything under
