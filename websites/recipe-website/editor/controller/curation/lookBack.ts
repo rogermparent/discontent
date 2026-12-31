@@ -385,6 +385,8 @@ export async function repointLookBacks(
     })) {
       if (!dishes.some(({ recipe }) => recipe === previousSlug)) continue;
       const file = lookBackFile(plan);
+      /* First: one that fails may be on the disk all the same. */
+      written.push(file);
       await writeFileAtomic(
         path.join(contentDirectory, file),
         serialize({
@@ -400,7 +402,6 @@ export async function repointLookBacks(
           ),
         }),
       );
-      written.push(file);
     }
   } catch (error) {
     warn(

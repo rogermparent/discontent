@@ -637,6 +637,8 @@ export async function repointCooked(
     for (const entry of await readCookedLog({ contentDirectory })) {
       if (entry.recipe !== previousSlug) continue;
       const relative = cookedFile(entry.id);
+      /* First: one that fails may be on the disk all the same. */
+      written.push(relative);
       await writeFileAtomic(
         absolute(contentDirectory, relative),
         serializeCooked({
@@ -647,7 +649,6 @@ export async function repointCooked(
             : {}),
         }),
       );
-      written.push(relative);
     }
   } catch (error) {
     warn(
@@ -671,11 +672,12 @@ export async function repointCookedPlan(
     for (const entry of await readCookedLog({ contentDirectory })) {
       if (entry.plan !== previousSlug) continue;
       const relative = cookedFile(entry.id);
+      /* First: one that fails may be on the disk all the same. */
+      written.push(relative);
       await writeFileAtomic(
         absolute(contentDirectory, relative),
         serializeCooked({ ...entry, plan: slug }),
       );
-      written.push(relative);
     }
   } catch (error) {
     warn(
