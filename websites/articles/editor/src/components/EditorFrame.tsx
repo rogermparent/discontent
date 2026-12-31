@@ -42,7 +42,11 @@ export async function EditorFrame({
             </Link>
           ))}
           <form action={signOutAction}>
-            <Button type="submit" variant="link" size="sm" className="px-0">
+            <Button
+              type="submit"
+              variant="link"
+              className="h-auto px-0 py-1 text-base font-normal text-inherit underline"
+            >
               Sign out
             </Button>
           </form>

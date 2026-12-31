@@ -1,7 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-/** WCAG 2.2 AA, headings in order, and a page no wider than its window. */
+/**
+ * WCAG 2.2 AA, headings in order, a page no wider than its window, and nothing
+ * to press that reaches past the edges its page keeps to.
+ */
 export async function expectReadable(page: Page): Promise<void> {
   /* Colours are read as they are drawn: not in the middle of a fade. */
   await page.waitForFunction(() =>
@@ -26,4 +29,21 @@ export async function expectReadable(page: Page): Promise<void> {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(over).toBeLessThanOrEqual(0);
+
+  const past = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    if (!main) return [];
+    const box = main.getBoundingClientRect();
+    const { paddingLeft, paddingRight } = getComputedStyle(main);
+    const left = box.left + parseFloat(paddingLeft);
+    const right = box.right - parseFloat(paddingRight);
+    return [...main.querySelectorAll("a, button, input, select, textarea")]
+      .map((one) => ({ one, at: one.getBoundingClientRect() }))
+      .filter(({ at }) => at.width > 1)
+      .filter(({ at }) => at.left < left - 1 || at.right > right + 1)
+      .map(
+        ({ one, at }) => `${one.outerHTML.slice(0, 120)} ${at.right - right}`,
+      );
+  });
+  expect(past).toEqual([]);
 }

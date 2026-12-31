@@ -74,6 +74,24 @@ test("every page can be read, light and dark", async ({ page }) => {
   }
 });
 
+test("the links at the top stand on one line, the last one too", async ({
+  page,
+}) => {
+  await signIn(page, "/cases");
+  const links = page.getByRole("navigation", { name: "Editor" });
+  const settings = await links
+    .getByRole("link", { name: "Settings" })
+    .boundingBox();
+  const signOut = await links
+    .getByRole("button", { name: "Sign out" })
+    .boundingBox();
+  expect(signOut!.height).toBeCloseTo(settings!.height, 0);
+  /* On a phone it may start the next line, but never sit between two. */
+  const lower = signOut!.y - settings!.y;
+  if (test.info().project.name === "desktop") expect(lower).toBeCloseTo(0, 0);
+  else expect(lower < 1 || lower >= settings!.height).toBe(true);
+});
+
 test("at 200% zoom nothing is cut off, down to 320 pixels", async ({
   page,
 }) => {
