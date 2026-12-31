@@ -231,10 +231,11 @@ test("an article is written as a draft, moved with its case, and published", asy
   await signIn(page, "/new");
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("Subject").fill("Boats");
-  await page.getByLabel("Content").fill("Text.\n\n#### Too deep");
+  await page.getByLabel("Content").fill("Text.[^lamp]\n\n#### Too deep");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("This is a draft.")).toBeVisible();
   await expect(page.getByText("skips a level")).toBeVisible();
+  await expect(page.getByText(/no source called “lamp”/)).toBeVisible();
   const address = new URL(page.url()).pathname;
 
   await visit(page, "/cases/new");

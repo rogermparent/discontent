@@ -8,7 +8,14 @@ import { isoDay, longDate } from "../controller/site";
  * One article: the shared page view, so whatever that learns to show (sources,
  * say) shows here, with its subject and its day.
  */
-export function ArticleView({ article }: { article: Article }) {
+export function ArticleView({
+  article,
+  showProblems,
+}: {
+  article: Article;
+  /** For the editor: say which citations need putting right. */
+  showProblems?: boolean;
+}) {
   const { subject, date } = article;
   return (
     <article className="article">
@@ -21,7 +28,7 @@ export function ArticleView({ article }: { article: Article }) {
           <time dateTime={isoDay(date)}>{longDate(date)}</time>
         </p>
       )}
-      <PageView page={article} />
+      <PageView page={article} showProblems={showProblems} />
     </article>
   );
 }

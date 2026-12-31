@@ -44,7 +44,7 @@ export default async function ArticlePage({
           </ul>
         </div>
       )}
-      <ArticleView article={article} />
+      <ArticleView article={article} showProblems />
       <div className="mt-10 flex gap-3 border-t border-border pt-4 print:hidden">
         <Button asChild size="sm" variant="secondary">
           <Link href={`/article/${slug}/edit`}>Edit</Link>
