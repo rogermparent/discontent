@@ -396,6 +396,7 @@ function IngredientCheck({
 /** What the checklists need to lay their lines out by prep group. */
 interface PrepChecks {
   list: PrepList;
+  weights: RecipePrep["weights"];
   on: boolean;
   about: string;
   ticks: string[];
@@ -430,10 +431,12 @@ function IngredientChecklist({
         {prep.on ? (
           <PrepGroups
             list={prep.list}
+            weights={prep.weights}
+            lines={ingredients}
             ticks={prep.ticks}
             about={prep.about}
             className="mt-3 space-y-5 [&_ul]:mt-2 [&_ul]:space-y-3"
-            row={(line, tick, note) => (
+            row={(line, tick, note, weight) => (
               <ChangeableItem
                 key={line}
                 line={lineOf(line, tick)}
@@ -445,6 +448,7 @@ function IngredientChecklist({
                   checked={prep.ticked(tick)}
                   onToggle={() => prep.onToggle(tick)}
                 />
+                {weight}
                 <LineSides line={line} className="mt-2 pl-10" />
                 <ChangedByYou line={lineOf(line)} link={false} />
               </ChangeableItem>
@@ -694,6 +698,7 @@ function FocusOverlay({
   const isGathered = (tick: string) => progress.gathered.includes(tick);
   const prepChecks: PrepChecks | undefined = prepGroups && {
     list: prepGroups,
+    weights: prep?.weights,
     on: byGroup,
     about,
     ticks: lineTicks,

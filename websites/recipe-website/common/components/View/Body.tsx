@@ -28,6 +28,7 @@ import { RecipeCardPlaceholder } from "../List/shared";
 import { PathHeadsUpNotes } from "./HeadsUp";
 import { stepPrep, stepUses } from "../../util/stepIngredients";
 import { hasPrep, type RecipePrep } from "../../util/prepGroups";
+import { bowlWeights } from "../../util/lineWeights";
 import { doneWhen } from "../../util/doneTemps";
 import { headsUpCandidates } from "../../util/headsUp";
 import { readAnyOrLine } from "../../util/orLines";
@@ -170,12 +171,6 @@ export function RecipeViewBody({
   /* 42c1 (D3): worked out here, so neither the matcher nor `ingredientNames`
      ships to a page the server renders. */
   const stepLines = stepUses(ingredients, instructions);
-  /* Nothing at all for a recipe whose steps nobody grouped. */
-  const prepGroups = stepPrep(ingredients, instructions, stepLines);
-  const prep: RecipePrep | undefined =
-    instructions && hasPrep(prepGroups)
-      ? { instructions, uses: stepLines, groups: prepGroups }
-      : undefined;
   /* The USDA's number where meat finishes cooking; a drink cooks none. */
   const done = isDrinkRecipe(recipe)
     ? undefined
@@ -235,6 +230,26 @@ export function RecipeViewBody({
     ? []
     : swapsForLines(ingredients, [name, ...(recipe.tags ?? [])]);
   const drinkBase = isDrink ? drinkYieldBase(recipe.recipeYield) : undefined;
+  /* Nothing at all for a recipe whose steps nobody grouped. */
+  const prepGroups = stepPrep(ingredients, instructions, stepLines);
+  const prep: RecipePrep | undefined =
+    instructions && hasPrep(prepGroups)
+      ? {
+          instructions,
+          uses: stepLines,
+          groups: prepGroups,
+          /* A drink is poured by the ounce, not weighed. */
+          ...(isDrink
+            ? {}
+            : {
+                weights: bowlWeights(
+                  ingredients ?? [],
+                  choices.lines ?? [],
+                  gramsTable,
+                ),
+              }),
+        }
+      : undefined;
   /* "My pan" and "What I have", beside a food's scaler. */
   const scaleHelp = isDrink ? undefined : scaleHelpOf(recipe, gramsShown);
 

@@ -10,6 +10,7 @@ import { useMemo, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@discontent/component-library/lib/utils";
 import type { Ingredient } from "../../../controller/types";
+import type { BowlWeights } from "../../../util/bowlWeight";
 import { byPrepGroup, cookProgress } from "../../../state/kinds";
 import { useAppState } from "../../../state/useAppState";
 import {
@@ -26,6 +27,7 @@ import {
   type PrepList,
   type RecipePrep,
 } from "../../../util/prepGroups";
+import { BowlWeight, useBowls, WeighHint } from "./BowlWeight";
 
 /** The groups on the reader's path, and whether they are what is shown. */
 export function usePrepList(
@@ -85,6 +87,8 @@ export function PrepDone({ done }: { done: boolean }) {
 
 export function PrepGroups({
   list,
+  weights,
+  lines,
   ticks,
   about,
   row,
@@ -92,19 +96,34 @@ export function PrepGroups({
   headingClassName,
 }: {
   list: PrepList;
+  /** What each line weighs (`RecipePrep.weights`). */
+  weights?: BowlWeights;
+  /** Each line as the reader sees it: a side picked, a swap in its place. */
+  lines: readonly Ingredient[];
   /** Each line's tick (`ingredientTicks`). */
   ticks: readonly string[];
   about: string;
-  /** A line as an `<li>`, with its tick and where else it is used. */
-  row: (line: number, tick: string, note: string | undefined) => ReactNode;
+  /**
+   * A line as an `<li>`, with its tick, where else it is used, and what goes
+   * under it: its weight, in a group that is weighed.
+   */
+  row: (
+    line: number,
+    tick: string,
+    note: string | undefined,
+    weight: ReactNode | undefined,
+  ) => ReactNode;
   className?: string;
   headingClassName?: string;
 }) {
   const [kept] = useAppState(cookProgress, about);
   const gathered = new Set(kept?.gathered);
+  const weigh = useBowls(list, weights, lines, ticks, kept?.gathered);
+  const bowls = list.groups.map(weigh);
   return (
     <div data-testid="prep-groups" className={className}>
-      {list.groups.map((group) => {
+      {bowls.some(Boolean) && <WeighHint />}
+      {list.groups.map((group, g) => {
         const own = group.lines.map((line) =>
           prepTick(list, ticks, line, group.key),
         );
@@ -137,7 +156,14 @@ export function PrepGroups({
             ))}
             <ul aria-label={title}>
               {group.lines.map((line, i) =>
-                row(line, own[i], prepElsewhere(list, line, group.key)),
+                row(
+                  line,
+                  own[i],
+                  prepElsewhere(list, line, group.key),
+                  bowls[g] && (
+                    <BowlWeight row={bowls[g][i]} done={gathered.has(own[i])} />
+                  ),
+                ),
               )}
             </ul>
           </section>
@@ -149,7 +175,9 @@ export function PrepGroups({
             Not matched to a step
           </h3>
           <ul aria-label="Not matched to a step">
-            {list.rest.map((line) => row(line, ticks[line], undefined))}
+            {list.rest.map((line) =>
+              row(line, ticks[line], undefined, undefined),
+            )}
           </ul>
         </section>
       )}

@@ -65,7 +65,46 @@ or Dismiss. `checkGroups` keeps what the recipe's own words support:
 A step with a group of its own is never offered one, not with `--all-uses`
 either. "Edit with AI" is not shown the groups, and they stay with their steps.
 
+## The running weight
+
+Roger, 2026-12-30: weigh a group into one bowl without zeroing the scale
+between. Under each line of a group: **what it adds**, and in big type **what
+the scale reads once it is in**. The scale is zeroed once, with the bowl on it.
+In the Prep groups list on the page and in the cook view, and on paper.
+
+`util/lineWeights.ts` reads each line's weight where the page is made
+(`RecipePrep.weights`, by the line's words); `util/bowlWeight.ts` adds them up
+in the browser; `View/Prep/BowlWeight.tsx` draws them.
+
+- **When it shows.** On a group somebody named or noted, with two weights or
+  more to add up, one of them 5 g or more. "For step 3" has none: nobody said
+  its ingredients share a bowl. Nor has a drink, which is poured.
+- **Whose units.** Grams once the recipe gives a line in grams, or with "Show
+  grams" on. Ounces ("1 lb 8.5 oz") for a group the recipe gives two weights
+  for in ounces or pounds, and no grams anywhere. A recipe all in cups shows
+  nothing until "Show grams". It follows the scaler.
+- **Whose weight.** The recipe's own is exact. "Show grams"' estimate, a range,
+  "about", a can by its label and an "X or Y" line nobody picked a side of are
+  marked ≈, and so is every total from there on.
+- **No weight is never nothing.** An egg, a pinch, "to taste" and a drained can
+  say "No weight, so not counted", and every total after names what it leaves
+  out: "120 g + eggs". No average egg is used: it would put every later number
+  out by an unknown amount. Past two names it says how many.
+- **A line in several groups** says "Only some goes in, so not counted", as how
+  much goes in each isn't stored. So does a "divided" line that only one step
+  was found to use.
+- **Picks and swaps.** A picked side of an "X or Y" line has its own weight. A
+  swap ("Out of it?") and a plan's fill-in have none.
+- **Ticks.** A tick means it is in the bowl. Lines ticked out of order keep the
+  number the scale read as they went in, and the rest go on from there. Ticking
+  in order moves nothing. A group with everything in reads as listed again, and
+  paper always does.
+- **Under 5 g** a kitchen scale is a gram or two out, so the line says "by
+  spoon", or "light for a scale" when it gives no spoon. It still counts.
+  Totals are whole grams.
+
 ## Not built
 
-A running total for a bowl, to weigh into without zeroing the scale. The grams
-are there for most lines ("Show grams").
+- The running weight in "For this step", in the cook view and under a step: a
+  group can go over several steps, and only the list has all of it.
+- How much of a split line goes in each group.
