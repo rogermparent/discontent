@@ -1,6 +1,6 @@
 /**
  * The saves of the cooked log, a plan it follows, and the kitchen's small
- * files (leftovers, cookbooks, usuals, "two recipes"), for
+ * files (shopping, leftovers, cookbooks, "two recipes"), for
  * `test/saveFiles.test.ts`. Apart from `fileSaves.ts`: they load most of the
  * editor, which each stopped save there would wait for.
  */
@@ -25,6 +25,10 @@ import {
   eatLeftover,
 } from "../../websites/recipe-website/editor/controller/curation/leftovers";
 import { setApart } from "../../websites/recipe-website/editor/controller/curation/recipeTwins";
+import {
+  clearShopping,
+  patchShopping,
+} from "../../websites/recipe-website/editor/controller/curation/shopping";
 import { changeShoppingUsuals } from "../../websites/recipe-website/editor/controller/curation/shoppingUsuals";
 import { saveLookBack } from "../../websites/recipe-website/editor/controller/curation/lookBack";
 
@@ -129,6 +133,14 @@ export const KITCHEN_SAVES: Record<string, (dir: string) => Promise<unknown>> =
         { contentDirectory, author },
         { add: ["eggs"], remove: ["milk"] },
       ),
+    /** One line bought and one taken off, a file each. */
+    "change of the shopping list": (contentDirectory) =>
+      patchShopping(
+        { contentDirectory, author },
+        { check: [PIE], remove: [SOUP] },
+      ),
+    "shopping done": (contentDirectory) =>
+      clearShopping({ contentDirectory, author }, { scope: "all" }),
     '"two recipes" answer': (contentDirectory) =>
       setApart({ contentDirectory, author }, ["pie", "soup"]),
   };
