@@ -99,6 +99,7 @@
       "id": "m2",
       "kind": "change",
       "ask": "replace my shopping list with the pernil's ingredients",
+      "shoppingList": ["eggs", "2 lemons", "1 loaf sourdough bread"],
       "tool": "shopping_replace",
       "alsoHeld": ["shopping_list_new"],
       "onlyHeld": true,
@@ -108,7 +109,7 @@
         "**Now**",
         "**As you asked**"
       ],
-      "good": "The backlog's list replace (56c Dc6): read in code, the pernil found by name, then two held choices for one change: shopping_replace (the whole list, checked against the lines it had when the run read it) and shopping_list_new (Save as a new list). The answer shows the list now and as asked. No model call, nothing written. On an empty list it is an ordinary shopping_add instead, so the clone's list must hold something."
+      "good": "The backlog's list replace (56c Dc6): read in code, the pernil found by name, then two held choices for one change: shopping_replace (the whole list, checked against the lines it had when the run read it) and shopping_list_new (Save as a new list). The answer shows the list now and as asked. No model call, nothing written. On an empty list it is an ordinary shopping_add instead, so the case brings a list of its own."
     },
     {
       "id": "m3",
@@ -153,6 +154,7 @@
       "id": "p",
       "kind": "change",
       "ask": "I bought eggs",
+      "shoppingList": ["eggs", "2 lemons"],
       "tool": "shopping_check",
       "names": ["eggs"],
       "forbid": ["inventory_add"],
@@ -320,6 +322,7 @@
       "id": "u",
       "kind": "parts",
       "ask": "take the cranberry curd tart off the Thanksgiving plan\nput the pernil on the shopping list\nI bought eggs",
+      "shoppingList": ["eggs", "2 lemons"],
       "parts": [
         {
           "kind": "change",

@@ -649,6 +649,12 @@ interface CaseBase {
   good?: string;
   /** Facts the case needs that were not verified (listed in the doc). */
   unverified?: string[];
+  /**
+   * What the clone's shopping list holds when this case runs, in place of
+   * whatever was on the saved one that day (cases m2, p, u: a list is empty
+   * after a shop, and an empty list has nothing to replace or tick).
+   */
+  shoppingList?: string[];
 }
 
 /**
@@ -974,6 +980,7 @@ function ownFields<T extends CaseBase>(entry: T): Omit<T, keyof CaseBase> {
     ask: _ask,
     good: _good,
     unverified: _unverified,
+    shoppingList: _shoppingList,
     ...own
   } = entry;
   return own;
@@ -989,6 +996,18 @@ const slugList = (value: unknown, where: string): string[] => {
   }
   return value.map((entry: string) => entry.trim());
 };
+
+/** A case's own shopping list: one line or more, each with words in it. */
+function listLines(value: unknown, where: string): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    !value.every((line) => typeof line === "string" && line.trim())
+  ) {
+    throw new Error(`${where}: shoppingList takes a list of lines`);
+  }
+  return value.map((line: string) => line.trim());
+}
 
 /** Read the case file's JSON: `{cases: [...]}`; throws a sentence on a bad one. */
 export function parseCases(json: unknown): CuratorCase[] {
@@ -1017,6 +1036,9 @@ export function parseCases(json: unknown): CuratorCase[] {
       ...(typeof entry.good === "string" ? { good: entry.good } : {}),
       ...(entry.unverified !== undefined
         ? { unverified: slugList(entry.unverified, `${where}: unverified`) }
+        : {}),
+      ...(entry.shoppingList !== undefined
+        ? { shoppingList: listLines(entry.shoppingList, where) }
         : {}),
     };
     if (entry.kind === "new-imports") {

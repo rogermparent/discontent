@@ -195,6 +195,32 @@ describe("the case file (51a)", () => {
     expect(cases[0]).not.toHaveProperty("minCount");
   });
 
+  it("gives a case that needs a shopping list one of its own, never the saved one", () => {
+    const list = (id: string) =>
+      cases.find((entry) => entry.id === id)!.shoppingList;
+    /* An empty list has nothing to replace. */
+    expect(list("m2")!.length).toBeGreaterThan(1);
+    /* "I bought eggs" ticks eggs that are on it. */
+    expect(list("p")).toContain("eggs");
+    expect(list("u")).toContain("eggs");
+    expect(list("m")).toBeUndefined();
+    for (const shoppingList of [[], "eggs", ["eggs", " "], [2]]) {
+      expect(() =>
+        parseCases({
+          cases: [
+            {
+              id: "e",
+              ask: "x",
+              kind: "change",
+              tool: "shopping_check",
+              shoppingList,
+            },
+          ],
+        }),
+      ).toThrow(/case e: shoppingList takes a list of lines/);
+    }
+  });
+
   it("refuses a bad file in a sentence", () => {
     const bad = (cases: unknown[]) => () => parseCases({ cases });
     expect(() => parseCases({})).toThrow(/"cases" list/);

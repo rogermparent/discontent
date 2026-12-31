@@ -54,7 +54,9 @@
  * tahini sets); it refuses when the indexes list none of what is on disk.
  * Between runs the clone is put back: `git reset --hard` to the commit it
  * started at, `git clean -fd`, and a reindex — so every run starts from the
- * same corpus. The clone must be a git repository with a clean tree.
+ * same corpus. The clone must be a git repository with a clean tree. A case
+ * with a `shoppingList` has the clone's list hold those lines, committed
+ * before its run and gone with the reset after it.
  *
  * A line: `{model, api, think, numCtx, ask, run, job, stopReason, error?,
  * turns, toolCalls: {total, valid, malformed, toolErrors, names}, calls,
@@ -94,6 +96,11 @@ import {
 } from "../controller/agent/transcript";
 import type { CurationContext } from "../controller/curation/context";
 import { freshIndexes, reindex } from "../controller/curation/reindex";
+import {
+  addToShopping,
+  clearShopping,
+  readShoppingItems,
+} from "../controller/curation/shopping";
 import { jobLabel, jobResources, jobTier } from "../controller/jobs/kinds";
 import { runJob } from "../controller/jobs/run";
 import { llmConfig } from "../controller/llm/client";
@@ -408,6 +415,30 @@ async function putBack(settings: Settings): Promise<boolean> {
   return true;
 }
 
+/**
+ * The clone's shopping list as the case has it, whatever the saved one held,
+ * read back before the run starts; answers the commit the run's own writes
+ * are counted from. `putBack` takes it off again after each try.
+ */
+async function withShoppingList(
+  ctx: CurationContext,
+  lines: string[],
+): Promise<string> {
+  await clearShopping(ctx, { scope: "all" });
+  await addToShopping(ctx, { items: lines });
+  const items = await readShoppingItems(ctx);
+  if (
+    items.length !== lines.length ||
+    items.some((item) => item.checked || !lines.includes(item.text))
+  ) {
+    throw new Error(
+      `the case's shopping list is not what it asks for: ${items.map((item) => item.text).join("; ") || "empty"}`,
+    );
+  }
+  const git = contentGit({ baseDir: ctx.contentDirectory });
+  return (await git.revparse(["HEAD"])).trim();
+}
+
 async function measure(
   ask: string,
   index: number,
@@ -417,6 +448,9 @@ async function measure(
   const fixtureUrl = `${settings.origin}${FIXTURE_PATH}`;
   const curatorCase = settings.cases.get(ask);
   const prompt = curatorCase?.ask ?? askPrompt(ask as AskId, fixtureUrl);
+  const start = curatorCase?.shoppingList
+    ? await withShoppingList(ctx, curatorCase.shoppingList)
+    : settings.start;
   /* 51a: the case's corpus facts, from before the run. */
   const bank = curatorCase ? await recipeBank(backend) : [];
 
@@ -551,7 +585,7 @@ async function measure(
     : [];
   const calls = callRecords(messages);
   const written = writesOf(calls);
-  const facts = await gitFacts(ctx.contentDirectory, settings.start);
+  const facts = await gitFacts(ctx.contentDirectory, start);
   const text = outcome?.result.text ?? "";
 
   let check: CheckResult & { checkedTerm?: boolean };
