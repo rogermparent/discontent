@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useRef,
@@ -60,7 +61,8 @@ import {
 } from "../../../util/timeText";
 import { joinSplitNumbers } from "../../../util/writtenNumbers";
 import type { TimerShareHost } from "../../../util/kitchenLink";
-import { useKeptState } from "../../../context/PageKeeper";
+import { usePageKeeper } from "../../../context/PageKeeper";
+import { appState } from "../../../state/appState";
 import { CookingStrip, useCookingDishes } from "../../CookingNow";
 import { ElsewhereOffer, useElsewhereOffer } from "../../CookingNow/Elsewhere";
 import {
@@ -82,6 +84,7 @@ import {
   setKeepsRinging,
   useKeepsRinging,
 } from "./ringPreference";
+import { createTimerKeeper, type TimerKeeper } from "./timerKeeper";
 
 /**
  * Kitchen timers in step text (42c2, canvas C's timer buttons).
@@ -91,8 +94,9 @@ import {
  * opening and closing, scrolling, and the scaler. In both apps the timers
  * are not the page's at all (70c, 70f): `KitchenTimers`, above every page,
  * holds them, so they run on wherever the reader goes, its tray in sight,
- * and the installed app brings them back; `TimersProvider` then only says
- * which recipe a timer is started from. There a timer can also be for
+ * and the device keeps them (`timerKeeper.ts`), so a closed or reloaded window
+ * loses none; `TimersProvider` then only says which recipe a timer is started
+ * from. There a timer can also be for
  * anything, named by the cook (`NewTimer.tsx`). State is
  * `util/kitchenTimers` (end times, not counted intervals); the provider adds
  * the clock, the alarm and the announcements.
@@ -254,8 +258,8 @@ export function TimersProvider({
 
 /**
  * 70c: every recipe's timers, above the pages. They outlast the page they
- * were started on; in the installed app they are kept with the session, so
- * a closed window's timers are still counting (or done) when it is back.
+ * were started on, and its window: a closed one's are still counting (or done)
+ * when the app or a tab is next opened.
  */
 export function KitchenTimers({ children }: { children: ReactNode }) {
   return <TimersHost everywhere>{children}</TimersHost>;
@@ -306,28 +310,33 @@ function TimersHost({
    * twice — that would ring twice.
    */
   const timersRef = useRef(timers);
-  useEffect(() => {
-    timersRef.current = timers;
-  }, [timers]);
+  /* Every change goes through here and starts from the last one, drawn yet or
+     not: a timer started just as another ends is there when that is marked. */
+  const change = useCallback(
+    (
+      to: (current: readonly KitchenTimer[]) => readonly KitchenTimer[],
+    ): void => {
+      const next = to(timersRef.current);
+      if (next === timersRef.current) return;
+      timersRef.current = next;
+      setTimers(next);
+    },
+    [],
+  );
   const check = useCallback(() => {
     const at = Date.now();
     setNow(at);
     const before = timersRef.current;
-    const { timers: due, finished } = finishDue(
-      timersRef.current,
-      at,
-      keepsRinging(),
-    );
+    const { timers: due, finished } = finishDue(before, at, keepsRinging());
     const next = quietOverdue(due, at);
-    if (next === timersRef.current) return;
-    timersRef.current = next;
-    setTimers(next);
+    if (next === before) return;
+    change(() => next);
     if (finished.length > 0) ring(finished, anyRinging(next));
     for (const { id } of finished) {
       const timer = before.find((one) => one.id === id);
       if (timer) events?.finished?.(timer);
     }
-  }, [ring, events]);
+  }, [change, ring, events]);
 
   const ringing = anyRinging(timers);
   const going = anyRunning(timers) || ringing;
@@ -373,7 +382,6 @@ function TimersHost({
 
   /** Timers were brought back: the push side looks at them again. */
   const [restores, setRestores] = useState(0);
-  /* 70c: kept with the app's session. A page's own host keeps nothing. */
   const restore = useCallback(
     (kept: unknown) => {
       const here = timersRef.current;
@@ -382,38 +390,90 @@ function TimersHost({
       );
       if (more.length === 0) return;
       share?.restored(more.map(({ id }) => id));
-      const back = [...here, ...more];
-      timersRef.current = back;
-      setTimers(back);
+      change((current) => [...current, ...more]);
       setRestores((count) => count + 1);
       /* One that ended meanwhile says so now. */
       check();
     },
-    [check, share],
+    [change, check, share],
   );
-  useKeptState("timers", everywhere ? timers : null, restore, {
-    scope: "window",
-    merges: true,
-  });
+
+  /* This device keeps them. A page's own host keeps nothing. */
+  const keeper = useRef<TimerKeeper | null>(null);
+  const bringBack = useEffectEvent(restore);
+  useEffect(() => {
+    if (!everywhere) return;
+    const state = appState();
+    const mine = createTimerKeeper(state, (back) => {
+      bringBack(back);
+      mine.keep(timersRef.current);
+    });
+    keeper.current = mine;
+    mine.keep(timersRef.current);
+    const look = () => {
+      if (document.visibilityState === "visible") mine.look();
+      else mine.rest();
+    };
+    /* Once effects have settled: StrictMode's first try is taken down again. */
+    queueMicrotask(() => keeper.current === mine && look());
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    /* Signed out, or somebody else signed in, in any window (D8). */
+    const stopPerson = state.onPerson(() => {
+      const gone = mine.gone();
+      if (gone.length > 0) {
+        change((current) => current.filter(({ id }) => !gone.includes(id)));
+      }
+      setCancelled((current) => (current.length > 0 ? [] : current));
+    });
+    return () => {
+      keeper.current = null;
+      stopPerson();
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+      mine.stop();
+    };
+  }, [everywhere, change]);
+  useEffect(() => keeper.current?.keep(timers), [timers]);
+
+  /* The ones a version before this kept with the app's session. */
+  const session = usePageKeeper()?.window;
+  useEffect(() => {
+    if (!everywhere || !session) return;
+    let gone = false;
+    queueMicrotask(() => {
+      const kept = gone ? undefined : session.read("timers");
+      if (kept === undefined) return;
+      session.write("timers", undefined);
+      bringBack(kept);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [everywhere, session]);
 
   /* 69n: the push side can ask what still rings here while mounted, and
      says which was answered on its notification. */
-  const heard = useCallback((one: HeardTimer) => {
-    timersRef.current = heardTimers(timersRef.current, one);
-    setTimers((current) => heardTimers(current, one));
-    /* Running on: its countdown reads from now, not from its old end. */
-    if (one.next !== undefined) setNow(Date.now());
-  }, []);
-  const alerted = useCallback((id: string, run: string, alert?: TimerAlert) => {
-    const before = timersRef.current;
-    const after = alertTimer(before, id, run, alert);
-    if (after === before) return;
-    timersRef.current = after;
-    setTimers((current) => alertTimer(current, id, run, alert));
-    if (alert === "lost") {
-      setAnnouncement(lostWords(after.filter((timer) => timer.id === id)));
-    }
-  }, []);
+  const heard = useCallback(
+    (one: HeardTimer) => {
+      change((current) => heardTimers(current, one));
+      /* Running on: its countdown reads from now, not from its old end. */
+      if (one.next !== undefined) setNow(Date.now());
+    },
+    [change],
+  );
+  const alerted = useCallback(
+    (id: string, run: string, alert?: TimerAlert) => {
+      const before = timersRef.current;
+      const after = alertTimer(before, id, run, alert);
+      if (after === before) return;
+      change(() => after);
+      if (alert === "lost") {
+        setAnnouncement(lostWords(after.filter((timer) => timer.id === id)));
+      }
+    },
+    [change],
+  );
   useEffect(
     () => events?.attach(() => timersRef.current, heard, alerted),
     [events, heard, alerted, restores],
@@ -465,8 +525,7 @@ function TimersHost({
             /* Gone or paused there: its alert and its notification go here. */
             if (timer?.status !== "running") stopped(id);
           }
-          timersRef.current = sharedTimers(timersRef.current, changes);
-          setTimers((current) => sharedTimers(current, changes));
+          change((current) => sharedTimers(current, changes));
           const taken = changes.flatMap(({ timer }) => timer ?? []);
           setCancelled((current) =>
             current.filter(({ id }) => !taken.some((one) => one.id === id)),
@@ -482,7 +541,7 @@ function TimersHost({
           }
         },
       }),
-    [share, stopped, tell, primeAudio],
+    [change, share, stopped, tell, primeAudio],
   );
   useEffect(() => share?.timersChanged(), [share, timers]);
 
@@ -508,7 +567,7 @@ function TimersHost({
         primeAudio();
         const at = Date.now();
         setNow(at);
-        setTimers((current) => startTimer(current, timer, at));
+        change((current) => startTimer(current, timer, at));
         forget(timer.id);
         setAnnouncement(`Timer started: ${timer.label}`);
         tell({ ...timer, status: "running" }, at + timer.seconds * 1000);
@@ -516,29 +575,28 @@ function TimersHost({
       pause: (id) => {
         const at = Date.now();
         setNow(at);
-        setTimers((current) => pauseTimer(current, id, at));
         stopped(id);
+        change((current) => pauseTimer(current, id, at));
       },
       resume: (id) => {
         primeAudio();
         const at = Date.now();
         setNow(at);
-        setTimers((current) => resumeTimer(current, id, at));
-        /* Read from the ref, not inside the updater (StrictMode runs it twice). */
         const paused = timersRef.current.find(
           (timer) => timer.id === id && timer.status === "paused",
         );
+        change((current) => resumeTimer(current, id, at));
         if (paused) tell(paused, at + (paused.remainingMs ?? 0));
       },
       remove: (id) => {
         stopped(id);
-        setTimers((current) => removeTimer(current, id));
+        change((current) => removeTimer(current, id));
       },
       cancel: (id) => {
         const timer = timersRef.current.find((one) => one.id === id);
         if (!timer) return;
         stopped(id);
-        setTimers((current) => removeTimer(current, id));
+        change((current) => removeTimer(current, id));
         setCancelled((current) => [...removeTimer(current, id), timer]);
         setHeldUndo(undefined);
         setAnnouncement(`Timer cancelled: ${timer.label}`);
@@ -552,7 +610,7 @@ function TimersHost({
         const back = { ...timer, alert: undefined };
         setNow(at);
         forget(id);
-        setTimers((current) => [...removeTimer(current, id), back]);
+        change((current) => [...removeTimer(current, id), back]);
         setAnnouncement(`Timer back: ${timer.label}`);
         /* One whose end went by meanwhile rings here, at the next check. */
         if (back.endsAt !== undefined && back.endsAt > at) {
@@ -566,10 +624,10 @@ function TimersHost({
         const before = timersRef.current.find((timer) => timer.id === id);
         if (!before) return;
         setNow(at);
-        setTimers((current) => extendTimer(current, id, ms, at));
-        setAnnouncement(`${durationWords(minutes * 60)} more: ${before.label}`);
         /* The alert for the end it had, and its notification, go first. */
         if (before.status === "done") stopped(id);
+        change((current) => extendTimer(current, id, ms, at));
+        setAnnouncement(`${durationWords(minutes * 60)} more: ${before.label}`);
         const [after] = extendTimer([before], id, ms, at);
         if (after.endsAt !== undefined) tell(after, after.endsAt);
       },
@@ -580,7 +638,7 @@ function TimersHost({
             tell(timer, timer.endsAt);
           } else if (timer.ringing && !keep) stopped(timer.id);
         }
-        if (!keep) setTimers((current) => quietTimers(current));
+        if (!keep) change((current) => quietTimers(current));
       },
       announcement,
       host,
@@ -590,6 +648,7 @@ function TimersHost({
       timers,
       now,
       cancelled,
+      change,
       forget,
       holdUndo,
       primeAudio,

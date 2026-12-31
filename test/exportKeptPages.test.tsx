@@ -138,7 +138,7 @@ describe("the line over a kept page", () => {
     expect(screen.getByRole("button", { name: "Show it" })).toBeVisible();
   });
 
-  it("asks before it stops a running timer", async () => {
+  it("asks nothing about a running timer, which the reload keeps", async () => {
     worker.answer = () => ({ state: "changed" });
     await note("slow");
     const timer = document.createElement("div");
@@ -146,8 +146,7 @@ describe("the line over a kept page", () => {
     document.body.append(timer);
     fireEvent.click(screen.getByRole("button", { name: "Show it" }));
     await settle();
-    expect(worker.asked.map(({ type }) => type)).toEqual(["newer"]);
-    expect(screen.getByRole("status")).toHaveTextContent("Timers are running");
+    expect(worker.asked.map(({ type }) => type)).toEqual(["newer", "show"]);
     timer.remove();
   });
 

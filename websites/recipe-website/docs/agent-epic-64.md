@@ -256,8 +256,8 @@ with its content type; it passed against `next dev` and a production build.
   - an old page never brings its older worker back (`shouldRegister`);
     `/api/version` is asked on visible, online and every 30 minutes, and a
     newer build's worker is registered to wait;
-  - **New version — Reload** shows once that worker is installed; Reload asks
-    first while kitchen timers run; a waiting worker also takes over quietly
+  - **New version — Reload** shows once that worker is installed; kitchen
+    timers come back after it (`app-state.md`); a waiting worker also takes over quietly
     when the page is hidden, and one of the page's own build at once.
 - **Sign-out purges (D8):** the page records who it was rendered for
   (`recipe-sw-session` in `localStorage`: `guest`, or `owner:<key>`, the key

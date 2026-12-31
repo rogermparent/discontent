@@ -34,7 +34,7 @@ function Opening({ children }: { children: string }) {
 }
 
 /** The strip's countdown, on the page as the tray's rows are: a page with a
- * timer going isn't left without asking (`timersRunning`). */
+ * timer going never reloads by itself (`timersRunning`). */
 export function CookingStrip({
   dish,
   more,

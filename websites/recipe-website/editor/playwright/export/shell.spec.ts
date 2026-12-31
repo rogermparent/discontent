@@ -208,7 +208,7 @@ test.describe("The installed app's shell on the export (70f)", () => {
     await expect(page).toHaveURL(/\/drinks$/);
   });
 
-  test("a browser tab has no tabs and keeps nothing, but its timers run on", async ({
+  test("a browser tab has no tabs and keeps nothing but its timers", async ({
     page,
   }) => {
     await page.goto("/recipe/onion-soup");
@@ -230,6 +230,8 @@ test.describe("The installed app's shell on the export (70f)", () => {
         ),
       ),
     ).toEqual([]);
+    await page.reload();
+    await expect(tray).toContainText("Step 1 · 20 minutes");
   });
 });
 

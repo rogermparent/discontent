@@ -1,0 +1,2 @@
+Kitchen timers come back if the app or its tab is closed or reloaded.
+public

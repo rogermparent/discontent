@@ -846,6 +846,35 @@ describe("a timer still counting, once the app is left", () => {
     expect(worker.shown).toHaveLength(4);
   });
 
+  it("leaves a note that says so already, and puts back one that went", async () => {
+    const worker = loadWorker();
+    const other = { ...rice, timer: "own-2", label: "Beans" };
+    await worker.tell(counting(rice, other));
+    await worker.tell(counting(rice, other));
+    expect(worker.shown).toHaveLength(2);
+    /* "Clear all", or a swipe: only the ones gone come back. */
+    worker.showing.delete(tag);
+    await worker.tell(counting(rice, other));
+    expect(worker.shown.map(({ title }) => title)).toEqual([
+      "Rice rings at 6:42 PM",
+      "Beans rings at 6:42 PM",
+      "Rice rings at 6:42 PM",
+    ]);
+    expect(worker.showing.size).toBe(2);
+  });
+
+  it("with the app in view on a computer, only puts right what is there", async () => {
+    const worker = loadWorker();
+    const update = (timer: object) => ({ ...counting(timer), update: true });
+    await worker.tell(update(rice));
+    expect(worker.shown).toEqual([]);
+    await worker.tell(counting({ ...rice, lost: true }));
+    await worker.tell(update({ ...rice, lost: true }));
+    expect(worker.shown).toHaveLength(1);
+    await worker.tell(update(rice));
+    expect(worker.shown[1].options.body).toBe("");
+  });
+
   it("shows nothing for what isn't a timer", async () => {
     const worker = loadWorker();
     await worker.tell(null);

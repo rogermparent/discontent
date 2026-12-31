@@ -65,9 +65,9 @@ within ten seconds.
 
 ## Traps
 
-- **Out of date is no change.** An entry that ran out, a timer a reload lost and
+- **Out of date is no change.** An entry that ran out, a timer that is gone and
   a sign-out are never sent, or they would take it off the other screen.
-- **Timers the installed app brings back** may have been stopped elsewhere since:
+- **Timers brought back** as the app opens may have been stopped elsewhere since:
   in a shared kitchen the editor is asked first (`restored`).
 - **One window of a device** takes in another screen's timers, or a computer with
   five tabs would ring five times: the one that holds the `recipe-cooking` lock.

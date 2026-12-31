@@ -1,4 +1,4 @@
-/** Kitchen timers running or paused on the page: leaving it would lose them. */
+/** Kitchen timers running or paused: a page that reloads by itself waits. */
 export function timersRunning(): boolean {
   return (
     document.querySelector(

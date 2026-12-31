@@ -5,6 +5,7 @@
 import { HALF_DAY_MS } from "../context/PageKeeper";
 import type { ReadyPlan } from "../util/readyBy";
 import type { PartyPlan } from "../util/partyAmounts";
+import { TIMER_LONGEST_MS } from "../util/kitchenTimers";
 import type { DishAnswer } from "../util/planLookBack";
 import { defineState } from "./appState";
 
@@ -321,6 +322,34 @@ export const cookingNow = defineState<CookingDish[]>({
             Date.now() - dish.at < HALF_DAY_MS,
         )
       : undefined,
+});
+
+/** A kitchen timer, and the window that has it (`View/Timers/timerKeeper.ts`). */
+export interface KeptTimer {
+  by: string;
+  /** Read by `keptTimers`: another version may have written it. */
+  timer: unknown;
+}
+
+/** By `timerKey`: one entry a timer, so two windows, or two timers, never
+ * write over each other. The longest a timer runs, and as long after it as a
+ * finished one is still wanted. */
+export const keptTimer = defineState<KeptTimer>({
+  name: "kitchen-timer",
+  forMs: TIMER_LONGEST_MS + HALF_DAY_MS,
+  personal: true,
+  read(value) {
+    const { by, timer } = (value ?? {}) as Partial<KeptTimer>;
+    return typeof by === "string" && isRecord(timer)
+      ? { by, timer }
+      : undefined;
+  },
+});
+
+/** The editor last said that this device gets no timer alerts. */
+export const timerAlertsOff = defineState<boolean>({
+  name: "timer-alerts-off",
+  read: (value) => (value === true ? true : undefined),
 });
 
 /** The cook view reads each step aloud: this screen's, for as long as it is

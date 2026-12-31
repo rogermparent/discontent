@@ -106,6 +106,12 @@ function kitchen({
                 text="1 minute"
                 seconds={60}
               />
+              <TimerButton
+                id="step-2-0"
+                step={2}
+                text="5 minutes"
+                seconds={300}
+              />
             </TimersProvider>
           </KitchenTimers>
         </PageKeeperContext>
@@ -116,7 +122,7 @@ function kitchen({
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const start = () =>
-  fireEvent.click(screen.getByRole("button", { name: /^Start timer/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Start timer: 1/ }));
 const stop = () =>
   screen.queryByRole("button", { name: "Stop Step 1 · 1 minute" });
 
@@ -423,6 +429,7 @@ describe("the app opened again", () => {
 
   it("rings for a timer that ended minutes ago", async () => {
     kitchen({ kept: [ended(3 * 60_000)] });
+    await pass(0);
     await pass(LEAD_MS);
     expect(stop()).toBeVisible();
     expect(screen.getByRole("timer")).toHaveTextContent("Done 3:00 ago");
@@ -434,6 +441,24 @@ describe("the app opened again", () => {
     await pass(10_000);
     expect(stop()).toBeNull();
     expect(new Set(beeps)).toEqual(new Set(["sine"]));
+  });
+});
+
+describe("two timers at once", () => {
+  it("keeps the one started just as the other ends", async () => {
+    kitchen();
+    start();
+    await pass(59_900);
+    /* Both before either is drawn, as when a phone wakes to the tap. */
+    act(() => {
+      vi.setSystemTime(T0 + 60_000);
+      screen.getByRole("button", { name: /^Start timer: 5/ }).click();
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(screen.getAllByRole("timer").map((one) => one.textContent)).toEqual([
+      "Done 0:00 ago",
+      "5:00",
+    ]);
   });
 });
 
