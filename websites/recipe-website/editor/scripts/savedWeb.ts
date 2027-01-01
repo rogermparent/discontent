@@ -47,7 +47,10 @@ import {
 } from "@discontent/cms/fs/atomicWrite";
 import { fold } from "recipe-website-common/util/fold";
 import { paceKey } from "recipe-website-common/util/roundupPage";
-import { searchEndpoint } from "../controller/agent/tools/webSearch";
+import {
+  fallbackEngines,
+  searchEndpoint,
+} from "../controller/agent/tools/webSearch";
 
 /** `live`: the web, as before. `saved`: only what is saved. `save`: what is saved, and the web for the rest. */
 export const WEB_MODES = ["live", "saved", "save"] as const;
@@ -74,8 +77,14 @@ export function webDirectory(
  * refused asked one every 15 s, on average, for an hour.
  */
 export const SAVE_SEARCH_GAP_MS = 60_000;
-/** This many searches in a row that an engine turned away end the saving. */
+/** This many searches in a row that no engine answered end the saving. */
 export const SAVE_REFUSED_MAX = 3;
+/**
+ * How old a second best search is before it is asked again. A saving that
+ * stopped goes on with what it has not asked yet, not with the same searches
+ * of an engine that refused them hours ago.
+ */
+export const SAVE_AGAIN_AFTER_MS = 24 * 60 * 60_000;
 /** A live search's own clock: the wait before it is not the caller's. */
 const SEARCH_TIMEOUT_MS = 15_000;
 /** Rows kept of one search; the curator reads at most 8. */
@@ -239,12 +248,15 @@ export class SavedWeb {
   private use: WebUse;
   private lastSearch: number | undefined;
   private line: Promise<unknown> = Promise.resolve();
-  private refusedInARow = 0;
+  /** The last searches no engine answered, one after another. */
+  private readonly unanswered = new Set<string>();
+  /** Engines that said "too many requests": not asked again by this run. */
+  private readonly refusing = new Set<string>();
   /** Asked live by this run and done with, whatever came of it. */
   private readonly settled = new Set<string>();
   /** Searches this run was turned away from: a later answer is second best. */
   private readonly turnedAway = new Set<string>();
-  /** The engines turned the searches away: nothing more is searched live. */
+  /** No engine is left that answers: nothing more is searched live. */
   refusedBy: string | undefined;
 
   constructor(private readonly options: SavedWebOptions) {
@@ -367,6 +379,34 @@ export class SavedWeb {
     return !entry || entry.again === true || this.options.fresh === true;
   }
 
+  /** As `asks`, but a second best search waits a day (`SAVE_AGAIN_AFTER_MS`). */
+  private asksSearch(key: string): boolean {
+    const entry = this.searches.get(key);
+    if (!this.asks(key, entry)) return false;
+    return (
+      !entry ||
+      this.options.fresh === true ||
+      this.now() - Date.parse(entry.at) >= SAVE_AGAIN_AFTER_MS
+    );
+  }
+
+  /**
+   * A search's address without the engines that refused this run, or undefined
+   * when none is left. SearXNG names an engine as refusing for minutes after it
+   * asked it once, so one refusal is not a reason to stop: the others go on.
+   */
+  private withoutRefusing(url: URL): URL | undefined {
+    if (this.refusing.size === 0) return url;
+    const named = url.searchParams.get("engines")?.split(",");
+    const left = (named ?? fallbackEngines()).filter(
+      (engine) => !this.refusing.has(engine.trim()),
+    );
+    if (left.length === 0) return undefined;
+    const narrowed = new URL(url);
+    narrowed.searchParams.set("engines", left.join(","));
+    return narrowed;
+  }
+
   /* ---------------------------------------------------------------- */
   /* Searches                                                          */
   /* ---------------------------------------------------------------- */
@@ -376,7 +416,7 @@ export class SavedWeb {
     const page = Number(url.searchParams.get("pageno") ?? "1");
     const key = searchKey(query, page);
     /* One at a time while saving: the pause is between every two. */
-    if (this.asks(key, this.searches.get(key)) && !this.refusedBy) {
+    if (this.asksSearch(key) && !this.refusedBy) {
       const turn = this.line.then(() => this.searchLive(url, query, page));
       this.line = turn.catch(() => {});
       const failed = await turn;
@@ -409,7 +449,12 @@ export class SavedWeb {
   ): Promise<Response | undefined> {
     const key = searchKey(query, page);
     /* Asked meanwhile, or turned away meanwhile. */
-    if (!this.asks(key, this.searches.get(key)) || this.refusedBy) {
+    if (!this.asksSearch(key) || this.refusedBy) {
+      return undefined;
+    }
+    const asked = this.withoutRefusing(url);
+    if (!asked) {
+      this.refusedBy = [...this.refusing].join(" and ");
       return undefined;
     }
     const wait =
@@ -419,7 +464,7 @@ export class SavedWeb {
     if (wait > 0) await this.sleep(wait);
     /* The caller's own clock ran through the wait: not its signal, then. */
     const response = await this.options
-      .fetch(url, {
+      .fetch(asked, {
         headers: { accept: "application/json" },
         signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
       })
@@ -448,24 +493,30 @@ export class SavedWeb {
           : [],
       )
       .slice(0, ROWS_KEPT);
-    const limited = (body.unresponsive_engines ?? []).flatMap((engine) => {
+    const down = body.unresponsive_engines ?? [];
+    for (const engine of down) {
       const [name, reason] = Array.isArray(engine) ? engine : [engine, ""];
-      return RATE_LIMITED.test(String(reason)) ? [String(name)] : [];
-    });
-    if (limited.length > 0) {
-      this.turnedAway.add(key);
-      this.refusedInARow += 1;
-      if (this.refusedInARow >= SAVE_REFUSED_MAX) {
-        this.refusedBy = limited.join(" and ");
+      if (RATE_LIMITED.test(String(reason))) this.refusing.add(String(name));
+    }
+    if (this.refusing.size > 0) this.turnedAway.add(key);
+    if (results.length > 0 || down.length === 0) {
+      this.unanswered.clear();
+    } else if (this.refusing.size > 0) {
+      this.unanswered.add(key);
+      if (this.unanswered.size >= SAVE_REFUSED_MAX) {
+        this.refusedBy = [...this.refusing].join(" and ");
       }
-    } else if (!this.turnedAway.has(key)) {
-      this.refusedInARow = 0;
     }
     const kept = this.searches.get(key);
     /* Nothing found because an engine would not look is no answer to save.
      * SearXNG's own goes back, so the curator asks its other engines, as it
-     * does live; what they find is saved as this search's. */
-    if (results.length === 0 && this.turnedAway.has(key) && !kept) {
+     * does live; what they say is saved as this search's, as second best. */
+    if (
+      results.length === 0 &&
+      down.length > 0 &&
+      this.turnedAway.has(key) &&
+      !kept
+    ) {
       return Response.json(body);
     }
     this.settled.add(key);
