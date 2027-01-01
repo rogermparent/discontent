@@ -45,11 +45,14 @@ try saved is not asked again.
 - **It is resumable.** Stopped at any point, it keeps what it saved. A case with
   many searches can reach the curator's 20 minutes for one run; its next try
   goes on from there.
-- **It stops searching** when the engines say "too many requests" three times
+- **An engine that says "too many requests" is left out** for the rest of the
+  run, and the others go on (`RECIPE_SEARCH_FALLBACK_ENGINES`, else Bing, Brave
+  and Yahoo). It stops when none is left, or none answered three searches
   running, says so, and exits 75. Run the same command a few hours later: it
   goes on from there.
-- **Second best is asked again** by the next `--web save`: a search some engine
-  turned away, a page that answered 403 or 5xx or not at all.
+- **Second best is asked again** by a later `--web save`: a search saved while
+  an engine was left out (a day later at the soonest, so a run started again goes
+  on with what is not saved yet), a page that answered 403 or 5xx or not at all.
 - **`--web-fresh`** asks again for everything saved before. A worse answer never
   replaces a better one.
 
@@ -95,6 +98,11 @@ up, and most misses so far came from what real pages do.
   side, which this cannot save. `--web saved` refuses it; give `--web live`.
 
 ## Traps
+
+- **One refusal looks like many.** SearXNG asks an engine that refused nothing
+  for a few minutes, and names it as "Suspended: too many requests" on every
+  search until then. The first saving (2026-12-31) counted those as refusals: it
+  stopped after three searches, twice, for one answer from Brave each time.
 
 - **Scores compare only over the same saved web.** The summary's `web.id` changes
   with what is saved. The ship runner keeps main's scores and does not look at it

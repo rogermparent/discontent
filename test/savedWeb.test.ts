@@ -25,6 +25,7 @@ import {
 import { fetchPageStep } from "../websites/recipe-website/editor/controller/jobs/steps";
 import { webSearch } from "../websites/recipe-website/editor/controller/agent/tools/webSearch";
 import {
+  SAVE_AGAIN_AFTER_MS,
   SAVE_SEARCH_GAP_MS,
   SavedWeb,
   closeSearch,
@@ -95,8 +96,9 @@ async function open(
   mode: "saved" | "save",
   live = liveWeb({}),
   more: Partial<SavedWebOptions> = {},
+  later = 0,
 ) {
-  let clock = Date.parse("2026-12-31T06:00:00Z");
+  let clock = Date.parse("2026-12-31T06:00:00Z") + later;
   const slept: number[] = [];
   const web = new SavedWeb({
     mode,
@@ -351,7 +353,7 @@ describe("saving, and saving again", () => {
     expect(slept).toEqual([SAVE_SEARCH_GAP_MS, SAVE_SEARCH_GAP_MS]);
   });
 
-  it("saves no 'nothing found' from engines that would not look, and keeps what others found as second best", async () => {
+  it("saves what the other engines say when one would not look, as second best", async () => {
     const live = liveWeb({
       a: rows([], LIMITED),
       "a (other engines)": rows([PORK]),
@@ -364,38 +366,83 @@ describe("saving, and saving again", () => {
     expect(found(await search("a"))).toEqual([PORK]);
     await search("b");
     await search("c");
-    /* `c` was looked for and is not there: that is an answer. */
-    expect(await web.about()).toMatchObject({ searches: 2, toAskAgain: 1 });
+    /* The engines that were left looked for `b` and `c`: an answer, but not
+     * the one all of them would give. */
+    expect(await web.about()).toMatchObject({ searches: 3, toAskAgain: 3 });
 
     const next = liveWeb({
       a: rows([PORK, "https://b.example/"]),
       b: rows([PORK]),
+      c: rows([]),
     });
-    const again = await open("save", next);
+    const again = await open("save", next, {}, 2 * SAVE_AGAIN_AFTER_MS);
     expect(found(await search("a"))).toHaveLength(2);
     await search("b");
     await search("c");
-    expect(next.asked).toEqual(["a", "b"]);
+    expect(next.asked).toEqual(["a", "b", "c"]);
     expect(await again.web.about()).toMatchObject({
       searches: 3,
       toAskAgain: 0,
     });
   });
 
-  it("stops searching once the engines turn it away three times running", async () => {
-    const live = liveWeb(
-      Object.fromEntries(
-        ["a", "b", "c", "d"].map((query) => [query, rows([PORK], LIMITED)]),
-      ),
-    );
-    const { web } = await open("save", live);
+  it("goes on with the other engines when one refuses, and does not ask that one again", async () => {
+    const engines: (string | null)[] = [];
+    const fetcher = (async (input: string | URL) => {
+      const named = new URL(input).searchParams.get("engines");
+      engines.push(named);
+      return rows([PORK], named ? [] : LIMITED)();
+    }) as typeof fetch;
+    const { web } = await open("save", { asked: [], fetcher });
+    for (const query of ["a", "b", "c", "d", "e"]) await search(query);
+    expect(web.refusedBy).toBeUndefined();
+    expect(engines).toEqual([null, ...Array(4).fill("bing,yahoo")]);
+    /* Brave never saw them: each is asked again another day. */
+    expect(await web.about()).toMatchObject({ searches: 5, toAskAgain: 5 });
+  });
+
+  it("stops when no engine is left, and when none answers three searches running", async () => {
+    const refusedBy = async (down: [string, string][]) => {
+      let asked = 0;
+      const fetcher = (async () => {
+        asked += 1;
+        return rows([], down)();
+      }) as typeof fetch;
+      const { web } = await open("save", { asked: [], fetcher });
+      for (const query of ["a", "b", "c", "d", "e"]) await search(query);
+      return { by: web.refusedBy, asked };
+    };
+    const TOO_MANY = "Suspended: too many requests";
+    expect(
+      await refusedBy([
+        ["bing", TOO_MANY],
+        ["brave", TOO_MANY],
+        ["yahoo", TOO_MANY],
+      ]),
+    ).toEqual({ by: "bing and brave and yahoo", asked: 1 });
+    /* Each of a, b and c is asked twice: the curator's own second try. */
+    expect(
+      await refusedBy([
+        ["brave", TOO_MANY],
+        ["duckduckgo", "CAPTCHA"],
+      ]),
+    ).toEqual({ by: "brave", asked: 5 });
+  });
+
+  it("started again the same day, asks what is not saved and leaves second best for later", async () => {
+    const live = () =>
+      liveWeb({
+        a: rows([PORK], LIMITED),
+        b: rows([PORK]),
+        "b (other engines)": rows([PORK]),
+      });
+    await open("save", live());
+    await search("a");
+    const sameDay = live();
+    await open("save", sameDay);
     await search("a");
     await search("b");
-    expect(web.refusedBy).toBeUndefined();
-    await search("c");
-    expect(web.refusedBy).toBe("brave");
-    expect(found(await search("d"))).toContain("not saved");
-    expect(live.asked).toEqual(["a", "b", "c"]);
+    expect(sameDay.asked).toEqual(["b"]);
   });
 
   it("--web-fresh asks again, and keeps the good answer over a worse one", async () => {
@@ -412,11 +459,11 @@ describe("saving, and saving again", () => {
       [PORK]: page("busy", 503),
     });
     const { web } = await open("save", live, { fresh: true });
-    expect(found(await search("a"))).toEqual([PORK]);
     expect(found(await search("b"))).toEqual(["https://new.example/"]);
+    expect(found(await search("a"))).toEqual([PORK]);
     expect((await fetchPageStep(PORK)).html).toBe("good");
     await fetchPageStep(PORK);
-    expect(live.asked).toEqual(["a", "b", PORK]);
+    expect(live.asked).toEqual(["b", "a", PORK]);
     expect(await web.about()).toMatchObject({
       searches: 2,
       pages: 1,

@@ -36,9 +36,9 @@
  * only). `saved`, the default, answers every search, recipe page and video
  * from what was saved in `--web-dir`, and asks the live web nothing. `save`
  * is the step that saves it, run by a person now and then: it reads the live
- * web for what is not saved yet, one search a minute, stops searching when the
- * engines say "too many requests" (exit 75: run it again later, it goes on
- * from there), and scores nothing. `--web-fresh` with it asks again for all
+ * web for what is not saved yet, one search a minute, leaves out an engine that
+ * says "too many requests", stops when none is left that answers (exit 75: run
+ * it again later, it goes on from there), and scores nothing. `--web-fresh` with it asks again for all
  * that was saved before. `live` is the web itself, as the editor sees it.
  * A line's `web` says what the try used; one that failed and wanted something
  * not saved is not scored (`skipped`), and the summary's `web` names its case.
@@ -191,7 +191,6 @@ import {
   type NoRoom,
 } from "./measureRoom";
 import {
-  SAVE_REFUSED_MAX,
   SavedWeb,
   WEB_MODES,
   isWebMode,
@@ -1347,11 +1346,11 @@ async function main() {
     const about = await web.saved.about();
     const { refusedBy } = web.saved;
     console.error(
-      `agent-measure: saved, nothing scored: ${await savedWords(web)}${about.toAskAgain > 0 ? `; ${about.toAskAgain} of them are second best and are asked again by the next --web save` : ""}`,
+      `agent-measure: saved, nothing scored: ${await savedWords(web)}${about.toAskAgain > 0 ? `; ${about.toAskAgain} of them are second best and are asked again by a --web save a day later` : ""}`,
     );
     if (refusedBy) {
       console.error(
-        `agent-measure: stopped early: ${refusedBy} answered "too many requests" ${SAVE_REFUSED_MAX} times in a row. Run the same command again in a few hours; it goes on from there.`,
+        `agent-measure: stopped early: ${refusedBy} answered "too many requests", and no other search engine answered. Run the same command again in a few hours; it goes on from there.`,
       );
       return NO_ROOM_EXIT;
     }
