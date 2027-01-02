@@ -7,6 +7,10 @@ import { Button } from "@discontent/component-library/components/ui/button";
 import { prefetchSearchCorpus } from "recipe-website-common/components/SearchForm/searchCorpus";
 import { bindKeptShoppingSession } from "recipe-website-common/util/shoppingOfflineDb";
 import { appState } from "recipe-website-common/state/appState";
+import {
+  awaySettings,
+  type AwaySettings,
+} from "recipe-website-common/state/kinds";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
 import { useEditorBack } from "./editorBack";
@@ -98,12 +102,15 @@ function keptAtLabel(at: number): string {
  *   copies up to date with the app closed (`overnight.ts`).
  * - A page that is a kept copy (served offline) says so: "Saved copy from
  *   <time>", and "The editor is back" once it answers (72a).
+ * - It keeps the settings that pages drawn without the editor go by
+ *   (`awaySettings`), an owner's only.
  * - It tells the worker the public site's address (72a), which the worker
  *   reads from while the editor is out of reach.
  */
 export function ServiceWorker({
   session,
   publicSite,
+  settings,
   allowLoopback,
   children,
 }: {
@@ -111,6 +118,8 @@ export function ServiceWorker({
   session: { key: string; until: number } | null;
   /** 72a: Settings › Export › Site address, for a signed-in owner. */
   publicSite?: string;
+  /** The settings its pages go by without the editor, for a signed-in owner. */
+  settings?: AwaySettings;
   allowLoopback: boolean;
   /** Notices that share this one's place, under the others. */
   children?: ReactNode;
@@ -145,6 +154,14 @@ export function ServiceWorker({
     void bindKeptShoppingSession(sessionKey);
     appState().belongTo(sessionKey);
   }, [sessionKey]);
+
+  /* After the line above, which clears another person's. This page may be a
+   * copy from before a change, `/away`'s shell above all: the newest stands. */
+  useEffect(() => {
+    const kept = settings && appState().get(awaySettings);
+    if (!settings || (kept && kept.at >= settings.at)) return;
+    appState().set(awaySettings, "", settings);
+  }, [sessionKey, settings]);
 
   /* D8: the kept copies are one session's. */
   useEffect(() => {

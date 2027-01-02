@@ -10,6 +10,7 @@ import {
 } from "./shoppingLists";
 import { tellShoppingAdded } from "./shoppingLeft";
 import { isKept, type AwayAdds } from "../context/AwayAddsContext";
+import type { ListAdd } from "./awayChanges";
 
 /*
  * An add to a shopping list and the line that says what it did, apart from
@@ -79,7 +80,7 @@ export async function addAndSay(
       ? await keep.adds.through(
           {
             kind: "list",
-            ...(input as { recipe?: string; group?: string; scale?: string }),
+            ...(input as Pick<ListAdd, "recipe" | "group" | "items" | "scale">),
             list,
             listName: name,
             name: keep.name,

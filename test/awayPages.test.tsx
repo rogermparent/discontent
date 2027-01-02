@@ -47,6 +47,9 @@ import {
   markKeptCopy,
   useOffline,
 } from "../websites/recipe-website/editor/src/pwa/offlineState";
+import { appState } from "../websites/recipe-website/common/state/appState";
+import { awaySettings } from "../websites/recipe-website/common/state/kinds";
+import { libraryCorpus } from "../websites/recipe-website/common/library/book";
 import type { Library } from "../websites/recipe-website/common/library/library";
 
 const library = (asOf: number): Library =>
@@ -67,6 +70,13 @@ const library = (asOf: number): Library =>
         name: "Eggnog Sour",
         date: 2_000,
         tags: ["christmas", "drink", "sour"],
+        ingredients: [{ ingredient: "2 oz bourbon" }],
+        instructions: [{ name: "", text: "Shake with ice." }],
+      },
+      "apple-pie": {
+        name: "Apple Pie",
+        date: Date.UTC(2025, 9, 4, 15),
+        ingredients: [{ ingredient: "6 apples" }],
       },
     },
     versions: {},
@@ -106,6 +116,18 @@ beforeEach(() => {
   posted.length = 0;
   reachable.answers = false;
   vi.stubGlobal("fetch", async (input: unknown) => {
+    const corpus = kept && libraryCorpus(kept.library);
+    if (String(input) === "/search/all") return Response.json(corpus);
+    if (String(input) === "/search/ingredients") {
+      return Response.json(
+        Object.fromEntries(
+          corpus!.map(({ slug, ingredients }) => [slug, ingredients ?? []]),
+        ),
+      );
+    }
+    if (/^\/search\/(?:groups|terms)$/.test(String(input))) {
+      return Response.json([]);
+    }
     if (String(input) !== "/__library__" || !kept) {
       return new Response(null, { status: 404 });
     }
@@ -211,6 +233,97 @@ describe("each page, from the library", () => {
     open("/recipe/brand-new");
     expect(await screen.findByTestId("away-not-here")).toHaveTextContent(
       "This recipe isn’t in this copy",
+    );
+  });
+});
+
+describe("the pages made from every recipe", () => {
+  afterEach(() => localStorage.clear());
+
+  it("what can be made, from this device's list, and says so", async () => {
+    localStorage.setItem(
+      "make-inventory-v1",
+      JSON.stringify({ version: 2, added: ["apples"], removed: [] }),
+    );
+    open("/make");
+    expect(await screen.findByTestId("make-away")).toHaveTextContent(
+      "the list on this device",
+    );
+    expect(
+      (await screen.findAllByRole("link", { name: /Apple Pie/ })).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("what is in season, for the owner's region", async () => {
+    open("/in-season");
+    expect(await screen.findByTestId("in-season-region")).toHaveTextContent(
+      "New England",
+    );
+    act(() => {
+      appState().set(awaySettings, "", { at: 1, region: "southeast" });
+    });
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("in-season-region")).toHaveTextContent(
+        "Southeast",
+      ),
+    );
+    /* A setting, which needs the editor. */
+    expect(screen.queryByRole("link", { name: "Change region" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Oct/ }));
+    expect(
+      (await screen.findAllByRole("link", { name: /Apple Pie/ })).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("recipes side by side, changed without a load", async () => {
+    open("/compare?r=sugar-cookies,eggnog-sour");
+    const picked = await screen.findByRole("list", {
+      name: "Recipes compared",
+    });
+    expect(picked).toHaveTextContent("Sugar Cookies");
+    expect(picked).toHaveTextContent("Eggnog Sour");
+    fireEvent.click(screen.getByRole("button", { name: /Remove Eggnog Sour/ }));
+    await vi.waitFor(() =>
+      expect(screen.queryByText("Eggnog Sour")).toBeNull(),
+    );
+    expect(window.location.search).toBe("?r=sugar-cookies");
+  });
+
+  it("the year, at its own address, and the one before it", async () => {
+    open("/year/2025");
+    expect(await screen.findByTestId("year-lead")).toHaveTextContent(
+      "1 recipe joined the book.",
+    );
+    const earlier = screen.getByRole("link", { name: /1970/ });
+    expect(fireEvent.click(earlier)).toBe(false);
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("year-lead")).toHaveTextContent("2 recipes"),
+    );
+    cleanup();
+    open("/year");
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/year/2025"));
+    cleanup();
+    open("/year/1999");
+    expect(await screen.findByTestId("away-not-here")).toBeVisible();
+  });
+
+  it("a round of drinks, and what a party needs", async () => {
+    open("/drinks/round");
+    fireEvent.click(await screen.findByRole("button", { name: /Eggnog Sour/ }));
+    expect(
+      await screen.findByRole("list", { name: "The round" }),
+    ).toHaveTextContent("Eggnog Sour");
+    cleanup();
+    open("/drinks/party");
+    expect(await screen.findByTestId("party-total")).toHaveTextContent(
+      /drinks in all/,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Add your own/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Add Eggnog Sour/ }),
+    );
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("party-buy")).toHaveTextContent(/bourbon/),
     );
   });
 });

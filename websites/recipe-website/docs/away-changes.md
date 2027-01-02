@@ -8,6 +8,8 @@ Each is kept on the device and made once the editor answers:
 
 - **Add to list** and a plan's **Add to shopping list**, at the scale and picks
   on screen.
+- **What a party needs bought** (`/drinks/party`), and a list someone sent, as the
+  lines themselves.
 - **Group**: a recipe into a plan or collection that exists.
 - **Made it**, with its day, its note and how long it took. A photo can't wait: the form says so
   and keeps what was typed, and the photo is added later.

@@ -1,10 +1,16 @@
 import { getTransformedRecipeImageProps } from "../../components/RecipeImage";
-import { DRINK_ROOT, drinkMeta } from "../drinksPage";
-import { tagSlug } from "../tagSlug";
-import { mergeTermRows, subtreeKeys } from "../tagVocabulary";
+import {
+  drinkChoices,
+  drinkPlans,
+  drinkRowKeys,
+  drinkRows,
+  isZeroProof,
+  type DrinkMenuData,
+  type DrinkRows,
+} from "../drinkMenuData";
 import { glassLabel } from "../../util/glassLabel";
-import { walkGroupRecipes } from "../../util/groupShoppingWalk";
 import { menuDrinkName, menuIngredients } from "../../util/menuIngredients";
+import type { Recipe } from "../types";
 import { readDrinksPage } from "./readDrinksPage";
 import { allRecipeFormerSlugs, currentRecipeSlug } from "./readFormerSlugs";
 import { groupItems } from "./readGroupItem";
@@ -13,34 +19,7 @@ import { recipeItems } from "./readRecipeItem";
 import { recipeTagReads } from "./readRecipeTagIndex";
 import { tagTermReads } from "./readTagTerms";
 
-const ZERO_PROOF = "zero-proof";
-
-/** One drink as the menu's picker lists it. */
-export interface DrinkChoice {
-  slug: string;
-  name: string;
-  /** As the menu says it: without where the recipe is from. */
-  menuName: string;
-  /** What's in it, as the menu says it. */
-  in: string[];
-  /** Its base and style: `["Gin", "Sour"]`. */
-  meta: string[];
-  zeroProof: boolean;
-}
-
-/** A plan or collection with drinks in it, to start a menu from. */
-export interface DrinkPlan {
-  slug: string;
-  name: string;
-  drinks: string[];
-}
-
-export interface DrinkMenuData {
-  /** Every drink, by name. */
-  drinks: DrinkChoice[];
-  /** Newest first. */
-  plans: DrinkPlan[];
-}
+export type { DrinkChoice, DrinkMenuData, DrinkPlan } from "../drinkMenuData";
 
 /**
  * What a guest may read about one drink, and all of it: a file a drink on the
@@ -56,68 +35,44 @@ export interface GuestDrink {
   photo?: { src: string; srcSet?: string };
 }
 
-/** The tree and every drink's row, the pages' cached reads. */
-export async function readDrinkRows() {
+/** Every drink's row, from the pages' cached reads. */
+export async function readDrinkRows(): Promise<DrinkRows> {
   const tree = await tagTermReads.tree.read();
-  const rows = await Promise.all(
-    subtreeKeys(tree, DRINK_ROOT).map((key) =>
-      recipeTagReads.byTerm.readKey(key),
+  return drinkRows(
+    tree,
+    await Promise.all(
+      drinkRowKeys(tree).map((key) => recipeTagReads.byTerm.readKey(key)),
     ),
   );
-  return {
-    drinks: mergeTermRows(rows.map((row) => row?.items)),
-    zeroProofKeys: new Set(subtreeKeys(tree, ZERO_PROOF)),
-  };
 }
 
-export const isZeroProof = (
-  tags: readonly string[] | undefined,
-  keys: ReadonlySet<string>,
-) => (tags ?? []).some((tag) => keys.has(tagSlug(tag)));
+/** Recipes read ahead, to be found by slug. */
+export async function readRecipeFinder(
+  slugs: readonly string[],
+): Promise<(slug: string) => Recipe | null | undefined> {
+  const recipes = new Map(
+    await Promise.all(
+      slugs.map(async (slug) => [slug, await recipeItems.read(slug)] as const),
+    ),
+  );
+  return (slug) => recipes.get(slug);
+}
 
 /**
  * The picker's reads (`/drinks/menu`), in both apps. The plans are the newest
  * page of groups: the night's is there, and last year's needn't be.
  */
 export async function readDrinkMenu(): Promise<DrinkMenuData> {
-  const [{ drinks, zeroProofKeys }, { meta }, groups] = await Promise.all([
+  const [rows, { meta }, groups] = await Promise.all([
     readDrinkRows(),
     readDrinksPage(),
     groupPages.readHead(),
   ]);
-  const isDrink = new Set(drinks.map(({ slug }) => slug));
-  const plans = await Promise.all(
-    groups.items.map(async ({ slug, name }): Promise<DrinkPlan> => {
-      const { recipes } = await walkGroupRecipes(
-        slug,
-        (each) => groupItems.read(each),
-        { maxRecipes: 500, maxVisits: 200 },
-      );
-      return {
-        slug,
-        name,
-        drinks: [...new Set(recipes.map((recipe) => recipe.slug))].filter(
-          (each) => isDrink.has(each),
-        ),
-      };
-    }),
-  );
-  const recipes = await Promise.all(
-    drinks.map(({ slug }) => recipeItems.read(slug)),
-  );
-  return {
-    drinks: drinks
-      .map(({ slug, name, tags }, i) => ({
-        slug,
-        name,
-        menuName: menuDrinkName(recipes[i] ?? { name }),
-        in: recipes[i] ? menuIngredients(recipes[i]) : [],
-        meta: drinkMeta(tags, meta),
-        zeroProof: isZeroProof(tags, zeroProofKeys),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, "en")),
-    plans: plans.filter((plan) => plan.drinks.length > 0),
-  };
+  const [plans, find] = await Promise.all([
+    drinkPlans(groups.items, rows, (slug) => groupItems.read(slug)),
+    readRecipeFinder(rows.drinks.map(({ slug }) => slug)),
+  ]);
+  return { drinks: drinkChoices(rows, meta, find), plans };
 }
 
 /**

@@ -32,7 +32,10 @@ vi.mock("recipe-editor/controller/actions/cookedOnce", () => ({
 }));
 
 import { GroupPicker } from "recipe-website-common/components/GroupPicker";
-import { AddRecipeToList } from "recipe-website-common/components/ShoppingPage/AddToShopping";
+import {
+  AddLinesToList,
+  AddRecipeToList,
+} from "recipe-website-common/components/ShoppingPage/AddToShopping";
 import { CookedLog } from "../websites/recipe-website/editor/src/cooked/MadeIt";
 import { askBeforeLeaving } from "../websites/recipe-website/editor/src/outbox/leave";
 import { OutboxBar } from "../websites/recipe-website/editor/src/outbox/OutboxBar";
@@ -127,6 +130,27 @@ describe("the recipe page's controls", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("outbox-bar")).toBeNull();
+  });
+
+  it("keep what a party needs bought, as the lines themselves", async () => {
+    const add = vi.fn();
+    const items = ["2 bottles gin", "12 limes"];
+    show(
+      <AddLinesToList
+        items={items}
+        label="Add 2 to the shopping list"
+        name="Drinks for a party"
+        add={add}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Add 2/ }));
+    expect(await screen.findByTestId("shopping-add-result")).toHaveTextContent(
+      "Kept on this device. It goes on Main list when you’re home.",
+    );
+    expect(add).not.toHaveBeenCalled();
+    expect((await readOutbox()).waiting).toMatchObject([
+      { change: { kind: "list", items, name: "Drinks for a party" } },
+    ]);
   });
 
   it("send at home as ever, under an id of the device's", async () => {

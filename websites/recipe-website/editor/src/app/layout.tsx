@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import "./globals.css";
 import { AppLayout } from "recipe-website-common/components/AppLayout";
 import { getSiteConfig } from "recipe-website-common/config/site";
-import { readSettings } from "@/settings";
+import { awaySettingsNow, readSettings } from "@/settings";
 import { auth } from "@/auth";
 import { AskBanner } from "@/ask/AskBanner";
 import { PaletteAsk } from "@/ask/PaletteAsk";
@@ -74,9 +74,12 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { theme, footerNote, contact, siteAddress } = await readSettings();
+  const settings = await readSettings();
+  const { theme, footerNote, contact, siteAddress } = settings;
   const session = await auth();
   const isOwner = !!session;
+  /* 72a: what its pages go by with the editor out of reach. */
+  const away = isOwner ? awaySettingsNow(settings) : undefined;
   /* Ask (43q): a signed-in editor with a model set up; never the export. */
   const ask = isOwner && askAvailable();
   /* 65f review: the curator's own rule, `/curator`'s — a Claude key beside
@@ -179,6 +182,7 @@ export default async function RootLayout({
             /* 72a: where the app reads the recipes with the editor out of
              * reach; the public address, but an owner's app alone uses it. */
             publicSite={isOwner ? siteAddress : undefined}
+            settings={away}
             allowLoopback={!!process.env.TEST_MODE}
           >
             <OutboxBar />

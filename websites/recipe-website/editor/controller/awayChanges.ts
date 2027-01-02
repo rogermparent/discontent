@@ -63,6 +63,8 @@ const ChangeSchema = z.object({
       listName: z.string().max(200),
       recipe: Slug.optional(),
       group: Slug.optional(),
+      items: z.array(z.string().min(1)).min(1).optional(),
+      name: z.string().max(1000).optional(),
       scale: z.unknown().optional(),
       picks: z.unknown().optional(),
       fills: z.unknown().optional(),
@@ -144,19 +146,32 @@ async function listNow(ctx: CurationContext, id: string) {
     : { ...main, gone: true };
 }
 
+/** "Drinks for a party: 8 things". */
+function linesText(what: string | undefined, count: number): string {
+  const things = count === 1 ? "1 thing" : `${count} things`;
+  return what ? `${what}: ${things}` : things;
+}
+
 async function addList(
   ctx: CurationContext,
   id: string,
   change: Of<"list">,
 ): Promise<Done> {
-  const what = change.recipe
-    ? await recipeNow(ctx, change.recipe)
-    : await planNow(ctx, change.group ?? "");
+  const { items } = change;
+  const what = items
+    ? { name: linesText(change.name, items.length), slug: "" }
+    : change.recipe
+      ? await recipeNow(ctx, change.recipe)
+      : await planNow(ctx, change.group ?? "");
   const list = await listNow(ctx, change.list);
   const { warnings } = await addToShopping(
     ctx,
     {
-      ...(change.recipe ? { recipe: what.slug } : { group: what.slug }),
+      ...(items
+        ? { items }
+        : change.recipe
+          ? { recipe: what.slug }
+          : { group: what.slug }),
       ...(change.scale !== undefined ? { scale: change.scale } : {}),
       ...(change.picks !== undefined ? { picks: change.picks } : {}),
       ...(change.fills !== undefined ? { fills: change.fills } : {}),
@@ -166,7 +181,7 @@ async function addList(
   );
   const said = list.gone
     ? `${what.name} went on ${list.name}, since ${JSON.stringify(change.listName)} has been deleted.`
-    : `${what.name} is on ${list.name}.`;
+    : `${what.name} ${items && items.length > 1 ? "are" : "is"} on ${list.name}.`;
   return {
     said: [said, ...(warnings ?? [])].join(" "),
     href:

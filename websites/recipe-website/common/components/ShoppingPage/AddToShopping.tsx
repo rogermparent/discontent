@@ -490,6 +490,7 @@ export function AddRecipeToList({
 export function AddLinesToList({
   items,
   label,
+  name,
   add,
   lists,
   createList,
@@ -497,6 +498,8 @@ export function AddLinesToList({
 }: {
   items: string[];
   label: string;
+  /** What they are for, for an add kept until the editor is back. */
+  name: string;
   add: AddToList;
   lists?: ShoppingListSummary[];
   createList?: CreateList;
@@ -504,6 +507,7 @@ export function AddLinesToList({
   onAdded?(): void;
 }) {
   const router = useRouter();
+  const adds = useAwayAdds();
   const [said, setSaid] = useState<{ message: string; list: string }>();
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState("");
@@ -513,7 +517,10 @@ export function AddLinesToList({
     if (!target) return;
     setBusy(true);
     try {
-      const answer = await addAndSay(add, { items }, target);
+      const answer = await addAndSay(add, { items }, target, {
+        adds,
+        name,
+      });
       setSaid(answer);
       if (answer.ok) {
         setPicked(undefined);
@@ -544,7 +551,7 @@ export function AddLinesToList({
             pick={setPicked}
             newName={newName}
             setNewName={setNewName}
-            canCreate={Boolean(createList)}
+            canCreate={Boolean(createList) && !adds?.away}
             touch
           />
         )}

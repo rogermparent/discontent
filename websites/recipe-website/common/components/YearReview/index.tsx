@@ -12,9 +12,7 @@ import type {
 import { formatDurationLong } from "../../util/formatDuration";
 import { quoteQueryValue } from "../SearchForm/queryLanguage";
 import { EmptyState } from "../EmptyState";
-import { RecipeCardPlaceholder } from "../List/shared";
 import { PageMain } from "../PageLayout";
-import { RecipeImage } from "../RecipeImage";
 import {
   counted,
   monthName,
@@ -34,6 +32,25 @@ const sourceHref = (host: string) =>
 const NUMBER = "font-mono text-sm text-muted-foreground tabular-nums";
 
 /**
+ * A recipe's photo, filling its square; decorative, since the name is always
+ * beside it. The server makes its sizes (`ServerPhoto.tsx`); a browser drawing
+ * the page by itself asks for them (72a).
+ */
+export type YearPhoto = (props: {
+  recipe: YearRecipe;
+}) => ReactNode | Promise<ReactNode>;
+
+/** A photo's square, in both. A fixed width and no `sizes`: two files a photo
+ * (256 and 640 px), both among the export's five widths, so the page adds none. */
+export const YEAR_PHOTO = {
+  alt: "",
+  width: 256,
+  height: 256,
+  loading: "lazy",
+  className: "h-full w-full object-cover",
+} as const;
+
+/**
  * `/year/<year>`: a look back at one year of the book. Server-rendered and
  * static in both apps, with nothing to press but links. Every section with
  * nothing in it is left out, so a year of three recipes is a short page
@@ -46,10 +63,12 @@ export function YearReview({
   review,
   earlier,
   later,
+  Photo,
 }: {
   review: YearReviewData;
   earlier?: number;
   later?: number;
+  Photo: YearPhoto;
 }) {
   const { year, months, holidays, newCuisines, newDrinks } = review;
   return (
@@ -106,7 +125,11 @@ export function YearReview({
             title="New cuisines"
             note={`The book had none of these before ${year}.`}
           >
-            <NewTerms terms={newCuisines} testId="year-cuisines" />
+            <NewTerms
+              Photo={Photo}
+              terms={newCuisines}
+              testId="year-cuisines"
+            />
           </Section>
         )}
 
@@ -122,7 +145,11 @@ export function YearReview({
                 <h3 className="m-0 font-display text-xl font-semibold tracking-[-0.02em]">
                   New to the book
                 </h3>
-                <NewTerms terms={newDrinks} testId="year-new-drinks" />
+                <NewTerms
+                  Photo={Photo}
+                  terms={newDrinks}
+                  testId="year-new-drinks"
+                />
                 {review.moreNewDrinks > 0 && (
                   <p className="m-0 text-muted-foreground">
                     And {counted(review.moreNewDrinks, "more", "more")}.
@@ -146,15 +173,15 @@ export function YearReview({
             note="Dishes only, by the time each recipe gives."
           >
             <ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2">
-              <Timed label="Longest" recipe={review.longest} />
-              <Timed label="Quickest" recipe={review.quickest} />
+              <Timed Photo={Photo} label="Longest" recipe={review.longest} />
+              <Timed Photo={Photo} label="Quickest" recipe={review.quickest} />
             </ul>
           </Section>
         )}
 
         {months.some((month) => month.photos.length > 0) && (
           <Section id="photos" title="The photos">
-            <Photos months={months} />
+            <Photos Photo={Photo} months={months} />
           </Section>
         )}
       </article>
@@ -400,7 +427,15 @@ function Bar({ review: { spirits } }: { review: YearReviewData }) {
   );
 }
 
-function NewTerms({ terms, testId }: { terms: YearNewTerm[]; testId: string }) {
+function NewTerms({
+  Photo,
+  terms,
+  testId,
+}: {
+  Photo: YearPhoto;
+  terms: YearNewTerm[];
+  testId: string;
+}) {
   return (
     <ul
       className="m-0 grid list-none grid-cols-1 gap-x-8 gap-y-5 p-0 sm:grid-cols-2 lg:grid-cols-3"
@@ -494,7 +529,15 @@ function PlanRow({ term, children }: { term: ReactNode; children: ReactNode }) {
   );
 }
 
-function Timed({ label, recipe }: { label: string; recipe: YearTimedRecipe }) {
+function Timed({
+  Photo,
+  label,
+  recipe,
+}: {
+  Photo: YearPhoto;
+  label: string;
+  recipe: YearTimedRecipe;
+}) {
   return (
     <li className="flex items-center gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground">
       <span className="block size-24 shrink-0 overflow-hidden rounded-lg bg-muted">
@@ -513,7 +556,7 @@ function Timed({ label, recipe }: { label: string; recipe: YearTimedRecipe }) {
   );
 }
 
-function Photos({ months }: { months: YearMonth[] }) {
+function Photos({ Photo, months }: { Photo: YearPhoto; months: YearMonth[] }) {
   return (
     <div className="flex flex-col gap-10">
       {months
@@ -559,28 +602,6 @@ function Photos({ months }: { months: YearMonth[] }) {
           </section>
         ))}
     </div>
-  );
-}
-
-/**
- * A recipe's photo, cropped to its square; decorative, since the name is
- * always beside it. A fixed width and no `sizes`: two files a photo (256 and
- * 640 px), both among the export's five widths, so the page adds none.
- */
-function Photo({ recipe }: { recipe: YearRecipe }) {
-  const placeholder = <RecipeCardPlaceholder name={recipe.name} />;
-  if (!recipe.image) return placeholder;
-  return (
-    <RecipeImage
-      slug={recipe.slug}
-      image={recipe.image}
-      alt=""
-      width={256}
-      height={256}
-      loading="lazy"
-      className="h-full w-full object-cover"
-      fallback={placeholder}
-    />
   );
 }
 

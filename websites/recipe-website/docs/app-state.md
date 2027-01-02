@@ -66,6 +66,7 @@ recipe any other way (a list, a search, a plan, a shortcut) was a new visit.
 | `todo-address`   | –           | for good   | no       | new: where the todo app is that a list is sent to                       |
 | `phone-bar`      | –           | for good   | no       | new: the pages in the phone's bottom bar (`docs/bottom-bar.md`)         |
 | `shopping-left`  | –           | 7 days     | yes      | new: how many things are left to buy, on that bar                       |
+| `away-settings`  | –           | for good   | yes      | new: the region and time zone pages go by without the editor            |
 | `install-hidden` | –           | 90 days    | no       | new: "Not now" to installing the public site                            |
 
 A plan row's link (`?scale=2`) opens at the link's scale until the reader

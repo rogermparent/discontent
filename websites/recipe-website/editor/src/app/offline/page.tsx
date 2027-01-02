@@ -24,6 +24,7 @@ const KEPT = [
   { href: "/shopping", name: "Shopping list" },
   { href: "/bookmarks", name: "Saved recipes" },
   { href: "/search", name: "Search" },
+  { href: "/make", name: "What can I make" },
   { href: "/", name: "Home" },
 ];
 
@@ -39,8 +40,8 @@ export default function OfflinePage() {
         >
           <p>
             This page needs the editor. Your recipes, plans and tags, Saved, the
-            shopping list and search open without it once you&apos;ve used the
-            app signed in, until you sign out.
+            shopping list, search and What can I make open without it once
+            you&apos;ve used the app signed in, until you sign out.
           </p>
           <ul className="flex flex-wrap gap-4">
             {KEPT.map(({ href, name }) => (

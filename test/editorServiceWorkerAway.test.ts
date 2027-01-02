@@ -7,6 +7,10 @@ import {
   awayPageOf,
   drawsHere,
 } from "../websites/recipe-website/common/components/LibraryPages/pages";
+import {
+  bookPageOf,
+  editorDrawsHere,
+} from "../websites/recipe-website/editor/src/away/pages";
 import { isOutbox } from "../websites/recipe-website/editor/src/pwa/shareTarget";
 import { OWN_CACHE } from "../websites/recipe-website/editor/src/pwa/serviceWorkerRules";
 import {
@@ -649,6 +653,22 @@ describe("the pages `/away` draws (72a)", () => {
       "/shopping",
       "/search",
       "/make",
+      "/make/x",
+      "/in-season",
+      "/in-season/",
+      "/compare",
+      "/year",
+      "/year/2026",
+      "/year/2026/",
+      "/year/new",
+      "/year/0026",
+      "/drinks/round",
+      "/drinks/party",
+      "/drinks/menu",
+      "/drinks/bar",
+      "/leftovers",
+      "/made",
+      "/books",
       "/settings",
       "/away",
       "/offline",
@@ -659,7 +679,9 @@ describe("the pages `/away` draws (72a)", () => {
     ]) {
       /* What waits to be sent is the editor's own, and needs no library. */
       expect(
-        awayPageOf(pathname) !== undefined || isOutbox(pathname),
+        awayPageOf(pathname) !== undefined ||
+          bookPageOf(pathname) !== undefined ||
+          isOutbox(pathname),
         pathname,
       ).toBe(isAwayPage(pathname));
     }
@@ -670,5 +692,9 @@ describe("the pages `/away` draws (72a)", () => {
     expect(drawsHere("/recipe/soup", ["soup"])).toBe(false);
     expect(drawsHere("/", [])).toBe(false);
     expect(drawsHere("/shopping", [])).toBe(false);
+    expect(editorDrawsHere("/recipe/soup", ["soup"])).toBe(false);
+    expect(editorDrawsHere("/make", [])).toBe(true);
+    expect(editorDrawsHere("/year/2026", [])).toBe(true);
+    expect(editorDrawsHere("/drinks/bar", [])).toBe(false);
   });
 });

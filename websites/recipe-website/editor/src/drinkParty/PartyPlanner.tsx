@@ -363,6 +363,7 @@ export function PartyPlanner({
             <AddLinesToList
               items={buying.map(({ text }) => text)}
               label={`Add ${buying.length} to the shopping list`}
+              name="Drinks for a party"
               add={add}
               {...(lists ? { lists } : {})}
               {...(createList ? { createList } : {})}

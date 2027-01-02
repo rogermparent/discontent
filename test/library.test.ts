@@ -48,10 +48,20 @@ import {
   libraryAbout,
   readLibrary,
 } from "../websites/recipe-website/common/controller/data/readLibrary";
+import { readCompareSides } from "../websites/recipe-website/common/controller/data/readCompareSides";
+import { readDrinkMenu } from "../websites/recipe-website/common/controller/data/readDrinkMenu";
+import { readDrinkParty } from "../websites/recipe-website/common/controller/data/readDrinkParty";
+import { readDrinkRound } from "../websites/recipe-website/common/controller/data/readDrinkRound";
+import { readInSeason } from "../websites/recipe-website/common/controller/data/readInSeason";
+import {
+  readCurrentReviewYear,
+  readYearReview,
+} from "../websites/recipe-website/common/controller/data/readYearReview";
 import { readPlanPage } from "../websites/recipe-website/common/controller/data/readPlanPage";
 import { recipeItems } from "../websites/recipe-website/common/controller/data/readRecipeItem";
 import {
   readTagBoardPage,
+  readTagOptions,
   resolveTermPage,
 } from "../websites/recipe-website/common/controller/data/readTermPage";
 import { resolveGroupItems } from "../websites/recipe-website/common/controller/data/resolveGroupItems";
@@ -62,6 +72,16 @@ import {
   recipeVersion,
   type Library,
 } from "../websites/recipe-website/common/library/library";
+import {
+  libraryCompareSides,
+  libraryCurrentYear,
+  libraryDrinkChoices,
+  libraryDrinkParty,
+  libraryDrinkRound,
+  libraryInSeason,
+  libraryTagOptions,
+  libraryYear,
+} from "../websites/recipe-website/common/library/book";
 import {
   findGroup,
   findRecipe,
@@ -106,8 +126,31 @@ beforeAll(async () => {
       instructions: ["Mix the butter and flour.", "Bake 12 minutes."],
     },
     { name: "Roast Ham", tags: ["Christmas", "main"], date: 2_000 },
-    { name: "Eggnog Sour", tags: ["christmas", "sour"], date: 3_000 },
-    { name: "Carrot Cake", tags: ["easter", "dessert"], date: 4_000 },
+    {
+      name: "Eggnog Sour",
+      tags: ["christmas", "drink", "sour"],
+      date: 3_000,
+      ingredients: [
+        "2 oz bourbon",
+        "1 oz lemon juice",
+        "1/2 oz [clove syrup](/recipe/clove-syrup)",
+      ],
+      instructions: ["Shake with ice."],
+      source: { url: "https://www.example.com/eggnog" },
+    },
+    {
+      name: "Clove Syrup",
+      date: 3_500,
+      ingredients: ["1 cup sugar", "1 cup water"],
+      recipeYield: "1 cup",
+    },
+    {
+      name: "Carrot Cake",
+      tags: ["easter", "dessert"],
+      date: 4_000,
+      cookTime: 50,
+      ingredients: ["3 cups grated carrots", "2 cups flour", "6 apples"],
+    },
     { name: "Weeknight Pasta", tags: ["main"], date: 5_000 },
   ]) {
     await createRecipe(ctx, recipe);
@@ -146,6 +189,7 @@ describe("the library", () => {
     expect(library.asOf).toBe(9_000);
     expect(Object.keys(library.recipes).sort()).toEqual([
       "carrot-cake",
+      "clove-syrup",
       "easy-pasta",
       "eggnog-sour",
       "roast-ham",
@@ -158,7 +202,7 @@ describe("the library", () => {
     expect(libraryAbout(library, [640])).toEqual({
       format: 1,
       asOf: 9_000,
-      recipes: 5,
+      recipes: 6,
       photoWidths: [640],
     });
   });
@@ -206,6 +250,7 @@ describe("the pages worked out from it match the server's", () => {
     expect(libraryRecipes(library).map(({ slug }) => slug)).toEqual([
       "easy-pasta",
       "carrot-cake",
+      "clove-syrup",
       "eggnog-sour",
       "roast-ham",
       "sugar-cookies",
@@ -279,5 +324,53 @@ describe("the pages worked out from it match the server's", () => {
     expect(plain(libraryDrinks(library))).toEqual(
       plain(await readDrinksPage()),
     );
+  });
+
+  it("what can be made, by the tags it is picked by", async () => {
+    expect(plain(libraryTagOptions(library))).toEqual(
+      plain(await readTagOptions()),
+    );
+  });
+
+  it("what is in season, where the owner lives", async () => {
+    for (const region of ["new-england", "united-states"] as const) {
+      const ours = libraryInSeason(library, region);
+      expect(plain(ours), region).toEqual(plain(await readInSeason(region)));
+      expect(
+        ours.find(({ key }) => key === "apples")?.recipes.map((r) => r.slug),
+      ).toEqual(["carrot-cake"]);
+    }
+  });
+
+  it("recipes side by side, one by a slug it was renamed from", async () => {
+    const slugs = ["sugar-cookies", "weeknight-pasta", "nothing"];
+    const ours = libraryCompareSides(library, slugs);
+    expect(plain(ours)).toEqual(plain(await readCompareSides(slugs)));
+    expect(ours["weeknight-pasta"]?.slug).toBe("easy-pasta");
+    expect(ours.nothing).toBeNull();
+  });
+
+  it("a year, and the one that opens first", async () => {
+    const now = Date.now();
+    for (const timeZone of ["America/New_York", "Asia/Tokyo"]) {
+      const year = libraryCurrentYear(library, now, timeZone);
+      expect(year).toBe(await readCurrentReviewYear(timeZone));
+      const ours = libraryYear(library, year!, now, timeZone);
+      expect(plain(ours)).toEqual(plain(await readYearReview(year!, timeZone)));
+      expect(ours?.review.recipes).toBe(6);
+    }
+    expect(libraryYear(library, 1999, now)).toBeNull();
+  });
+
+  it("the drinks for a round and a party", async () => {
+    const choices = libraryDrinkChoices(library);
+    expect(plain(choices)).toEqual(plain((await readDrinkMenu()).drinks));
+    expect(choices.map(({ slug }) => slug)).toEqual(["eggnog-sour"]);
+    expect(plain(libraryDrinkRound(library))).toEqual(
+      plain(await readDrinkRound()),
+    );
+    const party = libraryDrinkParty(library);
+    expect(plain(party)).toEqual(plain(await readDrinkParty()));
+    expect(Object.keys(party.made)).toEqual(["clove-syrup"]);
   });
 });

@@ -5,9 +5,9 @@ import { dayInZone } from "../../util/timeZone";
 import {
   currentReviewYear,
   reviewYears,
-  yearReview,
+  yearPage,
   type YearGroupRow,
-  type YearReview,
+  type YearPageData,
 } from "../yearReview";
 import { getSearchCorpus } from "./read";
 import { tagTermReads } from "./readTagTerms";
@@ -64,21 +64,10 @@ export async function readCurrentReviewYear(
 export async function readYearReview(
   year: number,
   timeZone?: string,
-): Promise<{
-  review: YearReview;
-  earlier?: number;
-  later?: number;
-} | null> {
+): Promise<YearPageData | null> {
   const [rows, tree] = await Promise.all([
     readRows(),
     tagTermReads.tree.read(),
   ]);
-  const years = yearsOf(rows, timeZone);
-  const at = years.indexOf(year);
-  if (at < 0) return null;
-  return {
-    review: yearReview({ year, ...rows, tree, timeZone }),
-    ...(at + 1 < years.length ? { earlier: years[at + 1] } : {}),
-    ...(at > 0 ? { later: years[at - 1] } : {}),
-  };
+  return yearPage(year, { ...rows, tree, timeZone, now: Date.now() });
 }

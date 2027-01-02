@@ -113,6 +113,14 @@ export const DRINK_CARD_LIMIT = 6;
  */
 export const NEW_DRINK_DAYS = 30;
 
+/** Whether something is a drink, by its tags. */
+export function isDrinkIn(
+  tree: TermTree | null | undefined,
+): (item: { tags?: readonly string[] }) => boolean {
+  const keys = new Set(subtreeKeys(tree, DRINK_ROOT));
+  return ({ tags }) => (tags ?? []).some((tag) => keys.has(tagSlug(tag)));
+}
+
 /** An index line: a term and how many drinks are under it. */
 export interface DrinkTerm {
   slug: string;

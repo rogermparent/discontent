@@ -104,7 +104,7 @@ function formerSlugs(
   return former;
 }
 
-function foldLibrary(library: Library): Folded {
+export function foldLibrary(library: Library): Folded {
   const had = folded.get(library);
   if (had) return had;
   const recipeEntries = byDate<RecipeEntryValue>(

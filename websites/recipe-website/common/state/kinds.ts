@@ -606,3 +606,25 @@ export const besideShare = defineState<number>({
   read: (value) =>
     typeof value === "number" && value >= 25 && value <= 75 ? value : undefined,
 });
+
+/** The editor's settings that its pages drawn without it go by (72a). */
+export interface AwaySettings {
+  /** When the editor said so (ms): a page it drew earlier doesn't undo it. */
+  at: number;
+  region?: string;
+  timeZone?: string;
+}
+
+export const awaySettings = defineState<AwaySettings>({
+  name: "away-settings",
+  personal: true,
+  read(value) {
+    const { at, region, timeZone } = (value ?? {}) as Record<string, unknown>;
+    if (typeof at !== "number") return undefined;
+    return {
+      at,
+      ...(typeof region === "string" ? { region } : {}),
+      ...(typeof timeZone === "string" ? { timeZone } : {}),
+    };
+  },
+});

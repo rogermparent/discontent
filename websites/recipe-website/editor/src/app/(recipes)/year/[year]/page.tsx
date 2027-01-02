@@ -1,9 +1,11 @@
 import {
   generateYearMetadata,
-  parseYear,
   yearRoute,
 } from "recipe-website-common/components/YearReview/routes";
-import { yearHref } from "recipe-website-common/components/YearReview/shared";
+import {
+  parseYear,
+  yearHref,
+} from "recipe-website-common/components/YearReview/shared";
 import { auth, redirectToLogin } from "@/auth";
 import { readTimeZone } from "@/settings";
 

@@ -19,7 +19,7 @@
 3. **The page drawn from the library** by `/away`: from this device's copy, or
    the public site's when that one is newer.
 4. **The offline page**, for what needs the editor (settings, editing, the
-   curator, `/make`).
+   curator).
 
 A bar says which copy it is and how old: "The editor is out of reach. This is
 the copy on this device, from Dec 24, 12:29 PM" (or "your public site's
@@ -46,6 +46,31 @@ deleted and a plan never names a recipe from another day.
 - `recipeVersion` stamps a recipe by what the library carries of it. The
   editor's recipe page says it in a `<meta>`, so the worker can tell a kept
   page that is out of date from one that is not.
+
+### The pages made from every recipe
+
+Since 2027-01-02 `/away` also draws `/make`, `/in-season`, `/compare`, `/year`
+(and `/year/<year>`), `/drinks/round` and `/drinks/party`. The library already
+held all they read, so nothing more is kept for them.
+
+- The editor's alone (`editor/src/away/pages.ts`, `BookPages.tsx`): the public
+  site has its own `/make`, `/in-season` and `/compare`, and its worker draws
+  what it did before. `isAwayPage` knows both lists.
+- `common/library/book.ts` works them out, apart from `views.ts` so that a page
+  opened beside another doesn't load them. Each server reader shares its pure
+  half (`drinkMenuData.ts`, `yearPage`, `recipesByProduce`), and
+  `test/library.test.ts` holds the two to the same answer.
+- **The region and the time zone** are settings, and the library has none. The
+  layout says them on each page an owner opens, and the browser keeps them
+  (`awaySettings` in `common/state/kinds.ts`), newest first: `/away`'s own shell
+  was rendered when its worker was installed and may say older ones.
+- `/make` counts from this device's list. The saved one is private and isn't on
+  the device, so the page says so.
+- On `/drinks`, a menu for guests and the bar aren't offered: both need more
+  than the recipes. What a party needs bought waits for home like any add to a
+  list ([away-changes.md](away-changes.md)).
+- `YearReview` takes its `Photo`: the server's makes the sizes, the browser's
+  asks for them.
 
 ### The worker (`editor/public/sw-away.js`)
 
@@ -134,6 +159,6 @@ working.
 
 - Adding to the shopping list or a plan from a recipe opened away: built since,
   in [away-changes.md](away-changes.md).
-- `/make` and ⌘K's Ask while away.
+- ⌘K's Ask while away.
 - Every photo kept on the device: they come from the public site, or show the
   placeholder with no network at all.
