@@ -19,14 +19,18 @@
  *    `image/` and `uploads/` — what the editor's Build does with symlinks
  *    under `export/public/`, which in the main checkout point at the real
  *    content and are left alone here.
- * 4. Serves `test-export/out` with `serve` (clean URLs, as Cloudflare
+ * 4. Finishes each build as the export's own `build` does
+ *    (`finish-build.mjs`): fewer files, and `_redirects` for the shared ones.
+ * 5. Serves `test-export/out` with `serve` (clean URLs, as Cloudflare
  *    Pages') on `PLAYWRIGHT_EXPORT_PORT` (default 3029), in the foreground.
+ *    `serve` has rules of its own, so it is given `_redirects` in its words.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -128,12 +132,33 @@ for (const [dir, name, settings] of BUILDS) {
       cpSync(source, resolve(out, to), { recursive: true, dereference: true });
     }
   }
+  const finish = spawnSync("node", ["scripts/finish-build.mjs", out], {
+    cwd: exportDir,
+    stdio: "inherit",
+  });
+  if (finish.status !== 0)
+    fail(`finish-build (${dir}) exited ${finish.status}`);
   writeFileSync(resolve(out, MARKER), `${stamp}\n`);
 }
 
+/* Both builds have the same rules: `serve` reads them once. */
+const rewrites = readFileSync(resolve(testRoot, "out", "_redirects"), "utf8")
+  .split("\n")
+  .filter((line) => line.startsWith("/"))
+  .map((line) => {
+    const [source, destination, status] = line.split(" ");
+    if (status !== "200") fail(`a rule serve-export can't read: ${line}`);
+    return { source, destination };
+  });
+const serveConfig = resolve(testRoot, "serve.json");
+writeFileSync(serveConfig, JSON.stringify({ rewrites }));
+
 const server = spawn(
   "pnpm",
-  ["exec", "serve", resolve(testRoot, "out"), "-l", port, "--no-clipboard"],
+  [
+    ...["exec", "serve", resolve(testRoot, "out"), "-l", port],
+    ...["--no-clipboard", "--config", serveConfig],
+  ],
   { cwd: exportDir, stdio: "inherit" },
 );
 for (const signal of ["SIGINT", "SIGTERM"]) {

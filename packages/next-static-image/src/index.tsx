@@ -9,10 +9,18 @@ import {
 } from "./copyQueue";
 import { isFinished, queuePossibleImageResize } from "./resizeImage";
 import { stat } from "fs-extra";
+import sharp from "sharp";
 
 export interface LocalTransformProps {
   srcPath: string;
   localOutputDirectory: string;
+  /**
+   * For a site that must keep its files few: a copy wider than this is made
+   * only of a photo wider than the copy before it. Of any other photo it would
+   * be that copy again (none is enlarged), so the wider address names that one.
+   * Unset, every width is made.
+   */
+  everyPhotoWidth?: number;
 }
 
 export interface StaticImageProps {
@@ -50,7 +58,7 @@ async function unfinished(copies: PhotoCopy[], srcMtime: Date) {
  * a browser that asks for one first gets it from `getPhotoCopy`.
  */
 export async function getStaticImageProps(
-  { srcPath, localOutputDirectory }: LocalTransformProps,
+  { srcPath, localOutputDirectory, everyPhotoWidth }: LocalTransformProps,
   imagePropsArgs: ImageProps & { src: string },
 ): Promise<StaticImageProps> {
   const { src } = imagePropsArgs;
@@ -60,8 +68,17 @@ export async function getStaticImageProps(
   const resultDirectory = join(localOutputDirectory, src);
   /* By path: Next asks for the widest twice, for `srcset` and for `src`. */
   const copies = new Map<string, PhotoCopy>();
+  const widthToMake =
+    everyPhotoWidth === undefined
+      ? (width: number) => width
+      : await usefulWidths(srcPath, everyPhotoWidth);
 
-  function loader({ src, width, quality = DEFAULT_QUALITY }: ImageLoaderProps) {
+  function loader({
+    src,
+    width: asked,
+    quality = DEFAULT_QUALITY,
+  }: ImageLoaderProps) {
+    const width = widthToMake(asked);
     const resultFilename = copyFilename(src, width, quality);
     const resultPath = join(resultDirectory, resultFilename);
     copies.set(resultPath, { srcPath, resultPath, width, quality });
@@ -108,6 +125,17 @@ function widthsFor(sizes: string): number[] {
   return [...(props.srcSet ?? "").matchAll(/ (\d+)w/g)].map(([, width]) =>
     Number(width),
   );
+}
+
+/** The width whose copy has all there is of a photo that `asked` would show. */
+async function usefulWidths(srcPath: string, everyPhotoWidth: number) {
+  const { autoOrient } = await sharp(srcPath).metadata();
+  const enough = Math.max(everyPhotoWidth, autoOrient.width);
+  /* No `vw` in it: every width there is. */
+  const widest = Math.min(
+    ...widthsFor("1px").filter((width) => width >= enough),
+  );
+  return (asked: number) => Math.min(asked, widest);
 }
 
 /**

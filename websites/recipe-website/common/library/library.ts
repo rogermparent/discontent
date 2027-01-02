@@ -54,7 +54,7 @@ export interface LibraryAbout {
   format: typeof LIBRARY_FORMAT;
   asOf: number;
   recipes: number;
-  /** The widths this site has each photo at; none: ask for any. */
+  /** The widths this site has every photo at; none: ask for any. */
   photoWidths?: number[];
   /** What `/library/all` weighs on the way, compressed (the public site's). */
   bytes?: number;

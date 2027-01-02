@@ -13,6 +13,12 @@ import { RECIPE_PHOTO } from "../View/Body";
  * (`sw-away.js`).
  */
 
+/** The widest copy the public site has of every photo (`imageSizes.mjs`). */
+const WIDEST = Number(process.env.NEXT_PUBLIC_EVERY_PHOTO_WIDTH) || Infinity;
+
+const loader: typeof pureLoader = (photo) =>
+  pureLoader({ ...photo, width: Math.min(photo.width, WIDEST) });
+
 const UPLOADS = {
   recipe: "uploads/recipe",
   plan: "uploads/group",
@@ -38,7 +44,7 @@ export function photoProps({
   ...rest
 }: PhotoProps): ComponentProps<"img"> {
   return getImageProps({
-    loader: pureLoader,
+    loader,
     src: `/${UPLOADS[of]}/${slug}/uploads/${image}`,
     ...rest,
   }).props;

@@ -112,18 +112,18 @@ describe("a shared link's picture", () => {
   it("stays in a published build while its photo does", async () => {
     const { src } = await share(await photo("pie.jpg"));
     const inImages = src.replace(/^\/image\//, "");
-    const widths = new Set([640]);
-    expect(isWanted(inImages, { widths, hasUpload: () => true })).toBe(true);
-    expect(isWanted(inImages, { widths, hasUpload: () => false })).toBe(false);
+    const build = { widths: new Set([640]), named: { photos: new Map() } };
+    expect(isWanted(inImages, { ...build, isThere: () => true })).toBe(true);
+    expect(isWanted(inImages, { ...build, isThere: () => false })).toBe(false);
     for (const other of ["-share0.jpg", "-share1.jpg.1234-ab.partial"]) {
       const name = inImages.replace("-share1.jpg", other);
-      expect(isWanted(name, { widths, hasUpload: () => true })).toBe(false);
+      expect(isWanted(name, { ...build, isThere: () => true })).toBe(false);
     }
     /* A copy the editor was still making. */
     const copy = inImages.replace("-share1.jpg", "-w640q75.webp");
-    expect(isWanted(copy, { widths, hasUpload: () => true })).toBe(true);
+    expect(isWanted(copy, { ...build, isThere: () => true })).toBe(true);
     expect(
-      isWanted(`${copy}.1234-ab.partial`, { widths, hasUpload: () => true }),
+      isWanted(`${copy}.1234-ab.partial`, { ...build, isThere: () => true }),
     ).toBe(false);
   });
 });

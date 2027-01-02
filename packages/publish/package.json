@@ -17,6 +17,7 @@
     "forgetLastBuild.mjs",
     "pagesDeploy.mjs",
     "siteAddress.ts",
+    "siteSize.mjs",
     "tsconfig.json"
   ],
   "dependencies": {

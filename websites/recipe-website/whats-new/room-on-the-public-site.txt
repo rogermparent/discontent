@@ -1,0 +1,2 @@
+Settings › Export says how many files the public site has and how many more recipes fit, and warns you early.
+/export
