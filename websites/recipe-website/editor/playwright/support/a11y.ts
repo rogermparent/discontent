@@ -162,12 +162,15 @@ export async function expectNoViolations(
  * tab bar half covers whatever straddles the fold, which axe's target-size
  * counts, so that rule alone runs with the chrome released (41f's Tf2).
  */
-export async function expectNoViolationsScrolled(page: Page): Promise<void> {
-  await expectNoViolations(page, { disable: ["target-size"] });
+export async function expectNoViolationsScrolled(
+  page: Page,
+  within: { include?: string[] } = {},
+): Promise<void> {
+  await expectNoViolations(page, { ...within, disable: ["target-size"] });
   await page.evaluate(() => {
     document.documentElement.dataset.stickyChrome = "off";
   });
-  await expectNoViolations(page, { only: ["target-size"] });
+  await expectNoViolations(page, { ...within, only: ["target-size"] });
   await page.evaluate(() => {
     delete document.documentElement.dataset.stickyChrome;
   });

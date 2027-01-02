@@ -1,6 +1,6 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { expectNoViolations } from "../support/a11y";
+import { expectNoViolationsScrolled } from "../support/a11y";
 import { expectHydrated } from "../support/hydration";
 import { fillSignInForm, searchFor } from "../support/helpers";
 
@@ -246,7 +246,7 @@ test.describe("Away from the editor (72a)", () => {
         ),
         `${name} scrolls sideways`,
       ).toBeLessThanOrEqual(0);
-      await expectNoViolations(page, { include: ["main"] });
+      await expectNoViolationsScrolled(page, { include: ["main"] });
       await test.info().attach(`away-${name}`, {
         body: await page.screenshot(),
         contentType: "image/png",
