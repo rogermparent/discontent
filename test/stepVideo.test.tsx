@@ -114,7 +114,7 @@ describe("Show me", () => {
     );
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("button")).toHaveAccessibleName(
-      "Show me step 2 in the video, from 1:30",
+      "Show me 1:30, step 2 in the video",
     );
   });
 
@@ -124,7 +124,7 @@ describe("Show me", () => {
         {steps}
       </RecipeVideoProvider>,
     );
-    press(/^Show me step 1/);
+    press(/^Show me .*step 1 /);
     const at = (seconds: number) => {
       player().currentTime = seconds;
       fireEvent.timeUpdate(player());
@@ -154,7 +154,7 @@ describe("Show me", () => {
         {steps}
       </RecipeVideoProvider>,
     );
-    press(/^Show me step 1/);
+    press(/^Show me .*step 1 /);
     fireEvent.error(player());
     expect(screen.getByText(/The video didn’t load/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Again" })).toBeNull();

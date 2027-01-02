@@ -188,7 +188,8 @@ function ShowMe({
           size={big ? "default" : "sm"}
           variant="outline"
           className={cn("touch-tall", big && "h-11")}
-          aria-label={`Show me step ${number} in the video, from ${videoClock(spot.at)}`}
+          /* Its words as they are seen, first: said aloud, they press it. */
+          aria-label={`Show me ${videoClock(spot.at)}, step ${number} in the video`}
           onClick={() => {
             /* One voice at a time: the page's own player stops. */
             page?.pause();

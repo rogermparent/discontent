@@ -74,9 +74,9 @@ test.describe("Steps in the video", () => {
       });
       await expect(page.locator("video")).toHaveAttribute("src", /^blob:/);
       await page.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(
-        page.getByRole("heading", { level: 1, name: "Folded Bread" }),
-      ).toBeVisible();
+      /* The edit page's own heading has the name too: the address says it. */
+      await page.waitForURL(`**/recipe/${SLUG}`, { timeout: 30_000 });
+      await expect(page.locator("video")).toHaveAttribute("src", /\.webm$/);
       await expect(page.getByRole("button", { name: /^Show me/ })).toHaveCount(
         0,
       );
@@ -118,7 +118,7 @@ test.describe("Steps in the video", () => {
       ]);
 
       /* On the step: from its own second, to where the next one starts. */
-      const show = page.getByRole("button", { name: /^Show me step 1/ });
+      const show = page.getByRole("button", { name: /^Show me .*step 1 / });
       await expectHydrated(show);
       await expect(page.getByRole("button", { name: /^Show me/ })).toHaveCount(
         2,
@@ -142,7 +142,7 @@ test.describe("Steps in the video", () => {
 
       await page.getByRole("button", { name: "Cook view" }).click();
       const view = page.getByRole("dialog", { name: /^Cook view/ });
-      await view.getByRole("button", { name: /^Show me step 1/ }).click();
+      await view.getByRole("button", { name: /^Show me .*step 1 / }).click();
       await expect(view.getByTestId("step-video")).toBeVisible();
       await expectNoViolations(page, {
         include: ['[data-testid="focus-view"]'],
@@ -152,7 +152,7 @@ test.describe("Steps in the video", () => {
       await view.getByTestId("cook-done").click();
       await expect(view.getByTestId("step-video")).toHaveCount(0);
       await expect(
-        view.getByRole("button", { name: /^Show me step 2/ }),
+        view.getByRole("button", { name: /^Show me .*step 2 / }),
       ).toBeVisible();
 
       /* A reader sees it too, and can't set it. */
@@ -160,7 +160,7 @@ test.describe("Steps in the video", () => {
       const guestPage = await guest.newPage();
       await guestPage.goto(`/recipe/${SLUG}`);
       await expect(
-        guestPage.getByRole("button", { name: /^Show me step 2/ }),
+        guestPage.getByRole("button", { name: /^Show me .*step 2 / }),
       ).toBeVisible();
       await expect(
         guestPage.getByRole("link", { name: "Video steps" }),
