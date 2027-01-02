@@ -173,6 +173,28 @@ ship_image() {
     "(ship total $((SECONDS - start)) s)"
 }
 
+# Whether a recipe saves with recipe-editor:<tag>, on the Pi (docs/save-check.md).
+# A container of its own, gone when it ends: no network, no sign-in, no
+# settings, and the recipes read-only, so it can reach nothing but its copy.
+# Fails unless the check says yes: one that could not run is never a pass.
+save_check() {
+  local to=$1 code=0
+  step "Save check of recipe-editor:$to on the Pi"
+  if [ "${SAVE_CHECK:-}" = off ]; then
+    note "NOT RUN: SAVE_CHECK=off. Whether this image saves is not known."
+    return
+  fi
+  pi "docker run --rm --init --network none --user \$(id -u):\$(id -g) \
+    -v $PI_CONTENT:/recipes:ro recipe-editor:$to \
+    node scripts/save-check.mjs --recipes /recipes" || code=$?
+  case "$code" in
+    0) ;;
+    1) note "saving a recipe does not work with recipe-editor:$to" ;;
+    *) note "the save check could not run (exit $code): recipe-editor:$to is not tried" ;;
+  esac
+  return "$code"
+}
+
 push_pi_files() {
   pi "mkdir -p $PI_DIR && chmod 700 $PI_DIR"
   scp -q deploy/pi/run.sh deploy/pi/swap-index.sh "$PI_HOST:recipe-editor/"
@@ -488,6 +510,8 @@ case "$mode" in
     need_token
     build_image
     ship_image
+    save_check "$tag" ||
+      die "not switched: the Pi still runs what it ran. See docs/save-check.md"
     push_pi_files
     index_and_switch "$tag"
     prune_images
@@ -521,14 +545,9 @@ case "$mode" in
     ;;
 
   save-check)
-    # A container of its own, gone when it ends: no network, no sign-in, no
-    # settings, and the recipes read-only, so it can reach nothing but its copy.
     current=$(running_tag)
     [ -n "$current" ] || die "no recipe-editor container on the Pi"
-    step "Save check of recipe-editor:$current on the Pi"
-    pi "docker run --rm --init --network none --user \$(id -u):\$(id -g) \
-      -v $PI_CONTENT:/recipes:ro recipe-editor:$current \
-      node scripts/save-check.mjs --recipes /recipes"
+    save_check "$current"
     ;;
 
   setup)
