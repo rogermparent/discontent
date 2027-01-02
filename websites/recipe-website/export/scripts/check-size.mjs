@@ -18,6 +18,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { forgetLastBuild } from "@discontent/publish/forgetLastBuild.mjs";
 import { siteSize } from "@discontent/publish/siteSize.mjs";
 
 const exportDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,6 +53,8 @@ run(
   ],
   editor,
 );
+/* Or some lists would be an earlier build's, as `pnpm run build` knows. */
+forgetLastBuild(exportDir);
 const started = Date.now();
 run("pnpm", ["exec", "next", "build"], exportDir, {
   NODE_ENV: "production",
