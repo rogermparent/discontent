@@ -31,10 +31,12 @@ const OUTCOME_TONE: Record<string, "ok" | "warn" | "neutral"> = {
 function MirrorLine({
   name,
   entry,
+  nextTry,
   url,
 }: {
   name: string;
   entry: MirrorSyncState | undefined;
+  nextTry?: number;
   url?: string;
 }) {
   const tone = entry ? (OUTCOME_TONE[entry.outcome] ?? "warn") : "neutral";
@@ -76,6 +78,12 @@ function MirrorLine({
           Last success: {at(entry.lastSuccess)}
           {entry.consecutiveFailures > 0 &&
             ` · ${entry.consecutiveFailures} failure${entry.consecutiveFailures === 1 ? "" : "s"} in a row`}
+          {nextTry && (
+            <>
+              {" · tries again by itself at "}
+              <When epoch={nextTry} timeOnly />
+            </>
+          )}
         </p>
       )}
       {entry?.conflictSince && (
@@ -126,6 +134,7 @@ export function MirrorsCard({
   remotes,
   mirrors,
   state,
+  nextTries,
   upstream,
   diverged,
   blocked,
@@ -133,6 +142,7 @@ export function MirrorsCard({
   remotes: RemoteSummary[];
   mirrors: string[];
   state: SyncStateFile;
+  nextTries: Record<string, number | undefined>;
   upstream?: string;
   diverged: boolean;
   blocked: boolean;
@@ -153,7 +163,15 @@ export function MirrorsCard({
     stateWord = upstream ? "by hand" : "not set up";
     tone = "muted";
   } else if (failing) {
-    stateWord = "needs a look";
+    /* Out of reach needs nobody: it is asked again until it answers. */
+    stateWord = entries.every(
+      (entry) =>
+        !entry ||
+        !(entry.consecutiveFailures > 0 || entry.conflictSince) ||
+        (entry.outcome === "unreachable" && !entry.conflictSince),
+    )
+      ? "out of reach, keeps trying"
+      : "needs a look";
     tone = "warn";
   } else {
     stateWord = "by itself";
@@ -168,7 +186,7 @@ export function MirrorsCard({
         tone={tone}
         when={
           mirrors.length > 0
-            ? `if ${named} was off or unreachable and you want its changes now, rather than at the next edit.`
+            ? `if ${named} was off or unreachable and you want its changes now, rather than at the next try.`
             : upstream
               ? `when you want ${upstream}'s changes here, or this editor's there. Add the remote as a mirror below and it syncs by itself.`
               : undefined
@@ -185,7 +203,8 @@ export function MirrorsCard({
           {mirrors.length > 0 ? (
             <>
               When this editor starts, after every change here, and when {named}{" "}
-              pings after a change there.
+              pings after a change there. One that doesn&apos;t get through is
+              tried again until it does.
               {last && <> Last ran {at(last)}.</>}
             </>
           ) : upstream ? (
@@ -205,6 +224,7 @@ export function MirrorsCard({
                 key={name}
                 name={name}
                 entry={state[name]}
+                nextTry={nextTries[name]}
                 url={remotes.find((remote) => remote.name === name)?.fetchUrl}
               />
             ))}

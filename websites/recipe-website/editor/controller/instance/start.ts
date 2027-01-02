@@ -38,6 +38,9 @@
  * A **mirror** with `WORKSTATION_URL`/`WORKSTATION_SYNC_TOKEN` **pings** the
  * workstation after every HEAD move and at startup.
  *
+ * Both ask again when a try does not get there, after growing waits and for as
+ * long as it takes (`syncRetry.ts`), and as soon as the computer wakes.
+ *
  * Off under TEST_MODE (Playwright's server) unless `INSTANCE_EVENTS=on`, and
  * off with `INSTANCE_EVENTS=off` anywhere. The state lives on `globalThis` so
  * a dev server's module reloads never stack a second watcher.
@@ -66,6 +69,8 @@ import { currentIndexVersion } from "../indexVersion";
 import { jobContext, type JobRun } from "../jobs/context";
 import { outsideQueue, repoResource } from "../jobs/queue";
 import { gitSync, type SyncResult } from "../curation/sync";
+import { CurationError } from "../curation/errors";
+import { lastReceived, noteWorkstationHolds } from "../sync/waiting";
 import { LockBusyError, withRepoLock } from "./lock";
 import { mirrorTargets } from "./mirrors";
 import { noteAttention, REMINDER_CHECK_MS } from "./attention";
@@ -76,7 +81,18 @@ import { pushSiteSettings } from "./siteSettings";
 import { pushStanding } from "./standing";
 import { type CoalescedTask } from "./coalesce";
 import { createRetryingRebuild, type RetryingRebuild } from "./rebuildRetry";
-import { createSyncRunner, type SyncRunner, type SyncTrigger } from "./runner";
+import {
+  createSyncRunner,
+  onlyAsksAgain,
+  type SyncRunner,
+  type SyncTrigger,
+} from "./runner";
+import {
+  createSyncRetry,
+  watchForWake,
+  wakeTimes,
+  type SyncRetry,
+} from "./syncRetry";
 
 export interface Instance {
   role: EditorRole;
@@ -90,6 +106,14 @@ export interface Instance {
   rebuildRetry?: RetryingRebuild;
   /** Run `fn` exclusively with every other sync in this process. */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * A mirror's schedule for asking again (`syncRetry.ts`). Here, not in this
+   * module: a page and a route each load a copy of it, and a sync that a ping
+   * asked for must wait on the same schedule as the runner's.
+   */
+  retryFor(remote: string): SyncRetry;
+  /** When the other editor is asked again, while that is waited for (epoch ms). */
+  nextTry(remote?: string): number | undefined;
   /** 39d, D5: the hourly look for a reminder that is due (workstation). */
   reminderTimer?: ReturnType<typeof setInterval>;
   close(): void;
@@ -126,38 +150,32 @@ function createMutex() {
 /** Syncs in progress in this process; D12's reindex waits them out. */
 let activeSyncs = 0;
 
-/**
- * A sync whose merge found the write lock held past its wait answers `busy`
- * (34d). The holder's own commit usually triggers the next sync, but a holder
- * that moves no HEAD (a rebuild, a write that changed nothing) would leave
- * the mirror's commits unmerged until the next trigger — so the runner is
- * asked again after `BUSY_RETRY_MS`, up to `BUSY_RETRY_LIMIT` times in a row.
- */
-export const BUSY_RETRY_MS = 15_000;
-export const BUSY_RETRY_LIMIT = 5;
-let busyRetries = 0;
-let busyRetryTimer: ReturnType<typeof setTimeout> | undefined;
+/** The HEAD every mirror a run synced was left with, if it is one. */
+function sharedHead(results: SyncResult[]): string | null {
+  const heads = new Set(results.map((result) => result.head));
+  return heads.size === 1 ? [...heads][0] : null;
+}
 
-function retryAfterBusy(outcome: SyncResult["outcome"]): void {
-  if (outcome !== "busy") {
-    busyRetries = 0;
-    return;
+/**
+ * Whether, and how soon, a sync that ended this way is tried again. `thrown`:
+ * it ended on an error the sync itself does not know.
+ */
+function askAgainAfter(
+  retry: SyncRetry,
+  outcome: SyncResult["outcome"] | "thrown",
+): void {
+  switch (outcome) {
+    case "nothing":
+    case "synced":
+      return retry.arrived();
+    case "conflict":
+      return retry.never();
+    case "mirror_dirty":
+    case "blocked":
+      return retry.slowly();
+    default:
+      return retry.again();
   }
-  if (busyRetryTimer || busyRetries >= BUSY_RETRY_LIMIT) return;
-  busyRetries += 1;
-  /*
-   * Scheduled from inside the sync's job, in the repository's line: the
-   * timer starts outside it, so the retried sync waits in line like any
-   * other (a released hold no longer counts either — M1 — but this one
-   * need not rely on that).
-   */
-  busyRetryTimer = outsideQueue(() =>
-    setTimeout(() => {
-      busyRetryTimer = undefined;
-      getInstance()?.runner?.request("change");
-    }, BUSY_RETRY_MS),
-  );
-  (busyRetryTimer as { unref?: () => void }).unref?.();
 }
 
 /**
@@ -354,6 +372,7 @@ export async function runMirrorSync(
   contentDirectory: string,
   remote: string | undefined,
   job: JobRun = {},
+  triggers: readonly string[] = [],
 ): Promise<SyncResult> {
   const { log } = jobContext(job);
   const settings = await readSettings();
@@ -364,8 +383,19 @@ export async function runMirrorSync(
   const target = remote
     ? targets.find((candidate) => candidate.remote === remote)
     : targets[0];
+  /* Only a running instance asks again, and only its own mirrors: not a
+   * script's sync, nor one with a remote that is no mirror. */
+  const own = getInstance();
+  const retry =
+    own?.runner &&
+    target &&
+    sameDirectory(own.contentDirectory, contentDirectory) &&
+    (settings.mirrors ?? []).includes(target.remote)
+      ? own.retryFor(target.remote)
+      : undefined;
   return exclusiveFor(contentDirectory)(async () => {
     activeSyncs += 1;
+    let ended: SyncResult["outcome"] | "thrown" | undefined = "thrown";
     try {
       const result = await log.step(
         "sync",
@@ -384,11 +414,16 @@ export async function runMirrorSync(
                   ? { mirror: { sshHost: target.sshHost, dir: target.dir } }
                   : {}),
                 job,
+                again: onlyAsksAgain(triggers),
               },
             ),
           ).catch((error: unknown) => {
             /* L1: another process's sync holds the lock — `busy`, not a failure. */
-            if (!(error instanceof LockBusyError)) throw error;
+            if (!(error instanceof LockBusyError)) {
+              /* Set up wrongly (no branch, no such remote): a person's. */
+              if (error instanceof CurationError) ended = undefined;
+              throw error;
+            }
             return lockRaceResult(
               contentDirectory,
               remote ?? target?.remote,
@@ -402,6 +437,7 @@ export async function runMirrorSync(
               { status: entry.status },
             );
           }
+          ended = synced.outcome;
           step.set({
             outcome: synced.outcome,
             pulled: synced.pulled,
@@ -467,10 +503,10 @@ export async function runMirrorSync(
       ) {
         await noteAttention(contentDirectory, record);
       }
-      retryAfterBusy(result.outcome);
       return result;
     } finally {
       activeSyncs -= 1;
+      if (retry && ended) askAgainAfter(retry, ended);
       /*
        * A HEAD move that arrived mid-sync gets its re-check now — outside
        * this job's hold on the repository's line, which is let go as soon
@@ -515,13 +551,34 @@ async function start(): Promise<Instance | undefined> {
   const reindexIfForeign = rebuildRetry.task;
 
   /*
+   * The remotes whose wait is over: a run that waits alone asked for syncs
+   * only those, so one mirror out of reach does not have the others synced.
+   */
+  const retries = new Map<string, SyncRetry>();
+  const due = new Set<string>();
+
+  /*
    * --- D4/D5: the workstation's runner ----------------------------------
    * A person is told by `runMirrorSync` itself (39d: `noteAttention`, once
    * per new state, persisted), so a ping's sync and Sync now tell too.
    */
   async function runAll(triggers: SyncTrigger[]): Promise<SyncResult[]> {
     const settings = await readSettings();
-    const targets = await mirrorTargets(contentDirectory, settings.mirrors);
+    const mirrors = settings.mirrors ?? [];
+    /* A mirror taken off the list is asked for no more. */
+    for (const [remote, retry] of retries) {
+      if (mirrors.includes(remote)) continue;
+      retry.dispose();
+      retries.delete(remote);
+    }
+    const waited = [...due];
+    due.clear();
+    const targets = await mirrorTargets(
+      contentDirectory,
+      triggers.every((trigger) => trigger === "retry")
+        ? mirrors.filter((remote) => waited.includes(remote))
+        : mirrors,
+    );
     const results: SyncResult[] = [];
     for (const target of targets) {
       try {
@@ -530,10 +587,13 @@ async function start(): Promise<Instance | undefined> {
           target.remote,
           triggers,
         );
-        console.info(
-          `[sync] ${target.remote} (${triggers.join(",")}): ${result.outcome}` +
-            (result.message ? ` — ${result.message}` : ""),
-        );
+        /* A night with the mirror off is one line, not one a try. */
+        if (!result.repeated) {
+          console.info(
+            `[sync] ${target.remote} (${triggers.join(",")}): ${result.outcome}` +
+              (result.message ? ` — ${result.message}` : ""),
+          );
+        }
         results.push(result);
       } catch (error) {
         if (error instanceof LockBusyError) {
@@ -546,16 +606,45 @@ async function start(): Promise<Instance | undefined> {
     return results;
   }
 
+  let pingRetry: SyncRetry | undefined;
+  /*
+   * A wake is a start for all either side knows: the other editor may have
+   * gone on without this one, and what waited here waited asleep.
+   */
+  const stopWakeWatch = watchForWake((asleepMs) => {
+    console.info(
+      `[instance] woke after ${Math.round(asleepMs / 1000)} s; asking the other editor`,
+    );
+    for (const retry of retries.values()) retry.woke();
+    pingRetry?.woke();
+    instance.runner?.request("wake");
+    instance.pinger?.request("wake");
+  }, wakeTimes());
+
   const instance: Instance = {
     role,
     contentDirectory,
     exclusive,
     reindexIfForeign,
     rebuildRetry,
+    retryFor(remote) {
+      let retry = retries.get(remote);
+      if (!retry) {
+        retry = createSyncRetry(() => {
+          due.add(remote);
+          instance.runner?.request("retry");
+        });
+        retries.set(remote, retry);
+      }
+      return retry;
+    },
+    nextTry: (remote) =>
+      (remote === undefined ? pingRetry : retries.get(remote))?.nextAt,
     close() {
       rebuildRetry.dispose();
-      if (busyRetryTimer) clearTimeout(busyRetryTimer);
-      busyRetryTimer = undefined;
+      for (const retry of retries.values()) retry.dispose();
+      pingRetry?.dispose();
+      stopWakeWatch();
       if (instance.reminderTimer) clearInterval(instance.reminderTimer);
       instance.watcher?.close();
       instance.runner?.dispose();
@@ -573,7 +662,7 @@ async function start(): Promise<Instance | undefined> {
   if (role === "workstation") {
     instance.runner = createSyncRunner({
       run: runAll,
-      headAfterRun: () => readHead(contentDirectory),
+      headAfterRun: sharedHead,
     });
     /*
      * 39d, D5: a reminder is due a day after the last word about a conflict
@@ -597,8 +686,20 @@ async function start(): Promise<Instance | undefined> {
     instance.reminderTimer.unref?.();
   }
   if (role === "mirror" && workstationConfig()) {
+    const retry = createSyncRetry(() => instance.pinger?.request("retry"));
+    pingRetry = retry;
     instance.pinger = createSyncRunner({
-      run: () => pingWorkstation(contentDirectory),
+      run: async () => {
+        const state = await pingWorkstation(contentDirectory);
+        /* An answer without an outcome is not one that says it arrived. */
+        askAgainAfter(
+          retry,
+          state.ok
+            ? ((state.outcome as SyncResult["outcome"]) ?? "error")
+            : "unreachable",
+        );
+        return state;
+      },
       debounceMs: 2000,
     });
   }
@@ -608,6 +709,11 @@ async function start(): Promise<Instance | undefined> {
       /* Annexed content that arrived with a push (28e) becomes real files
        * before the reindex reads them. */
       await updateAnnexedWorktree(contentDirectory);
+      /* What the workstation pushed here, it holds: that waits for nothing. */
+      if (role === "mirror") {
+        const received = await lastReceived(contentDirectory);
+        if (received) await noteWorkstationHolds(contentDirectory, received);
+      }
       await queueChangedPhotos(contentDirectory, previous, head);
       /* This move asks by itself: a pending retry would only repeat it. */
       rebuildRetry.headMoved();

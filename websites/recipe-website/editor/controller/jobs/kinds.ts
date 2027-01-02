@@ -776,7 +776,12 @@ export const JOB_HANDLERS: { [K in JobKind]: Handler<K> } = {
       await job.beyondCancel?.(
         "the sync has begun: fetch, merge and push run to their end",
       );
-      return runMirrorSync(spec.contentDirectory, spec.remote, job);
+      return runMirrorSync(
+        spec.contentDirectory,
+        spec.remote,
+        job,
+        spec.triggers,
+      );
     });
   },
   async "linked-scan"(spec, { ctx, job }) {
@@ -1028,7 +1033,9 @@ const JOB_FAILURES: {
  * look — a failure (`conflict`, `mirror_dirty`, `unreachable`, `blocked`,
  * `error`), a refused push (`raced`), or a merge that gave up on the write
  * lock (`busy` with a failed merge step: the mirror's commits are still
- * waiting). Everything else leaves no record: a sync that only pushed —
+ * waiting). Everything else leaves no record: a try that failed just as the
+ * one before it (a mirror switched off is asked every quarter of an hour), a
+ * sync that only pushed —
  * every editor commit on the workstation is one, then the mirror's ping
  * after it finds nothing — or found nothing, or lost the sync lock to
  * another process's sync (`busy` before any step; that one records its
@@ -1038,6 +1045,7 @@ const JOB_FAILURES: {
  */
 export function syncWorthRecording(result: SyncResult): boolean {
   if (result.pulled > 0) return true;
+  if (result.repeated) return false;
   if (FAILED_OUTCOMES.includes(result.outcome)) return true;
   if (result.outcome === "raced") return true;
   if (result.outcome === "busy") {

@@ -17,6 +17,7 @@ import { readSettings } from "../../src/settings";
 import type { CommitSummary, SyncStatus } from "../curation/git";
 import { readPingState, type PingState } from "../instance/pinger";
 import { readStanding } from "../instance/standing";
+import { getInstance } from "../instance/start";
 import { directionOf, type Direction } from "./moved";
 import {
   peerOf,
@@ -36,9 +37,18 @@ export interface SyncView {
   directions: Record<string, Direction>;
   syncState: SyncStateFile;
   ping: PingState | null;
+  /** The other editor is asked again at this time (epoch ms). */
+  nextTry?: number;
+  /** The same for each of a workstation's mirrors. */
+  nextTries: Record<string, number | undefined>;
   workstationConflictSince?: string;
   /** When this was read (epoch ms): "Today" in the history is this day. */
   now: number;
+}
+
+/** When the running editor asks again, if it is waiting to. */
+function nextTryOf(remote?: string): number | undefined {
+  return getInstance()?.nextTry(remote);
 }
 
 async function peerFor(
@@ -100,9 +110,17 @@ export async function readSyncView(
   const counted = facts.peerRefKnown
     ? { ahead: facts.ahead, behind: facts.behind }
     : { ahead: status.ahead, behind: status.behind };
+  const nextTries = Object.fromEntries(
+    mirrors.map((name) => [name, nextTryOf(name)]),
+  );
+  const nextTry =
+    role === "mirror" ? nextTryOf() : nextTries[peer?.remote ?? ""];
   const sentence = syncSentence({
     role,
     peer: peer?.name,
+    ...(role === "mirror" && ping && !ping.ok
+      ? { unheard: ping.status === undefined ? "unreachable" : "refused" }
+      : {}),
     detached: status.detached,
     dirty: status.dirty,
     dirtyCount: status.dirtyCount,
@@ -137,6 +155,8 @@ export async function readSyncView(
     directions: directionsOf(status.log, peer, facts),
     syncState,
     ping,
+    nextTry,
+    nextTries,
     workstationConflictSince: standing?.conflict?.since,
     now: Date.now(),
   };

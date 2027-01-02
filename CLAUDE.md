@@ -813,6 +813,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   build an update installed: `pnpm workstation save-check` and `pnpm deploy:pi
 --save-check` sign in, edit and save on a temporary copy, never the real
   recipes. What it checks, what it can't, and what to do when it fails.
+- `websites/recipe-website/docs/sync-retry.md` — a change saved while the other
+  editor is out of reach: who asks again and how often, waking from sleep, what
+  `/git` says meanwhile, and the ways a sync must never say "synced" wrongly.
 - `websites/recipe-website/docs/shopping-trips.md` — a dated plan as two trips on
   one list: which lines won't keep, the two fields on an item (`day`, `buyOn`),
   and how what waits comes back by itself.

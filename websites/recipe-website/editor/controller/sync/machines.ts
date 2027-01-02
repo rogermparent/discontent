@@ -12,6 +12,7 @@
 import { type SimpleGit } from "simple-git";
 import { contentGit } from "@discontent/cms/git/client";
 import type { EditorRole } from "recipe-website-common/config/role";
+import { waitingFor } from "./waiting";
 
 export interface Peer {
   /** What the page calls it: the remote's name, or the workstation's. */
@@ -73,6 +74,8 @@ export interface MachineFacts {
   peerRefKnown: boolean;
   ahead: number;
   behind: number;
+  /** When the oldest change the peer lacks was made (ISO). */
+  waitingSince?: string;
   /** Commits on HEAD the peer's ref lacks (at most a few hundred). */
   unsent: Set<string>;
   /** Committer email by commit hash, for the history's page. */
@@ -142,6 +145,7 @@ export async function readMachineFacts(
     for (const hash of String(out ?? "").split("\n")) {
       if (hash.trim()) facts.unsent.add(hash.trim());
     }
+    facts.waitingSince = (await quiet(() => waitingFor(git, peer.ref!)))?.since;
   }
   const head = await quiet(() =>
     git.raw(["log", "-1", "--format=%H%x1f%cI%x1f%s", peer.ref!]),

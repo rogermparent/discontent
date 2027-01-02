@@ -21,12 +21,22 @@ import { execFile } from "node:child_process";
 import type { MirrorSyncState } from "@discontent/cms/git/syncState";
 
 /**
+ * How long a change may wait for the other editor before a person hears of
+ * it. The sync asks again by itself all along, so an evening with the other
+ * one switched off is nothing to tell.
+ */
+export const WAITING_TOO_LONG_MS = 24 * 60 * 60_000;
+
+/**
  * The states worth a notification, as a stable key (or `null`: all fine).
  * A conflict's key names which conflict (its `conflictSince`, 39d review):
  * one that cleared and came back is a new one, even when the clearing was a
  * sync this instance never looked at.
  */
-export function attentionKey(state: MirrorSyncState): string | null {
+export function attentionKey(
+  state: MirrorSyncState,
+  now: Date = new Date(),
+): string | null {
   /* 39d, D4: a conflict stands until a sync succeeds, whatever came between. */
   if (state.outcome === "conflict" || state.conflictSince) {
     return state.conflictSince
@@ -36,7 +46,11 @@ export function attentionKey(state: MirrorSyncState): string | null {
   if (state.outcome === "mirror_dirty") {
     return `${state.remote}:mirror_dirty`;
   }
-  if (state.consecutiveFailures >= 3) {
+  if (
+    state.consecutiveFailures >= 3 ||
+    (state.waiting &&
+      now.getTime() - Date.parse(state.waiting.since) >= WAITING_TOO_LONG_MS)
+  ) {
     return `${state.remote}:failing`;
   }
   return null;
@@ -61,7 +75,11 @@ export function attentionText(state: MirrorSyncState): {
     default:
       return {
         title: `Recipe sync with ${state.remote} keeps failing`,
-        body: `${state.consecutiveFailures} attempts in a row: ${state.message ?? state.outcome}`,
+        body: `${
+          state.waiting
+            ? `${state.waiting.count} change${state.waiting.count === 1 ? " is" : "s are"} waiting, and it keeps trying by itself. `
+            : ""
+        }${state.message ?? state.outcome}`,
       };
   }
 }

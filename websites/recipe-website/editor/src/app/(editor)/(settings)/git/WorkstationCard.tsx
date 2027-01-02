@@ -18,11 +18,13 @@ import { UpkeepRow } from "./UpkeepRow";
  */
 export function WorkstationCard({
   ping,
+  nextTry,
   upstream,
   ahead,
   blocked,
 }: {
   ping: PingState | null;
+  nextTry?: number;
   upstream?: string;
   ahead: number;
   blocked: boolean;
@@ -39,11 +41,13 @@ export function WorkstationCard({
             : ping?.ok
               ? "by itself"
               : ping
-                ? "last ask failed"
+                ? ping.status === undefined
+                  ? "out of reach, keeps asking"
+                  : "last ask failed"
                 : "by itself"
         }
         tone={!configured || (ping && !ping.ok) ? "warn" : "ok"}
-        when={`if ${name} was off when a change was made here, and you want it there now rather than at the next change.`}
+        when={`if ${name} was off when a change was made here, and you want it there now rather than at the next try.`}
         actions={
           <>
             {configured && (
@@ -66,7 +70,8 @@ export function WorkstationCard({
       >
         <p className="text-sm text-muted-foreground">
           {name} pulls this mirror&apos;s changes and pushes its own after every
-          change on either side; this editor pings it after each change here.
+          change on either side; this editor pings it after each change here,
+          and keeps asking while {name} doesn&apos;t answer.
         </p>
         {!configured ? (
           <p className="text-sm text-warning">
@@ -97,6 +102,18 @@ export function WorkstationCard({
                 "Not asked yet."
               )}
             </p>
+            {nextTry && (
+              <p className="text-xs text-muted-foreground">
+                Asks again by itself at <When epoch={nextTry} timeOnly />
+                {ping?.arrivedAt && (
+                  <>
+                    {" · "}
+                    {name} last had everything{" "}
+                    <When epoch={Date.parse(ping.arrivedAt)} />
+                  </>
+                )}
+              </p>
+            )}
             {ping?.ok && ping.message && (
               <p className="text-sm whitespace-pre-wrap">{ping.message}</p>
             )}

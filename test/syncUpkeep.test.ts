@@ -158,14 +158,50 @@ describe("the status sentence", () => {
       mirrors: [
         {
           name: "uraninite",
-          outcome: "unreachable",
+          outcome: "error",
           consecutiveFailures: 3,
         },
       ],
     });
     expect(sentence.title).toBe("The last sync with uraninite didn't finish.");
-    expect(sentence.lede).toContain("could not reach the mirror");
+    expect(sentence.lede).toContain("It failed");
     expect(sentence.lede).toContain("3 times in a row");
+  });
+
+  it("says what waits while the other editor is out of reach, and that nobody is needed", () => {
+    const mirrors = [
+      {
+        name: "uraninite",
+        outcome: "unreachable" as const,
+        consecutiveFailures: 1,
+      },
+    ];
+    expect(syncSentence({ ...base, ahead: 2, mirrors })).toMatchObject({
+      tone: "waiting",
+      title: "2 changes here are waiting for uraninite.",
+    });
+    expect(syncSentence({ ...base, mirrors }).title).toBe(
+      "Uraninite can't be reached.",
+    );
+    const mirror: SentenceInput = {
+      ...base,
+      role: "mirror",
+      peer: "desk",
+      upstream: "origin/main",
+      mirrors: [],
+      ahead: 1,
+      unheard: "unreachable",
+    };
+    expect(syncSentence(mirror)).toMatchObject({
+      tone: "waiting",
+      title: "1 change here is waiting for desk.",
+    });
+    expect(syncSentence({ ...mirror, unheard: "refused" }).tone).toBe(
+      "attention",
+    );
+    expect(
+      syncSentence({ ...mirror, ahead: 0, unheard: "refused" }).title,
+    ).toBe("Everything is in sync.");
   });
 
   it("flags stale indexes, by content or by version", () => {
