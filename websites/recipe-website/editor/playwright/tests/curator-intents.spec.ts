@@ -1502,6 +1502,62 @@ test.describe("Curator by intent", () => {
     });
   });
 
+  test("a search short of what was asked says who refused, and tries again on a press, on a phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const base = ONLINE.outcome as object;
+    await stubRun(page, {
+      ...ONLINE,
+      outcome: {
+        ...base,
+        unresponsive: [
+          { engine: "brave", reason: "Suspended: too many requests" },
+        ],
+        refusedSites: [{ site: "eatingwell.com", status: 402 }],
+      },
+      answer: `${ONLINE.answer} Brave (too many requests) refused some of my searches, so there may be more to find. eatingwell.com would not let me read its recipes.`,
+    });
+    const started: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === "/api/agent",
+      async (route) => {
+        if (route.request().method() !== "POST") {
+          await route.fallback();
+          return;
+        }
+        started.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: "job_live", message: "Stub: not started." } },
+        });
+      },
+    );
+    await signInAndOpen(page, `/curator?run=${ONLINE.id}`);
+    await expect(page.getByTestId("curator-heads-up")).toContainText(
+      "Brave (too many requests) refused some of my searches",
+    );
+    const again = page.getByTestId("curator-search-again");
+    const button = again.getByRole("button", { name: "Try again for 1 more" });
+    await expectHydrated(button);
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await button.click();
+    /* A refusal shows by the button pressed, not up in "How I read it". */
+    await expect(again.getByRole("alert")).toHaveText("Stub: not started.");
+    await expect(reading(page).getByRole("alert")).toHaveCount(0);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({
+      prompt: "Find 1 more",
+      runId: ONLINE.id,
+      intent: "online",
+    });
+  });
+
   test("online: the held imports as cards, Import and Skip through the review", async ({
     page,
   }) => {

@@ -100,6 +100,30 @@ as 44 px parts, one panel open at a time.
 Then come the results, then the one box, "Change it, or ask for more"
 (right under them, never sticky: Roger, 66c), then the work log and notes.
 
+## When an online search comes up short (`SearchAgain.tsx`)
+
+Fewer than asked can mean there are no more, or that something refused. The
+heads-up used to name the search engines only when nothing came back at all, so
+"I found 1 of the 3" read as if that were all there is.
+
+- **Who refused is said whenever a run found fewer than asked**: each search
+  engine with its reason ("Brave (too many requests) refused some of my
+  searches"), apart from one that was only slow, and each site that would not be
+  read. Nothing is said of them when it found them all.
+- **"Try again for 2 more"** sits under the heads-up, and runs only on a press.
+  It is a follow-up ("Find 2 more") with the run's wishes as they were, so what
+  was shown is left out and nothing is held twice. With none found it is "Try
+  again": the same ask.
+- **No retry when nothing refused**: the same search would find the same.
+- It says that what refused may refuse again. SearXNG pauses an engine that
+  refused, and a site that refused twice is left alone for an hour.
+- **A part of a longer ask** names who refused but has no button: there is no
+  follow-up of one part.
+
+The outcome carries it as `unresponsive`, `refusedSites` and `failedSearches`.
+`unresponsive` no longer means that the search was down; `searchDown` and
+`searchJunk` do.
+
 ## "Import it anyway" (`ImportAnyway.tsx`)
 
 Roger, 2026-12-30: ""import it anyway" should import in one click like the
