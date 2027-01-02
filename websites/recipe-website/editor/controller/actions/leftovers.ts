@@ -1,34 +1,37 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { LeftoverEntry } from "recipe-website-common/util/leftovers";
+import type {
+  LeftoverAct,
+  LeftoverEntry,
+} from "recipe-website-common/util/leftovers";
 import { curationContextFor } from "../apiContext";
-import type { CurationContext } from "../curation/context";
+import { changeOnce } from "../curation/changeOnce";
 import { toErrorObject } from "../curation/errors";
-import {
-  addLeftover,
-  eatLeftover,
-  moveLeftover,
-  removeLeftover,
-  updateLeftover,
-} from "../curation/leftovers";
+import { actOnLeftovers } from "../curation/leftovers";
 import { authenticateUser } from "./shared";
 
 /**
  * What is left, from the leftovers page and a recipe's own. Each write is one
  * commit authored by whoever is signed in; `revalidatePath` sends the page
- * back, re-rendered, with the action's own response.
+ * back, re-rendered, with the action's own response. `change` is the id the
+ * device gave it, so one whose answer was lost is made once when it is sent
+ * again (`docs/away-changes.md`).
  */
 export type LeftoverResult = { ok: true } | { error: string };
 
 async function leftoverWrite(
-  run: (ctx: CurationContext) => Promise<LeftoverEntry | null>,
+  act: LeftoverAct,
+  change?: string,
 ): Promise<LeftoverResult> {
   const email = await authenticateUser();
   if (!email) return { error: "Sign in to keep track of leftovers." };
-  let entry: LeftoverEntry | null;
+  let entry: LeftoverEntry | null = null;
   try {
-    entry = await run(curationContextFor(email));
+    const done = await changeOnce(curationContextFor(email), change, (ctx) =>
+      actOnLeftovers(ctx, act, change),
+    );
+    if ("made" in done) entry = done.made;
   } catch (error) {
     const { code, message, issues } = toErrorObject(error).error;
     if (code === "busy") {
@@ -49,27 +52,37 @@ async function leftoverWrite(
 
 /** A new one, or (with its `id`) one put back as it was by Undo. The seat checks every field. */
 export async function putAwayLeftover(
-  fields: Omit<LeftoverEntry, "id" | "name"> & { id?: string; name?: string },
+  entry: Extract<LeftoverAct, { act: "put" }>["entry"],
+  change?: string,
 ): Promise<LeftoverResult> {
-  return leftoverWrite((ctx) => addLeftover(ctx, fields));
+  return leftoverWrite({ act: "put", entry }, change);
 }
 
 export async function changeLeftover(
   id: string,
-  fields: { made?: string; portions?: number; eatBy?: string | null },
+  {
+    made,
+    portions,
+    eatBy,
+  }: { made?: string; portions?: number; eatBy?: string | null },
+  change?: string,
 ): Promise<LeftoverResult> {
-  return leftoverWrite((ctx) => updateLeftover(ctx, id, fields));
+  return leftoverWrite({ act: "change", id, made, portions, eatBy }, change);
 }
 
 export async function ateLeftover(
   id: string,
   all: boolean,
+  change?: string,
 ): Promise<LeftoverResult> {
-  return leftoverWrite((ctx) => eatLeftover(ctx, id, all ? "all" : 1));
+  return leftoverWrite({ act: "ate", id, all }, change);
 }
 
-export async function forgetLeftover(id: string): Promise<LeftoverResult> {
-  return leftoverWrite((ctx) => removeLeftover(ctx, id));
+export async function forgetLeftover(
+  id: string,
+  change?: string,
+): Promise<LeftoverResult> {
+  return leftoverWrite({ act: "remove", id }, change);
 }
 
 /** `day`: the cook's today. */
@@ -77,6 +90,7 @@ export async function shiftLeftover(
   id: string,
   place: LeftoverEntry["place"],
   day: string,
+  change?: string,
 ): Promise<LeftoverResult> {
-  return leftoverWrite((ctx) => moveLeftover(ctx, id, place, day));
+  return leftoverWrite({ act: "move", id, place, day }, change);
 }

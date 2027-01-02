@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeCachedEnvironments } from "@discontent/cms/lmdb/environmentCache";
 import {
   foldLine,
-  hasPlanEvents,
+  planCalendarOffer,
   planEvents,
   planIcs,
   type IcsPlan,
@@ -169,10 +169,10 @@ describe("a plan's events", () => {
   it("makes none for a plan with no day, or nothing left on it", () => {
     const undated = plan([{}], { date: Date.UTC(2026, 11, 20, 12) });
     expect(planEvents(undated, { now: NOW })).toEqual([]);
-    expect(hasPlanEvents(undated, NOW)).toBe(false);
+    expect(planCalendarOffer(undated, NOW)).toBeUndefined();
     expect(planEvents(plan([{ name: null }]))).toEqual([]);
-    expect(hasPlanEvents(plan([{ name: null }]))).toBe(false);
-    expect(hasPlanEvents(plan([{}]))).toBe(true);
+    expect(planCalendarOffer(plan([{ name: null }]))).toBeUndefined();
+    expect(planCalendarOffer(plan([{}]))).toEqual({ prep: false });
   });
 
   it("keeps its ids through a new date and a rename", () => {
@@ -200,6 +200,7 @@ describe("a plan's events", () => {
       },
     ]);
     expect(planEvents(made)).toHaveLength(1);
+    expect(planCalendarOffer(made)).toEqual({ prep: true });
     expect(planEvents(made, { prep: true })).toEqual([
       {
         uid: "prep-new-years-eve--1@recipe-website",

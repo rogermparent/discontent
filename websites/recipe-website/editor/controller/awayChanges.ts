@@ -6,7 +6,8 @@
  *
  * **Once each.** A device sends again when it never heard the answer. A
  * change's id names what it writes (a shopping line's id, a cooked entry's
- * file, a link batch's record, an edit's commit), and a recipe already on a
+ * file, a link batch's record), or is named by its commit (an edit, what
+ * became of a leftover, the shelf, the diary: `changeOnce.ts`), and a recipe already on a
  * plan is not added again. One request at a time (`inTurn`): a second sending
  * never overtakes the first.
  *
@@ -25,6 +26,12 @@ import {
   type AwayResult,
 } from "recipe-website-common/util/awayChanges";
 import { cookedDayText } from "recipe-website-common/util/cookedEntry";
+import {
+  portionsText,
+  type LeftoverAct,
+  type LeftoverEntry,
+} from "recipe-website-common/util/leftovers";
+import { shelfText } from "recipe-website-common/util/shelfAfter";
 import { groupHasRecipe } from "recipe-website-common/util/groupChoices";
 import {
   MAIN_SHOPPING_LIST,
@@ -35,8 +42,10 @@ import { movedGroupSlug, movedRecipeSlug } from "./formerSlugs";
 import { saveAwayEdit } from "./awayEdit";
 import { jobsDirectory } from "./jobs/location";
 import { startLinkBatch } from "./linkBatch";
+import { changeOnce } from "./curation/changeOnce";
 import { isChangeId } from "./curation/committedBefore";
 import type { CurationContext } from "./curation/context";
+import { removeCooked, updateCooked } from "./curation/cooked";
 import { addCookedOnce } from "./curation/cookedOnce";
 import {
   NotFoundError,
@@ -44,6 +53,8 @@ import {
   type CurationErrorCode,
 } from "./curation/errors";
 import { addItem, getGroup } from "./curation/groups";
+import { patchInventory, setInventoryDay } from "./curation/inventory";
+import { actOnLeftovers } from "./curation/leftovers";
 import { getRecipe } from "./curation/recipes";
 import { listLinkBatches, type LinkBatch } from "./curation/linkBatchStore";
 import { parseInput } from "./curation/schema";
@@ -84,6 +95,49 @@ const ChangeSchema = z.object({
       name: z.string().max(1000).optional(),
       base: z.record(z.string(), z.unknown()),
       form: z.array(z.tuple([z.string(), z.string()])).max(10_000),
+    }),
+    /* The seats check every field of these. */
+    z.object({
+      kind: z.literal("leftover"),
+      name: z.string().min(1).max(1000),
+      act: z.discriminatedUnion("act", [
+        z.object({
+          act: z.literal("put"),
+          entry: z.custom<Extract<LeftoverAct, { act: "put" }>["entry"]>(
+            (value) => typeof value === "object" && value !== null,
+          ),
+        }),
+        z.object({
+          act: z.literal("change"),
+          id: Id,
+          made: z.string().optional(),
+          portions: z.number().optional(),
+          eatBy: z.string().nullable().optional(),
+        }),
+        z.object({ act: z.literal("ate"), id: Id, all: z.boolean() }),
+        z.object({
+          act: z.literal("move"),
+          id: Id,
+          place: z.enum(["fridge", "freezer"]),
+          day: z.string(),
+        }),
+        z.object({ act: z.literal("remove"), id: Id }),
+      ]),
+    }),
+    z.object({
+      kind: z.literal("shelf"),
+      add: z.array(z.string()).optional(),
+      remove: z.array(z.string()).optional(),
+      day: z.object({ item: z.string(), day: z.string() }).optional(),
+    }),
+    z.object({
+      kind: z.literal("diary"),
+      entry: Id,
+      name: z.string().min(1).max(1000),
+      date: z.string(),
+      note: z.string().optional(),
+      minutes: z.number().nullable().optional(),
+      remove: z.literal(true).optional(),
     }),
   ]),
 });
@@ -222,6 +276,124 @@ async function logMade(
   };
 }
 
+/** In the change's words when its dish has gone meanwhile: nothing is left to do. */
+async function unlessGone<T>(
+  write: Promise<T>,
+  gone: string,
+): Promise<T | { gone: string }> {
+  try {
+    return await write;
+  } catch (error) {
+    missing(error);
+    return { gone };
+  }
+}
+
+/** What is left after an act on it, as the person is told. */
+function leftoverSaid(
+  name: string,
+  act: LeftoverAct,
+  entry: LeftoverEntry | null,
+): string {
+  switch (act.act) {
+    case "remove":
+      return `${name} is off your leftovers.`;
+    case "ate":
+      return entry
+        ? `${name}: ${portionsText(entry.portions)} left.`
+        : `${name} is eaten.`;
+    case "change":
+      return `${name} is changed in your leftovers.`;
+    case "put":
+    case "move":
+      return `${name} is in the ${entry?.place ?? "fridge"}.`;
+  }
+}
+
+async function actOnLeftover(
+  ctx: CurationContext,
+  id: string,
+  { name, act: sent }: Of<"leftover">,
+): Promise<Done> {
+  let act: LeftoverAct = sent;
+  if (act.act === "put") {
+    const { recipe } = act.entry;
+    /* Followed when it was renamed; the food is there without its recipe. */
+    const now = recipe
+      ? await recipeNow(ctx, recipe).catch((error) => {
+          if (error instanceof Refused) return undefined;
+          throw error;
+        })
+      : undefined;
+    act = {
+      act: "put",
+      entry: { name, ...act.entry, ...(now ? { recipe: now.slug } : {}) },
+    };
+  }
+  const done = await unlessGone(
+    changeOnce(ctx, id, (once) => actOnLeftovers(once, act, id)),
+    `${name} was gone from your leftovers already.`,
+  );
+  return {
+    said:
+      "gone" in done
+        ? done.gone
+        : "before" in done
+          ? `${name} is up to date in your leftovers.`
+          : leftoverSaid(done.made?.name ?? name, act, done.made),
+    href: "/leftovers",
+  };
+}
+
+async function changeShelf(
+  ctx: CurationContext,
+  id: string,
+  { add = [], remove = [], day }: Of<"shelf">,
+): Promise<Done> {
+  const href = "/make";
+  if (day) {
+    const done = await unlessGone(
+      changeOnce(ctx, id, (once) => setInventoryDay(once, day)),
+      `${day.item} isn’t on your saved list any more.`,
+    );
+    return {
+      said:
+        "gone" in done ? done.gone : `${day.item} has its day on your list.`,
+      href,
+    };
+  }
+  await changeOnce(ctx, id, (once) => patchInventory(once, { add, remove }));
+  return { said: `${shelfText({ add, remove })}.`, href };
+}
+
+async function changeDiary(
+  ctx: CurationContext,
+  id: string,
+  { entry, name, date, note = "", minutes, remove }: Of<"diary">,
+): Promise<Done> {
+  const done = await unlessGone(
+    changeOnce<unknown>(ctx, id, (once) =>
+      remove
+        ? removeCooked(once, entry)
+        : updateCooked(once, entry, {
+            date,
+            note,
+            ...(minutes === undefined ? {} : { minutes }),
+          }),
+    ),
+    `${name} was out of your diary already.`,
+  );
+  return {
+    said:
+      "gone" in done
+        ? done.gone
+        : remove
+          ? `${name} is out of your diary.`
+          : `${name} is put right in your diary.`,
+    href: "/made",
+  };
+}
+
 /**
  * The shared links, as one batch of the "Import several links" page: a page
  * with its own recipe data is saved, and anything else waits there. No model
@@ -349,7 +521,13 @@ export async function makeAwayChanges(
             ? await addList(ctx, id, change)
             : change.kind === "plan"
               ? await addPlan(ctx, change)
-              : await logMade(ctx, id, change);
+              : change.kind === "made"
+                ? await logMade(ctx, id, change)
+                : change.kind === "leftover"
+                  ? await actOnLeftover(ctx, id, change)
+                  : change.kind === "shelf"
+                    ? await changeShelf(ctx, id, change)
+                    : await changeDiary(ctx, id, change);
         results.push({ id, state: "done", ...done });
       } catch (error) {
         results.push(failed(id, error));

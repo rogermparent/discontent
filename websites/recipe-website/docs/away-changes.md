@@ -13,6 +13,10 @@ Each is kept on the device and made once the editor answers:
 - **Group**: a recipe into a plan or collection that exists.
 - **Made it**, with its day, its note and how long it took. A photo can't wait: the form says so
   and keeps what was typed, and the photo is added later.
+- **The leftovers**: put away, edited, eaten, moved to the freezer and back, and
+  their Undo.
+- **The kitchen diary**: an entry changed or removed.
+- **What's on hand**, on `/make`.
 - **A link shared into the app.** Before this it was lost.
 - **Save on a recipe's edit form** that was opened before the editor went out of
   reach. A new photo or video can't wait, and Save says so; the words stay in the
@@ -59,6 +63,8 @@ the id it was sent with. On the editor's side that id is what the change writes:
 | A plan   | the recipe is in it already                                                                                        |
 | An edit  | its commit's message names it (`Change: <id>`)                                                                     |
 
+| Leftovers, the diary's changes, what's on hand | their commit's message names it (`Change: <id>`), through `changeOnce` |
+
 So a line bought and cleared, or an entry removed, doesn't come back when an old
 sending arrives late, and an edit doesn't undo what was changed after it. The
 form's own Save sends an id too (`CHANGE_ID_FIELD`), for the one that landed and
@@ -72,6 +78,10 @@ whose answer was lost.
 - **The recipe or plan deleted since**, or a share with no link in it: refused
   with the reason. It stays on the device, note and all, until the person tries
   again or removes it.
+- **The dish or the entry gone since**: what was wanted of it is done already, so
+  the change counts as made. Otherwise the last change to arrive is the one that
+  holds: a leftover says what it became ("2 portions, in the freezer"), never
+  "one fewer".
 - **The recipe changed since an edit's form was opened**: the edit carries the
   recipe it was made on, and the editor joins the two as the edit page does
   (`planMerge`): changes to different fields, or to different lines of the
@@ -114,6 +124,8 @@ which asks first. A link shared while signed out waits for the next sign-in.
 - `editor/src/outbox/useKeptEdit.ts`: the edit form's Save when the editor doesn't
   answer. It isn't `through`: a save that worked is a redirect, which reaches the
   page as an error.
+- `editor/controller/curation/changeOnce.ts`: a write made once by its commit's
+  message, for what has no file name of its own to be known by.
 - `controller/curation/committedBefore.ts`: was this id's file ever committed, or
   named by a commit.
 
@@ -126,7 +138,6 @@ A new kind of change needs a shape, words (`words.ts`), a case in
   changes ([agent-epic-64.md](agent-epic-64.md)).
 - "Add another batch" of a recipe a plan has already: a plan's row has no id to
   tell a second sending by, so it would be two.
-- Changing or removing a Made it entry away.
 - Adding from a card's button in search results (Select), or from What goes
   with this.
 - Opening a recipe's edit form away. What only the editor does stays off there: a

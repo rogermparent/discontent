@@ -1,4 +1,5 @@
 import { saveFiles, type FileChanges } from "@discontent/cms/content/saveFiles";
+import { changeNote } from "./committedBefore";
 import type { CurationContext } from "./context";
 
 /**
@@ -10,9 +11,19 @@ import type { CurationContext } from "./context";
  * is part of the batch's commit.
  */
 export function saveFilesFor<T>(
-  { contentDirectory, author, batch }: CurationContext,
+  { contentDirectory, author, batch, change: id }: CurationContext,
   what: string,
   change: (files: FileChanges) => Promise<T>,
 ): Promise<T> {
-  return saveFiles({ contentDirectory, author, message: what, batch }, change);
+  const note = changeNote(id);
+  return saveFiles(
+    { contentDirectory, author, message: what, batch },
+    note
+      ? async (files) => {
+          const answer = await change(files);
+          files.message += `\n\n${note}`;
+          return answer;
+        }
+      : change,
+  );
 }

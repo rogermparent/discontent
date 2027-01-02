@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { Refrigerator } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { putAwayLeftover } from "recipe-editor/controller/actions/leftovers";
+import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
 import {
   portionsText,
   untilText,
@@ -12,6 +12,7 @@ import {
 } from "recipe-website-common/util/leftovers";
 import { OfflineGate } from "@/pwa/OfflineGate";
 import { LeftoverForm, newLeftover, useFocusBack } from "./LeftoverForm";
+import { useLeftoverWrite } from "./useLeftoverWrite";
 
 /**
  * What is left of this dish, under its "Made it": where it is, its last day,
@@ -19,16 +20,22 @@ import { LeftoverForm, newLeftover, useFocusBack } from "./LeftoverForm";
  */
 export function RecipeLeftovers({
   recipe,
+  name,
   leftovers,
   today,
 }: {
   recipe: string;
+  name: string;
   leftovers: LeftoverView[];
   today: string;
 }) {
   const [start, setStart] = useState<ReturnType<typeof newLeftover>>();
   const [said, setSaid] = useState<string>();
   const button = useFocusBack(start !== undefined);
+  const write = useLeftoverWrite();
+  const kept = useRef<string>(undefined);
+  /* Where nothing keeps a change, it needs the editor. */
+  const keeps = useAwayAdds() !== undefined;
   return (
     <section
       aria-label="Leftovers"
@@ -51,23 +58,28 @@ export function RecipeLeftovers({
           ))}
         </ul>
       )}
-      <OfflineGate reason="Offline: leftovers need the editor.">
+      <OfflineGate keeps={keeps} reason="Offline: leftovers need the editor.">
         {start ? (
           <LeftoverForm
             start={start}
             placing
-            save={({ portions, place, made, eatBy }) =>
-              putAwayLeftover({
-                recipe,
-                portions,
-                place,
-                made,
-                ...(eatBy ? { eatBy } : {}),
-              })
-            }
+            save={async ({ portions, place, made, eatBy }) => {
+              const answer = await write(name, {
+                act: "put",
+                entry: {
+                  recipe,
+                  portions,
+                  place,
+                  made,
+                  ...(eatBy ? { eatBy } : {}),
+                },
+              });
+              kept.current = answer.kept;
+              return answer;
+            }}
             onClose={(what) => {
               setStart(undefined);
-              setSaid(what);
+              setSaid(what && (kept.current ?? what));
             }}
           />
         ) : (

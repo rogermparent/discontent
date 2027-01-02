@@ -26,6 +26,7 @@ import {
   addCooked,
   removeCooked,
   tickCooked,
+  updateCooked,
 } from "../websites/recipe-website/editor/controller/curation/cooked";
 import {
   createGroup,
@@ -33,6 +34,15 @@ import {
   getGroup,
   updateGroup,
 } from "../websites/recipe-website/editor/controller/curation/groups";
+import {
+  patchInventory,
+  readInventory,
+  readInventoryDays,
+} from "../websites/recipe-website/editor/controller/curation/inventory";
+import {
+  eatLeftover,
+  readLeftovers,
+} from "../websites/recipe-website/editor/controller/curation/leftovers";
 import {
   createRecipe,
   deleteRecipe,
@@ -282,6 +292,149 @@ describe("each change is made once, however often it is sent", () => {
       href: `/import/batch/${batches[0].id}`,
     });
     expect(second).toEqual(first);
+  });
+});
+
+describe("what only the owner sees, each once (`changeOnce`)", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const put = (entry: object = {}): AwayChange => ({
+    kind: "leftover",
+    name: "Pie",
+    act: {
+      act: "put",
+      entry: {
+        recipe: "pie",
+        made: today,
+        place: "fridge",
+        portions: 3,
+        ...entry,
+      },
+    },
+  });
+  const one = async () => (await readLeftovers(ctx))[0];
+
+  it("leftovers put away, and a portion eaten, sent again after more was eaten", async () => {
+    const away = { id: id(), change: put() };
+    expect(await send(away)).toMatchObject([
+      { state: "done", said: "Pie is in the fridge.", href: "/leftovers" },
+    ]);
+    expect(await one()).toMatchObject({ id: away.id, recipe: "pie" });
+    const ate = {
+      id: id(),
+      change: {
+        kind: "leftover",
+        name: "Pie",
+        act: { act: "ate", id: away.id, all: false },
+      } as AwayChange,
+    };
+    expect(await send(ate)).toMatchObject([{ said: "Pie: 2 portions left." }]);
+    /* The answers were lost: neither undoes nor repeats what happened. */
+    expect(await send(away, ate)).toMatchObject([
+      { state: "done" },
+      { state: "done" },
+    ]);
+    expect((await one()).portions).toBe(2);
+    await eatLeftover(ctx, away.id, "all");
+    await send(away, ate);
+    expect(await readLeftovers(ctx)).toEqual([]);
+  });
+
+  it("the page's own press, whose answer was lost and which was then kept", async () => {
+    auth.mockResolvedValue({ user: { email: "curator@test.local" } });
+    const change = put();
+    const kept = { id: id(), change };
+    const { putAwayLeftover } =
+      await import("../websites/recipe-website/editor/controller/actions/leftovers");
+    const entry = (change as { act: { entry: never } }).act.entry;
+    expect(await putAwayLeftover(entry, kept.id)).toEqual({ ok: true });
+    await send(kept);
+    expect(await readLeftovers(ctx)).toHaveLength(1);
+  });
+
+  it("follows a renamed recipe, and keeps the food of a deleted one", async () => {
+    await updateRecipe(ctx, "pie", { slug: "apple-pie", name: "Apple Pie" });
+    await send({ id: id(), change: put() });
+    expect(await one()).toMatchObject({
+      recipe: "apple-pie",
+      name: "Apple Pie",
+    });
+    await eatLeftover(ctx, (await one()).id, "all");
+    await deleteRecipe(ctx, "apple-pie");
+    await send({ id: id(), change: put() });
+    expect(await one()).toMatchObject({ name: "Pie" });
+  });
+
+  it("says so, and is done, when the dish has gone at home", async () => {
+    expect(
+      await send({
+        id: id(),
+        change: {
+          kind: "leftover",
+          name: "Pie",
+          act: { act: "ate", id: id(), all: true },
+        },
+      }),
+    ).toMatchObject([
+      { state: "done", said: "Pie was gone from your leftovers already." },
+    ]);
+  });
+
+  it("refuses leftovers that make no sense, with why", async () => {
+    expect(
+      await send({ id: id(), change: put({ portions: 0 }) }),
+    ).toMatchObject([{ state: "refused", why: "Portions are at least 1" }]);
+  });
+
+  it("the saved list, never taking off what was bought again since", async () => {
+    await patchInventory(ctx, { add: ["gin", "cream"] });
+    const change: AwayChange = {
+      kind: "shelf",
+      add: ["limes"],
+      remove: ["cream"],
+    };
+    const kept = { id: id(), change };
+    expect(await send(kept)).toMatchObject([
+      { said: "Limes on, cream off your saved list.", href: "/make" },
+    ]);
+    await patchInventory(ctx, { add: ["cream"], remove: ["limes"] });
+    await send(kept);
+    expect((await readInventory(ctx)).items).toEqual(["cream", "gin"]);
+    await send({
+      id: id(),
+      change: { kind: "shelf", day: { item: "gin", day: "2026-12-01" } },
+    });
+    expect((await readInventoryDays(ctx)).gin).toBe("2026-12-01");
+  });
+
+  it("a diary entry put right, then left alone", async () => {
+    const { id: entry } = await addCooked(ctx, {
+      recipe: "pie",
+      date: "2026-12-24",
+      note: "Too sweet",
+    });
+    const fix = {
+      id: id(),
+      change: {
+        kind: "diary",
+        entry,
+        recipe: "pie",
+        name: "Pie",
+        date: "2026-12-23",
+        note: "Less sugar",
+      } as AwayChange,
+    };
+    await send(fix);
+    expect(await readCookedLog(ctx)).toMatchObject([
+      { date: "2026-12-23", note: "Less sugar" },
+    ]);
+    await updateCooked(ctx, entry, { date: "2026-12-23", note: "No sugar" });
+    await send(fix);
+    expect((await readCookedLog(ctx))[0].note).toBe("No sugar");
+    await send({
+      id: id(),
+      change: { ...fix.change, remove: true } as AwayChange,
+    });
+    expect(await readCookedLog(ctx)).toEqual([]);
   });
 });
 

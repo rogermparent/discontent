@@ -1,16 +1,12 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getContentDirectory } from "@discontent/cms/fs/getContentDirectory";
 import { indexReaders } from "recipe-editor/controller/books/reader";
 import { bookReadings } from "recipe-editor/controller/books/readings";
 import { readBook } from "recipe-editor/controller/books/store";
-import {
-  PageMain,
-  PageSection,
-} from "recipe-website-common/components/PageLayout";
 import { auth, redirectToLogin } from "@/auth";
 import { BookDetailsForm } from "@/books/BookDetailsForm";
-import { AddLine, BookLines } from "@/books/BookLines";
+import { AddLine } from "@/books/BookLines";
+import { BookView } from "@/books/BookView";
 import { IndexPhotos } from "@/books/IndexPhotos";
 import { PasteIndex } from "@/books/PasteIndex";
 import { RemoveBook } from "@/books/RemoveBook";
@@ -40,31 +36,10 @@ export default async function BookPage({
   const readings = await bookReadings(ctx, id);
   const readers = indexReaders();
   const reads = readers.local || !!readers.claude;
-  const count = book.lines.length;
   return (
-    <PageMain>
-      <PageSection maxWidth="4xl" className="flex flex-col gap-8">
-        <div className="flex flex-col gap-1">
-          <Link
-            href="/books"
-            className="text-sm text-muted-foreground underline"
-          >
-            Your cookbooks
-          </Link>
-          <h1 className="font-display text-3xl font-semibold tracking-[-0.025em] break-words">
-            {book.title}
-          </h1>
-          <p className="text-muted-foreground">
-            {[
-              book.author,
-              count === 0
-                ? "no index yet"
-                : `${count.toLocaleString("en-US")} index line${count === 1 ? "" : "s"}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
+    <BookView
+      book={book}
+      adding={
         <section
           aria-labelledby="add-pages-heading"
           className="flex flex-col gap-4"
@@ -98,20 +73,8 @@ export default async function BookPage({
             </div>
           </OfflineGate>
         </section>
-        {count > 0 && (
-          <section
-            aria-labelledby="lines-heading"
-            className="flex flex-col gap-2"
-          >
-            <h2
-              id="lines-heading"
-              className="font-display text-xl font-semibold"
-            >
-              Index
-            </h2>
-            <BookLines book={book} />
-          </section>
-        )}
+      }
+      changing={
         <section
           aria-labelledby="book-heading"
           className="flex flex-col gap-4 border-t border-border pt-6"
@@ -126,7 +89,7 @@ export default async function BookPage({
             </div>
           </OfflineGate>
         </section>
-      </PageSection>
-    </PageMain>
+      }
+    />
   );
 }

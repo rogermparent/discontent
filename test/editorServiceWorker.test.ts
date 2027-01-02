@@ -1226,7 +1226,7 @@ describe("search offline (71a)", () => {
     worker.advance(DAY - 60_000);
     asked.length = 0;
     await worker.message({ type: "keep-search" });
-    expect(asked).toEqual(["/library/all"]);
+    expect(asked).toEqual(["/library/all", "/library/mine"]);
   });
 
   it("keeps the steps and notes once a search read them, then up to date", async () => {

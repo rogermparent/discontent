@@ -3,7 +3,7 @@
 `/group/<slug>/book` in the editor: a cover, the contents, then a recipe a page,
 to print or save as a PDF from the browser's own print window. `?size=half` is
 half a letter sheet, `?size=card` a 4×6 card for each recipe and nothing else.
-The plan page has no button for it yet.
+A plan's More menu has it as "Print as a cookbook", for whoever is signed in.
 
 - `common/util/booklet.ts`: what goes in, as plain words. Pure.
 - `common/components/Booklet/`: the pages and `booklet.css`.
@@ -32,7 +32,6 @@ The plan page has no button for it yet.
 
 ## Left
 
-- The entry in `PlanHead.tsx`, beside the calendar's.
 - Looking at one on paper: how it looks has only been checked by its page counts.
 - Editor only. On the public site it would be a page more for every plan, against
   Pages' 20,000 files.

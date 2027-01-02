@@ -4,6 +4,11 @@ import {
   type Share,
 } from "recipe-website-common/util/awayChanges";
 import { listFromLink } from "recipe-website-common/util/listLink";
+import {
+  portionsText,
+  type LeftoverAct,
+} from "recipe-website-common/util/leftovers";
+import { shelfText } from "recipe-website-common/util/shelfAfter";
 import { cookedDayText } from "recipe-website-common/util/cookedEntry";
 import { sharedLink, sharedWords } from "../pwa/shareTarget";
 
@@ -16,6 +21,21 @@ function shareText(share: Share): string {
   const { hostname, pathname } = new URL(link);
   const path = pathname === "/" ? "" : pathname.replace(/\/$/, "");
   return `${hostname.replace(/^www\./, "")}${path}`;
+}
+
+function leftoverText(name: string, act: LeftoverAct): string {
+  switch (act.act) {
+    case "put":
+      return `${name}: ${portionsText(act.entry.portions)} in the ${act.entry.place}`;
+    case "ate":
+      return act.all ? `${name} eaten` : `One portion of ${name} eaten`;
+    case "move":
+      return `${name} to the ${act.place}`;
+    case "change":
+      return `Change to ${name} in your leftovers`;
+    case "remove":
+      return `${name} off your leftovers`;
+  }
 }
 
 /** A waiting change, as a row names it. */
@@ -33,6 +53,14 @@ export function changeText(change: AwayChange): string {
         : shareText(change);
     case "edit":
       return `Edit to ${change.name || "a recipe"}`;
+    case "leftover":
+      return leftoverText(change.name, change.act);
+    case "shelf":
+      return shelfText(change);
+    case "diary":
+      return change.remove
+        ? `${change.name} out of your diary`
+        : `Change to ${change.name} in your diary`;
   }
 }
 
@@ -51,6 +79,10 @@ export function keptText(change: AwayChange): string {
         : "Kept on this device. It’s imported when you’re home.";
     case "edit":
       return "Kept on this device. It’s saved when you’re home.";
+    case "leftover":
+    case "shelf":
+    case "diary":
+      return "Kept on this device until you’re home.";
   }
 }
 

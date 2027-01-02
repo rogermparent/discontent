@@ -36,8 +36,10 @@ import {
   LEFTOVER_NAME_MAX,
   LEFTOVER_PORTIONS_MAX,
   eatFirst,
+  leftoverAfter,
   leftoverView,
   portionsText,
+  type LeftoverAct,
   type LeftoverEntry,
   type LeftoverView,
 } from "recipe-website-common/util/leftovers";
@@ -272,38 +274,30 @@ export async function updateLeftover(
   raw: unknown,
 ): Promise<LeftoverEntry | null> {
   const input = parseInput(LeftoverUpdateSchema, raw);
-  return change(ctx, id, "update", (current) => {
-    const { eatBy: held, since, ...rest } = current;
-    const eatBy = input.eatBy === undefined ? held : input.eatBy;
-    const made = input.made ?? current.made;
-    return {
-      entry: {
-        ...rest,
-        made,
-        /* Never put away before it was made. */
-        ...(since && since > made ? { since } : {}),
-        portions: input.portions ?? current.portions,
-        ...(eatBy ? { eatBy } : {}),
-      },
-      message: `Update leftovers: ${current.name}`,
-    };
-  });
+  return change(ctx, id, "update", (current) => ({
+    entry: leftoverAfter(current, { act: "change", id, ...input }),
+    message: `Update leftovers: ${current.name}`,
+  }));
 }
 
-/** Some eaten, one portion unless said; the last one takes it off the list. */
+/** One portion eaten, or all of it; the last one takes it off the list. */
 export async function eatLeftover(
   ctx: CurationContext,
   id: string,
-  portions: number | "all" = 1,
+  portions: 1 | "all" = 1,
 ): Promise<LeftoverEntry | null> {
   return change(ctx, id, "eat", (current) => {
-    const left = portions === "all" ? 0 : current.portions - portions;
-    return left > 0
-      ? {
-          entry: { ...current, portions: left },
-          message: `Ate leftovers: ${current.name}, ${portionsText(left)} left`,
-        }
-      : { entry: null, message: `Ate the last of: ${current.name}` };
+    const entry = leftoverAfter(current, {
+      act: "ate",
+      id,
+      all: portions === "all",
+    });
+    return {
+      entry,
+      message: entry
+        ? `Ate leftovers: ${current.name}, ${portionsText(entry.portions)} left`
+        : `Ate the last of: ${current.name}`,
+    };
   });
 }
 
@@ -319,10 +313,7 @@ export async function removeLeftover(
   return null;
 }
 
-/**
- * Into the freezer, or out of it to thaw, on `day`. The cook's own last day
- * was about the place it leaves, so it goes.
- */
+/** Into the freezer, or out of it to thaw, on `day`. */
 export async function moveLeftover(
   ctx: CurationContext,
   id: string,
@@ -330,21 +321,36 @@ export async function moveLeftover(
   day: string,
 ): Promise<LeftoverEntry | null> {
   const since = parseInput(PastDaySchema, day);
-  return change(ctx, id, "move", (current) => {
-    if (current.place === place) return { entry: current, message: "" };
-    const { eatBy: _eatBy, thawed: _thawed, ...rest } = current;
-    void _eatBy;
-    void _thawed;
-    return {
-      entry: {
-        ...rest,
-        place,
-        since,
-        ...(place === "fridge" ? { thawed: true as const } : {}),
-      },
-      message: `Move leftovers: ${current.name} to the ${place}`,
-    };
-  });
+  return change(ctx, id, "move", (current) => ({
+    entry: leftoverAfter(current, { act: "move", id, place, day: since }),
+    message: `Move leftovers: ${current.name} to the ${place}`,
+  }));
+}
+
+/** One tap's act; `newId` names what is put away, when a device chose it. */
+export function actOnLeftovers(
+  ctx: CurationContext,
+  act: LeftoverAct,
+  newId?: string,
+): Promise<LeftoverEntry | null> {
+  switch (act.act) {
+    case "put":
+      return addLeftover(
+        ctx,
+        act.entry.id || !newId ? act.entry : { ...act.entry, id: newId },
+      );
+    case "change": {
+      const { act: _act, id, ...fields } = act;
+      void _act;
+      return updateLeftover(ctx, id, fields);
+    }
+    case "ate":
+      return eatLeftover(ctx, act.id, act.all ? "all" : 1);
+    case "move":
+      return moveLeftover(ctx, act.id, act.place, act.day);
+    case "remove":
+      return removeLeftover(ctx, act.id);
+  }
 }
 
 /**

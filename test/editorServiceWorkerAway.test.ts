@@ -92,6 +92,8 @@ async function world() {
     state: "up" as State,
     stamp: "r1",
     names: { soup: "Soup", stew: "Stew" } as Record<string, string>,
+    /** What only the owner sees; null answers as to anyone else. */
+    mine: "my leftovers" as string | null,
   };
   const site = {
     state: "up" as State,
@@ -105,7 +107,19 @@ async function world() {
   const told: Record<string, unknown>[] = [];
   const network: { type?: string } = {};
 
-  const editorAnswers = (url: URL) => {
+  const editorAnswers = (url: URL, init: RequestInit = {}) => {
+    if (url.pathname === "/library/mine") {
+      if (editor.mine === null) return new Response("", { status: 404 });
+      const version = `v-${editor.mine}`;
+      return new Headers(init.headers).get("x-mine-have") === version
+        ? new Response(null, {
+            status: 204,
+            headers: { "x-mine-version": version },
+          })
+        : answer(JSON.stringify(editor.mine), "application/json", {
+            "x-mine-version": version,
+          });
+    }
     const stamps = `recipes:${editor.stamp},groups:g1,tag-terms:t1`;
     if (url.pathname === "/library/all") {
       return answer(
@@ -165,7 +179,7 @@ async function world() {
       );
     }
     return Promise.resolve(
-      url.origin === ORIGIN ? editorAnswers(url) : siteAnswers(url),
+      url.origin === ORIGIN ? editorAnswers(url, init) : siteAnswers(url),
     );
   };
 
@@ -284,6 +298,11 @@ async function world() {
       const got = await get("/__library__", { mode: "cors" });
       return got.text ? JSON.parse(got.text) : undefined;
     },
+    /** What only the owner sees, as `/away` would read it now. */
+    mine: async () => {
+      const got = await get("/__mine__", { mode: "cors" });
+      return got.text ? JSON.parse(got.text) : undefined;
+    },
     ofSite: () => asked.filter(({ url }) => url.startsWith(SITE)),
   };
 }
@@ -295,6 +314,7 @@ async function home() {
   await w.message({ type: "keep-search" });
   await w.settle(1_000);
   w.asked.length = 0;
+  w.told.length = 0;
   return w;
 }
 
@@ -583,6 +603,71 @@ describe("what the public site is told (72a)", () => {
   });
 });
 
+describe("what only the owner sees", () => {
+  const ofMine = (w: Awaited<ReturnType<typeof world>>) =>
+    w.asked.filter(({ url }) => url.endsWith("/library/mine"));
+
+  it("is kept at home, and read with the editor out of reach", async () => {
+    const w = await home();
+    w.editor.state = "refuses";
+    expect(await w.mine()).toBe("my leftovers");
+    for (const address of ["/leftovers", "/made?month=2026-12", "/books"]) {
+      expect((await w.get(address)).text, address).toBe("editor /away");
+    }
+    /* The public site is never asked for it. */
+    await w.message({ type: "ask-site" });
+    expect(w.ofSite().filter(({ url }) => /mine/.test(url))).toEqual([]);
+  });
+
+  it("is sent again only when it changed, and the pages are told", async () => {
+    const w = await home();
+    await w.message({ type: "keep-mine" });
+    expect(ofMine(w)).toHaveLength(1);
+    expect(w.told).toEqual([]);
+    w.editor.mine = "eaten";
+    await w.message({ type: "keep-mine" });
+    expect(w.told).toEqual([{ type: "mine-kept" }]);
+    expect(await w.mine()).toBe("eaten");
+  });
+
+  it("goes when the editor no longer knows the owner", async () => {
+    const w = await home();
+    w.editor.mine = null;
+    await w.message({ type: "keep-mine" });
+    expect(await w.mine()).toBeUndefined();
+  });
+
+  it("goes at sign-out, and is never asked for a guest", async () => {
+    const w = await home();
+    await w.message({ type: "purge", until: null });
+    expect(await w.mine()).toBeUndefined();
+    w.asked.length = 0;
+    await w.message({ type: "keep-mine" });
+    await w.message({ type: "keep-search" }, 1_000);
+    expect(ofMine(w)).toEqual([]);
+    expect(await w.mine()).toBeUndefined();
+  });
+
+  it("is not put back by an answer that comes after a sign-out", async () => {
+    const w = await home();
+    w.editor.mine = "someone's";
+    /* Asked, and signed out before the copy is kept. */
+    void w.message({ type: "keep-mine" }, 0);
+    void w.message({ type: "purge", until: null }, 0);
+    await w.settle(1_000);
+    expect(await w.mine()).toBeUndefined();
+  });
+
+  it("is never served past the session", async () => {
+    const w = await world();
+    await w.signIn(Date.now() + 60_000);
+    await w.message({ type: "keep-mine" });
+    expect(await w.mine()).toBe("my leftovers");
+    await w.settle(61_000);
+    expect(await w.mine()).toBeUndefined();
+  });
+});
+
 describe("signed out (72a)", () => {
   it("deletes the library and the address, and draws nothing", async () => {
     const w = await home();
@@ -669,6 +754,10 @@ describe("the pages `/away` draws (72a)", () => {
       "/leftovers",
       "/made",
       "/books",
+      "/books/",
+      "/books/01kd0000000000000000000000",
+      "/books/short",
+      "/made/photo/01kd0000000000000000000000.webp",
       "/settings",
       "/away",
       "/offline",

@@ -5,6 +5,7 @@
  * it.
  */
 
+import type { KeptChange } from "./awayChanges";
 import type { CookedBefore, LoggedTick } from "./planCooked";
 
 export interface CookedEntry {
@@ -68,6 +69,44 @@ export function isCookedDay(value: string): boolean {
 export function newestCookedFirst(a: CookedEntry, b: CookedEntry): number {
   if (a.date !== b.date) return a.date < b.date ? 1 : -1;
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+/** The Made it log once what waits on a device is made, newest first. */
+export function withCookedChanges(
+  log: readonly CookedEntry[],
+  waiting: readonly Pick<KeptChange, "id" | "change">[],
+): CookedEntry[] {
+  const now = new Map(log.map((entry) => [entry.id, entry]));
+  for (const { id, change } of waiting) {
+    if (change.kind === "made") {
+      const { recipe, name, date, note, minutes } = change;
+      now.set(id, {
+        id,
+        recipe,
+        name,
+        date,
+        ...(note ? { note } : {}),
+        ...(minutes ? { minutes } : {}),
+      });
+    } else if (change.kind === "diary") {
+      const current = now.get(change.entry);
+      if (!current) continue;
+      if (change.remove) {
+        now.delete(change.entry);
+        continue;
+      }
+      const { note: _note, minutes: took, ...rest } = current;
+      void _note;
+      const minutes = change.minutes === undefined ? took : change.minutes;
+      now.set(change.entry, {
+        ...rest,
+        date: change.date,
+        ...(change.note ? { note: change.note } : {}),
+        ...(minutes ? { minutes } : {}),
+      });
+    }
+  }
+  return [...now.values()].sort(newestCookedFirst);
 }
 
 /** Today on this device's calendar, `YYYY-MM-DD`. */

@@ -30,6 +30,7 @@
  *   network's; with the editor out of reach an error at once, which makes
  *   Next load the page in full: it comes back here as a navigation.
  * - "library" (72a): `/__library__`, the kept library, for `/away` to read.
+ * - "mine": `/__mine__`, what only the owner sees, for `/away` to read.
  * - "share": the form another app's share posts to `/share`: `sw-share.js`
  *   answers it itself, with where the app goes next.
  */
@@ -76,6 +77,7 @@
    * home page, a recipe, a plan, a tag, a holiday, a feature, and their lists;
    * the pages made from every recipe (`src/away/pages.ts`): `/make`,
    * `/in-season`, `/compare`, `/year`, `/drinks/round` and `/drinks/party`;
+   * the owner's own: `/leftovers`, `/made`, `/books` and a book;
    * and the changes waiting to be sent, which it draws with no library.
    */
   function isAwayPage(pathname) {
@@ -84,6 +86,8 @@
       /^\/(?:recipes|groups|featured-recipes)(?:\/\d+)?\/?$/.test(pathname) ||
       /^\/(?:tags|holidays|drinks|outbox)\/?$/.test(pathname) ||
       /^\/(?:make|in-season|compare|year)\/?$/.test(pathname) ||
+      /^\/(?:leftovers|made|books)\/?$/.test(pathname) ||
+      /^\/books\/[0-9a-z]{26}\/?$/.test(pathname) ||
       /^\/year\/[1-9]\d{3}\/?$/.test(pathname) ||
       /^\/drinks\/(?:round|party)\/?$/.test(pathname) ||
       /^\/(?:recipe|group|tags|holidays|featured-recipe)\/(?!new\/?$)[^/]+\/?$/.test(
@@ -122,7 +126,7 @@
 
   /**
    * How the worker answers a request: "none", "static", "page", "navigate",
-   * "search", "photo", "soft", "library" or "share" (above). `request` is `{method,
+   * "search", "photo", "soft", "library", "mine" or "share" (above). `request` is `{method,
    * url, mode, range, rsc}`: `range` and `rsc` say whether those headers are
    * present; `origin` is the worker's own.
    */
@@ -152,6 +156,7 @@
     }
     if (request.rsc || url.searchParams.has("_rsc")) return "soft";
     if (url.pathname === "/__library__") return "library";
+    if (url.pathname === "/__mine__") return "mine";
     if (PHOTO.test(url.pathname)) return "photo";
     return "none";
   }

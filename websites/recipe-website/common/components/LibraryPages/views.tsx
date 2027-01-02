@@ -386,10 +386,11 @@ function FeatureAway({ library, slug }: { library: Library; slug: string }) {
 
 function DrinksAway({ library }: { library: Library }) {
   useTitle("Drinks");
-  const { drinksForGuests } = useLibraryPagesExtras();
+  const { drinksForGuests, drinksShelf } = useLibraryPagesExtras();
   return (
     <DrinksPage
       data={useMemo(() => libraryDrinks(library), [library])}
+      second={drinksShelf}
       forGuests={drinksForGuests}
     />
   );

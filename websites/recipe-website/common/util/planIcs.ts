@@ -14,8 +14,8 @@
  *   edit, a rename or a new date replaces the events, in a calendar that
  *   goes by ids, rather than doubling them.
  *
- * Pure, and safe in the browser: the page can ask `hasPlanEvents` before it
- * offers a button. The clock is passed in.
+ * Pure, and safe in the browser: the page asks `planCalendarOffer` what it
+ * can offer. The clock is passed in.
  */
 import { planDay } from "../controller/homepagePlans";
 import { addDays, dayKey, daysBetween, parseDayKey } from "./holidays";
@@ -112,12 +112,21 @@ function dayTitle(names: readonly string[]): string {
   return `${dishes.slice(0, TITLE_DISHES).join(", ")} and ${more} more`;
 }
 
-/** Does the plan have a day to put on a calendar? */
-export function hasPlanEvents(plan: IcsPlan, now?: number): boolean {
-  const items = plan.rows.map(({ item }) => item);
-  return rowDays(when(plan), items, now).some(
-    (day, index) => day !== undefined && rowName(plan.rows[index]),
-  );
+/** What the plan's calendar file can hold: its days, and the work before them. */
+export interface PlanCalendarOffer {
+  /** Some of it has to be started on an earlier day. */
+  prep: boolean;
+}
+
+/** What to offer on the plan's page; nothing for a plan with no day set. */
+export function planCalendarOffer(
+  plan: IcsPlan,
+  now: number = Date.now(),
+): PlanCalendarOffer | undefined {
+  const days = planEvents(plan, { now }).length;
+  return days > 0
+    ? { prep: planEvents(plan, { now, prep: true }).length > days }
+    : undefined;
 }
 
 /** The plan's events, earliest first. */

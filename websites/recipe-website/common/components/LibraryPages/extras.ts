@@ -2,6 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import type { PlanCooked } from "../GroupDetailPage/types";
+import type { SecondList } from "../MakePage/InventoryPanel";
 import type { PublicSite } from "../View/SendRecipe";
 
 type ForPage = (slug: string, name: string) => ReactNode;
@@ -33,6 +34,8 @@ export interface LibraryPagesExtras {
   ) => ReactNode;
   /** On the drinks page: what there is for a party. */
   drinksForGuests?: ReactNode;
+  /** There too, the owner's saved list of what's on hand. */
+  drinksShelf?: SecondList;
   /** Where a link sent to someone opens. */
   publicSite?: PublicSite;
 }

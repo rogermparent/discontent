@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { planCalendarOffer } from "../../util/planIcs";
 import Markdown from "@discontent/component-library/components/Markdown";
 import {
   PageMain,
@@ -124,7 +125,7 @@ export default async function GroupDetailPage({
         <PlanPage
           data={data}
           images={images}
-          editor={editor}
+          editor={editor && { ...editor, calendar: planCalendarOffer(data) }}
           cooked={cooked}
           second={second}
           shoppingPanel={shoppingPanel}

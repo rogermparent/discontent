@@ -20,6 +20,11 @@
  * site's stands in when it is newer: `/library/about` first, a few bytes, then
  * the library and the search documents.
  *
+ * **The owner's own** (`/__mine__` in `library-v1`): leftovers, the diary, the
+ * cookbooks and what's on hand, from `/library/mine`. The editor's alone, asked
+ * for with the version here so that an unchanged one is not sent again. An
+ * answer that there is none (signed out elsewhere) takes the copy away.
+ *
  * **The public site** is only ever read: GETs without cookies or a referrer,
  * of data and photos. No page or script of it runs here, and nothing is sent
  * to it but the address asked for. Its address is the editor's setting
@@ -33,6 +38,10 @@
   /** Where the page reads the kept library: answered here, never fetched. */
   const LIBRARY_URL = "/__library__";
   const LIBRARY_ABOUT = "/__library__/about";
+  const MINE_URL = "/__mine__";
+  const MINE_VERSION = "x-mine-version";
+  const MINE_EVERY_MS = 60 * 1000;
+  const MINE_TIMEOUT_MS = 30 * 1000;
   const AWAY_KEY = "/__away__";
   const SITE_KEY = "/__site__";
   const LIBRARY_FORMAT = 1;
@@ -433,6 +442,70 @@
       if (now && !kept) throw new Error("The library did not come");
     }
 
+    /** What only the owner sees, for the page: the kept one, or a 404. */
+    async function mine() {
+      const cache = await caches.open(LIBRARY_CACHE);
+      const hit = within(await cache.match(MINE_URL));
+      return hit || new Response(null, { status: 404 });
+    }
+
+    /** At home: that one brought up to date, at most once a minute unless `now`. */
+    async function keepMine({ now = false } = {}) {
+      const gen = currentGeneration();
+      const until = await sessionUntil();
+      if (typeof until !== "number" || until <= Date.now()) return;
+      if (await isAway()) return;
+      const cache = await caches.open(LIBRARY_CACHE);
+      const hit = within(await cache.match(MINE_URL));
+      /* Kept under this session's end, or as good as none. */
+      const had =
+        hit && Number(hit.headers.get(KEPT_UNTIL)) === until ? hit : null;
+      if (
+        !now &&
+        had &&
+        Date.now() - Number(had.headers.get(KEPT_AT)) < MINE_EVERY_MS
+      ) {
+        return;
+      }
+      const { response, body } = await fetchWithin(
+        "/library/mine",
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "manual",
+          headers: had ? { "x-mine-have": had.headers.get(MINE_VERSION) } : {},
+        },
+        null,
+        (answer) => (answer.status === 200 ? answer.text() : null),
+        MINE_TIMEOUT_MS,
+      );
+      if (gen !== currentGeneration()) return;
+      if (response.status === 404) {
+        await cache.delete(MINE_URL);
+        return;
+      }
+      const text = had && response.status === 204 ? await had.text() : body;
+      if (!text) return;
+      await cache.put(
+        MINE_URL,
+        new Response(text, {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            [MINE_VERSION]: response.headers.get(MINE_VERSION) || "",
+            [KEPT_AT]: String(Date.now()),
+            [KEPT_UNTIL]: String(until),
+          },
+        }),
+      );
+      /* A purge between the check and the put: take it back. */
+      if (gen !== currentGeneration()) {
+        await cache.delete(MINE_URL);
+        return;
+      }
+      if (body) await tellPages({ type: "mine-kept" });
+    }
+
     let askedAt = 0;
     let asking = null;
 
@@ -598,6 +671,8 @@
       askSite,
       sitePhoto,
       library,
+      mine,
+      keepMine,
       keepEditorLibrary,
       canDraw,
       keptAsOf,

@@ -18,13 +18,16 @@ export function OfflineGate({
   children,
   reason,
   layout = "block",
+  keeps = false,
 }: {
   children: ReactNode;
   reason: string;
   layout?: "block" | "contents";
+  /** What is done waits on this device meanwhile, so nothing is closed. */
+  keeps?: boolean;
 }) {
   const offline = useOffline();
-  if (!offline) return <>{children}</>;
+  if (!offline || keeps) return <>{children}</>;
   const note = (
     <p
       data-testid="offline-disabled"

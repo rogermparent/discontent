@@ -79,4 +79,6 @@ index once for every leftover synced to it: slow, not harmful.
 
 - A meal plan taking a portion as a dinner.
 - The CLI, the HTTP API and the MCP tools: no seat reads or writes it.
-- Changing it while the editor is out of reach.
+
+Since 2027-01-02 it opens and can be changed with the editor out of reach
+([private-pages-away.md](private-pages-away.md)).

@@ -1,3 +1,4 @@
+import type { PlanCalendarOffer } from "../../util/planIcs";
 import type { ReactNode } from "react";
 import type { GroupItem, GroupItemRef } from "../../controller/types";
 import type { AddToList, CreateList } from "../ShoppingPage/AddToShopping";
@@ -47,6 +48,8 @@ export interface PlanCooked {
  * and for a guest: the page is then read-only — no Save, no Add, no More.
  */
 export interface PlanEditor {
+  /** What its calendar file would hold; none for a plan with no day set. */
+  calendar?: PlanCalendarOffer;
   /**
    * D5: reorder, scale and remove, as one commit (`setItems`). `base` is
    * `planItemsKey` of the rows the draft was made over; a plan that has

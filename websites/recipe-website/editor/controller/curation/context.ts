@@ -100,6 +100,8 @@ export interface CurationContext {
    * The rules, merges and settings are every list's and ignore it.
    */
   shoppingList?: string;
+  /** A device's own id for this write, which its commit names (`changeOnce.ts`). */
+  change?: string;
   /**
    * 53b review: said in the subject of every recipe a create through this
    * context commits, after the write's own note ("Create recipe: x (local
