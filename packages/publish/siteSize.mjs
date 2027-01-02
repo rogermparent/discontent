@@ -18,7 +18,8 @@ function count(directory) {
   for (const entry of readdirSync(/*turbopackIgnore: true*/ directory, {
     withFileTypes: true,
   })) {
-    if (entry.isDirectory()) files += count(join(directory, entry.name));
+    if (entry.isDirectory())
+      files += count(join(/*turbopackIgnore: true*/ directory, entry.name));
     else files++;
   }
   return files;
@@ -34,11 +35,18 @@ function count(directory) {
  * @param {{ kind?: string, maxFiles?: number }} [options]
  */
 export function siteSize(out, { kind = "recipe", maxFiles = MAX_FILES } = {}) {
-  if (!existsSync(/*turbopackIgnore: true*/ join(out, "index.html"))) {
+  if (
+    !existsSync(
+      /*turbopackIgnore: true*/ join(
+        /*turbopackIgnore: true*/ out,
+        "index.html",
+      ),
+    )
+  ) {
     return undefined;
   }
   const files = count(out);
-  const pages = join(out, kind);
+  const pages = join(/*turbopackIgnore: true*/ out, kind);
   const items = existsSync(/*turbopackIgnore: true*/ pages)
     ? readdirSync(/*turbopackIgnore: true*/ pages).filter((name) =>
         name.endsWith(".html"),

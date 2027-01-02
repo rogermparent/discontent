@@ -4,15 +4,24 @@ import { getExportDirectory } from "./availability";
 
 const number = (value: number) => value.toLocaleString("en-US");
 
+/** The last build's size; none while one is being made or replaced. */
+function lastBuild() {
+  try {
+    return siteSize(
+      join(/*turbopackIgnore: true*/ getExportDirectory(), "out"),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * How many files the last finished Build has, against what Cloudflare Pages
  * takes, and about how many more recipes fit. Deploy refuses a site past the
  * limit, so this says so while there is still room.
  */
 export function SiteSize() {
-  const size = siteSize(
-    join(/*turbopackIgnore: true*/ getExportDirectory(), "out"),
-  );
+  const size = lastBuild();
   if (!size) return null;
   const { files, maxFiles, room, state } = size;
   const counted = `The last build has ${number(files)} files, and Cloudflare Pages takes ${number(maxFiles)}.`;
