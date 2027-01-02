@@ -10,6 +10,7 @@ import type {
   ThemedSettings,
 } from "@discontent/component-library/theming";
 import type { ContactLinks } from "recipe-website-common/config/site";
+import type { AwaySettings } from "recipe-website-common/state/kinds";
 import {
   DEFAULT_REGION,
   parseRegion,
@@ -229,6 +230,16 @@ export async function readTimeZone(): Promise<string | undefined> {
 export async function readRegion(): Promise<RegionKey> {
   return parseRegion((await readSettings()).region) ?? DEFAULT_REGION;
 }
+
+/** What the app keeps of these for its pages without the editor (72a). */
+export const awaySettingsNow = ({
+  region,
+  timeZone,
+}: Settings): AwaySettings => ({
+  at: Date.now(),
+  ...(region ? { region } : {}),
+  ...(timeZone ? { timeZone } : {}),
+});
 
 export async function writeSettings(settings: Settings): Promise<void> {
   return writeSettingsGeneric(settings);

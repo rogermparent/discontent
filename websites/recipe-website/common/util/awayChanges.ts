@@ -12,7 +12,7 @@ import type { Recipe } from "../controller/types";
  * writes by it, so the same change sent twice is made once.
  */
 
-/** A recipe, or a whole plan, onto a shopping list. */
+/** A recipe, a whole plan, or lines worked out on a page, onto a shopping list. */
 export interface ListAdd {
   kind: "list";
   /** The list's id. */
@@ -20,7 +20,9 @@ export interface ListAdd {
   listName: string;
   recipe?: string;
   group?: string;
-  /** The recipe's or plan's name, as it was shown. */
+  /** The lines themselves: what a party needs bought. */
+  items?: string[];
+  /** The recipe's or plan's name, as it was shown; what the lines are for. */
   name: string;
   scale?: string;
   picks?: unknown;

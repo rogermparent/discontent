@@ -174,6 +174,34 @@ describe("each change is made once, however often it is sent", () => {
     expect(await texts()).toHaveLength(3);
   });
 
+  it("lines worked out on a page onto a list", async () => {
+    const change = {
+      id: id(),
+      change: {
+        kind: "list",
+        list: "main",
+        listName: "Main list",
+        name: "Drinks for a party",
+        items: ["2 bottles gin", "12 limes"],
+      } satisfies AwayChange,
+    };
+    const done = {
+      id: change.id,
+      state: "done",
+      said: "Drinks for a party: 2 things are on Main list.",
+      href: "/shopping",
+    };
+    expect(await send(change)).toEqual([done]);
+    expect(await send(change)).toEqual([done]);
+    expect((await readShoppingItems(ctx)).map(({ text }) => text)).toEqual([
+      "2 bottles gin",
+      "12 limes",
+    ]);
+    await clearShopping(ctx, { scope: "all" });
+    await send(change);
+    expect(await readShoppingItems(ctx)).toEqual([]);
+  });
+
   it("a dish made, even when the entry has been taken out since", async () => {
     const change = { id: id(), change: madePie };
     await send(change);

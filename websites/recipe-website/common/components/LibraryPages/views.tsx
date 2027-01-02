@@ -46,6 +46,7 @@ import {
   libraryTagBoard,
   libraryTerm,
 } from "../../library/views";
+import { useLibraryPagesExtras } from "./extras";
 import type { AwayPage } from "./pages";
 import {
   NotHere,
@@ -385,7 +386,13 @@ function FeatureAway({ library, slug }: { library: Library; slug: string }) {
 
 function DrinksAway({ library }: { library: Library }) {
   useTitle("Drinks");
-  return <DrinksPage data={useMemo(() => libraryDrinks(library), [library])} />;
+  const { drinksForGuests } = useLibraryPagesExtras();
+  return (
+    <DrinksPage
+      data={useMemo(() => libraryDrinks(library), [library])}
+      forGuests={drinksForGuests}
+    />
+  );
 }
 
 /** Shown only when this device never kept the home page itself. */

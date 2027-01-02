@@ -10,10 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import {
-  awayPageOf,
-  drawsHere,
-} from "recipe-website-common/components/LibraryPages/pages";
+import { awayPageOf } from "recipe-website-common/components/LibraryPages/pages";
 import { Drawing } from "recipe-website-common/components/LibraryPages/recipeAndPlan";
 import { AwayView } from "recipe-website-common/components/LibraryPages/views";
 import { TagLabelsProvider } from "recipe-website-common/context/TagLabelsContext";
@@ -29,7 +26,9 @@ import {
   type KeptLibrary,
 } from "./library";
 import { AwayExtras } from "./AwayExtras";
+import { BookView } from "./BookPages";
 import { OutboxAway } from "./OutboxAway";
+import { bookPageOf, editorDrawsHere } from "./pages";
 
 /** "Dec 24, 2026, 12:29 PM", in the reader's own way. */
 function when(at: number): string {
@@ -148,6 +147,7 @@ export function AwayApp() {
     [kept],
   );
   const waiting = here && isOutbox(pathname);
+  const book = here ? bookPageOf(pathname) : undefined;
   const page = here ? awayPageOf(pathname) : undefined;
 
   /* The write controls and ⌘K's Ask go quiet, as on a kept copy (64c). */
@@ -186,7 +186,10 @@ export function AwayApp() {
     const onClick = (event: MouseEvent) => {
       const url = linkOf(event);
       if (!url) return;
-      if (!isOutbox(url.pathname) && !drawsHere(url.pathname, newer.current)) {
+      if (
+        !isOutbox(url.pathname) &&
+        !editorDrawsHere(url.pathname, newer.current)
+      ) {
         return;
       }
       if (
@@ -218,10 +221,12 @@ export function AwayApp() {
   }, [back]);
 
   if (!here) return <Drawing />;
-  if (!page && !waiting) {
+  if (!page && !book && !waiting) {
     /* Opened by its own address, not in another page's place. */
     return (
       <Drawing>
+        {/* A full load: the worker answers it with what it has. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a className="underline" href="/">
           Home
         </a>
@@ -231,13 +236,17 @@ export function AwayApp() {
   return (
     <>
       <AwayBar kept={kept} back={back} />
-      {!page ? (
+      {waiting ? (
         <OutboxAway />
       ) : kept ? (
         /* The kept document's own names may be older than the library's. */
         <TagLabelsProvider labels={labels}>
           <AwayExtras library={kept.library}>
-            <AwayView key={pathname} library={kept.library} page={page} />
+            {book ? (
+              <BookView key={pathname} library={kept.library} page={book} />
+            ) : page ? (
+              <AwayView key={pathname} library={kept.library} page={page} />
+            ) : null}
           </AwayExtras>
         </TagLabelsProvider>
       ) : (

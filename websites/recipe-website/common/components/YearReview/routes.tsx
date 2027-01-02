@@ -4,7 +4,8 @@ import {
   readYearReview,
 } from "../../controller/data/readYearReview";
 import { exportTimeZone, yearPagesPublic } from "../../config/yearPages";
-import { yearTitle } from "./shared";
+import { ServerPhoto } from "./ServerPhoto";
+import { parseYear, yearTitle } from "./shared";
 import { YearReview } from ".";
 
 /**
@@ -16,17 +17,12 @@ import { YearReview } from ".";
 
 type YearParams = { params: Promise<{ year: string }> };
 
-/** `2026`, or `undefined` for anything that is not four digits. */
-export function parseYear(param: string): number | undefined {
-  return /^[1-9]\d{3}$/.test(param) ? Number(param) : undefined;
-}
-
 export async function yearRoute({ params }: YearParams, timeZone?: string) {
   const year = parseYear((await params).year);
   const found =
     year === undefined ? null : await readYearReview(year, timeZone);
   if (!found) notFound();
-  return <YearReview {...found} />;
+  return <YearReview {...found} Photo={ServerPhoto} />;
 }
 
 export async function generateYearMetadata({ params }: YearParams) {

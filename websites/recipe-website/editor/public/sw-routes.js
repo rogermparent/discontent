@@ -74,6 +74,8 @@
    * 72a: the pages `/away` can draw from the library with the editor out of
    * reach (`LibraryPages/pages.ts`, which the unit test holds this to): the
    * home page, a recipe, a plan, a tag, a holiday, a feature, and their lists;
+   * the pages made from every recipe (`src/away/pages.ts`): `/make`,
+   * `/in-season`, `/compare`, `/year`, `/drinks/round` and `/drinks/party`;
    * and the changes waiting to be sent, which it draws with no library.
    */
   function isAwayPage(pathname) {
@@ -81,6 +83,9 @@
       pathname === "/" ||
       /^\/(?:recipes|groups|featured-recipes)(?:\/\d+)?\/?$/.test(pathname) ||
       /^\/(?:tags|holidays|drinks|outbox)\/?$/.test(pathname) ||
+      /^\/(?:make|in-season|compare|year)\/?$/.test(pathname) ||
+      /^\/year\/[1-9]\d{3}\/?$/.test(pathname) ||
+      /^\/drinks\/(?:round|party)\/?$/.test(pathname) ||
       /^\/(?:recipe|group|tags|holidays|featured-recipe)\/(?!new\/?$)[^/]+\/?$/.test(
         pathname,
       )

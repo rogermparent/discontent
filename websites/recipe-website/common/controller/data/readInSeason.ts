@@ -6,10 +6,8 @@ import {
 } from "../../util/inSeason";
 import type { ProduceKey, RegionKey } from "../../util/produceSeasons";
 import { recipeContentConfig } from "../recipeContentConfig";
-import { DRINK_ROOT } from "../drinksPage";
-import { tagSlug } from "../tagSlug";
+import { isDrinkIn } from "../drinksPage";
 import { tagTermContentConfig } from "../tagTermContentConfig";
-import { subtreeKeys } from "../tagVocabulary";
 import { getSearchCorpus, type MassagedRecipeEntry } from "./read";
 import { uncachedTagReads } from "./uncachedTagReads";
 
@@ -20,10 +18,7 @@ async function readMatches(): Promise<Matches> {
     getSearchCorpus(),
     uncachedTagReads.tree(),
   ]);
-  const drinks = new Set(subtreeKeys(tree ?? {}, DRINK_ROOT));
-  return recipesByProduce(recipes, ({ tags }) =>
-    (tags ?? []).some((tag) => drinks.has(tagSlug(tag))),
-  );
+  return recipesByProduce(recipes, isDrinkIn(tree));
 }
 
 /**

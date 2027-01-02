@@ -238,9 +238,13 @@ export const RULES = [
     name: "the Make page",
     match:
       /^websites\/recipe-website\/(common\/components\/MakePage\/(index|MakeSuggestions|TagPicks|TagSearch|stapleLimits|tagTree|useSavedStaples)\.tsx?|editor\/src\/app\/\(recipes\)\/make\/.+\.tsx?)$/,
-    specs: { mentioning: ["/make", "what can i make", "open in make"] },
+    specs: {
+      mentioning: ["/make", "what can i make", "open in make", "/away"],
+    },
     importedFrom: [
       /^websites\/recipe-website\/export\//,
+      // `/make` drawn with the editor out of reach (72a).
+      /^websites\/recipe-website\/editor\/src\/(away|app\/away)\//,
       // The staples' server action, which only `/make` calls.
       /^websites\/recipe-website\/editor\/controller\/actions\/makeStaples\.ts$/,
     ],

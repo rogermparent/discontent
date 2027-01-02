@@ -31,6 +31,8 @@ export interface LibraryPagesExtras {
     slug: string,
     draw: (cooked?: PlanCooked) => ReactNode,
   ) => ReactNode;
+  /** On the drinks page: what there is for a party. */
+  drinksForGuests?: ReactNode;
   /** Where a link sent to someone opens. */
   publicSite?: PublicSite;
 }

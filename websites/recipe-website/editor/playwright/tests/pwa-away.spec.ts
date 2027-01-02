@@ -1,5 +1,6 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import { test, expect } from "../support/test";
+import { expectNoViolations } from "../support/a11y";
 import { expectHydrated } from "../support/hydration";
 import { fillSignInForm, searchFor } from "../support/helpers";
 
@@ -222,6 +223,87 @@ test.describe("Away from the editor (72a)", () => {
     ).toBeVisible();
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByTestId("kept-copy")).toHaveCount(0);
+  });
+
+  test("opens the pages made from every recipe", async ({
+    page,
+    context,
+    baseURL,
+    resetData,
+  }) => {
+    test.slow();
+    await resetData("drinks-bar");
+    await atHome(page);
+    await publicSite(context);
+    await leave(context, baseURL!);
+    const main = page.getByRole("main");
+    /* Each fits the phone, reads well, and is pictured for a person to see. */
+    const look = async (name: string) => {
+      await expect(bar(page)).toContainText("The editor is out of reach");
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        ),
+        `${name} scrolls sideways`,
+      ).toBeLessThanOrEqual(0);
+      await expectNoViolations(page, { include: ["main"] });
+      await test.info().attach(`away-${name}`, {
+        body: await page.screenshot(),
+        contentType: "image/png",
+      });
+    };
+
+    await page.goto("/make");
+    await expect(page.getByTestId("make-away")).toBeVisible();
+    await expect(main.getByRole("link", { name: /Gin/ }).first()).toBeVisible();
+    await look("make");
+
+    await page.goto("/in-season");
+    await expect(page.getByTestId("in-season-lead")).toBeVisible();
+    await look("in-season");
+
+    await page.goto("/compare?r=gin-and-tonic,vodka-sour");
+    await expect(page.getByTestId("compare-summary")).toBeVisible();
+    await look("compare");
+    await main.getByRole("button", { name: "Remove Vodka Sour" }).click();
+    await expect(page).toHaveURL(/\/compare\?r=gin-and-tonic$/);
+
+    await page.goto("/year");
+    await expect(page).toHaveURL(/\/year\/\d{4}$/);
+    await expect(page.getByTestId("year-lead")).toContainText(
+      "joined the book",
+    );
+    await look("year");
+
+    /* From the drinks, with no load. */
+    await page.goto("/drinks");
+    await page.evaluate(() => Object.assign(window, { stayed: true }));
+    await expect(main.getByRole("link", { name: "Take orders" })).toHaveCount(
+      0,
+    );
+    await main.getByRole("link", { name: "Mix a round" }).click();
+    await main.getByRole("button", { name: "Add Vodka Sour" }).click();
+    await main.getByRole("button", { name: "Make it" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Your round" }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+    await look("round");
+
+    await page.goto("/drinks/party");
+    await expect(page.getByTestId("party-total")).toBeVisible();
+    await look("party");
+    await main.getByRole("button", { name: /to the shopping list$/ }).click();
+    await expect(page.getByTestId("shopping-add-result")).toContainText(
+      "Kept on this device. It goes on Main list when you’re home.",
+    );
+    await expect(page.getByTestId("outbox-bar")).toContainText(
+      "1 change waiting.",
+    );
+
+    /* What does need the editor says so. */
+    await page.goto("/drinks/bar");
+    await expect(page.getByTestId("offline-page")).toBeVisible();
   });
 
   test("keeps the scale and the ticks across the switch", async ({

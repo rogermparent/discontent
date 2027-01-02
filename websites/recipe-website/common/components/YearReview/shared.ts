@@ -35,3 +35,8 @@ export function sentenceList(parts: readonly string[]): string {
   if (parts.length < 2) return parts.join("");
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
+
+/** `2026`, or `undefined` for anything that is not four digits. */
+export function parseYear(param: string): number | undefined {
+  return /^[1-9]\d{3}$/.test(param) ? Number(param) : undefined;
+}

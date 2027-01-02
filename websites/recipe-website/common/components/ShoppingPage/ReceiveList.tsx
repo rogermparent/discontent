@@ -106,6 +106,7 @@ export function ReceiveList({
       <AddLinesToList
         items={picked}
         label={`Add ${picked.length} to the shopping list`}
+        name={list.title || "Shopping list"}
         add={add}
         {...(lists ? { lists } : {})}
         {...(createList ? { createList } : {})}

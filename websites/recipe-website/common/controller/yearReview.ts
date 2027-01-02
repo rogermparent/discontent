@@ -425,3 +425,36 @@ export function yearReview({
       : {}),
   };
 }
+
+/** What `/year/<year>` shows: the year, and those either side with a page. */
+export interface YearPageData {
+  review: YearReview;
+  earlier?: number;
+  later?: number;
+}
+
+/** `/year/<year>` from every recipe and plan; null for a year with nothing. */
+export function yearPage(
+  year: number,
+  {
+    now,
+    ...book
+  }: Omit<Parameters<typeof yearReview>[0], "year"> & {
+    /** This moment (ms): a year yet to come has no page. */
+    now: number;
+  },
+): YearPageData | null {
+  const years = reviewYears(
+    book.recipes,
+    book.groups,
+    dayInZone(now, book.timeZone),
+    book.timeZone,
+  );
+  const at = years.indexOf(year);
+  if (at < 0) return null;
+  return {
+    review: yearReview({ year, ...book }),
+    ...(at + 1 < years.length ? { earlier: years[at + 1] } : {}),
+    ...(at > 0 ? { later: years[at - 1] } : {}),
+  };
+}
