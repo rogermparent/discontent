@@ -26,7 +26,9 @@ be asked for a time of night, and an app nobody opens is woken less and less.
 1. Stops at once when nobody is signed in or the session is over, on mobile data
    or data saver, or when the editor doesn't answer (`/api/version`, 10 s).
 2. Every recipe and plan in words, and search: only the documents whose content
-   moved (`/search/version`).
+   moved (`/search/version`). Then the owner's own pages (`/library/mine`), which
+   answers with nothing when the device has the same one
+   ([private-pages-away.md](private-pages-away.md)).
 3. The shopping lists' pages and the home page, when over an hour old.
 4. Saved recipes, the stalest first, when over six hours old. A page load asks
    for 20 at most; here there is no limit but the 100 that are kept.

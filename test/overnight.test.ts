@@ -242,7 +242,12 @@ describe("overnight, with no page open", () => {
     const w = world();
     await w.used();
     w.clock.offset += HOUR / 2;
-    expect(await w.night()).toEqual(["/api/version", "/search/version"]);
+    /* The owner's own pages have no stamp of their own but this. */
+    expect(await w.night()).toEqual([
+      "/api/version",
+      "/search/version",
+      "/library/mine",
+    ]);
     expect(await w.refreshed()).toBeGreaterThan(0);
   });
 

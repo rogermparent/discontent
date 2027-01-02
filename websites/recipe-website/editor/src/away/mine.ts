@@ -26,9 +26,6 @@ export interface Mine {
 
 export const MINE_FORMAT = 1;
 
-/** Where the page reads the kept copy: the worker answers, never the network. */
-export const MINE_URL = "/__mine__";
-
 /** The worker says it has a new one. */
 export const MINE_KEPT = "mine-kept";
 
@@ -41,10 +38,13 @@ export function askToKeepMine(): void {
   }
 }
 
-/** The kept one, or undefined when this device has none. */
+/**
+ * The kept one, or undefined when this device has none: the worker answers
+ * here, never the network.
+ */
 export async function readKeptMine(): Promise<Mine | undefined> {
   try {
-    const response = await fetch(MINE_URL);
+    const response = await fetch("/__mine__");
     if (!response.ok) return undefined;
     const mine = (await response.json()) as Mine;
     return mine?.format === MINE_FORMAT ? mine : undefined;

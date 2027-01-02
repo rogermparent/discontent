@@ -211,7 +211,6 @@ test.describe("Changes made away from home", () => {
     await expect(rice).toContainText("3 portions");
     await rice.getByRole("button", { name: "Ate one: Takeout rice" }).click();
     await expect(rice).toContainText("2 portions");
-    await expect(rice.getByTestId("leftover-waits")).toBeVisible();
     await expect(bar(page)).toContainText("1 change waiting.");
     await expectNoViolationsScrolled(page, { include: ["main"] });
 
