@@ -148,6 +148,12 @@ const LEAST_WORDS = 2;
 
 const TIME_TAG_RE = /<VideoTime\s+time=[{"']*(\d+(?:\.\d+)?)/;
 
+/** The time written into a step's words (`<VideoTime time={90}>`). */
+export function writtenVideoTime(text: string | undefined): number | undefined {
+  const written = TIME_TAG_RE.exec(text ?? "");
+  return written ? Number(written[1]) : undefined;
+}
+
 interface Fit {
   score: number;
   chapter: boolean;
@@ -166,6 +172,8 @@ function named(title: Set<string>, step: Set<string>): number {
 export function stepVideoTimes(
   instructions: readonly InstructionEntry[] = [],
   video: VideoWords,
+  /** Times a person has set already, by entry and step: kept as they are. */
+  set?: readonly (readonly (number | undefined)[])[],
 ): StepVideoTime[] {
   const numbers = stepNumbers(instructions);
   const steps = instructions.flatMap((entry, i) => {
@@ -173,7 +181,7 @@ export function stepVideoTimes(
       "instructions" in entry ? (entry.instructions ?? []) : [entry];
     const group = "instructions" in entry ? entry.name : "";
     return inside.map(({ name, text }, j) => {
-      const written = TIME_TAG_RE.exec(text ?? "");
+      const written = set?.[i]?.[j] ?? writtenVideoTime(text);
       return {
         entry: i,
         step: j,
@@ -183,7 +191,7 @@ export function stepVideoTimes(
             .filter(Boolean)
             .join(" "),
         ),
-        ...(written ? { written: Number(written[1]) } : {}),
+        ...(written === undefined ? {} : { written }),
       };
     });
   });
@@ -300,15 +308,4 @@ export function stepVideoTimes(
       words: fit.words.slice(0, 5),
     };
   });
-}
-
-/** Seconds as a video shows them: "4:12", "1:02:09". */
-export function videoClock(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  const two = (value: number) => String(value).padStart(2, "0");
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  return hours > 0
-    ? `${hours}:${two(minutes)}:${two(whole % 60)}`
-    : `${minutes}:${two(whole % 60)}`;
 }

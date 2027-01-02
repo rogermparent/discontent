@@ -30,6 +30,7 @@ import { clockMinutes } from "recipe-website-common/components/View/Ticks/cookCl
 import { appState } from "recipe-website-common/state/appState";
 import { cookClock, cookProgress } from "recipe-website-common/state/kinds";
 import { useOffline } from "@/pwa/offlineState";
+import { AnyLeft } from "@/leftovers/AnyLeft";
 import { CookedForm, useFocusBack, type TickedTime } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
 import { NextTime } from "./NextTime";
@@ -44,6 +45,13 @@ export interface RecipePace {
 const PHOTO_WAITS =
   "Couldn't reach the editor, and a photo can't wait on this device. Take it off to keep the rest, and add it later.";
 
+/** A dish logged for longer ago than this isn't asked about. */
+function oldestAsked(): string {
+  const day = new Date();
+  day.setDate(day.getDate() - 3);
+  return localDay(day);
+}
+
 /**
  * The button, its form, and the word it leaves. With the editor out of reach
  * the entry waits on the device (`docs/away-changes.md`).
@@ -52,11 +60,14 @@ function MadeItButton({
   recipe,
   name,
   pace,
+  leftovers = false,
   size = "sm",
 }: {
   recipe: string;
   name: string;
   pace?: RecipePace;
+  /** Ask what is left of it, once it is logged. */
+  leftovers?: boolean;
   size?: "sm" | "default";
 }) {
   /* The day is read when the form opens: the reader's own calendar. So is the
@@ -65,6 +76,9 @@ function MadeItButton({
   const [ticked, setTicked] = useState<TickedTime>();
   const about = useCookAbout(recipe);
   const [said, setSaid] = useState<string>();
+  /* The day it was just logged for: "Any left?" is about that one. */
+  const [cooked, setCooked] = useState<string>();
+  const day = useRef<string>(undefined);
   const button = useFocusBack(form !== undefined);
   const adds = useAwayAdds();
   const kept = useRef<string>(undefined);
@@ -75,6 +89,7 @@ function MadeItButton({
         ticked={ticked}
         save={async (fields, photo) => {
           kept.current = undefined;
+          day.current = fields.date;
           if (!adds) return logCooked(recipe, fields, photo);
           /* A device keeps the words, not the picture. */
           if (photo) {
@@ -100,41 +115,60 @@ function MadeItButton({
         onClose={(what) => {
           setForm(undefined);
           setSaid(what && (kept.current ?? what));
+          /* Kept on the device: the editor is out of reach, and leftovers
+             need it. */
+          const made = what && !kept.current ? day.current : undefined;
+          setCooked(made && made >= oldestAsked() ? made : undefined);
         }}
       />
     );
   }
   return (
-    <div className="flex flex-row flex-wrap items-center gap-3">
-      <Button
-        ref={button}
-        type="button"
-        size={size}
-        variant="outline"
-        data-testid="made-it"
-        onClick={() => {
-          setSaid(undefined);
-          setForm({ date: localDay(), note: "" });
-          const minutes =
-            pace &&
-            clockMinutes(
-              appState().get(cookClock, about),
-              appState().get(cookProgress, about)?.done.length ?? 0,
-              pace,
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-row flex-wrap items-center gap-3">
+        <Button
+          ref={button}
+          type="button"
+          size={size}
+          variant="outline"
+          data-testid="made-it"
+          onClick={() => {
+            setSaid(undefined);
+            setCooked(undefined);
+            setForm({ date: localDay(), note: "" });
+            const minutes =
+              pace &&
+              clockMinutes(
+                appState().get(cookClock, about),
+                appState().get(cookProgress, about)?.done.length ?? 0,
+                pace,
+              );
+            setTicked(
+              minutes
+                ? { minutes, ...(pace.says ? { says: pace.says } : {}) }
+                : undefined,
             );
-          setTicked(
-            minutes
-              ? { minutes, ...(pace.says ? { says: pace.says } : {}) }
-              : undefined,
-          );
-        }}
-      >
-        <CookingPot aria-hidden="true" />
-        Made it
-      </Button>
-      <p role="status" className="text-sm text-muted-foreground">
-        {said}
-      </p>
+          }}
+        >
+          <CookingPot aria-hidden="true" />
+          Made it
+        </Button>
+        <p role="status" className="text-sm text-muted-foreground">
+          {said}
+        </p>
+      </div>
+      {leftovers && cooked && (
+        <AnyLeft
+          recipe={recipe}
+          made={cooked}
+          size={size}
+          onClose={(what) => {
+            setCooked(undefined);
+            setSaid(what);
+            button.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -222,9 +256,12 @@ export function CookedLog({
   entries,
   wishes,
   pace,
+  leftovers,
 }: {
   recipe: string;
   name: string;
+  /** Ask what is left, once it is logged. */
+  leftovers?: boolean;
   entries: CookedEntry[];
   /** What the newest note asks of the recipe (`noteChanges.ts`). */
   wishes?: NoteWish[];
@@ -257,7 +294,12 @@ export function CookedLog({
           wishes={wishes ?? []}
         />
       )}
-      <MadeItButton recipe={recipe} name={name} pace={pace} />
+      <MadeItButton
+        recipe={recipe}
+        name={name}
+        pace={pace}
+        leftovers={leftovers}
+      />
       {entries.length > 0 && (
         <details>
           <summary className="min-h-6 cursor-pointer text-sm font-medium">
@@ -287,10 +329,13 @@ export function MadeItAfterCooking({
   recipe,
   name,
   pace,
+  leftovers,
 }: {
   recipe: string;
   name: string;
   pace?: RecipePace;
+  /** Ask what is left, once it is logged. */
+  leftovers?: boolean;
 }) {
   return (
     <section
@@ -298,7 +343,13 @@ export function MadeItAfterCooking({
       data-testid="made-it-after"
       className="border-t border-border pt-4"
     >
-      <MadeItButton recipe={recipe} name={name} pace={pace} size="default" />
+      <MadeItButton
+        recipe={recipe}
+        name={name}
+        pace={pace}
+        leftovers={leftovers}
+        size="default"
+      />
     </section>
   );
 }

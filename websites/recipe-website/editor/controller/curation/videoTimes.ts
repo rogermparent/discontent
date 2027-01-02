@@ -8,6 +8,7 @@ import {
   stepVideoTimes,
   type StepVideoTime,
 } from "recipe-website-common/util/stepVideoTimes";
+import { setVideoTimes } from "recipe-website-common/util/videoTimes";
 import { videoStartSeconds } from "recipe-website-common/util/videoUrl";
 import type { JobRun } from "../jobs/context";
 import { readVideoWords } from "../videoCaptions";
@@ -21,7 +22,7 @@ export interface VideoTimesProposal {
 }
 
 export async function proposeVideoTimes(
-  recipe: Pick<Recipe, "video" | "instructions">,
+  recipe: Pick<Recipe, "video" | "instructions" | "videoTimes">,
   options: { job?: JobRun } = {},
 ): Promise<VideoTimesProposal> {
   const { video, instructions } = recipe;
@@ -51,14 +52,18 @@ export async function proposeVideoTimes(
       captions: cues.length,
       seconds: duration,
     },
-    steps: stepVideoTimes(instructions, {
-      chapters: chapters.map(({ title, start_time }) => ({
-        title,
-        start: start_time,
-      })),
-      cues,
-      duration,
-      from: videoStartSeconds(video),
-    }),
+    steps: stepVideoTimes(
+      instructions,
+      {
+        chapters: chapters.map(({ title, start_time }) => ({
+          title,
+          start: start_time,
+        })),
+        cues,
+        duration,
+        from: videoStartSeconds(video),
+      },
+      setVideoTimes(recipe),
+    ),
   };
 }

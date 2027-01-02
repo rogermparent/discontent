@@ -39,6 +39,25 @@ test.describe("Leftovers @mobile", () => {
     await signIn(page);
   });
 
+  test("asked about as soon as a dish is logged", async ({ page }) => {
+    await page.goto("/recipe/recipe-6");
+    const made = page.getByTestId("made-it");
+    await expectHydrated(made);
+    await made.click();
+    const log = page.getByTestId("cooked-log");
+    await log.getByRole("button", { name: "Save" }).click();
+    const asks = log.getByTestId("any-left");
+    await expect(asks).toBeVisible(FAR);
+    await expectNoViolationsScrolled(page);
+    await asks.getByRole("button", { name: "Put some away" }).click();
+    await log.getByLabel("Portions").fill("3");
+    await log.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      page.getByRole("link", { name: "3 portions in the fridge" }),
+    ).toBeVisible(FAR);
+    await expect(asks).toHaveCount(0);
+  });
+
   test("typed in, frozen, eaten and put back", async ({ page }) => {
     await openLeftovers(page);
     await expect(page.getByText(/^Nothing put away/)).toBeVisible();

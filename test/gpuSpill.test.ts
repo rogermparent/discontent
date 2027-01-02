@@ -999,6 +999,10 @@ describe("nothing of ours stays loaded beside the lane (63e review 1)", () => {
     const server = stubServers();
     const stop = watchLoadedModels(LOCAL, { intervalMs: 10 });
     expect(watchLoadedModels(LOCAL, { intervalMs: 10 })).toBe(stop);
+    /* The first look, however busy the machine is; then no other. */
+    await vi.waitFor(() => expect(server.paths).not.toEqual([]), {
+      timeout: 5000,
+    });
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(server.paths).toEqual(["/api/ps"]);
     stop();

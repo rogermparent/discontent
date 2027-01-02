@@ -20,6 +20,7 @@ import {
   type LineChange,
   type LineProblem,
 } from "recipe-website-common/util/changeLine";
+import { withVideoTimes } from "recipe-website-common/util/videoTimes";
 import { z } from "zod";
 import { batchOptions, collectBatch, type CurationContext } from "./context";
 import { NotFoundError, ValidationError } from "./errors";
@@ -127,7 +128,7 @@ export async function writeLinesLocked(
     slug,
     currentSlug: slug,
     currentIndexKey: [current.date, slug],
-    data,
+    data: withVideoTimes(data),
     contentDirectory: ctx.contentDirectory,
     author: ctx.author,
     commitMessage,

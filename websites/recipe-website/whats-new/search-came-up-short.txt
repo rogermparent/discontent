@@ -1,0 +1,2 @@
+When an online recipe search comes up short, it says which search engines or sites refused, and you can try again.
+/curator

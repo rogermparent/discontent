@@ -214,6 +214,7 @@ export default async function RecipePage({
                   entries={cooked}
                   wishes={wishes}
                   pace={pace}
+                  leftovers={!recipe.drink}
                 />
                 {/* Leftovers come after cooking it: a dish never made, with
                         none put away, has no more on its page than before. */}
@@ -231,6 +232,7 @@ export default async function RecipePage({
                 recipe={slug}
                 name={recipe.name}
                 pace={pace}
+                leftovers={!recipe.drink}
               />
             ),
           }
@@ -298,6 +300,11 @@ export default async function RecipePage({
             <Button asChild size="sm">
               <Link href={`/featured-recipe/new?recipe=${slug}`}>Feature</Link>
             </Button>
+            {recipe.video && recipe.instructions?.length ? (
+              <Button asChild size="sm">
+                <Link href={`/recipe/${slug}/video-times`}>Video steps</Link>
+              </Button>
+            ) : null}
           </OfflineGate>
           <GroupPicker
             recipe={slug}

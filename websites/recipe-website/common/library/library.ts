@@ -7,6 +7,7 @@ import type {
 } from "../controller/types";
 import type { GramsBankEntry } from "../util/gramsBank";
 import type { NutritionBank } from "../util/nutritionBank";
+import { hash53 } from "../util/hash53";
 
 /*
  * The library (epic 72a): every recipe, plan and term as one document, which
@@ -72,6 +73,7 @@ const RECIPE_FIELDS = [
   "description",
   "image",
   "video",
+  "videoTimes",
   "pageVideo",
   "prepTime",
   "cookTime",
@@ -120,22 +122,7 @@ export const libraryGroup = (group: Group): LibraryGroup =>
  * page of the same recipe from one that has changed since.
  */
 export function recipeVersion(recipe: Recipe): string {
-  const text = JSON.stringify(libraryRecipe(recipe));
-  /* cyrb53: 53 bits, plenty to tell two versions of one recipe apart. */
-  let a = 0xdeadbeef;
-  let b = 0x41c6ce57;
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    a = Math.imul(a ^ code, 2654435761);
-    b = Math.imul(b ^ code, 1597334677);
-  }
-  a =
-    Math.imul(a ^ (a >>> 16), 2246822507) ^
-    Math.imul(b ^ (b >>> 13), 3266489909);
-  b =
-    Math.imul(b ^ (b >>> 16), 2246822507) ^
-    Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  return hash53(JSON.stringify(libraryRecipe(recipe)));
 }
 
 /** The recipe page's `<meta>` that says `recipeVersion` (read by `sw-away.js`). */

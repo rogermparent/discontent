@@ -150,12 +150,33 @@ export interface DrinkSpec {
   garnish?: string;
 }
 
+/**
+ * Where a recipe's steps are in its video, set by a person
+ * (`/recipe/<slug>/video-times`). Read by `util/videoTimes.ts` only.
+ */
+export interface VideoTimes {
+  /** The video they are of (`videoKey`): another video has none. */
+  video: string;
+  /** How many steps the recipe had. */
+  count: number;
+  steps: {
+    /** Its number in the recipe, counted through its groups. */
+    step: number;
+    /** Seconds. */
+    at: number;
+    /** What its words were (`stepMark`): a step that moves keeps its time. */
+    of: string;
+  }[];
+}
+
 export interface Recipe {
   name: string;
   date: number;
   description?: string;
   image?: string;
   video?: string;
+  /** On the data file only, as `source` is. Never in a form or a patch. */
+  videoTimes?: VideoTimes;
   /**
    * The source page has a video this recipe doesn't embed (71b): a raw file
    * or a player of the site's own, which is never stored (`videoUrl.ts`,

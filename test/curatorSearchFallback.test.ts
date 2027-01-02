@@ -21,8 +21,10 @@ import {
   webSearchTool,
 } from "../websites/recipe-website/editor/controller/agent/tools/webSearch";
 import {
+  engineShortWords,
   engineWords,
   onlineAnswer,
+  siteShortWords,
   type OnlineOutcome,
 } from "../websites/recipe-website/editor/controller/agent/intents/online";
 import type { JobContext } from "../websites/recipe-website/editor/controller/jobs/context";
@@ -403,6 +405,43 @@ describe("an honest empty (53f, Df2)", () => {
     expect(text).toContain("I found no new “pulled pork” recipes to import.");
     expect(text).toContain("I found 0 of the 3 you asked for");
     expect(engineWords([{ engine: "bing" }])).toBe("bing");
+  });
+
+  it("tells an engine that refused from one that was slow, and names them as they are written", () => {
+    expect(engineShortWords([])).toBeUndefined();
+    expect(
+      engineShortWords([
+        { engine: "duckduckgo", reason: "CAPTCHA" },
+        { engine: "google cse", reason: "Suspended: too many requests" },
+        { engine: "brave", reason: "access denied" },
+      ]),
+    ).toBe(
+      "DuckDuckGo (CAPTCHA), Google (too many requests) and Brave (access denied) refused some of my searches, so there may be more to find.",
+    );
+    expect(engineShortWords([{ engine: "yahoo" }])).toBe(
+      "Yahoo did not answer some of my searches, so there may be more to find.",
+    );
+  });
+
+  it("names the sites that would not be read, once, and the rest by number", () => {
+    expect(siteShortWords([])).toBeUndefined();
+    const sites = ["a.com", "b.com", "c.com", "d.com", "e.com", "f.com"];
+    expect(siteShortWords(sites.map((site) => ({ site })))).toBe(
+      "a.com, b.com, c.com, d.com, e.com and 1 more would not let me read their recipes.",
+    );
+    const { searchDown: _, unresponsive: __, ...short } = down;
+    const text = onlineAnswer(
+      { ...short, refusedSites: [{ site: "a.com", status: 403 }] },
+      [],
+      [
+        "a.com could not be read (a.com is dropped for now: refused twice (HTTP 403))",
+        "b.com could not be read (Could not resolve b.com)",
+      ],
+      true,
+    );
+    expect(text).toContain("a.com would not let me read its recipes.");
+    expect(text).not.toContain("dropped for now");
+    expect(text).toContain("B.com could not be read");
   });
 });
 

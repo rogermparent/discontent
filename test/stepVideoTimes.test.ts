@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readJson3, readVtt } from "recipe-website-common/util/captions";
 import {
   stepVideoTimes,
-  videoClock,
   wordStem,
 } from "recipe-website-common/util/stepVideoTimes";
+import { videoClock } from "recipe-website-common/util/videoClock";
 import type { InstructionEntry } from "recipe-website-common/controller/types";
 import { proposeVideoTimes } from "../websites/recipe-website/editor/controller/curation/videoTimes";
 import {

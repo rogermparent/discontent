@@ -81,6 +81,7 @@ import {
   callRecords,
   checkNewImports,
   parseCases,
+  searchDownReason,
 } from "../websites/recipe-website/editor/scripts/agentMeasure";
 import { paceKey, sourceUrlKey } from "recipe-website-common/util/roundupPage";
 import { inspectUrl } from "../websites/recipe-website/editor/controller/curation/inspect";
@@ -1258,6 +1259,90 @@ describe("online: when web search is down (53f)", () => {
     expect(outcome).not.toHaveProperty("searchDown");
     expect(outcome).not.toHaveProperty("unresponsive");
     expect(result.text).not.toContain("Web search returned nothing");
+  });
+
+  /* Some engines answer and some refuse, and so do some sites: the run finds
+   * a page and is short, and "I found 1 of the 3" alone read as if there were
+   * no more to find. */
+  it("names the engines and sites that refused when only some results came back", async () => {
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const at = await sitesOf({
+      carolina: ["Carolina Pulled Pork", ["4 lb pork shoulder"]],
+    });
+    const refused = await refusingSite("smoked");
+    const { hostname } = new URL(refused);
+    const origin = await serve({
+      "/search": () => ({
+        type: "application/json",
+        body: JSON.stringify({
+          results: [
+            { title: "Smoked Pulled Pork", url: refused },
+            { title: "Carolina Pulled Pork", url: at.carolina },
+          ],
+          unresponsive_engines: [
+            ["brave", "Suspended: too many requests"],
+            ["yahoo", "timeout"],
+          ],
+        }),
+      }),
+    });
+    vi.stubEnv("RECIPE_SEARCH_URL", origin);
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 3, constraints: [] },
+    });
+    const { result, records } = await run(
+      "3 pulled pork recipes I don't already have",
+      chat,
+    );
+    expect(heldUrls(records)).toEqual([at.carolina]);
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome).not.toHaveProperty("searchDown");
+    expect(outcome.unresponsive).toEqual([
+      { engine: "brave", reason: "Suspended: too many requests" },
+      { engine: "yahoo", reason: "timeout" },
+    ]);
+    expect(outcome.refusedSites).toHaveLength(1);
+    expect(outcome.refusedSites?.[0].status).toBe(402);
+    expect(outcome.refusedSites?.[0].site).toContain(hostname);
+    expect(result.text).toContain(
+      "I found 1 of the 3 you asked for that you don't already have. Brave (too many requests) refused some of my searches, and Yahoo (timeout) did not answer some of my searches, so there may be more to find. ",
+    );
+    expect(result.text).toContain("would not let me read its recipes.");
+    /* The case runner reads no failed search into it. */
+    expect(searchDownReason(outcome)).toBeUndefined();
+  });
+
+  it("says nothing of an engine or a site that refused when it found them all", async () => {
+    await createRecipe(ctx, { name: "Beef Stew", date: 1_000 });
+    const at = await sitesOf({
+      carolina: ["Carolina Pulled Pork", ["4 lb pork shoulder"]],
+    });
+    const refused = await refusingSite("smoked");
+    const origin = await serve({
+      "/search": () => ({
+        type: "application/json",
+        body: JSON.stringify({
+          results: [
+            { title: "Smoked Pulled Pork", url: refused },
+            { title: "Carolina Pulled Pork", url: at.carolina },
+          ],
+          unresponsive_engines: [["brave", "Suspended: too many requests"]],
+        }),
+      }),
+    });
+    vi.stubEnv("RECIPE_SEARCH_URL", origin);
+    const { chat } = standInChat({
+      intent_online_ask: { subject: "pulled pork", count: 1, constraints: [] },
+    });
+    const { result } = await run(
+      "1 pulled pork recipe I don't already have",
+      chat,
+    );
+    const outcome = result.outcome as OnlineOutcome;
+    expect(outcome.proposed).toHaveLength(1);
+    expect(outcome).not.toHaveProperty("unresponsive");
+    expect(outcome).not.toHaveProperty("refusedSites");
+    expect(result.text).not.toContain("Heads up");
   });
 });
 
