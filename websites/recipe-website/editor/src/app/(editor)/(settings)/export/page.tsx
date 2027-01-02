@@ -6,6 +6,7 @@ import { ShareYearForm } from "./ShareYearForm";
 import { EditorAddressForm, SiteAddressForm } from "./SiteAddressForm";
 import { exportUnavailableReason } from "./availability";
 import { ExportStaleness } from "./ExportStaleness";
+import { SiteSize } from "./SiteSize";
 import {
   PageMain,
   PageSection,
@@ -28,6 +29,7 @@ export default async function SettingsPage() {
         {!unavailable ? (
           <>
             <ExportStaleness />
+            <SiteSize />
             <SiteAddressForm address={settings.siteAddress} />
             <EditorAddressForm address={settings.editorAddress} />
             <ShareInventoryForm

@@ -56,9 +56,13 @@ const plainPhoto = (file: string, width: number, height: number) =>
     .jpeg()
     .toFile(file);
 
-async function transform(file: string) {
-  await getStaticImageProps(
-    { srcPath: file, localOutputDirectory: path.join(root, "out") },
+async function transform(file: string, everyPhotoWidth?: number) {
+  const { props } = await getStaticImageProps(
+    {
+      srcPath: file,
+      localOutputDirectory: path.join(root, "out"),
+      everyPhotoWidth,
+    },
     {
       src: "/uploads/recipe/pie/uploads/pie.jpg",
       alt: "",
@@ -67,6 +71,7 @@ async function transform(file: string) {
       sizes: "100vw",
     },
   );
+  return props;
 }
 const directory = () =>
   path.join(root, "out/uploads/recipe/pie/uploads/pie.jpg");
@@ -115,6 +120,30 @@ describe("a photo's widths", () => {
         Math.round(wide * 0.75),
       ]);
     }
+  });
+
+  it("leave out a wider one that would be the same again, where files count", async () => {
+    /* 580 is Next trying the loader out, in development alone. */
+    const widthsOf = () =>
+      readdirSync(directory())
+        .map((name) => Number(/-w(\d+)q/.exec(name)?.[1]))
+        .filter((width) => width !== 580)
+        .sort((a, b) => a - b);
+    const file = path.join(root, "pie.jpg");
+    await plainPhoto(file, 800, 600);
+    const { srcSet, src } = await transform(file, 1200);
+    expect(widthsOf()).toEqual([640, 750, 828, 1080, 1200]);
+    /* A big screen still asks for its width, and gets all there is. */
+    expect(srcSet).toContain("pie-w1200q75.webp 1920w");
+    expect(src).toMatch(/pie-w1200q75\.webp$/);
+
+    /* A photo wider than that has the next one up too, and no further. */
+    await plainPhoto(file, 1600, 1200);
+    expect((await transform(file, 1200)).srcSet).toContain(
+      "pie-w1920q75.webp 3840w",
+    );
+    expect(widthsOf()).toEqual([640, 750, 828, 1080, 1200, 1920]);
+    expect(await sizeOf(1920)).toEqual([1600, 1200]);
   });
 
   it("are made once", async () => {

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readNews } from "../common/whatsNew/readNews.mjs";
-import { deviceSizes, imageSizes } from "./imageSizes.mjs";
+import { deviceSizes, EVERY_PHOTO_WIDTH, imageSizes } from "./imageSizes.mjs";
 
 /*
  * 66d: this build's stamp — `RECIPE_BUILD_STAMP` when the build sets one,
@@ -57,6 +57,7 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_STAMP: process.env.RECIPE_BUILD_STAMP,
     NEXT_PUBLIC_WHATS_NEW: process.env.RECIPE_WHATS_NEW,
+    NEXT_PUBLIC_EVERY_PHOTO_WIDTH: String(EVERY_PHOTO_WIDTH),
   },
   // Fewer sizes a photo than Next's defaults: see `imageSizes.mjs`.
   images: { deviceSizes, imageSizes },

@@ -8,6 +8,8 @@ What the sites share to publish a static export.
   site it must never publish over. `--check`, `--account`, `--create` and
   `--login` are described at the top of the file. Wrangler is the export's own
   pinned dependency, not this package's.
+- **`siteSize.mjs`** counts a built site's files against what Pages takes, and
+  says from 80% that it is nearly full.
 - **`forgetLastBuild.mjs`** is the first step of every site's `build` script.
   It drops what `next build` kept of the last build's content, which would
   otherwise go into the new one.

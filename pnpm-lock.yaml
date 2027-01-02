@@ -1214,6 +1214,9 @@ importers:
       '@discontent/pages-collection':
         specifier: ^1.0.0
         version: link:../../../packages/pages-collection
+      '@discontent/publish':
+        specifier: ^1.0.0
+        version: link:../../../packages/publish
       '@discontent/timers':
         specifier: ^1.0.0
         version: link:../../../packages/timers

@@ -818,8 +818,8 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   and how what waits comes back by itself.
 - `websites/recipe-website/docs/deploy-export.md` — the public site
   (`recipes.rogermparent.dev`) on Cloudflare Pages: Build and Deploy, the
-  one-time setup, going back, and Pages' limits (20,000 files, so five photo
-  widths and a trimmed `out/image`).
+  one-time setup, going back, and Pages' limits (20,000 files: what a recipe
+  adds, how Build keeps it to 8, and the CI check that builds 1,500 recipes).
 - `websites/recipe-website/docs/light-first-visit.md` — search and ⌘K load when
   they are first used: `useSearch()` needs a `SearchProvider` of its own (the
   root layout has none), what to use instead on other pages, and what keeps ⌘K

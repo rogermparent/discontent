@@ -30,6 +30,8 @@ const { props } = await getStaticImageProps(
 );
 ```
 
+`everyPhotoWidth` in the first argument is for a site whose host counts files: a copy wider than it is made only of a photo wider than the copy before it. Nothing looks different, since a photo is never enlarged.
+
 Returns `StaticImageProps` containing `props` ready to spread onto a `<img>` element.
 
 ### Copies made behind the pages

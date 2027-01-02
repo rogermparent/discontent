@@ -6,7 +6,7 @@
     "dev": "next dev",
     "dev:test": "CONTENT_DIRECTORY=test-content next dev",
     "start:test": "CONTENT_DIRECTORY=test-content next start",
-    "build": "node ../../../packages/publish/forgetLastBuild.mjs && next build && node scripts/trim-images.mjs",
+    "build": "node ../../../packages/publish/forgetLastBuild.mjs && next build && node scripts/finish-build.mjs",
     "start": "serve out -l 3001",
     "deploy": "node scripts/deploy-pages.mjs",
     "lint": "next lint",

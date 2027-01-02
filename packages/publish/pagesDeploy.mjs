@@ -31,6 +31,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { MAX_FILES, siteSize, sizeLine } from "./siteSize.mjs";
 
 /**
  * @typedef {object} PagesSite
@@ -48,8 +49,7 @@ const API = "https://api.cloudflare.com/client/v4";
 const LOGIN_SCOPES = ["account:read", "user:read", "zone:read", "pages:write"];
 /** The production branch the project is created with, so a deploy is live. */
 const PRODUCTION_BRANCH = "main";
-/** Pages' limits: files a site on the free plan, and bytes a file. */
-export const MAX_FILES = 20_000;
+/** Pages' limits: files a site (`MAX_FILES`), and bytes a file. */
 export const MAX_BYTES = 25 * 1024 * 1024;
 /** The recipe editor's `testBuild.ts` marker: a Playwright build is never published. */
 const TEST_BUILD_MARKER = ".playwright-export";
@@ -396,9 +396,9 @@ async function deployPages(site, flags) {
   const wantsCreate = flags.includes("--create");
 
   if (!wantsAccount && !wantsCreate) {
-    const { files, problems } = checkBuild(out);
+    const { problems } = checkBuild(out);
     if (problems.length > 0) return refuse(problems);
-    console.log(`${files} of ${MAX_FILES} files Pages takes.`);
+    console.log(sizeLine(siteSize(out)));
     const address = bakedAddress(out);
     console.log(
       address

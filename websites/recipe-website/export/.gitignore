@@ -14,6 +14,8 @@
 /out/
 # 66d: the Playwright suite's build, moved to editor/test-export/ at once
 /playwright-out/
+# `scripts/check-size.mjs`
+/size-check/
 
 # production
 /build

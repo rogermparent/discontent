@@ -3,6 +3,7 @@
 import { deployAction } from "@/app/(recipes)/scriptAction";
 import type { StreamActionResult } from "@/app/(recipes)/runCommand";
 import { SubmitButton } from "@discontent/component-library/components/SubmitButton";
+import { useRouter } from "next/navigation";
 import { ReactNode, useCallback, useState } from "react";
 import { buildExport } from "./exportAction";
 
@@ -18,7 +19,7 @@ function OutputWindow({ children }: { children: ReactNode }) {
   );
 }
 
-function useStreamText() {
+function useStreamText(onDone: () => void) {
   const [streamText, setStreamText] = useState("");
   const [isRunning, setIsRunning] = useState(false);
   const fetchStream = useCallback(
@@ -40,6 +41,7 @@ function useStreamText() {
                   const { done, value } = await reader.read();
                   if (done) {
                     setIsRunning(false);
+                    onDone();
                     return;
                   }
                   setStreamText((cur) => cur + decoder.decode(value));
@@ -52,7 +54,7 @@ function useStreamText() {
           setIsRunning(false);
         });
     },
-    [],
+    [onDone],
   );
   return { streamText, isRunning, fetchStream };
 }
@@ -64,7 +66,9 @@ function StreamActionLog({
   streamAction: () => Promise<StreamActionResult>;
   buttonText: string;
 }) {
-  const { streamText, isRunning, fetchStream } = useStreamText();
+  /* What the page says above of the last build: its age and its size. */
+  const { refresh } = useRouter();
+  const { streamText, isRunning, fetchStream } = useStreamText(refresh);
   return (
     <form
       className="p-1 block"
