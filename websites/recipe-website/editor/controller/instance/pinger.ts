@@ -10,8 +10,13 @@
  *
  * Fire-and-forget with a generous timeout (the workstation's run may merge
  * and reindex). The last result is kept in `.git/discontent-ping.json` for the
- * mirror's `/git`. If the workstation is down, nothing is retried here: its
- * own startup sync catches up.
+ * mirror's `/git`, with the last time one got through (`arrivedAt`). One that
+ * didn't is asked again until it does (`syncRetry.ts`; `start.ts` holds the
+ * schedule): the workstation cannot know of a change it was never told of.
+ *
+ * An answer of `synced` or `nothing` means the workstation fetched after the
+ * ask and holds every commit this mirror had then, so the mirror notes that
+ * (`sync/waiting.ts`) and its page counts only what really waits.
  *
  * Epic 39, D4: the answer also carries the workstation's **standing** state
  * for this mirror (a conflict since `<time>`, or clear), whatever the run's
@@ -29,6 +34,8 @@
 import { readFile, writeFile } from "fs/promises";
 import { isAbsolute, join } from "path";
 import { contentGit } from "@discontent/cms/git/client";
+import { readHead } from "@discontent/cms/git/indexStamp";
+import { noteWorkstationHolds } from "../sync/waiting";
 import { parseStanding, recordStanding, standingTooFarAhead } from "./standing";
 
 const PING_STATE = "discontent-ping.json";
@@ -41,6 +48,15 @@ export interface PingState {
   /** The workstation's sync outcome, when it answered. */
   outcome?: string;
   message?: string;
+  /** ISO time of the last ask after which the workstation held it all. */
+  arrivedAt?: string;
+}
+
+/** Whether the workstation holds every commit this mirror had when it asked. */
+export function pingArrived(state: PingState | null | undefined): boolean {
+  return Boolean(
+    state?.ok && (state.outcome === "synced" || state.outcome === "nothing"),
+  );
 }
 
 async function statePath(contentDirectory: string): Promise<string> {
@@ -102,16 +118,20 @@ export async function pingWorkstation(
 ): Promise<PingState> {
   const config = workstationConfig();
   const at = new Date().toISOString();
+  const arrivedAt = (await readPingState(contentDirectory))?.arrivedAt;
+  const before = arrivedAt ? { arrivedAt } : {};
   if (!config) {
     const state = {
       at,
       ok: false,
+      ...before,
       message: "WORKSTATION_URL and WORKSTATION_SYNC_TOKEN are not set.",
     };
     await writePingState(contentDirectory, state);
     return state;
   }
   let state: PingState;
+  const head = await readHead(contentDirectory);
   try {
     const response = await fetch(`${config.url}/api/git/sync`, {
       method: "POST",
@@ -140,11 +160,17 @@ export async function pingWorkstation(
       ...(body.message || body.error?.message
         ? { message: body.message ?? body.error?.message }
         : {}),
+      ...before,
     };
+    if (pingArrived(state)) {
+      state.arrivedAt = at;
+      if (head) await noteWorkstationHolds(contentDirectory, head);
+    }
   } catch (error) {
     state = {
       at,
       ok: false,
+      ...before,
       message: `${new URL(config.url).hostname} not reached: ${(error as Error).message}`,
     };
   }

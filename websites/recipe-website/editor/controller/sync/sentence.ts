@@ -53,6 +53,8 @@ export interface SentenceInput {
   mirrors?: MirrorFacts[];
   /** A mirror: the workstation told it of a conflict (39-D4). */
   workstationConflictSince?: string;
+  /** A mirror: its last ask never got to the workstation, or was turned away. */
+  unheard?: "unreachable" | "refused";
 }
 
 export interface SyncSentence {
@@ -72,6 +74,24 @@ export interface SyncSentence {
 
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * The other editor can't be reached. Nobody is needed: it is asked again
+ * until it answers (`instance/syncRetry.ts`).
+ */
+function outOfReach(peer: string, ahead: number): SyncSentence {
+  return ahead > 0
+    ? {
+        tone: "waiting",
+        title: `${capitalized(changes(ahead))} here ${ahead === 1 ? "is" : "are"} waiting for ${peer}.`,
+        lede: `${capitalized(peer)} can't be reached. Nothing is lost: this editor keeps trying by itself until ${peer} has ${ahead === 1 ? "it" : "them"}.`,
+      }
+    : {
+        tone: "waiting",
+        title: `${capitalized(peer)} can't be reached.`,
+        lede: `Nothing here is waiting for it. This editor keeps trying by itself, and brings in what changed there.`,
+      };
 }
 
 /** "1 change", "3 changes". */
@@ -168,6 +188,12 @@ export function syncSentence(input: SentenceInput): SyncSentence {
   const failing = (input.mirrors ?? []).find(
     (entry) => entry.consecutiveFailures > 0,
   );
+  if (!mirror && failing?.outcome === "unreachable") {
+    return outOfReach(
+      failing.name,
+      failing.name === peer && input.linked !== false ? input.ahead : 0,
+    );
+  }
   if (!mirror && failing) {
     return {
       tone: "attention",
@@ -198,6 +224,16 @@ export function syncSentence(input: SentenceInput): SyncSentence {
 
   const { ahead, behind } = input;
   const there = peer ?? "the remote";
+  if (mirror && input.unheard === "unreachable") {
+    return outOfReach(there, ahead);
+  }
+  if (mirror && input.unheard === "refused" && ahead > 0) {
+    return {
+      tone: "attention",
+      title: `${capitalized(changes(ahead))} here ${ahead === 1 ? "is" : "are"} waiting for ${there}.`,
+      lede: `${capitalized(there)} answered but didn't sync; what it said is under Upkeep. This editor keeps asking by itself.`,
+    };
+  }
   if (mirror && ahead > 0 && behind > 0) {
     return {
       tone: "waiting",

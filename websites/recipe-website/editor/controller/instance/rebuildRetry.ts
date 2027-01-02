@@ -126,7 +126,7 @@ export function createRetryingRebuild({
     /*
      * Outside any queue hold: the failure may be noticed from a context
      * that a sync's `finally` started, and the retry must wait in the
-     * repository's line like anyone (as `retryAfterBusy`'s timer does).
+     * repository's line like anyone (as `syncRetry.ts`'s timer does).
      */
     timer = outsideQueue(() =>
       setTimeout(() => {

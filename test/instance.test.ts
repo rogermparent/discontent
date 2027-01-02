@@ -215,7 +215,7 @@ describe("createSyncRunner", () => {
     const runner = createSyncRunner({
       debounceMs: 10,
       run: async () => ++calls,
-      headAfterRun: async () => "abc123",
+      headAfterRun: () => "abc123",
     });
     runner.request("startup");
     vi.advanceTimersByTime(10);

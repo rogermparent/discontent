@@ -25,7 +25,7 @@
  *    repo lock, so the two cannot deadlock. The merge reuses this fetch
  *    (`gitPull`'s `fetched`), so it waits for the lock once. A write that
  *    holds the lock past `SYNC_LOCK_TIMEOUT_MS` → `busy`, nothing merged; the
- *    workstation's runner retries (`instance/start.ts`).
+ *    workstation's runner asks again (`instance/syncRetry.ts`).
  * 4. `media` — git-annex content both ways and the `git-annex` branch
  *    (`annex.ts`, 28e), once both sides are annexed; `skipped` before.
  *    A failure here does not stop the push — the commits still go, the
@@ -54,6 +54,8 @@ import { promisify } from "node:util";
 import { type SimpleGit } from "simple-git";
 import { contentGit, gitWithEnv } from "@discontent/cms/git/client";
 import {
+  FAILED_OUTCOMES,
+  readSyncState,
   recordSyncAttempt,
   type MirrorSyncState,
   type SyncOutcome,
@@ -72,6 +74,7 @@ import {
 } from "./errors";
 import { syncMedia } from "./annex";
 import { gitPull, mergeInProgress } from "./git";
+import { waitingFor } from "../sync/waiting";
 import { directoryIsGitRepo } from "@discontent/cms/git/commit";
 
 export interface SyncMirrorTarget {
@@ -94,6 +97,11 @@ export interface GitSyncOptions {
    * logs its `reindex.<type>` steps there. Not on the wire.
    */
   job?: JobRun;
+  /**
+   * Nothing new asked for this sync: it only tries again what an earlier one
+   * could not do. A failure is then not one more in the tally. Not on the wire.
+   */
+  again?: boolean;
 }
 
 export type SyncStepName = "preflight" | "fetch" | "merge" | "media" | "push";
@@ -114,9 +122,14 @@ export interface SyncResult {
   /** Commits sent to the mirror. */
   pushed: number;
   steps: SyncStep[];
-  /** HEAD after the sync. */
+  /**
+   * What both sides hold after a sync that got through: the commit it sent,
+   * which a save meanwhile may have left behind. Otherwise HEAD.
+   */
   head: string;
   state: MirrorSyncState;
+  /** It tried again (`again`) and failed just as the time before. */
+  repeated?: true;
 }
 
 /* `execFile`, not `execa`: execa is ESM-only and the CLI runs under `tsx` as
@@ -137,7 +150,7 @@ const HOST_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._@-]*$/;
 const DIR_PATTERN = /^~?[A-Za-z0-9._/-]+$/;
 
 const UNREACHABLE =
-  /could not read from remote|connection (refused|timed out|closed)|could not resolve|no route to host|network is unreachable|operation timed out|host key verification failed|permission denied \(publickey|not responding|block timeout reached/i;
+  /could not read from remote|unable to (connect|look up)|connection (to \S+ )?(refused|timed out|closed|reset)|could not resolve|no route to host|network is unreachable|operation timed out|hung up unexpectedly|unexpected disconnect|broken pipe|early eof|git ended early|host key verification failed|permission denied \(publickey|not responding|block timeout reached/i;
 
 /**
  * How long a fetch or push may go without a byte on git's stdout or stderr
@@ -177,13 +190,32 @@ export async function syncSshCommand(
   return ["ssh", "-o", "ConnectTimeout=10", ...SSH_KEEPALIVE].join(" ");
 }
 
+/**
+ * simple-git takes a git that failed without a word for one that worked, and
+ * a link that breaks mid-push can end git just so (a closed pipe kills it).
+ * The sync then said "synced" of a change that never arrived.
+ */
+function endedEarly(
+  error: Buffer | Error | undefined,
+  { exitCode }: { exitCode: number },
+): Buffer | Error | undefined {
+  if (error || exitCode === 0) return error;
+  return new Error(
+    `git ended early (${exitCode ? `exit ${exitCode}` : "stopped by a signal"})`,
+  );
+}
+
 /** A git for the fetch and push: the idle cut-off, and `syncSshCommand`. */
 async function networkGit(
   baseDir: string,
   git: SimpleGit,
   idleMs: number,
 ): Promise<SimpleGit> {
-  const options = { baseDir, timeout: { block: idleMs } };
+  const options = {
+    baseDir,
+    timeout: { block: idleMs },
+    errors: endedEarly,
+  };
   const ssh = await syncSshCommand(git);
   /*
    * The person's own `GIT_SSH_COMMAND` (the Pi's container sets one) reaches
@@ -259,6 +291,7 @@ export async function gitSync(
     lockTimeoutMs,
     networkIdleMs = SYNC_NETWORK_IDLE_MS,
     job,
+    again = false,
   }: GitSyncOptions = {},
 ): Promise<SyncResult> {
   if (isMirror()) {
@@ -304,8 +337,16 @@ export async function gitSync(
   async function finish(
     outcome: SyncOutcome,
     message?: string,
+    shared?: string,
   ): Promise<SyncResult> {
-    const head = String(await git.revparse(["HEAD"])).trim();
+    const head = shared ?? String(await git.revparse(["HEAD"])).trim();
+    const failed = FAILED_OUTCOMES.includes(outcome);
+    const before = again
+      ? (await readSyncState(ctx.contentDirectory))[target as string]
+      : undefined;
+    const waiting = failed
+      ? await waitingFor(git, remoteBranch).catch(() => undefined)
+      : undefined;
     const state = await recordSyncAttempt(ctx.contentDirectory, {
       remote: target as string,
       outcome,
@@ -313,6 +354,8 @@ export async function gitSync(
       pulled,
       pushed,
       ...(jobId ? { job: jobId } : {}),
+      ...(waiting ? { waiting } : {}),
+      again,
     });
     return {
       remote: target as string,
@@ -324,6 +367,7 @@ export async function gitSync(
       steps,
       head,
       state,
+      ...(failed && before?.outcome === outcome ? { repeated: true } : {}),
     };
   }
 
@@ -417,7 +461,12 @@ export async function gitSync(
           `Nothing was merged: ${messageOf(error)} The next sync tries again.`,
         );
       }
-      throw error;
+      if (error instanceof CurationError) throw error;
+      /* Recorded, so that it is seen and tried again like any failure. */
+      return finish(
+        "error",
+        `Bringing in ${target}'s changes failed: ${firstLine(messageOf(error))}`,
+      );
     }
   } else {
     steps.push({ step: "merge", status: "skipped" });
@@ -450,7 +499,10 @@ export async function gitSync(
       `The branch changed from ${branch} to ${current ?? "a detached HEAD"} during the sync, so nothing was pushed. Sync again.`,
     );
   }
-  const ahead = await count(git, `${remoteBranch}..HEAD`).catch(() => 0);
+  /* By its hash: a save may land between here and the push, and only what
+   * was sent may be called sent. */
+  const sending = String(await git.revparse(["HEAD"])).trim();
+  const ahead = await count(git, `${remoteBranch}..${sending}`).catch(() => 0);
   if (ahead === 0) {
     steps.push({ step: "push", status: "skipped" });
   } else if (mirrorDirty && mirrorDirty.length > 0) {
@@ -465,7 +517,7 @@ export async function gitSync(
     );
   } else {
     try {
-      await network.raw(["push", target, `${branch}:${branch}`]);
+      await network.raw(["push", target, `${sending}:refs/heads/${branch}`]);
       pushed = ahead;
       steps.push({ step: "push", status: "ok", detail: `${ahead}` });
     } catch (error) {
@@ -498,5 +550,7 @@ export async function gitSync(
   }
   return finish(
     pulled > 0 || pushed > 0 || mediaMoved > 0 ? "synced" : "nothing",
+    undefined,
+    sending,
   );
 }

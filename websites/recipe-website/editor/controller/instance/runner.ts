@@ -23,14 +23,33 @@ export type SyncTrigger =
   | "change"
   | "ping"
   | "manual"
+  /** An earlier sync did not get there, and its wait is over (`syncRetry.ts`). */
+  | "retry"
+  /** The computer was asleep. */
+  | "wake"
   /** The workstation's site settings were saved (D7). */
   | "settings";
+
+/**
+ * Whether nothing new asked for this sync: it only asks again what an earlier
+ * one could not do. One that fails the same way is no news.
+ */
+export function onlyAsksAgain(triggers: readonly string[]): boolean {
+  return (
+    triggers.length > 0 &&
+    triggers.every((trigger) => trigger === "retry" || trigger === "wake")
+  );
+}
 
 export interface RunnerOptions<T> {
   run: (triggers: SyncTrigger[]) => Promise<T>;
   debounceMs?: number;
-  /** HEAD after a run, so the watcher's event for it can be ignored. */
-  headAfterRun?: () => Promise<string | null>;
+  /**
+   * The HEAD a run produced, so the watcher's event for it can be ignored;
+   * `null` when the other side does not hold it. Never HEAD as it stands
+   * afterwards: a change saved while the run ended would be ignored with it.
+   */
+  headAfterRun?: (result: T) => string | null;
   onError?: (error: unknown) => void;
 }
 
@@ -75,11 +94,7 @@ export function createSyncRunner<T>({
     pending = [];
     try {
       const result = await run(triggers);
-      try {
-        ownHead = (await headAfterRun?.()) ?? ownHead;
-      } catch {
-        /* Only an optimisation. */
-      }
+      ownHead = headAfterRun?.(result) ?? ownHead;
       return result;
     } catch (error) {
       onError(error);

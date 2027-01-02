@@ -1,0 +1,2 @@
+A recipe saved while your other computer can't be reached now keeps trying until it gets there, and Sync & upkeep says what's waiting.
+/git

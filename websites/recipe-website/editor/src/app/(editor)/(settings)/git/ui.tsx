@@ -133,6 +133,7 @@ function Hero({ status, view }: { status: SyncStatus; view: SyncView }) {
   const Icon = TONE_ICON[sentence.tone];
   const remote = peer?.remote ?? status.upstream?.split("/")[0];
   const auto = view.role === "mirror" || view.mirrors.length > 0;
+  const { waitingSince } = view.facts;
   return (
     <section
       aria-labelledby="sync-sentence"
@@ -155,6 +156,20 @@ function Hero({ status, view }: { status: SyncStatus; view: SyncView }) {
         <p className="text-base sm:text-lg" data-testid="sync-lede">
           {sentence.lede}
         </p>
+        {(view.nextTry || waitingSince) && (
+          <p className="text-sm" data-testid="sync-waiting">
+            {waitingSince && (
+              <>
+                Waiting since <When epoch={Date.parse(waitingSince)} />.
+              </>
+            )}{" "}
+            {view.nextTry && (
+              <>
+                Next try at <When epoch={view.nextTry} timeOnly />.
+              </>
+            )}
+          </p>
+        )}
         {status.fetchedAt && (
           <p className="text-xs text-muted-foreground">
             As of the last check, <When epoch={Date.parse(status.fetchedAt)} />
@@ -319,7 +334,7 @@ function Machine({
 
 function lastSynced(view: SyncView): string | undefined {
   if (view.role === "mirror") {
-    return view.ping?.ok ? view.ping.at : undefined;
+    return view.ping?.arrivedAt ?? (view.ping?.ok ? view.ping.at : undefined);
   }
   const name = view.peer?.relation === "mirror" ? view.peer.name : undefined;
   return name ? view.syncState[name]?.lastSuccess : undefined;
@@ -685,8 +700,8 @@ function AlertsRow({ view }: { view: SyncView }) {
     >
       <p className="text-sm text-muted-foreground" data-testid="mirrors-notify">
         {view.mirrors.length > 0
-          ? `A conflict, uncommitted changes on ${view.mirrors.join(" or ")}, or three failed syncs in a row raise a desktop notification here, repeated daily while it stands.`
-          : "Once a mirror is added: a conflict, uncommitted changes on it, or three failed syncs in a row raise a desktop notification here, repeated daily while it stands."}{" "}
+          ? `A conflict, uncommitted changes on ${view.mirrors.join(" or ")}, three failed syncs in a row, or a change that has waited a day raise a desktop notification here; the first two are repeated daily while they stand.`
+          : "Once a mirror is added: a conflict, uncommitted changes on it, three failed syncs in a row, or a change that has waited a day raise a desktop notification here; the first two are repeated daily while they stand."}{" "}
         Phone alerts: <code>RECIPE_NOTIFY_URL</code> {status}.
       </p>
     </UpkeepRow>
@@ -904,6 +919,7 @@ function SyncUpkeep({
           {mirror ? (
             <WorkstationCard
               ping={view.ping}
+              nextTry={view.nextTry}
               upstream={status.upstream}
               ahead={status.ahead}
               blocked={blocked}
@@ -913,6 +929,7 @@ function SyncUpkeep({
               remotes={status.remotes}
               mirrors={view.mirrors}
               state={view.syncState}
+              nextTries={view.nextTries}
               upstream={status.upstream}
               diverged={status.diverged}
               blocked={blocked}

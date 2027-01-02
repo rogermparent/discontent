@@ -68,6 +68,10 @@ export async function removeMirrorAction(formData: FormData): Promise<void> {
 
 export async function pingWorkstationAction(): Promise<void> {
   if (!(await signedIn()) || !isMirror()) return;
-  await pingWorkstation(getContentDirectory());
+  /* Through the instance, so that one that doesn't get there is asked again. */
+  const pinger = getInstance()?.pinger;
+  await (pinger
+    ? pinger.runNow("manual")
+    : pingWorkstation(getContentDirectory()));
   revalidatePath("/git");
 }

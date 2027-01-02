@@ -69,6 +69,13 @@ export const FAILED_OUTCOMES: readonly SyncOutcome[] = [
   "error",
 ];
 
+/** Commits here that the other side does not have yet. */
+export interface WaitingChanges {
+  count: number;
+  /** ISO time the oldest of them was made. */
+  since: string;
+}
+
 export interface MirrorSyncState {
   remote: string;
   /** ISO time of the last attempt, whatever its outcome. */
@@ -78,11 +85,16 @@ export interface MirrorSyncState {
   message?: string;
   /** ISO time of the last `nothing` or `synced`. */
   lastSuccess?: string;
-  /** Failures in a row, reset by a success. `raced` and `busy` neither add nor reset. */
+  /**
+   * Failures in a row, reset by a success. `raced` and `busy` neither add nor
+   * reset, and nor does an attempt that only asked again after a failure.
+   */
   consecutiveFailures: number;
   /** Commits brought in / sent on the last attempt. */
   pulled?: number;
   pushed?: number;
+  /** What a failed attempt left unsent. Absent after one that got through. */
+  waiting?: WaitingChanges;
   /** The last time site settings were sent to this mirror (D7). */
   settings?: SettingsPushState;
   /**
@@ -247,6 +259,9 @@ export interface SyncAttempt {
   at?: Date;
   /** The `git-sync` job this attempt ran in (39d: a conflict links it). */
   job?: string;
+  waiting?: WaitingChanges;
+  /** It only asked again what an earlier attempt could not do. */
+  again?: boolean;
 }
 
 /** Fold one attempt into the file and return the remote's new state. */
@@ -260,6 +275,10 @@ export async function recordSyncAttempt(
     const success =
       attempt.outcome === "nothing" || attempt.outcome === "synced";
     const failed = FAILED_OUTCOMES.includes(attempt.outcome);
+    const failures = previous?.consecutiveFailures ?? 0;
+    /* `raced` and `busy` sent nothing: what waited before them still does. */
+    const waiting =
+      attempt.waiting ?? (success || failed ? undefined : previous?.waiting);
     const state: MirrorSyncState = {
       remote: attempt.remote,
       lastAttempt: at,
@@ -272,9 +291,12 @@ export async function recordSyncAttempt(
           : {}),
       consecutiveFailures: success
         ? 0
-        : (previous?.consecutiveFailures ?? 0) + (failed ? 1 : 0),
+        : failed
+          ? Math.max(failures + (attempt.again ? 0 : 1), 1)
+          : failures,
       ...(attempt.pulled !== undefined ? { pulled: attempt.pulled } : {}),
       ...(attempt.pushed !== undefined ? { pushed: attempt.pushed } : {}),
+      ...(waiting ? { waiting } : {}),
       ...(previous?.settings ? { settings: previous.settings } : {}),
       ...conflictFields(attempt, previous, at, success),
       ...(previous?.attention ? { attention: previous.attention } : {}),

@@ -2,7 +2,8 @@
  * When to tell a person about a mirror's sync (epic 28 D5, epic 39 D5).
  *
  * - **Once per new state.** `attentionKey` names the state (a conflict since
- *   `<time>`, a dirty mirror, three failures in a row); a key that differs
+ *   `<time>`, a dirty mirror, three failures in a row or a change that has
+ *   waited a day); a key that differs
  *   from the one last told is notified on every channel (`notifyPerson`: the
  *   desktop, and `RECIPE_NOTIFY_URL` when set). A state that clears is
  *   forgotten, so the next one is new again — and a conflict's key carries
@@ -77,7 +78,7 @@ export async function noteAttention(
       contentDirectory,
       remote,
       (state) => {
-        const key = attentionKey(state);
+        const key = attentionKey(state, now);
         const previous = state.attention;
         if (!key) {
           if (!previous) return undefined;
