@@ -46,6 +46,7 @@ import {
   type PageLine,
 } from "../ChangeLines";
 import { DoneWhen } from "../DoneWhen";
+import { StepVideo } from "../StepVideo";
 import type { StepDoneWhen } from "../../../util/doneTemps";
 import { stepTicks } from "../Ticks/cookProgress";
 
@@ -217,6 +218,7 @@ function StepItem({
           <StepUses lines={uses} prep={prep} ingredients={ingredients} />
         )}
         <DoneWhen done={done} />
+        <StepVideo at={at} number={number} />
         <ChangedByYou line={own} />
       </div>
     </ChangeableItem>

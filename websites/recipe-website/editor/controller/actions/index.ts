@@ -38,6 +38,7 @@ import {
 } from "recipe-website-common/controller/formState";
 import { featuredRecipeContentConfig } from "recipe-website-common/controller/featuredRecipeContentConfig";
 import { keptDetails } from "recipe-website-common/util/keptDetails";
+import { withVideoTimes } from "recipe-website-common/util/videoTimes";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import type {
   Recipe,
@@ -305,7 +306,13 @@ async function buildRecipeData(
   };
 
   /* A textarea submits `\r\n`; store `\n` (28d). */
-  return { data: normalizeRecipeText(data), uploads };
+  return {
+    data: withVideoTimes(
+      normalizeRecipeText(data),
+      video && video.size > 0 ? undefined : currentRecipeData?.videoTimes,
+    ),
+    uploads,
+  };
 }
 
 const recipeEditorConfig: EditorContentConfig<

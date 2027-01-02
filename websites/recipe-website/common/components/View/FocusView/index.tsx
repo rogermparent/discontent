@@ -72,6 +72,7 @@ import {
   type PageLine,
 } from "../ChangeLines";
 import { DoneWhen } from "../DoneWhen";
+import { StepVideo } from "../StepVideo";
 import { useSwapLines } from "../Swaps";
 import { useScreenWakeLock } from "../WakeLock";
 import { BigTaps, ReadAloudToggle, useReadAloud } from "./ReadAloud";
@@ -1084,6 +1085,8 @@ function FocusOverlay({
               </section>
             )}
             <DoneWhen done={doneWhen?.[step.at[0]]?.[step.at[1]]} />
+            {/* Its own for each step: the last one's video stops. */}
+            <StepVideo key={step.tick} at={step.at} number={current + 1} big />
             {ingredients.length > 0 && (
               <details className="rounded-md border border-border bg-card px-4 py-2">
                 <summary className="-mx-4 -my-2 cursor-pointer px-4 py-3 font-medium">
@@ -1167,6 +1170,12 @@ function FocusOverlay({
                         </span>
                       </label>
                       <DoneWhen done={doneWhen?.[each.at[0]]?.[each.at[1]]} />
+                      <StepVideo
+                        at={each.at}
+                        number={i + 1}
+                        big
+                        className="mt-2"
+                      />
                       <ChangedByYou line={stepLine(each, i + 1)} link={false} />
                     </ChangeableItem>
                   ))}

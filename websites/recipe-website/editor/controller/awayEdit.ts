@@ -22,6 +22,7 @@ import {
 } from "recipe-website-common/components/Form/formValues";
 import { RECIPE_MERGE_FIELDS } from "recipe-website-common/components/Form/recipeMerge";
 import { isPageLabel } from "recipe-website-common/util/keptDetails";
+import { withVideoTimes } from "recipe-website-common/util/videoTimes";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { tagsForWrite } from "recipe-website-common/controller/tagRefs";
 import type {
@@ -273,7 +274,7 @@ async function saveLocked(
       currentSlug,
       currentIndexKey: [current.date, currentSlug],
       expectVersion: contentVersion(current),
-      data: normalizeRecipeText(data),
+      data: withVideoTimes(normalizeRecipeText(data)),
       uploads,
       contentDirectory: ctx.contentDirectory,
       author: ctx.author,

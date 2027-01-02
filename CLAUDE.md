@@ -853,8 +853,9 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   main dish: which recipes it can offer, where each reason comes from (plans,
   cuisine, a shared ingredient, a free oven), and why it asks no model.
 - `websites/recipe-website/docs/step-video-times.md` — where each step is in a
-  recipe's video (`recipes video-times <slug>`): guessed from chapters and
-  captions with no model, stored nowhere yet, and what is left.
+  recipe's video: "Show me" on the step, the page where the times are set,
+  `Recipe.videoTimes` and why it isn't on the steps (a new recipe write path calls
+  `withVideoTimes`), and guessing them from chapters and captions, no model.
 - `websites/recipe-website/docs/send-recipe.md` — "Send this recipe": a link to
   the public site, offered only once that site has the recipe, and whether what
   it has is older than the editor's (each published page says which version it
