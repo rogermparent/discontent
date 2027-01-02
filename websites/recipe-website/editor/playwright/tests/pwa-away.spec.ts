@@ -255,7 +255,16 @@ test.describe("Away from the editor (72a)", () => {
 
     await page.goto("/make");
     await expect(page.getByTestId("make-away")).toBeVisible();
-    await expect(main.getByRole("link", { name: /Gin/ }).first()).toBeVisible();
+    const list = page.getByTestId("inventory-input");
+    await expectHydrated(list);
+    await list.fill("gin, tonic water");
+    await list.press("Enter");
+    await expect(
+      page
+        .getByTestId("make-can")
+        .getByRole("link", { name: /Gin and Tonic/ })
+        .first(),
+    ).toBeVisible();
     await look("make");
 
     await page.goto("/in-season");
@@ -282,6 +291,7 @@ test.describe("Away from the editor (72a)", () => {
       0,
     );
     await main.getByRole("link", { name: "Mix a round" }).click();
+    await page.getByLabel("Find a drink").fill("vodka sour");
     await main.getByRole("button", { name: "Add Vodka Sour" }).click();
     await main.getByRole("button", { name: "Make it" }).click();
     await expect(
