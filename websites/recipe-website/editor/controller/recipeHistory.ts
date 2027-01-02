@@ -37,6 +37,7 @@ import { termTreeAggregate } from "@discontent/cms/taxonomies/tree";
 import path from "node:path";
 import { RECIPE_MERGE_FIELDS } from "recipe-website-common/components/Form/recipeMerge";
 import { isPageLabel } from "recipe-website-common/util/keptDetails";
+import { videoClock } from "recipe-website-common/util/videoClock";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import {
   tagLabelMap,
@@ -417,6 +418,11 @@ function partsOf(tags: Tags): Part[] {
     ...fields,
     filePart("image", "Photo"),
     filePart("video", "Video"),
+    wholePart("videoTimes", "Steps in the video", ["videoTimes"], (recipe) =>
+      (recipe.videoTimes?.steps ?? []).map(
+        ({ step, at }) => `step ${step}: ${videoClock(at)}`,
+      ),
+    ),
   ];
   const known = new Set([...KEPT, ...parts.flatMap((part) => part.keys)]);
   const others = (recipe: Recipe) =>
@@ -470,6 +476,8 @@ export function howSaved(subject: string): string | undefined {
       return "Put back an earlier version";
     case "Update recipe image":
       return "Photo changed";
+    case "Set video times":
+      return "Steps matched to the video";
     case "Re-read tags":
       return "Tags read again";
     case "Add page nutrition label":

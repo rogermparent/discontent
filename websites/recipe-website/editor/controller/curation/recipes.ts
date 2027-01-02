@@ -40,6 +40,7 @@ import createDefaultSlug from "recipe-website-common/controller/createSlug";
 import type { MassagedRecipeEntry } from "recipe-website-common/controller/data/read";
 import { tagSlugs } from "recipe-website-common/controller/tagRefs";
 import { keptDetails } from "recipe-website-common/util/keptDetails";
+import { withVideoTimes } from "recipe-website-common/util/videoTimes";
 import { recipeContentConfig } from "recipe-website-common/controller/recipeContentConfig";
 import { normalizeRecipeText } from "recipe-website-common/util/recipeText";
 import {
@@ -483,7 +484,7 @@ export async function buildRecipeWrite(
 
   return {
     /* `\n` line endings in the markdown fields (28d), whatever the source. */
-    data: normalizeRecipeText(data),
+    data: withVideoTimes(normalizeRecipeText(data)),
     /*
      * Only `image`. The editor also declares a `video` upload because its form
      * has a file input; nothing here can hand over a video `File`, and

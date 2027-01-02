@@ -11,16 +11,18 @@ import { MultiplierProvider } from "./Multiplier/Provider";
 import { UnitProvider } from "./Units";
 import { FocusViewButton } from "./FocusView";
 import { KeepScreenOnToggle } from "./WakeLock";
-import { VideoPlayerProvider } from "@discontent/component-library/components/VideoPlayer/Provider";
 import { VideoPlayer } from "@discontent/component-library/components/VideoPlayer";
 import { Ingredients } from "./Ingredients";
+import { RecipeVideoProvider } from "./StepVideo";
+import { playerStart } from "./StepVideo/playerStart";
 import { SourceLine } from "./SourceLine";
 import { PathJumpLinks } from "./PathJumpLinks";
 import { DrinkSpecBar } from "./DrinkSpec";
 import { RecipeSchedule } from "./Schedule";
 import BookmarkButton from "../BookmarkButton";
 import { resolveRecipeVideoSrc } from "../../controller/recipeVideo";
-import { isYouTubeUrl, videoStartSeconds } from "../../util/videoUrl";
+import { videoStartSeconds } from "../../util/videoUrl";
+import { videoSpots } from "../../util/videoTimes";
 import { formatDurationLong } from "../../util/formatDuration";
 import { tagSearchHref } from "../SearchForm/queryLanguage";
 import { tagLabel, type TagLabels } from "../../controller/tagRefs";
@@ -224,6 +226,8 @@ export function RecipeViewBody({
   });
   /* 42c2: a drink's scaler counts drinks, from its yield's count. */
   const isDrink = isDrinkRecipe(recipe);
+  /* "Show me": where each step is in the video, when anyone has said. */
+  const spots = videoSpots(recipe);
   /* "Out of it?": what each line can be swapped for. Not on a drink, whose
      lines the table wasn't written for. */
   const swaps = isDrink
@@ -267,7 +271,10 @@ export function RecipeViewBody({
           grams={gramsShown}
           swaps={swaps}
         >
-          <VideoPlayerProvider>
+          <RecipeVideoProvider
+            src={resolveRecipeVideoSrc(slug, video)}
+            spots={spots}
+          >
             {/* 42c2: timers in step text, shared by the page and the cook
               view, so a running one survives the view opening and closing. */}
             <TimersProvider recipe={name} page={`/recipe/${slug}`}>
@@ -311,17 +318,7 @@ export function RecipeViewBody({
                        embed, its `start` player parameter is; Vimeo's
                        `#t=` is not read either, so the player seeks
                        there (38c). */
-                            {...(videoStartSeconds(video) === undefined
-                              ? {}
-                              : isYouTubeUrl(video)
-                                ? {
-                                    config: {
-                                      youtube: {
-                                        start: videoStartSeconds(video),
-                                      },
-                                    },
-                                  }
-                                : { start: videoStartSeconds(video) })}
+                            {...playerStart(video, videoStartSeconds(video))}
                           />
                         )}
                       </div>
@@ -511,7 +508,7 @@ export function RecipeViewBody({
                 <TimerTray variant="floating" />
               </ChoicesProvider>
             </TimersProvider>
-          </VideoPlayerProvider>
+          </RecipeVideoProvider>
         </LineExtrasProvider>
       </UnitProvider>
     </MultiplierProvider>

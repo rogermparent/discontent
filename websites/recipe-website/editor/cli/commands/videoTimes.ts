@@ -6,7 +6,7 @@
  * The recipe comes from whichever backend is in use; the video is read by
  * yt-dlp on this machine, one at a time. No model.
  */
-import { videoClock } from "recipe-website-common/util/stepVideoTimes";
+import { videoClock } from "recipe-website-common/util/videoClock";
 import { withVideoStart } from "recipe-website-common/util/videoUrl";
 import { UsageError } from "../../controller/curation/errors";
 import {

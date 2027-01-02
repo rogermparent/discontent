@@ -15,6 +15,7 @@ const RECIPE_FIELDS: Record<Declared<Recipe>, true> = {
   description: true,
   image: true,
   video: true,
+  videoTimes: true,
   pageVideo: true,
   prepTime: true,
   cookTime: true,

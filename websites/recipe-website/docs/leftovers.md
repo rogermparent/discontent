@@ -77,8 +77,6 @@ index once for every leftover synced to it: slow, not harmful.
 
 ## Not done
 
-- Asking "Any left?" right after Made it. The form it belongs in is being
-  changed by the kitchen diary.
 - A meal plan taking a portion as a dinner.
 - The CLI, the HTTP API and the MCP tools: no seat reads or writes it.
 - Changing it while the editor is out of reach.

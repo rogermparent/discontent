@@ -1,0 +1,2 @@
+After you log a dish as made, you’re asked if any is left, so the leftovers go in the list right away.
+/leftovers
