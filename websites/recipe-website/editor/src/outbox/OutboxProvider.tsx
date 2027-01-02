@@ -15,6 +15,7 @@ import { AwayAddsContext } from "recipe-website-common/context/AwayAddsContext";
 import type { AwayChange } from "recipe-website-common/util/awayChanges";
 import { announceShoppingChange } from "recipe-website-common/util/shoppingOfflineDb";
 import { tellShoppingAdded } from "recipe-website-common/util/shoppingLeft";
+import { askToKeepMine } from "../away/mine";
 import { editorReachable } from "../pwa/editorReachable";
 import { isOffline, useOffline } from "../pwa/offlineState";
 import { LeaveGuard } from "./LeaveGuard";
@@ -130,6 +131,7 @@ export function OutboxProvider({
       say(outcome);
       if (after.sent.every(({ id }) => known.has(id))) return;
       /* An open list or recipe shows what has just been added. */
+      askToKeepMine();
       tellShoppingAdded();
       announceShoppingChange();
       if (here.current && !isOffline()) router.refresh();

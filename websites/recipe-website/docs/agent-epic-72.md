@@ -64,8 +64,9 @@ held all they read, so nothing more is kept for them.
   layout says them on each page an owner opens, and the browser keeps them
   (`awaySettings` in `common/state/kinds.ts`), newest first: `/away`'s own shell
   was rendered when its worker was installed and may say older ones.
-- `/make` counts from this device's list. The saved one is private and isn't on
-  the device, so the page says so.
+- `/make` counts from this device's list, and for the owner from the saved one
+  too, which is kept with their other private pages
+  ([private-pages-away.md](private-pages-away.md)).
 - On `/drinks`, a menu for guests and the bar aren't offered: both need more
   than the recipes. What a party needs bought waits for home like any add to a
   list ([away-changes.md](away-changes.md)).

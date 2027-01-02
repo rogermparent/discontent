@@ -5,6 +5,7 @@ import { getGroupBySlug } from "recipe-website-common/controller/data/readGroups
 import { resolveGroupItems } from "recipe-website-common/controller/data/resolveGroupItems";
 import type { SentAnswer } from "recipe-website-common/util/planLookBack";
 import { curationContextFor } from "../apiContext";
+import { changeOnce } from "../curation/changeOnce";
 import {
   addCooked,
   readCookedLog,
@@ -94,27 +95,35 @@ export async function logCooked(
   );
 }
 
+/** `change`: the id the device gave it, for one sent again (`changeOnce`). */
 export async function changeCooked(
   recipe: string,
   id: string,
   { date, note, minutes }: CookedFields,
   photo?: SentPhoto,
+  change?: string,
 ): Promise<CookedResult> {
-  return cookedWrite(`/recipe/${recipe}`, async (ctx) =>
-    updateCooked(
-      ctx,
-      id,
-      { date, note, ...(minutes === undefined ? {} : { minutes }) },
-      await cookedPhoto(photo),
-    ),
-  );
+  return cookedWrite(`/recipe/${recipe}`, async (ctx) => {
+    const picture = await cookedPhoto(photo);
+    return changeOnce(ctx, change, (once) =>
+      updateCooked(
+        once,
+        id,
+        { date, note, ...(minutes === undefined ? {} : { minutes }) },
+        picture,
+      ),
+    );
+  });
 }
 
 export async function forgetCooked(
   recipe: string,
   id: string,
+  change?: string,
 ): Promise<CookedResult> {
-  return cookedWrite(`/recipe/${recipe}`, (ctx) => removeCooked(ctx, id));
+  return cookedWrite(`/recipe/${recipe}`, (ctx) =>
+    changeOnce(ctx, change, (once) => removeCooked(once, id)),
+  );
 }
 
 /** The log on a plan drawn in the browser, beside a recipe (72a). */

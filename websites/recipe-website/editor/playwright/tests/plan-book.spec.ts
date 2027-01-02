@@ -1,6 +1,8 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect, type Page } from "../support/test";
 import { expectNoViolations } from "../support/a11y";
+import { signIn } from "../support/helpers";
+import { expectHydrated } from "../support/hydration";
 
 /*
  * What a plan can be taken away as: a little cookbook to print
@@ -119,6 +121,27 @@ test.describe("A plan to take away", () => {
       "half",
     );
     expect(await printed(page)).toEqual({ pages: 5, paper: [396, 612] });
+  });
+
+  test("its More menu has the calendar file and the cookbook", async ({
+    page,
+  }) => {
+    await page.goto("/group/boxing-day");
+    await signIn(page);
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await expectHydrated(more);
+    await more.click();
+    const list = page.getByRole("list", { name: "More for this plan" });
+    await expectNoViolations(page);
+    await expect(
+      list.getByRole("link", { name: "Add it with the days to start ahead" }),
+    ).toHaveAttribute("href", "/group/boxing-day/calendar?prep=1");
+    const download = page.waitForEvent("download");
+    await list.getByRole("link", { name: "Add to calendar" }).click();
+    expect((await download).suggestedFilename()).toBe("boxing-day.ics");
+    await more.click();
+    await list.getByRole("link", { name: "Print as a cookbook" }).click();
+    await expect(page).toHaveTitle(/^Boxing Day Dinner cookbook/);
   });
 
   test("its cards are the recipes alone", async ({ page }) => {

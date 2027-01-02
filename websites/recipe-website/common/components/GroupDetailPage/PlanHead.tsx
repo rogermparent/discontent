@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { TagName } from "../../context/TagLabelsContext";
 import {
+  BookOpen,
+  CalendarClock,
   CalendarDays,
+  CalendarPlus,
   ClipboardList,
   CookingPot,
   Ellipsis,
@@ -157,11 +160,20 @@ export function PlanModeSwitch({
 }
 
 /**
- * The More menu (signed in only): Edit, Feature, "How did it go?" and Delete,
- * which asks first. Delete's confirm sits outside the popover, so closing the menu
+ * The More menu (signed in only): Edit, Feature, "How did it go?", the plan as
+ * a calendar file and as a little cookbook to print, and Delete, which asks first. Delete's confirm sits outside the popover, so closing the menu
  * never takes the question away with it.
  */
-function MoreMenu({ slug, editor }: { slug: string; editor: PlanEditor }) {
+function MoreMenu({
+  slug,
+  editor,
+  recipes,
+}: {
+  slug: string;
+  editor: PlanEditor;
+  /** It has recipes to print. */
+  recipes: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const item = cn(
@@ -204,6 +216,41 @@ function MoreMenu({ slug, editor }: { slug: string; editor: PlanEditor }) {
                 >
                   <History aria-hidden className="size-4" />
                   How did it go?
+                </Link>
+              </li>
+            )}
+            {editor.calendar && (
+              <li>
+                {/* A file, which a soft navigation can't download. */}
+                <a
+                  href={`/group/${slug}/calendar`}
+                  download
+                  className={item}
+                  onClick={() => setOpen(false)}
+                >
+                  <CalendarPlus aria-hidden className="size-4" />
+                  Add to calendar
+                </a>
+              </li>
+            )}
+            {editor.calendar?.prep && (
+              <li>
+                <a
+                  href={`/group/${slug}/calendar?prep=1`}
+                  download
+                  className={item}
+                  onClick={() => setOpen(false)}
+                >
+                  <CalendarClock aria-hidden className="size-4 shrink-0" />
+                  Add it with the days to start ahead
+                </a>
+              </li>
+            )}
+            {recipes && (
+              <li>
+                <Link href={`/group/${slug}/book`} className={item}>
+                  <BookOpen aria-hidden className="size-4" />
+                  Print as a cookbook
                 </Link>
               </li>
             )}
@@ -347,7 +394,15 @@ export function PlanHead({
       {/* Wraps: three modes and More are wider together than a phone. */}
       <div className="flex max-w-full flex-wrap items-center gap-2 print:hidden">
         <PlanModeSwitch mode={mode} onChange={onMode} sheet={sheet} />
-        {editor && <MoreMenu slug={data.slug} editor={editor} />}
+        {editor && (
+          <MoreMenu
+            slug={data.slug}
+            editor={editor}
+            recipes={data.rows.some(
+              ({ recipe, group }) => recipe || group?.recipes.length,
+            )}
+          />
+        )}
       </div>
     </div>
   );

@@ -70,6 +70,9 @@ picked there until a person picks Claude.
 - Two machines adding to the same book at once can conflict in git. The shelf
   then says a book can't be read and points to Sync & upkeep.
 
+**Away from the editor** the shelf and each book open and are searched as at home,
+to read only ([private-pages-away.md](private-pages-away.md)).
+
 ## Code
 
 - `common/util/bookIndex.ts`, `common/util/bookSearch.ts`: reading and search.

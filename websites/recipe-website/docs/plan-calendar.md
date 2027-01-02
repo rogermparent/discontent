@@ -1,11 +1,12 @@
 # A plan in your calendar
 
 `GET /group/<slug>/calendar` answers a dated plan as an `.ics` file, which a
-phone or a desktop calendar opens and adds. The button on the plan page isn't
-built yet: the page is being changed elsewhere.
+phone or a desktop calendar opens and adds. A plan's More menu has
+it as "Add to calendar", and as "Add it with the days to start ahead" when some of
+it starts on an earlier day, for whoever is signed in.
 
-- `common/util/planIcs.ts`: the events and the text. Pure; `hasPlanEvents` says
-  whether to offer the button at all.
+- `common/util/planIcs.ts`: the events and the text. Pure; `planCalendarOffer`
+  says what the menu can offer, if anything.
 - `editor/src/app/(recipes)/group/[slug]/calendar/route.ts`: the address.
   `?prep=1` adds the days to start its make-ahead work.
 
@@ -28,8 +29,6 @@ day leaves that day's old event behind: a file can't take one away.
 
 ## Left
 
-- The button in `PlanHead.tsx`, a plain `<a>` (a soft navigation can't download
-  a file), with a tick for the make-ahead days.
 - Trying it on a phone: that Android hands the file straight to the calendar is
   expected, not tested.
 - A subscription instead of a file would have to live on the public site, since

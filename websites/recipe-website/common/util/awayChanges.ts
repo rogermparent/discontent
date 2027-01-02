@@ -1,5 +1,7 @@
 import type { RecipeDraft } from "../components/Form/recipeDraft";
 import type { Recipe } from "../controller/types";
+import type { LeftoverAct } from "./leftovers";
+import type { ShelfPatch } from "./shelfAfter";
 
 /**
  * Changes made while the editor is out of reach (`docs/away-changes.md`): what
@@ -74,7 +76,40 @@ export interface Edit {
   draft: Omit<RecipeDraft, "base" | "away">;
 }
 
-export type AwayChange = ListAdd | PlanAdd | Share | Made | Edit;
+/** Something eaten, moved, put away or put right on the leftovers. */
+export interface LeftoverChange {
+  kind: "leftover";
+  name: string;
+  act: LeftoverAct;
+}
+
+/** What went on the saved list of what's on hand, or off it. */
+export interface ShelfChange extends ShelfPatch {
+  kind: "shelf";
+}
+
+/** An entry of the kitchen diary put right, or taken out. */
+export interface DiaryChange {
+  kind: "diary";
+  entry: string;
+  recipe: string;
+  name: string;
+  date: string;
+  note?: string;
+  /** `null` takes the time off; absent leaves it. */
+  minutes?: number | null;
+  remove?: true;
+}
+
+export type AwayChange =
+  | ListAdd
+  | PlanAdd
+  | Share
+  | Made
+  | Edit
+  | LeftoverChange
+  | ShelfChange
+  | DiaryChange;
 
 export interface KeptChange {
   id: string;

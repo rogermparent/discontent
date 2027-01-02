@@ -5,10 +5,6 @@ import { useState, type ReactNode } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
-  changeCooked,
-  forgetCooked,
-} from "recipe-editor/controller/actions/cooked";
-import {
   diaryDayText,
   diaryMonthText,
   diaryTimesText,
@@ -19,6 +15,7 @@ import { formatDurationLong } from "recipe-website-common/util/formatDuration";
 import { useOffline } from "@/pwa/offlineState";
 import { CookedForm, useFocusBack } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
+import { useDiaryWrite } from "./useDiaryWrite";
 
 /** An entry as the page draws it. */
 export interface DiaryRow extends DiaryEntry {
@@ -38,6 +35,7 @@ const dishes = (count: number) => `${count} ${count === 1 ? "dish" : "dishes"}`;
 
 function Row({ entry }: { entry: DiaryRow }) {
   const offline = useOffline();
+  const { keeps, save, remove } = useDiaryWrite(entry);
   const [editing, setEditing] = useState(false);
   const button = useFocusBack(editing);
   const day = diaryDayText(entry.date);
@@ -51,10 +49,8 @@ function Row({ entry }: { entry: DiaryRow }) {
             photo: entry.photo,
             minutes: entry.minutes,
           }}
-          save={(fields, photo) =>
-            changeCooked(entry.recipe, entry.id, fields, photo)
-          }
-          remove={() => forgetCooked(entry.recipe, entry.id)}
+          save={save}
+          remove={remove}
           onClose={() => setEditing(false)}
         />
       </li>
@@ -99,7 +95,7 @@ function Row({ entry }: { entry: DiaryRow }) {
           </p>
         )}
       </div>
-      {!offline && (
+      {(keeps || !offline) && (
         <Button
           ref={button}
           type="button"

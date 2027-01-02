@@ -11,6 +11,7 @@ import {
   awaySettings,
   type AwaySettings,
 } from "recipe-website-common/state/kinds";
+import { askToKeepMine } from "../away/mine";
 import { BUILD_STAMP } from "./build";
 import { markKeptCopy } from "./offlineState";
 import { useEditorBack } from "./editorBack";
@@ -210,6 +211,8 @@ export function ServiceWorker({
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") soon();
+      /* Put away, maybe to go out with: what just changed goes too. */
+      else askToKeepMine();
     };
     soon();
     const container = navigator.serviceWorker;

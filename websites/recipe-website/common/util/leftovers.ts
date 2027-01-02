@@ -34,6 +34,91 @@ export interface LeftoverEntry {
 export const LEFTOVER_PORTIONS_MAX = 48;
 export const LEFTOVER_NAME_MAX = 120;
 
+/** One thing done to what is left, by a tap or kept while away. */
+export type LeftoverAct =
+  | {
+      act: "put";
+      /** With an `id`, one put back as it was: Undo. */
+      entry: Omit<LeftoverEntry, "id" | "name"> & {
+        id?: string;
+        name?: string;
+      };
+    }
+  | {
+      act: "change";
+      id: string;
+      made?: string;
+      portions?: number;
+      /** `null` takes the cook's own day off. */
+      eatBy?: string | null;
+    }
+  | { act: "ate"; id: string; all: boolean }
+  | { act: "move"; id: string; place: KeepPlace; day: string }
+  | { act: "remove"; id: string };
+
+/** An entry after one of them; `null` when it is gone. */
+export function leftoverAfter(
+  current: LeftoverEntry,
+  act: Exclude<LeftoverAct, { act: "put" }>,
+): LeftoverEntry | null {
+  switch (act.act) {
+    case "remove":
+      return null;
+    case "ate": {
+      const left = act.all ? 0 : current.portions - 1;
+      return left > 0 ? { ...current, portions: left } : null;
+    }
+    case "move": {
+      if (current.place === act.place) return current;
+      /* The cook's own last day was about the place it leaves. */
+      const { eatBy: _eatBy, thawed: _thawed, ...rest } = current;
+      void _eatBy;
+      void _thawed;
+      return {
+        ...rest,
+        place: act.place,
+        since: act.day,
+        ...(act.place === "fridge" ? { thawed: true as const } : {}),
+      };
+    }
+    case "change": {
+      const { eatBy: held, since, ...rest } = current;
+      const eatBy = act.eatBy === undefined ? held : act.eatBy;
+      const made = act.made ?? current.made;
+      return {
+        ...rest,
+        made,
+        /* Never put away before it was made. */
+        ...(since && since > made ? { since } : {}),
+        portions: act.portions ?? current.portions,
+        ...(eatBy ? { eatBy } : {}),
+      };
+    }
+  }
+}
+
+/** What is left once the changes waiting on a device are made, in order. */
+export function withLeftoverActs(
+  entries: readonly LeftoverEntry[],
+  acts: readonly { id: string; name: string; act: LeftoverAct }[],
+): LeftoverEntry[] {
+  const now = new Map(entries.map((entry) => [entry.id, entry]));
+  for (const { id, name, act } of acts) {
+    if (act.act === "put") {
+      /* A new one is known by the change's own id. */
+      const key = act.entry.id ?? id;
+      now.set(key, { name, ...act.entry, id: key });
+      continue;
+    }
+    const current = now.get(act.id);
+    if (!current) continue;
+    const next = leftoverAfter(current, act);
+    if (next) now.set(act.id, next);
+    else now.delete(act.id);
+  }
+  return [...now.values()];
+}
+
 /** "late": its day is over; "soon": today or tomorrow is its last. */
 export type LeftoverStatus = "late" | "soon" | "fine" | "undated";
 

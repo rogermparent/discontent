@@ -6,6 +6,7 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react";
+import { IDBFactory } from "fake-indexeddb";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,6 +51,14 @@ import {
 import { appState } from "../websites/recipe-website/common/state/appState";
 import { awaySettings } from "../websites/recipe-website/common/state/kinds";
 import { libraryCorpus } from "../websites/recipe-website/common/library/book";
+import {
+  MINE_KEPT,
+  type Mine,
+} from "../websites/recipe-website/editor/src/away/mine";
+import { OutboxBar } from "../websites/recipe-website/editor/src/outbox/OutboxBar";
+import { OutboxProvider } from "../websites/recipe-website/editor/src/outbox/OutboxProvider";
+import { readOutbox } from "../websites/recipe-website/editor/src/outbox/store";
+import { localDay } from "../websites/recipe-website/common/util/cookedEntry";
 import type { Library } from "../websites/recipe-website/common/library/library";
 
 const library = (asOf: number): Library =>
@@ -104,6 +113,49 @@ const library = (asOf: number): Library =>
     nutrition: { entries: [] },
   }) as unknown as Library;
 
+const mine = (): Mine => ({
+  format: 1,
+  leftovers: [
+    {
+      id: "01kd0000000000000000000001",
+      recipe: "apple-pie",
+      name: "Pie",
+      made: localDay(),
+      place: "fridge",
+      portions: 2,
+    },
+  ],
+  cooked: [
+    {
+      id: "01kd0000000000000000000002",
+      recipe: "sugar-cookies",
+      name: "Sugar Cookies",
+      date: "2026-12-20",
+      note: "Chill longer",
+      photo: "01kd0000000000000000000009.webp",
+    },
+    {
+      id: "01kd0000000000000000000003",
+      recipe: "gone-since",
+      name: "Gone Since",
+      date: "2026-11-02",
+    },
+  ],
+  books: [
+    {
+      id: "01kd0000000000000000000004",
+      title: "Made Up",
+      lines: [
+        { text: "Short ribs, braised", pages: "214" },
+        { text: "Lemon tart", pages: "98" },
+      ],
+    },
+  ],
+  unreadableBooks: 0,
+  onHand: { items: ["apples"], since: {}, missing: false },
+});
+let own: Mine | undefined;
+
 let kept: { library: Library; source: "editor" | "site" } | undefined;
 const answers: Record<string, unknown> = {};
 const posted: string[] = [];
@@ -113,6 +165,8 @@ beforeEach(() => {
   kept = { library: library(Date.UTC(2026, 11, 20)), source: "editor" };
   answers["ask-site"] = { state: "same" };
   answers["newer-pages"] = { slugs: [] };
+  own = undefined;
+  vi.stubGlobal("indexedDB", new IDBFactory());
   posted.length = 0;
   reachable.answers = false;
   vi.stubGlobal("fetch", async (input: unknown) => {
@@ -128,6 +182,7 @@ beforeEach(() => {
     if (/^\/search\/(?:groups|terms)$/.test(String(input))) {
       return Response.json([]);
     }
+    if (String(input) === "/__mine__" && own) return Response.json(own);
     if (String(input) !== "/__library__" || !kept) {
       return new Response(null, { status: 404 });
     }
@@ -415,5 +470,146 @@ describe("the editor back", () => {
       expect(bar).toHaveTextContent("The editor is back."),
     );
     expect(posted).toContain("editor-reached");
+  });
+});
+
+describe("the owner's own pages", () => {
+  const openAs = (path: string, owner = "me") => {
+    window.history.replaceState(null, "", path);
+    render(
+      <AppProviders isOwner>
+        <OutboxProvider owner={owner}>
+          <AwayApp />
+          <OutboxBar />
+        </OutboxProvider>
+      </AppProviders>,
+    );
+  };
+  const waiting = async () =>
+    (await readOutbox()).waiting.map(({ change }) => change);
+  beforeEach(() => {
+    own = mine();
+  });
+
+  it("say so on a device that never kept them", async () => {
+    own = undefined;
+    openAs("/leftovers");
+    expect(await screen.findByTestId("mine-not-here")).toHaveTextContent(
+      "This isn’t on this device yet",
+    );
+  });
+
+  it("leftovers: a portion eaten away is eaten on the page, waits, and can be put back", async () => {
+    openAs("/leftovers");
+    const pie = await screen.findByTestId("leftover");
+    expect(pie).toHaveTextContent("Apple Pie");
+    expect(pie).toHaveTextContent("2 portions");
+    fireEvent.click(screen.getByRole("button", { name: "Ate one: Apple Pie" }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("leftover")).toHaveTextContent("1 portion ·"),
+    );
+    expect(screen.getByTestId("leftovers-done")).toHaveTextContent(
+      "Apple Pie: 1 portion left. Kept on this device until you’re home.",
+    );
+    expect(await waiting()).toMatchObject([
+      { kind: "leftover", act: { act: "ate", all: false } },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("leftover")).toHaveTextContent("2 portions"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ate it all: Apple Pie" }),
+    );
+    expect(await screen.findByText(/^Nothing put away/)).toBeVisible();
+  });
+
+  it("follow the worker's newer copy once what waited has gone", async () => {
+    openAs("/leftovers");
+    await screen.findByTestId("leftover");
+    own = { ...mine(), leftovers: [] };
+    act(() => {
+      messages.dispatchEvent(
+        new MessageEvent("message", { data: { type: MINE_KEPT } }),
+      );
+    });
+    expect(await screen.findByText(/^Nothing put away/)).toBeVisible();
+  });
+
+  it("the diary: a month, a note put right, and where the photos are", async () => {
+    openAs("/made");
+    const entry = await screen.findByTestId("diary-entry");
+    expect(entry).toHaveTextContent("Chill longer");
+    expect(screen.getByTestId("diary-photos-away")).toBeVisible();
+    expect(screen.queryByTestId("diary-photos")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Edit Sugar Cook/ }));
+    fireEvent.change(screen.getByLabelText(/Note for next time/), {
+      target: { value: "Chill overnight" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("diary-entry")).toHaveTextContent(
+        "Chill overnight",
+      ),
+    );
+    expect(await waiting()).toMatchObject([
+      { kind: "diary", recipe: "sugar-cookies", note: "Chill overnight" },
+    ]);
+    fireEvent.click(screen.getByRole("link", { name: /November/ }));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("diary-entry")).toHaveTextContent("Gone Since"),
+    );
+    expect(screen.queryByRole("link", { name: "Gone Since" })).toBeNull();
+  });
+
+  it("the cookbooks: searched, and a book opened", async () => {
+    openAs("/books");
+    const box = await screen.findByLabelText("Search your cookbooks");
+    fireEvent.change(box, { target: { value: "ribs" } });
+    fireEvent.submit(box.closest("form")!);
+    const hit = await screen.findByTestId("book-hit");
+    expect(hit).toHaveTextContent("214");
+    expect(window.location.search).toBe("?q=ribs");
+    fireEvent.click(screen.getAllByRole("link", { name: "Made Up" })[0]);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Made Up" }),
+    ).toBeVisible();
+    expect(await screen.findAllByTestId("book-line")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Fix/ })).toBeNull();
+  });
+
+  it("the recipe page has what was made of it, and its leftovers", async () => {
+    openAs("/recipe/sugar-cookies");
+    expect(await screen.findByTestId("cooked-log")).toHaveTextContent(
+      "Made once, on Dec 20, 2026",
+    );
+    cleanup();
+    openAs("/recipe/apple-pie");
+    expect(await screen.findByTestId("recipe-leftovers")).toHaveTextContent(
+      "2 portions in the fridge",
+    );
+  });
+
+  it("what can be made counts the saved list, and a change to it waits", async () => {
+    openAs("/make");
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByTestId("make-away")).toBeNull();
+    fireEvent.click(await screen.findByRole("radio", { name: /^Saved/ }));
+    expect(
+      (await screen.findAllByRole("link", { name: /Apple Pie/ })).length,
+    ).toBeGreaterThan(0);
+    const add = await screen.findByTestId("make-saved-add");
+    fireEvent.change(add.querySelector("input")!, {
+      target: { value: "bourbon" },
+    });
+    fireEvent.submit(add);
+    await vi.waitFor(async () =>
+      expect(await waiting()).toMatchObject([
+        { kind: "shelf", add: ["bourbon"] },
+      ]),
+    );
+    expect(
+      (await screen.findAllByRole("link", { name: /Eggnog Sour/ })).length,
+    ).toBeGreaterThan(0);
   });
 });

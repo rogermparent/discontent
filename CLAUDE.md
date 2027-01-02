@@ -785,6 +785,11 @@ nutrition-backfill [--apply] [--resume]` through a running editor —
   on the device and are sent once the editor answers; how each is made once however
   often it is sent,
   how a clash is settled, and what a new kind of change needs.
+- `websites/recipe-website/docs/private-pages-away.md` — the owner's own pages
+  (leftovers, the diary, cookbooks, what's on hand) with the editor out of reach:
+  one document, `/library/mine`, kept for the signed-in owner only and deleted at
+  sign-out, apart from the library the public site publishes; what can be changed
+  there.
 - `websites/recipe-website/docs/saved-everywhere.md` — saved recipes on each of a
   person's devices: a TinyBase store beside `recipe_bookmarks`, which every page
   still reads, how two lists become one, and what sign-out does with it.

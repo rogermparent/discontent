@@ -221,6 +221,7 @@ export default async function RecipePage({
                 {leftovers && today && cooked.length + leftovers.length > 0 && (
                   <RecipeLeftovers
                     recipe={slug}
+                    name={recipe.name}
                     leftovers={leftovers}
                     today={today}
                   />

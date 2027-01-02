@@ -26,7 +26,8 @@ import {
   type KeptLibrary,
 } from "./library";
 import { AwayExtras } from "./AwayExtras";
-import { BookView } from "./BookPages";
+import { BookPageView } from "./BookPages";
+import { MINE_KEPT, readKeptMine, type Mine } from "./mine";
 import { OutboxAway } from "./OutboxAway";
 import { bookPageOf, editorDrawsHere } from "./pages";
 
@@ -132,6 +133,7 @@ export function AwayApp() {
   );
   const pathname = usePathname();
   const [kept, setKept] = useState<KeptLibrary>();
+  const [mine, setMine] = useState<Mine>();
   const [state, setState] = useState<"opening" | "asking" | "done">("opening");
   const newer = useRef<string[]>([]);
   const back = useEditorBack(true);
@@ -159,11 +161,13 @@ export function AwayApp() {
   useEffect(() => {
     let left = false;
     const read = async () => {
-      const [library, pages] = await Promise.all([
+      const [library, pages, own] = await Promise.all([
         readKeptLibrary(),
         newerPages(),
+        readKeptMine(),
       ]);
       if (left) return;
+      setMine(own);
       newer.current = pages;
       if (library) setKept(library);
     };
@@ -177,6 +181,17 @@ export function AwayApp() {
     return () => {
       left = true;
     };
+  }, []);
+
+  /* What waited has gone: the worker has the owner's own as it is now. */
+  useEffect(() => {
+    const container = navigator.serviceWorker;
+    const onMessage = (event: MessageEvent) => {
+      if ((event.data as { type?: string } | null)?.type !== MINE_KEPT) return;
+      void readKeptMine().then((own) => own && setMine(own));
+    };
+    container?.addEventListener("message", onMessage);
+    return () => container?.removeEventListener("message", onMessage);
   }, []);
 
   /* A link drawn here: the address moves, and the page follows it. In place
@@ -241,9 +256,14 @@ export function AwayApp() {
       ) : kept ? (
         /* The kept document's own names may be older than the library's. */
         <TagLabelsProvider labels={labels}>
-          <AwayExtras library={kept.library}>
+          <AwayExtras library={kept.library} mine={mine}>
             {book ? (
-              <BookView key={pathname} library={kept.library} page={book} />
+              <BookPageView
+                key={pathname}
+                library={kept.library}
+                mine={mine}
+                page={book}
+              />
             ) : page ? (
               <AwayView key={pathname} library={kept.library} page={page} />
             ) : null}

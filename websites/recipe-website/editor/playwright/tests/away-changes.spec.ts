@@ -1,6 +1,9 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { test, expect } from "../support/test";
-import { expectNoViolations } from "../support/a11y";
+import {
+  expectNoViolations,
+  expectNoViolationsScrolled,
+} from "../support/a11y";
 import { expectHydrated } from "../support/hydration";
 import { fillSignInForm } from "../support/helpers";
 
@@ -49,6 +52,14 @@ async function atHome(page: Page) {
     )
     .toBe(true);
 }
+
+/** What the device keeps of the owner's own pages, as text; "" for none. */
+const mineKept = (page: Page) =>
+  page.evaluate(async () => {
+    if (!(await caches.has("library-v1"))) return "";
+    const hit = await (await caches.open("library-v1")).match("/__mine__");
+    return (await hit?.text()) ?? "";
+  });
 
 /** Nothing the page or its worker asks of the editor arrives. */
 async function leave(context: BrowserContext, baseURL: string) {
@@ -164,6 +175,99 @@ test.describe("Changes made away from home", () => {
       "Next time: Less sugar next time.",
     );
     await expect(bar(page)).toHaveCount(0);
+  });
+
+  test("the leftovers and the diary open, and what is eaten goes once", async ({
+    page,
+    context,
+    baseURL,
+    getContentGitLog,
+  }) => {
+    test.slow();
+    await atHome(page);
+    await page.goto("/leftovers");
+    const add = page.getByTestId("add-leftovers");
+    await expectHydrated(add);
+    await add.click();
+    await page.getByLabel("What is it?").fill("Takeout rice");
+    await page.getByLabel("Portions").fill("3");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const rice = page
+      .getByTestId("leftover")
+      .filter({ hasText: "Takeout rice" });
+    await expect(rice).toBeVisible({ timeout: 20_000 });
+    /* As the app asks when it is put away. */
+    await page.evaluate(() =>
+      navigator.serviceWorker.controller?.postMessage({ type: "keep-mine" }),
+    );
+    await expect
+      .poll(() => mineKept(page), { timeout: 25_000 })
+      .toContain("Takeout rice");
+    const before = (await getContentGitLog()).length;
+    const back = await leave(context, baseURL!);
+
+    await page.goto("/leftovers");
+    await expect(page.getByTestId("away-bar")).toBeVisible();
+    await expect(rice).toContainText("3 portions");
+    await rice.getByRole("button", { name: "Ate one: Takeout rice" }).click();
+    await expect(rice).toContainText("2 portions");
+    await expect(bar(page)).toContainText("1 change waiting.");
+    await expectNoViolationsScrolled(page, { include: ["main"] });
+
+    await page.goto("/recipe/lemonade");
+    await page.getByTestId("made-it").click();
+    await page
+      .getByTestId("made-it-form")
+      .getByRole("button", { name: "Save" })
+      .click();
+    await expect(bar(page)).toContainText("2 changes waiting.");
+    await page.goto("/made");
+    await expect(page.getByTestId("diary-entry")).toContainText("Lemonade");
+    await expectNoViolationsScrolled(page, { include: ["main"] });
+    await page.goto("/books");
+    await expect(page.getByTestId("away-bar")).toBeVisible();
+    await expect(page.getByTestId("mine-not-here")).toHaveCount(0);
+
+    await back();
+    await page.goto("/outbox");
+    await expect(sent(page)).toHaveCount(2, { timeout: 30_000 });
+    await page.reload();
+    await expect(sent(page)).toHaveCount(2);
+    expect((await getContentGitLog()).length).toBe(before + 2);
+    await page.goto("/leftovers");
+    await expect(rice).toContainText("2 portions");
+    await expect(rice.getByTestId("leftover-waits")).toHaveCount(0);
+  });
+
+  test("signing out clears the private pages", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await atHome(page);
+    await expect.poll(() => mineKept(page), { timeout: 25_000 }).toBeTruthy();
+    const signOut = page
+      .getByRole("contentinfo")
+      .getByRole("button", { name: "Sign Out", exact: true });
+    await expectHydrated(signOut);
+    await signOut.click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => localStorage.getItem("recipe-sw-session")),
+      )
+      .toBe("guest");
+    expect(await mineKept(page)).toBe("");
+    /* The shell comes back after the purge, signed out. */
+    await expect
+      .poll(() =>
+        page.evaluate(async () =>
+          Boolean(await caches.match("/offline", { ignoreVary: true })),
+        ),
+      )
+      .toBe(true);
+    await leave(context, baseURL!);
+    await page.goto("/leftovers");
+    await expect(page.getByTestId("offline-page")).toBeVisible();
   });
 
   test("a change to something deleted meanwhile stays, and says why", async ({

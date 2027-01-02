@@ -18,8 +18,11 @@ import type { Library } from "recipe-website-common/library/library";
 import { CookedLog, MadeItAfterCooking } from "../cooked/MadeIt";
 import { PlanLog } from "../cooked/PlanLog";
 import { PartyLinks } from "../drinkMenu/PartyLinks";
+import { RecipeLeftovers } from "../leftovers/RecipeLeftovers";
 import { TakeWithMe } from "../taken/TakeWithMe";
 import { groupChoicesFrom } from "./groupChoices";
+import type { Mine } from "./mine";
+import { useMineNow } from "./useMineNow";
 
 /**
  * What the editor's pages drawn from the library can still do: add to a list
@@ -29,13 +32,17 @@ import { groupChoicesFrom } from "./groupChoices";
  */
 export function AwayExtras({
   library,
+  mine,
   children,
 }: {
   library: Library;
+  /** Not on a page beside another at home, which asks the editor. */
+  mine?: Mine;
   children: ReactNode;
 }) {
   const base = useLibraryPagesExtras();
   const owner = useAwayAdds() !== undefined;
+  const now = useMineNow(library, mine);
   const extras = useMemo<LibraryPagesExtras>(() => {
     if (!owner) return base;
     return {
@@ -47,13 +54,41 @@ export function AwayExtras({
           add={addToShoppingList}
         />
       ),
-      /* The log itself is on the editor alone. */
-      cookedLog: (slug, name) => (
-        <CookedLog recipe={slug} name={name} entries={[]} />
-      ),
+      cookedLog: (slug, name) => {
+        const cooked = now?.cooked.filter(({ recipe }) => recipe === slug);
+        const left = now?.leftovers.filter(({ recipe }) => recipe === slug);
+        const food = !library.recipes[slug]?.drink;
+        return (
+          <>
+            <CookedLog
+              recipe={slug}
+              name={name}
+              entries={cooked ?? []}
+              leftovers={food}
+            />
+            {now && left && (cooked ?? []).length + left.length > 0 && (
+              <RecipeLeftovers
+                recipe={slug}
+                name={name}
+                leftovers={left}
+                today={now.today}
+              />
+            )}
+          </>
+        );
+      },
       afterCooking: (slug, name) => (
-        <MadeItAfterCooking recipe={slug} name={name} />
+        <MadeItAfterCooking
+          recipe={slug}
+          name={name}
+          leftovers={!library.recipes[slug]?.drink}
+        />
       ),
+      ...(now
+        ? {
+            drinksShelf: { kind: "saved" as const, items: now.onHand.items },
+          }
+        : {}),
       pageActions: (slug, name) => (
         <GroupPicker
           recipe={slug}
@@ -81,7 +116,7 @@ export function AwayExtras({
         </section>
       ),
     };
-  }, [base, library, owner]);
+  }, [base, library, now, owner]);
   return (
     <LibraryPagesContext.Provider value={extras}>
       {children}

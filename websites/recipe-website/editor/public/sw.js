@@ -41,6 +41,8 @@
  *   one document. With the editor out of reach, a recipe, plan, tag, holiday
  *   or list with no kept page is drawn from it by `/away`, which the shell
  *   keeps beside `/offline`. The public site's copy stands in when newer.
+ *   Beside it, what only the owner sees (`/library/mine`), for the pages made
+ *   from that.
  *
  * - Plans taken along (`taken-v1`, `sw-taken.js`, `docs/taken-plans.md`): a
  *   photo of each recipe in a plan the owner asked to take, which stands in
@@ -1344,6 +1346,7 @@ function keepSearch() {
     if (Date.now() - at >= SEARCH_PAGE_FRESH_MS) await keepByUrl("/search");
     /* 72a: and the recipes and plans themselves. */
     await away.keepEditorLibrary();
+    await away.keepMine();
   })()
     .then(
       () => true,
@@ -1559,6 +1562,13 @@ self.addEventListener("message", (event) => {
   } else if (data.type === "keep-search") {
     /* 71a: what an offline search needs. */
     event.waitUntil(keepSearch().then(() => reply({ type: "search-kept" })));
+  } else if (data.type === "keep-mine") {
+    /* Something of the owner's own may have changed: the copy here follows. */
+    event.waitUntil(
+      sessionQueue
+        .then(() => away.keepMine({ now: true }))
+        .catch(() => undefined),
+    );
   } else if (data.type === "site") {
     /* 72a: the public site's address, as the editor's settings have it. */
     event.waitUntil(inTurn(() => away.setSite(data.address)).catch(() => {}));
@@ -1671,6 +1681,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(softNavigation(event));
   } else if (kind === "library") {
     event.respondWith(away.library());
+  } else if (kind === "mine") {
+    event.respondWith(away.mine());
   } else if (kind === "share") {
     event.respondWith(self.swShare.receive(request));
   }

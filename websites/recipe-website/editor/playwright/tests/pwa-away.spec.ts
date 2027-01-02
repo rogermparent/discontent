@@ -234,6 +234,18 @@ test.describe("Away from the editor (72a)", () => {
     test.slow();
     await resetData("drinks-bar");
     await atHome(page);
+    /* With the owner's own list of what's on hand. */
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const kept = await caches.open("library-v1");
+            const mine = await kept.match("/__mine__");
+            return (await mine?.text())?.includes("tonic water") ?? false;
+          }),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
     await publicSite(context);
     await leave(context, baseURL!);
     const main = page.getByRole("main");
@@ -254,17 +266,17 @@ test.describe("Away from the editor (72a)", () => {
     };
 
     await page.goto("/make");
-    await expect(page.getByTestId("make-away")).toBeVisible();
-    const list = page.getByTestId("inventory-input");
-    await expectHydrated(list);
-    await list.fill("gin, tonic water");
-    await list.press("Enter");
+    /* The list saved in the editor is here to count from. */
+    const saved = page.getByRole("radio", { name: /^Saved list\s*2 items/ });
+    await expectHydrated(saved);
+    await saved.check();
     await expect(
       page
         .getByTestId("make-can")
         .getByRole("link", { name: /Gin and Tonic/ })
         .first(),
     ).toBeVisible();
+    await expect(page.getByTestId("make-away")).toHaveCount(0);
     await look("make");
 
     await page.goto("/in-season");

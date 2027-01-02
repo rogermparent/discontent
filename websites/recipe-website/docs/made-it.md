@@ -16,7 +16,9 @@ photos.
   at the end of "All steps".
 - **Away from the editor:** a kept copy of a page shows the log as it was. "Made
   it" is kept on the device and logged once the editor answers
-  ([away-changes.md](away-changes.md)); changing an entry needs the editor.
+  ([away-changes.md](away-changes.md)). `/made` opens too, without the cook's own
+  photos, and an entry can be changed or removed there
+  ([private-pages-away.md](private-pages-away.md)).
 
 ## On a meal plan (72a)
 

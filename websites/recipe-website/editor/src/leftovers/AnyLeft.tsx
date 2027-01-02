@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Refrigerator } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
-import { putAwayLeftover } from "recipe-editor/controller/actions/leftovers";
+import { useAwayAdds } from "recipe-website-common/context/AwayAddsContext";
 import { useOffline } from "@/pwa/offlineState";
 import { LeftoverForm, newLeftover } from "./LeftoverForm";
+import { useLeftoverWrite } from "./useLeftoverWrite";
 
 /**
  * "Any left?", once a dish is logged as made: asked there and then, while the
@@ -13,11 +14,13 @@ import { LeftoverForm, newLeftover } from "./LeftoverForm";
  */
 export function AnyLeft({
   recipe,
+  name,
   made,
   size,
   onClose,
 }: {
   recipe: string;
+  name: string;
   /** The day it was logged for. */
   made: string;
   size: "sm" | "default";
@@ -25,25 +28,35 @@ export function AnyLeft({
   onClose: (said?: string) => void;
 }) {
   const offline = useOffline();
+  /* No editor, and nothing that keeps a change until there is. */
+  const shut = useAwayAdds() === undefined && offline;
+  const write = useLeftoverWrite();
+  const kept = useRef<string>(undefined);
   const [open, setOpen] = useState(false);
-  if (offline) return null;
+  if (shut) return null;
   if (open) {
     return (
       <LeftoverForm
         start={{ ...newLeftover(), made }}
         placing
-        save={({ portions, place, made: day, eatBy }) =>
-          putAwayLeftover({
-            recipe,
-            portions,
-            place,
-            made: day,
-            ...(eatBy ? { eatBy } : {}),
-          })
-        }
+        save={async ({ portions, place, made: day, eatBy }) => {
+          const answer = await write(name, {
+            act: "put",
+            entry: {
+              recipe,
+              portions,
+              place,
+              made: day,
+              ...(eatBy ? { eatBy } : {}),
+            },
+          });
+          kept.current = answer.kept;
+          return answer;
+        }}
         onClose={(what) => {
-          if (what) onClose("Saved, and the leftovers are put away");
-          else setOpen(false);
+          if (what) {
+            onClose(kept.current ?? "Saved, and the leftovers are put away");
+          } else setOpen(false);
         }}
       />
     );

@@ -5,8 +5,6 @@ import Link from "next/link";
 import { CookingPot } from "lucide-react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import {
-  changeCooked,
-  forgetCooked,
   logCooked,
   type CookedFields,
 } from "recipe-editor/controller/actions/cooked";
@@ -34,6 +32,7 @@ import { AnyLeft } from "@/leftovers/AnyLeft";
 import { CookedForm, useFocusBack, type TickedTime } from "./CookedForm";
 import { CookedPhoto } from "./CookedPhoto";
 import { NextTime } from "./NextTime";
+import { PHOTO_WAITS, useDiaryWrite } from "./useDiaryWrite";
 
 /** What the recipe says of its own cooking, to read the ticks against. */
 export interface RecipePace {
@@ -41,9 +40,6 @@ export interface RecipePace {
   /** Its time in minutes, when it gives one. */
   says?: number;
 }
-
-const PHOTO_WAITS =
-  "Couldn't reach the editor, and a photo can't wait on this device. Take it off to keep the rest, and add it later.";
 
 /** A dish logged for longer ago than this isn't asked about. */
 function oldestAsked(): string {
@@ -115,9 +111,7 @@ function MadeItButton({
         onClose={(what) => {
           setForm(undefined);
           setSaid(what && (kept.current ?? what));
-          /* Kept on the device: the editor is out of reach, and leftovers
-             need it. */
-          const made = what && !kept.current ? day.current : undefined;
+          const made = what ? day.current : undefined;
           setCooked(made && made >= oldestAsked() ? made : undefined);
         }}
       />
@@ -160,6 +154,7 @@ function MadeItButton({
       {leftovers && cooked && (
         <AnyLeft
           recipe={recipe}
+          name={name}
           made={cooked}
           size={size}
           onClose={(what) => {
@@ -174,8 +169,9 @@ function MadeItButton({
 }
 
 /** One cooking in the list: its day, its note and Edit. */
-function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
+function CookedRow({ entry }: { entry: CookedEntry }) {
   const offline = useOffline();
+  const { keeps, save, remove } = useDiaryWrite(entry);
   const [editing, setEditing] = useState(false);
   const button = useFocusBack(editing);
   const day = cookedDayText(entry.date);
@@ -189,10 +185,8 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
             photo: entry.photo,
             minutes: entry.minutes,
           }}
-          save={(fields, photo) =>
-            changeCooked(recipe, entry.id, fields, photo)
-          }
-          remove={() => forgetCooked(recipe, entry.id)}
+          save={save}
+          remove={remove}
           onClose={() => setEditing(false)}
         />
       ) : (
@@ -226,7 +220,7 @@ function CookedRow({ recipe, entry }: { recipe: string; entry: CookedEntry }) {
               </p>
             )}
           </div>
-          {!offline && (
+          {(keeps || !offline) && (
             <Button
               ref={button}
               type="button"
@@ -309,7 +303,7 @@ export function CookedLog({
           </summary>
           <ul className="mt-1 divide-y divide-border">
             {entries.map((entry) => (
-              <CookedRow key={entry.id} recipe={recipe} entry={entry} />
+              <CookedRow key={entry.id} entry={entry} />
             ))}
           </ul>
           <Link
