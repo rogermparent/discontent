@@ -54,8 +54,8 @@
   const SITE_ABOUT_TIMEOUT_MS = 10 * 1000;
   /** A megabyte or two on a poor connection. */
   const SITE_LIBRARY_TIMEOUT_MS = 90 * 1000;
-  /** The export's photo widths, until the site says its own. */
-  const PHOTO_WIDTHS = [256, 384, 640, 1200, 1920];
+  /** The widths the export has every photo at, until the site says its own. */
+  const PHOTO_WIDTHS = [256, 384, 640, 1200];
 
   /** The three types the library's pages follow, and a document stamped with each. */
   const STAMPS = {

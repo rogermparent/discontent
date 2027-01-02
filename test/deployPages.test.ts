@@ -23,6 +23,8 @@ import {
   signIn,
   wranglerEnv,
 } from "../packages/publish/pagesDeploy.mjs";
+import { siteSize, sizeLine } from "../packages/publish/siteSize.mjs";
+import { sharePrefetch } from "../websites/recipe-website/export/scripts/share-prefetch.mjs";
 import { trimImages } from "../websites/recipe-website/export/scripts/trim-images.mjs";
 import { TEST_BUILD_MARKER } from "../websites/recipe-website/editor/src/app/(editor)/(settings)/export/testBuild";
 
@@ -51,7 +53,7 @@ describe("trimImages", () => {
     put(photo);
     put(`image/${photo}/pie-w640q75.webp`);
     put(`image/${photo}/pie-w3840q75.webp`);
-    expect(trimImages(out)).toEqual({ kept: 1, removed: 1 });
+    expect(trimImages(out)).toEqual({ kept: 1, removed: 1, originals: 1 });
     expect(has(`image/${photo}/pie-w640q75.webp`)).toBe(true);
     expect(has(`image/${photo}/pie-w3840q75.webp`)).toBe(false);
   });
@@ -65,7 +67,48 @@ describe("trimImages", () => {
 
   it("keeps every photo of a build with no uploads folder", () => {
     put(`image/${photo}/pie-w640q75.webp`);
-    expect(trimImages(out)).toEqual({ kept: 1, removed: 0 });
+    expect(trimImages(out)).toEqual({ kept: 1, removed: 0, originals: 0 });
+  });
+
+  it("keeps the widest copy only where a page asks for it", () => {
+    for (const slug of ["big pie", "pie"]) {
+      const file = `uploads/recipe/${slug}/uploads/pie.jpg`;
+      put(file);
+      put(`image/${file}/pie-w1200q75.webp`);
+      put(`image/${file}/pie-w1920q75.webp`);
+    }
+    put(
+      "recipe/big pie.html",
+      '<img srcSet="/image/uploads/recipe/big%20pie/uploads/pie.jpg/pie-w1200q75.webp 1200w, ' +
+        '/image/uploads/recipe/big%20pie/uploads/pie.jpg/pie-w1920q75.webp 1920w">',
+    );
+    trimImages(out);
+    const wide = (slug: string) =>
+      has(`image/uploads/recipe/${slug}/uploads/pie.jpg/pie-w1920q75.webp`);
+    expect([wide("big pie"), wide("pie")]).toEqual([true, false]);
+    expect(has(`image/${photo}/pie-w1200q75.webp`)).toBe(true);
+  });
+
+  it("leaves out a photo as it was added, unless a page names it", () => {
+    const named = "uploads/recipe/soup/uploads/soup.jpg";
+    const video = "uploads/recipe/pie/uploads/clip.mp4";
+    for (const file of [photo, named]) {
+      put(file);
+      put(`image/${file}/x-w640q75.webp`);
+    }
+    put(video);
+    put("recipe/soup.txt", `see \\"/${named}\\"`);
+    /* Cut in two by Next, a copy's address ends like the photo's own. */
+    put(
+      "recipe/pie.html",
+      '<script>self.__next_f.push([1,"/image"])</script>' +
+        `<script>self.__next_f.push([1,"/${photo}/x-w640q75.webp"])</script>`,
+    );
+    put("recipe/pie.txt", `"/image/${photo}/x-w640q75.webp"`);
+    expect(trimImages(out).originals).toBe(1);
+    expect([has(photo), has(named), has(video)]).toEqual([false, true, true]);
+    /* Run again, it takes nothing more: the copies are all there is now. */
+    expect(trimImages(out)).toEqual({ kept: 2, removed: 0, originals: 0 });
   });
 
   it("refuses a link, so the content's own photos are never touched", () => {
@@ -75,6 +118,91 @@ describe("trimImages", () => {
     symlinkSync(content, path.join(out, "image"));
     expect(() => trimImages(out)).toThrow(/is a link/);
     expect(existsSync(path.join(content, "a-w3840q75.webp"))).toBe(true);
+  });
+});
+
+describe("sharePrefetch", () => {
+  const tree = (slug: string, more = "") =>
+    `:HL["/a.css","style"]\n` +
+    `:HL["/image/${slug}.webp","image",{"imageSizes":"100vw"}]\n${more}` +
+    `0:{"s":{"n":"slug","t":"d","k":"${slug}","s":[]},"h":96}\n`;
+  const page = (route: string, slug: string, text = tree(slug)) => {
+    put(`${route}/${slug}.html`);
+    put(`${route}/${slug}/__next._tree.txt`, text);
+    put(`${route}/${slug}/__next._index.txt`, "the root layout");
+    put(`${route}/${slug}/__next.recipe.$d$slug.__PAGE__.txt`, slug);
+  };
+  const read = (file: string) => readFileSync(path.join(out, file), "utf8");
+
+  it("keeps one of each for a route, and answers every page with it", () => {
+    for (const slug of ["pie", "soup", "caf%C3%A9"]) page("recipe", slug);
+    expect(sharePrefetch(out)).toBe(4);
+    expect(read("_shared/recipe.tree.txt")).toBe(
+      `:HL["/a.css","style"]\n0:{"s":{"n":"slug","t":"d","k":null,"s":[]},"h":96}\n`,
+    );
+    expect(read("_shared/recipe.layout.txt")).toBe("the root layout");
+    expect(has("recipe/pie/__next._tree.txt")).toBe(false);
+    expect(has("recipe/pie/__next._index.txt")).toBe(false);
+    expect(read("recipe/pie/__next.recipe.$d$slug.__PAGE__.txt")).toBe("pie");
+    expect(read("_redirects").split("\n").slice(-3)).toEqual([
+      "/recipe/:page/__next._tree.txt /_shared/recipe.tree.txt 200",
+      "/recipe/:page/__next._index.txt /_shared/recipe.layout.txt 200",
+      "",
+    ]);
+    /* Once is enough. */
+    expect(sharePrefetch(out)).toBe(0);
+  });
+
+  it("gives one that differs a rule of its own, before the route's", () => {
+    for (const slug of ["pie", "soup", "stew"]) page("recipe", slug);
+    page("recipe", "odd", tree("odd", "another line\n"));
+    sharePrefetch(out);
+    expect(read("_shared/recipe.tree.0.txt")).toContain("another line");
+    const rules = read("_redirects").split("\n").slice(2);
+    expect(rules[0]).toBe(
+      "/recipe/odd/__next._tree.txt /_shared/recipe.tree.0.txt 200",
+    );
+  });
+
+  it("leaves what it doesn't know as Next wrote it", () => {
+    /* Another page's slug, two in one address, and a route of two pages. */
+    for (const slug of ["a", "b", "c"]) {
+      page("recipe", slug, tree("other"));
+      page("tags", slug, tree(slug) + tree(slug));
+    }
+    for (const slug of ["a", "b"]) page("group", slug);
+    sharePrefetch(out);
+    for (const route of ["recipe", "tags", "group"]) {
+      expect(has(`${route}/a/__next._tree.txt`), route).toBe(true);
+    }
+    expect(read("_redirects")).not.toContain("tree");
+  });
+});
+
+describe("siteSize", () => {
+  it("counts a build, and how many more recipes fit", () => {
+    expect(siteSize(out)).toBeUndefined();
+    put("index.html");
+    for (const slug of ["pie", "soup"]) {
+      put(`recipe/${slug}.html`);
+      put(`recipe/${slug}.txt`);
+    }
+    put("robots.txt");
+    /* Six files for two recipes: three each. */
+    expect(siteSize(out, { maxFiles: 12 })).toEqual({
+      files: 6,
+      maxFiles: 12,
+      room: 2,
+      state: "fine",
+    });
+    expect(siteSize(out, { maxFiles: 7 })?.state).toBe("near");
+    expect(siteSize(out, { maxFiles: 5 })).toMatchObject({
+      room: 0,
+      state: "over",
+    });
+    expect(sizeLine(siteSize(out, { maxFiles: 7 }))).toBe(
+      "Files: 6 of the 7 Pages takes. Nearly full: room for about 0 more.",
+    );
   });
 });
 

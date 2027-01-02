@@ -11,3 +11,16 @@
  */
 export const deviceSizes = [640, 1200, 1920];
 export const imageSizes = [256, 384];
+
+/**
+ * Every photo has the widths up to this one. A wider file is made only of a
+ * photo that is wider itself: of any other it would be this one again, and a
+ * file Pages counts. An address made in the browser can't know how wide a
+ * photo is, so it never asks for more (`LibraryPages/photos.tsx`).
+ */
+export const EVERY_PHOTO_WIDTH = 1200;
+
+/** The widths another address may ask any photo for (`/library/about`). */
+export const everyPhotoWidths = [...imageSizes, ...deviceSizes].filter(
+  (width) => width <= EVERY_PHOTO_WIDTH,
+);

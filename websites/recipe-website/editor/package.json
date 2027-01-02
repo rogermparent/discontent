@@ -38,6 +38,7 @@
     "@discontent/menus-collection": "^1.0.0",
     "@discontent/next-static-image": "^0.0.1",
     "@discontent/pages-collection": "^1.0.0",
+    "@discontent/publish": "^1.0.0",
     "@discontent/timers": "^1.0.0",
     "@discontent/url-guard": "^1.0.0",
     "@modelcontextprotocol/server": "^2.6.0",

@@ -17,6 +17,10 @@ import {
 const contentDirectory = getContentDirectory();
 const localOutputDirectory = join(contentDirectory, "transformed-images");
 
+/** Set by the public site, whose host counts files (`export/imageSizes.mjs`). */
+const everyPhotoWidth =
+  Number(process.env.NEXT_PUBLIC_EVERY_PHOTO_WIDTH) || undefined;
+
 export interface TransformedUploadImageProps {
   /** The original file on disk — what `sharp` opens. */
   srcPath: string;
@@ -79,7 +83,7 @@ export async function getTransformedUploadImageProps({
       `transform image ${src}`,
       () =>
         getStaticImageProps(
-          { srcPath, localOutputDirectory },
+          { srcPath, localOutputDirectory, everyPhotoWidth },
           {
             src,
             alt,

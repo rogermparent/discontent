@@ -110,13 +110,7 @@ deploy, use the project's **Deployments** › an older one › **Rollback**.
 ## What Pages does differently
 
 - **20,000 files a site** on the free plan, and 25 MiB a file. Deploy counts
-  first and refuses, naming what is too large. A recipe comes to about 12
-  files: five for the page (Next's `.html`, `.txt` and three prefetch files),
-  five photo widths, the shared link's picture and the original.
-- **So photos have five widths here,** not Next's eleven
-  (`export/imageSizes.mjs`), and Build's last step (`scripts/trim-images.mjs`)
-  leaves the editor's other widths and deleted recipes' photos out of `out/`.
-  It only touches the build's copy, never the content's `transformed-images/`.
+  first and refuses, naming what is too large. See [Files](#files).
 - **Clean URLs and the 404 page work as they are**: `/recipe/x` serves
   `recipe/x.html`, `/recipe/x.html` and `/recipes/` redirect to the clean
   address, and `404.html` answers the rest with a 404.
@@ -127,5 +121,45 @@ deploy, use the project's **Deployments** › an older one › **Rollback**.
   Safari may refuse to play an uploaded `.mp4` because of it. YouTube and
   Vimeo embeds are unaffected.
 
-If the site outgrows 20,000 files, the next step is the photos on R2, or a
-paid plan's 100,000.
+## Files
+
+A recipe comes to about 8 files: three for its page (Next's `.html`, `.txt` and
+the one fetched ahead for a link on screen), four widths of its photo, and the
+shared link's picture. Lists, tags and plans add about one more for each.
+
+**Settings › Export says how many the last Build has**, and about how many more
+recipes fit. From 16,000 it is a warning; the logs of Build and Deploy say it
+too (`packages/publish/siteSize.mjs`).
+
+Build's last step, `scripts/finish-build.mjs`, is what keeps it to 8. It only
+touches the build's copy, never the content:
+
+- **Photos have five widths here**, not Next's eleven (`export/imageSizes.mjs`),
+  and the widest, 1920, only when the photo is wider than 1200. A photo is never
+  enlarged, so of any other it would be the same picture again
+  (`everyPhotoWidth` in `packages/next-static-image`). An address made in the
+  browser can't know a photo's width, so it stops at 1200, and `/library/about`
+  tells the installed editor the widths every photo has.
+- **`trim-images.mjs`** leaves out the editor's other widths, deleted recipes'
+  photos, and each photo as it was added, which pages never show. One that a
+  recipe's text names stays, and so does every video.
+- **`share-prefetch.mjs`**: for a link on screen Next asks for three small files
+  beside its page, and two of them are the same for a whole route. It keeps one
+  of each, and a rule in `_redirects` answers every page's address with it.
+  Without them a link would load only once it is pressed.
+
+**CI builds the site at full size**: `scripts/check-size.mjs`, 1,500 made-up
+recipes (`editor/scripts/make-large-site.ts`) held to limits on files, what a
+page weighs and what the first search downloads.
+
+**An update of Next can change the shape of its files.** `share-prefetch.mjs`
+then leaves them as they are: the site works, with two more files a page, and
+the check above fails. `playwright/export/prefetch.spec.ts` tests in a browser
+that links still load ahead.
+
+What is left to cut costs a visitor something:
+
+- the 1920 width altogether: a large photo is a little softer on a big screen;
+- the file fetched ahead, answered with the page's `.txt`, which holds the same
+  and the layout: one file fewer a page, for about 4 KB more a link on screen;
+- the photos on R2, or a paid plan's 100,000 files.

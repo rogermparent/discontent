@@ -186,3 +186,34 @@ jobs:
       - name: tsc --noEmit
         working-directory: ${{ matrix.site }}
         run: pnpm typecheck
+
+  # The public recipe site built from 1,500 made-up recipes, held to its
+  # limits: its host takes 20,000 files a site, and no other job builds more
+  # than a few dozen recipes (`export/scripts/check-size.mjs`).
+  size:
+    name: Recipe site at full size
+    needs: changes
+    if: ${{ contains(needs.changes.outputs.typecheck, 'recipe-website') }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out current branch
+        uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        name: Install pnpm
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build it and measure
+        working-directory: websites/recipe-website/export
+        run: node scripts/check-size.mjs
