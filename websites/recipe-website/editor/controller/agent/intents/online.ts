@@ -18,7 +18,9 @@
  *    methods", not "a mix of cheeses": De2-1) is not searched for (De2).
  *    When every search returns nothing or fails (53f, Df2), the outcome is
  *    `searchDown` (with the engines the search service named as down) and
- *    the answer says web search returned nothing — never "none new".
+ *    the answer says web search returned nothing — never "none new". A run
+ *    that found fewer than asked says which engines refused (`unresponsive`)
+ *    and which sites would not be read (`refusedSites`).
  * 4. **Drop what you have (D2), in code** — the same source page
  *    (`existingBySource`, by `sourceUrlKey`) is "already yours"; a name close
  *    to one of yours (`closeRecipeName`) is "Close to yours", listed and
@@ -2565,8 +2567,23 @@ export interface OnlineOutcome {
   recipePages?: number;
   /** 58g (Dg1): how many search results were dropped as no recipe, unread. */
   junk?: number;
-  /** 53f: the engines the search service said did not answer, and why. */
+  /**
+   * 53f: the engines the search service said did not answer, and why — set
+   * on every run that found fewer than asked, not only beside `searchDown`
+   * and `searchJunk`: a search that answered with some engines down may have
+   * missed recipes too.
+   */
   unresponsive?: UnresponsiveEngine[];
+  /**
+   * The sites that would not let this run read a page or a list (`status`,
+   * when they answered one), when it found fewer than asked.
+   */
+  refusedSites?: RefusedSite[];
+  /**
+   * How many searches failed outright in a run whose others answered, when
+   * it found fewer than asked (beside no `searchFailed`).
+   */
+  failedSearches?: number;
   /**
    * 57d (Dd1): a follow-up's new search — the conversation's first ask
    * (`after`), and the pages it was shown before (`shown`), left out of
@@ -2614,6 +2631,70 @@ export interface OnlineOutcome {
    * answer never says "none of the pages I read meets" of a page that did.
    */
   notImported?: number;
+}
+
+/** A site that refused this run's reads, and with what HTTP answer. */
+export interface RefusedSite {
+  site: string;
+  status?: number;
+}
+
+/** How the search engines write their own names, where a capital is not it. */
+const ENGINE_NAMES: Readonly<Record<string, string>> = {
+  duckduckgo: "DuckDuckGo",
+  "google cse": "Google",
+};
+
+/** "a", "a and b", "a, b and c". */
+function inWords(items: readonly string[]): string {
+  return items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** The answers of an engine that turned a search away, not one that was slow. */
+const ENGINE_REFUSED =
+  /too many requests|captcha|access denied|suspended|forbidden|\b(?:401|402|403|429)\b/i;
+
+/**
+ * The engines that kept a run that came up short from finding more: those
+ * that refused, then those that did not answer, each with its reason. A run
+ * whose searches all found nothing (`searchDown`) has a sentence of its own.
+ */
+export function engineShortWords(
+  engines: readonly UnresponsiveEngine[],
+): string | undefined {
+  if (engines.length === 0) return undefined;
+  const named = (item: UnresponsiveEngine) => {
+    const name =
+      ENGINE_NAMES[item.engine.toLowerCase()] ??
+      item.engine.charAt(0).toUpperCase() + item.engine.slice(1);
+    /* SearXNG's "Suspended: " is its own pause after a refusal. */
+    const reason = item.reason?.replace(/^suspended:\s*/i, "");
+    return `${name}${reason ? ` (${reason})` : ""}`;
+  };
+  const refused = engines.filter((item) =>
+    ENGINE_REFUSED.test(item.reason ?? ""),
+  );
+  const silent = engines.filter((item) => !refused.includes(item));
+  return `${[
+    ...(refused.length > 0
+      ? [`${inWords(refused.map(named))} refused some of my searches`]
+      : []),
+    ...(silent.length > 0
+      ? [`${inWords(silent.map(named))} did not answer some of my searches`]
+      : []),
+  ].join(", and ")}, so there may be more to find.`;
+}
+
+/** "eatingwell.com and allrecipes.com would not let me read their recipes." */
+export function siteShortWords(
+  sites: readonly RefusedSite[],
+): string | undefined {
+  if (sites.length === 0) return undefined;
+  const shown = sites.slice(0, 5).map((item) => item.site);
+  const more = sites.length - shown.length;
+  return `${inWords([...shown, ...(more > 0 ? [`${more} more`] : [])])} would not let me read ${sites.length === 1 ? "its" : "their"} recipes.`;
 }
 
 /** "duckduckgo (CAPTCHA), google cse (Suspended: too many requests)". */
@@ -3125,9 +3206,12 @@ export async function runOnline(run: IntentRun): Promise<{
    * left unread, said once each. */
   const refusedStatus = (site: string) => refusedBy(run.job, site);
   const refusedSaid = new Set<string>();
+  /* …and the ones this run wanted to read, for the answer. */
+  const turnedAway = new Map<string, number>();
   const skipRefused = (site: string): boolean => {
     const status = refusedStatus(site);
     if (status === undefined) return false;
+    if (!turnedAway.get(site)) turnedAway.set(site, status);
     if (!refusedSaid.has(site)) {
       refusedSaid.add(site);
       run.say(
@@ -3950,6 +4034,7 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 63d (Dd4): a site dropped for refusing is refused here too. */
       if (REFUSED_WORDS.test(inspected.error ?? "")) {
         noteRefusal(run.job, candidate.site, 0);
+        if (!turnedAway.has(candidate.site)) turnedAway.set(candidate.site, 0);
       }
       notes.push(
         `${candidate.site} could not be read (${inspected.error ?? "no answer"})`,
@@ -3965,12 +4050,15 @@ export async function runOnline(run: IntentRun): Promise<{
       /* 63d (Dd4): …and its site gets no other read in this job. */
       if (refusingStatus(page.status)) {
         noteRefusal(run.job, candidate.site, page.status);
+        turnedAway.set(candidate.site, page.status);
       }
       run.say(
         `${candidate.site} would not let me read it (HTTP ${page.status}).`,
       );
       return false;
     }
+    /* A site asked to slow down for (429) and then read refused nothing. */
+    turnedAway.delete(candidate.site);
     const draft = isObject(page.draft) ? page.draft : {};
     /* 62e (De1): a page with no recipe on it — a history or calendar page,
      * a how-to with no recipe data — gives its read back. */
@@ -4359,6 +4447,9 @@ export async function runOnline(run: IntentRun): Promise<{
         REFUSED_WORDS.test(listed.error ?? "")
       ) {
         noteRefusal(run.job, roundup.site, listStatus ?? 0);
+        if (listStatus || !turnedAway.has(roundup.site)) {
+          turnedAway.set(roundup.site, listStatus ?? 0);
+        }
         listsRefused += 1;
         /* The equipment's lists are two at most as they come: a refused
          * one counts there as before. */
@@ -4403,7 +4494,11 @@ export async function runOnline(run: IntentRun): Promise<{
           continue;
         }
         /* 63d (Dd4): a link to a site that refused a read gets none. */
-        if (refusedStatus(site) !== undefined) continue;
+        const closed = refusedStatus(site);
+        if (closed !== undefined) {
+          if (!turnedAway.get(site)) turnedAway.set(site, closed);
+          continue;
+        }
         const name = str(item.name) ?? site;
         /* 63d (Dd6): a list's link to another list ("Our 47 Most Popular
          * Soup Recipes") is no recipe to read — review: by its plural list
@@ -5449,7 +5544,6 @@ export async function runOnline(run: IntentRun): Promise<{
   /* 53f (Df2): nothing from any search is no news about what you have. */
   if (searchesFound === 0 && (searches > 0 || searchesFailed > 0)) {
     outcome.searchDown = true;
-    if (down.size > 0) outcome.unresponsive = [...down.values()];
     /* 65a (g03): searches that failed outright — Claude's with no SearXNG
      * behind it (the Pi), or SearXNG's own — are said with their reason,
      * never silent; the rest, if any, answered nothing. */
@@ -5468,7 +5562,20 @@ export async function runOnline(run: IntentRun): Promise<{
   ) {
     outcome.searchJunk = true;
     if (recipeRows > 0) outcome.recipePages = recipeRows;
+  }
+  /* What refused or did not answer is said whenever the run came up short:
+   * "I found 1 of the 3" alone reads as if there were no more to find. */
+  if (outcome.proposed.length < count) {
     if (down.size > 0) outcome.unresponsive = [...down.values()];
+    if (turnedAway.size > 0) {
+      outcome.refusedSites = [...turnedAway].map(([site, status]) => ({
+        site,
+        ...(status ? { status } : {}),
+      }));
+    }
+    if (searchesFailed > 0 && !outcome.searchDown) {
+      outcome.failedSearches = searchesFailed;
+    }
   }
   if (junk.size > 0) outcome.junk = junk.size;
   /* 63g (F15): half or more of the judged searches read a first word only:
@@ -5906,6 +6013,15 @@ export function onlineAnswer(
           !proposed.some((item) => item.meets?.includes(constraint)),
       )
     : [];
+  /* Who turned the run away, when it came up short: the engines (searchDown
+   * and searchJunk name theirs in their own sentence) and the sites. */
+  const refusedSites =
+    proposed.length < count ? (outcome.refusedSites ?? []) : [];
+  const engineShort =
+    short && !searchJunk
+      ? engineShortWords(outcome.unresponsive ?? [])
+      : undefined;
+  const siteShort = siteShortWords(refusedSites);
   if (
     searchDown ||
     searchJunk ||
@@ -5939,6 +6055,8 @@ export function onlineAnswer(
             ]
           : []),
         ...(short && wishShort ? [wishShort] : []),
+        ...(engineShort ? [engineShort] : []),
+        ...(siteShort ? [siteShort] : []),
         ...(unmet.length > 0
           ? [
               `${proposed.length === 1 ? "It does not meet" : "None of them meets"} ${unmet.map((item) => `“${item}”`).join(" or ")}, as far as the pages show.`,
@@ -5949,6 +6067,13 @@ export function onlineAnswer(
           .filter(
             (note) =>
               !outcome.searchFailed || !note.startsWith("a web search failed"),
+          )
+          /* A site named above as refusing is not said again. */
+          .filter(
+            (note) =>
+              !refusedSites.some((item) =>
+                note.startsWith(`${item.site} could not be read`),
+              ),
           )
           .slice(0, 4)
           .map((note) => `${note[0].toUpperCase()}${note.slice(1)}.`),

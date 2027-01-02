@@ -2399,10 +2399,13 @@ function OneResult({
   headsUps,
   known,
   shopping,
+  again,
   inPart = false,
 }: ResultProps & {
   outcome: PartOutcome;
   headsUps: string[];
+  /** Under the heads-up: what to do about it (`SearchAgain`). */
+  again?: ReactNode;
   inPart?: boolean;
 }) {
   return (
@@ -2410,6 +2413,7 @@ function OneResult({
       {(outcome.kind !== "plan" || isChanges(outcome)) && (
         <HeadsUpCallout notes={headsUps} model={model} known={known} />
       )}
+      {again}
       {isChanges(outcome) ? (
         <ChangesResult
           id={id}
@@ -2572,10 +2576,13 @@ function PartsResult({
 export function ResultCards({
   outcome,
   headsUps,
+  again,
   shopping: given,
   ...rest
 }: ResultProps & {
   outcome: IntentOutcome;
+  /** Shown under the heads-up of a run with one ask. */
+  again?: ReactNode;
   /** The answer's heads-ups (the plan's go on its card; a part's on its own). */
   headsUps: string[];
 }) {
@@ -2591,7 +2598,12 @@ export function ResultCards({
       {outcome.kind === "parts" ? (
         <PartsResult {...props} outcome={outcome} />
       ) : (
-        <OneResult {...props} outcome={outcome} headsUps={headsUps} />
+        <OneResult
+          {...props}
+          outcome={outcome}
+          headsUps={headsUps}
+          {...(again ? { again } : {})}
+        />
       )}
     </section>
   );

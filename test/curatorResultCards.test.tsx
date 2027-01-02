@@ -47,6 +47,8 @@ const {
   importCallsFor,
   importAllDecisions,
 } = await import("../websites/recipe-website/editor/src/curator/ResultCards");
+const { followUpCount } =
+  await import("../websites/recipe-website/editor/controller/agent/intents/onlineFollow");
 const { NOTHING_KNOWN } =
   await import("../websites/recipe-website/editor/src/curator/links");
 type CuratorReview =
@@ -616,6 +618,92 @@ describe("web search down (53f)", () => {
     expect(results).not.toHaveTextContent("No new");
     expect(results).toHaveTextContent("duckduckgo (CAPTCHA)");
     expect(screen.queryAllByTestId("curator-online-card")).toEqual([]);
+  });
+});
+
+describe("a search that came up short because something refused it", () => {
+  const SHORT = {
+    count: 4,
+    unresponsive: [{ engine: "brave", reason: "Suspended: too many requests" }],
+    wishes: [
+      { id: "w1", text: "no dairy", kind: "must", about: "diet", by: "ask" },
+    ],
+  };
+  const SENT = [{ id: "w1", text: "no dairy", kind: "must", by: "ask" }];
+  const again = async () =>
+    within(await screen.findByTestId("curator-search-again")).getByRole(
+      "button",
+    );
+
+  it("tries again for the ones still missing, as a follow-up that leaves out what it showed", async () => {
+    const { seen } = stubEditor(
+      view({ held: IMPORTS, hold: true, outcome: SHORT }),
+      IMPORTS,
+    );
+    renderRun();
+    const button = await again();
+    expect(button).toHaveTextContent("Try again for 2 more");
+    expect(button).toHaveAccessibleDescription(
+      "Searches again and leaves out what it already showed you. What refused may refuse again for a while, so it can work better later.",
+    );
+    /* Nothing runs by itself: an ask can cost. */
+    expect(seen.started).toEqual([]);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(seen.started).toEqual([
+      {
+        prompt: "Find 2 more",
+        runId: RUN,
+        intent: "online",
+        wishes: SENT,
+        hold: true,
+      },
+    ]);
+    expect(followUpCount("Find 2 more")).toBe(2);
+  });
+
+  it("asks the same again when it found none", async () => {
+    const { seen } = stubEditor(
+      view({
+        held: [],
+        hold: true,
+        outcome: {
+          ...SHORT,
+          proposed: [],
+          unresponsive: [],
+          refusedSites: [{ site: "example.com", status: 403 }],
+        },
+      }),
+      [],
+    );
+    renderRun();
+    const button = await again();
+    expect(button).toHaveTextContent(/^Try again$/);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(seen.started).toEqual([
+      {
+        prompt: "2 fruit desserts I don't already have",
+        intent: "online",
+        wishes: SENT,
+        hold: true,
+      },
+    ]);
+  });
+
+  it("offers none when nothing refused, or when it found them all", async () => {
+    for (const outcome of [
+      { ...SHORT, unresponsive: [] },
+      { ...SHORT, count: 2 },
+    ]) {
+      stubEditor(view({ held: IMPORTS, hold: true, outcome }), IMPORTS);
+      const { unmount } = renderRun();
+      await cards();
+      expect(screen.queryByTestId("curator-search-again")).toBeNull();
+      unmount();
+    }
   });
 });
 

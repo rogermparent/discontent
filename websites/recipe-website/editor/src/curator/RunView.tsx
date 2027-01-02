@@ -80,7 +80,8 @@ import { BudgetMeter, DidList, FoundRecipes, HeadsUpCallout } from "./RunParts";
 import { useHydrated, When } from "./time";
 import { ToolRows } from "./ToolRows";
 import { ReviewNotes } from "./ReviewNotes";
-import { Reading, type WishToSend } from "./Reading";
+import { moreWords, SearchAgain, turnedAway } from "./SearchAgain";
+import { Reading, wishesToSend, type WishToSend } from "./Reading";
 import { recount } from "./recount";
 import { WorkLog, type WorkTone } from "./WorkLog";
 import { outcomeWishes } from "recipe-editor/controller/agent/wishes";
@@ -580,6 +581,8 @@ export function RunView({
     (meta?.result as Partial<AgentJobResult> | undefined)?.outcome,
   );
   const shownHere = poll.shown === id;
+  /* Whether the last "ask again" was the retry's, so its refusal shows there. */
+  const [retried, setRetried] = useState(false);
   const [savedTimes, setSavedTimes] = useState(0);
   /* 51d review 2: one of the cards and the panel saves at a time. */
   const [deciding, setDeciding] = useState<"cards" | "panel">();
@@ -864,13 +867,14 @@ export function RunView({
         {...(readFrom ? { wishes: outcomeWishes(readFrom) } : {})}
         mode={planDays ? "plan" : "online"}
         busy={runningAgain}
-        {...(runAgainError ? { error: runAgainError } : {})}
+        {...(runAgainError && !retried ? { error: runAgainError } : {})}
         {...(onClearRunAgainError
           ? { onResetError: onClearRunAgainError }
           : {})}
         {...(readFrom && onRunAgain && newestAsk
           ? {
-              onAskAgain: (wishes: WishToSend[], count?: number) =>
+              onAskAgain: (wishes: WishToSend[], count?: number) => {
+                setRetried(false);
                 void onRunAgain(
                   count === undefined
                     ? newestAsk
@@ -878,11 +882,43 @@ export function RunView({
                   wishes,
                   runAgainAfter,
                   planDays ? "plan" : "online",
-                ),
+                );
+              },
             }
           : {})}
       />
     ) : null;
+
+  /* A search that came up short because something refused it: try again. */
+  const searchAgain =
+    ended &&
+    shownHere &&
+    outcome?.kind === "online" &&
+    newestAsk &&
+    onRunAgain &&
+    turnedAway(outcome) ? (
+      <SearchAgain
+        found={outcome.proposed.length}
+        count={outcome.count}
+        busy={runningAgain || following || reasking}
+        starting={runningAgain && retried}
+        {...(runAgainError && retried ? { error: runAgainError } : {})}
+        onAgain={() => {
+          setRetried(true);
+          const wishes = wishesToSend(outcomeWishes(outcome));
+          /* With some found, a follow-up of this run: it leaves out what
+           * was shown, so nothing is held twice. With none, the same ask. */
+          void (outcome.proposed.length > 0
+            ? onRunAgain(
+                moreWords(outcome.count - outcome.proposed.length),
+                wishes,
+                id,
+                "online",
+              )
+            : onRunAgain(newestAsk, wishes, runAgainAfter, "online"));
+        }}
+      />
+    ) : undefined;
 
   /* 66c: the readout's line — how far, how long, what it cost. */
   const stepsDone = steps
@@ -1054,6 +1090,7 @@ export function RunView({
               model={model}
               live={live}
               headsUps={headsUps}
+              {...(searchAgain ? { again: searchAgain } : {})}
               known={known}
               {...(shopping ? { shopping } : {})}
             />
