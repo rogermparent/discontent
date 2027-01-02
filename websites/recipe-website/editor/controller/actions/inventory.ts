@@ -62,5 +62,3 @@ export async function saveInventoryDay(
     return { error: toErrorObject(error).error.message };
   }
 }
-
-export default saveInventoryChanges;

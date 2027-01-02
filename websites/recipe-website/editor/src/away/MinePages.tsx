@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 import { EmptyState } from "recipe-website-common/components/EmptyState";
-import { THUMB_IMAGE } from "recipe-website-common/components/Homepage/RecipeThumb";
+import { THUMB_IMAGE } from "recipe-website-common/components/Homepage/thumbImage";
 import { Monogram } from "recipe-website-common/components/Homepage/Monogram";
 import { AwayPhoto } from "recipe-website-common/components/LibraryPages/photos";
 import {
