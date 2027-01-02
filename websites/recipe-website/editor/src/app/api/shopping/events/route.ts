@@ -9,6 +9,8 @@
  *   again each time anything `/shopping` reads for the list has changed,
  *   whoever wrote it. The page reads the list itself when the version is not
  *   the one it shows.
+ * - `event: here`, its data how many pages have the list in view, this one
+ *   counted: as it opens, and when one comes or goes.
  * - `event: ping` every 20 s, so a page can tell a dead line.
  *
  * It ends by itself after ten minutes; the page opens another.

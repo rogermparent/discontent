@@ -19,6 +19,8 @@
 
 /** `event:` of a list's version. */
 export const SHOPPING_EVENT = "version";
+/** `event:` of how many pages listen to the list, this one counted. */
+export const SHOPPING_HERE_EVENT = "here";
 /** `event:` of a line still open. */
 export const SHOPPING_PING_EVENT = "ping";
 /** How often the editor pings. */
@@ -42,10 +44,17 @@ export type LiveRead = "applied" | "dropped" | "failed";
 
 /** What the page does with what is heard (`bind`). */
 export interface ShoppingLivePage {
-  /** Read the list and show it (`holds` says which version that was). */
-  read(): Promise<LiveRead>;
+  /**
+   * Read the list and show it (`holds` says which version that was).
+   * `news`: the list shown was up to date until now, so what differs has
+   * just been changed somewhere else. Not so for a page that comes back to a
+   * list changed an hour ago.
+   */
+  read(news: boolean): Promise<LiveRead>;
   /** The editor is there: a line has opened. */
   onOpen?(): void;
+  /** How many pages have the list in view; undefined, nobody says. */
+  onHere?(pages: number | undefined): void;
 }
 
 export interface ShoppingLiveOptions {
@@ -71,6 +80,8 @@ export class ShoppingLive {
   private heardVersion: string | undefined;
   /** The version shown; undefined once a write's answer is over it. */
   private shown: string | undefined;
+  /** Since this line opened, the list shown has been the one heard of. */
+  private level = false;
   private sending = false;
   private reading = false;
   /** How many of this device's own answers have been shown. */
@@ -154,6 +165,13 @@ export class ShoppingLive {
       }),
     );
     stream.addEventListener(
+      SHOPPING_HERE_EVENT,
+      mine((event) => {
+        const pages = Number((event as MessageEvent<unknown>).data);
+        if (Number.isInteger(pages) && pages > 0) this.page?.onHere?.(pages);
+      }),
+    );
+    stream.addEventListener(
       "error",
       mine(() => this.lost()),
     );
@@ -182,13 +200,18 @@ export class ShoppingLive {
     stream?.close();
     /* Said again when the next line opens. */
     this.heardVersion = undefined;
+    this.level = false;
+    if (stream) this.page?.onHere?.(undefined);
   }
 
   /** Read the list if what is shown is not what was last heard. */
   private settle(): void {
     if (!this.page || this.reading || this.sending) return;
     if (this.heardVersion === undefined) return;
-    if (this.heardVersion === this.shown) return;
+    if (this.heardVersion === this.shown) {
+      this.level = true;
+      return;
+    }
     void this.readOnce(this.page, this.heardVersion);
   }
 
@@ -199,7 +222,7 @@ export class ShoppingLive {
     const answers = this.answers;
     let result: LiveRead;
     try {
-      result = await page.read();
+      result = await page.read(this.level);
     } catch {
       result = "failed";
     } finally {
@@ -220,6 +243,7 @@ export class ShoppingLive {
       /* Read after it was heard, so that version or a later one. */
       this.shown = this.shown ?? asked;
       this.heardVersion = this.shown;
+      this.level = true;
       return;
     }
     this.settle();

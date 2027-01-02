@@ -10,6 +10,14 @@ the other's phone by itself. Roger's pick 141 of the ideas of 2026-12-24.
 - **Anything on the page follows**, not only ticks: lines, changes, rules,
   settings, what's on hand, whoever wrote it (the CLI, an agent, a pull). A
   write from outside the editor is found within two more seconds.
+- **It says what just happened.** For half a minute after another screen ticks,
+  adds or unticks something, the count's line reads "Just ticked elsewhere:
+  lemons and cream". In Shop it takes the count's place, so no line moves under a
+  thumb. A page that comes back to a list changed an hour ago says nothing.
+- **It shows on how many screens the list is open**, this one counted, when that
+  is more than one: a picture and a number. A screen counts while the list is in
+  view. One that walked out of range without saying so can count for up to ten
+  minutes more.
 - **Hold ticks still holds them** (a switch, off to begin with): the other phone
   sees them at Done shopping.
 - **The last to reach the editor wins**, per line, as before.
@@ -20,7 +28,8 @@ the other's phone by itself. Roger's pick 141 of the ideas of 2026-12-24.
 ## How it works
 
 `GET /api/shopping/events?list=` is a stream of server-sent events, and the only
-one in the app. It says a **version**, never the list:
+one in the app. It says a **version**, never the list, and how many pages have it
+in view (`event: here`, `joinList`): a number, never whose or which device.
 
 - **The version** (`editor/controller/curation/shoppingWatch.ts`) is the modified
   times of the folders the list is in, how often this process has written a list,
@@ -31,6 +40,11 @@ one in the app. It says a **version**, never the list:
   the version it shows reads nothing.
 - **The page** (`common/util/shoppingLive.ts`) reads the list through its own
   `load` when it hears another.
+
+- **What changed is worked out on the page** (`common/util/shoppingElsewhere.ts`)
+  from the list as drawn before the read and after it, both with this phone's own
+  waiting changes over them. So its own tick is never told as somebody else's, and
+  an agent's or a pull's reads "elsewhere" too.
 
 ## A tick never comes back undone
 

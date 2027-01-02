@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@discontent/component-library/components/ui/button";
 import { Textarea } from "@discontent/component-library/components/ui/textarea";
 import { cn } from "@discontent/component-library/lib/utils";
-import { CloudOff, LogIn, RefreshCw } from "lucide-react";
+import { CloudOff, LogIn, MonitorSmartphone, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { pasteListLink } from "../../util/listLink";
 import { noteText } from "../../util/shoppingOutbox";
@@ -446,6 +446,26 @@ export function SyncChip({
           </span>
         )}
       </span>
+    </span>
+  );
+}
+
+/**
+ * How many screens have this list in view, when it isn't this one alone: a
+ * picture and a number, which fits Shop's bar.
+ */
+export function ScreensHere({ list }: { list: ShoppingList }) {
+  if (list.screens < 2) return null;
+  const words = `Open on ${list.screens} screens`;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 align-middle print:hidden"
+      title={words}
+      data-testid="shopping-screens"
+    >
+      <MonitorSmartphone aria-hidden className="size-3.5" />
+      <span aria-hidden>{list.screens}</span>
+      <span className="sr-only">{words}</span>
     </span>
   );
 }

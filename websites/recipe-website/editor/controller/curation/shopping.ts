@@ -178,6 +178,7 @@ import {
 import {
   foldersVersion,
   noteShoppingWrite,
+  joinList,
   watchFolders,
 } from "./shoppingWatch";
 import { readShoppingAt, readShoppingTimeline } from "./shoppingRewind";
@@ -792,13 +793,26 @@ export async function readShoppingVersion(
   return foldersVersion(ctx.contentDirectory, shoppingFolders(scope));
 }
 
-/** Hear the list's version now and at each change; the answer stops it. */
+/**
+ * Hear the list's version now and at each change, and how many pages have it
+ * in view; the answer stops it.
+ */
 export async function watchShopping(
   ctx: CurationContext,
   listener: (version: string) => void,
+  here?: (pages: number) => void,
 ): Promise<() => void> {
   const scope = await resolveShoppingList(ctx);
-  return watchFolders(ctx.contentDirectory, shoppingFolders(scope), listener);
+  const stop = watchFolders(
+    ctx.contentDirectory,
+    shoppingFolders(scope),
+    listener,
+  );
+  const leave = here && joinList(ctx.contentDirectory, scope.id, here);
+  return () => {
+    stop();
+    leave?.();
+  };
 }
 
 /** 50d: which list a read answered. */

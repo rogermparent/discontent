@@ -1,0 +1,2 @@
+Alerts have their own small icon in an Android phone's status bar, and Settings follows when you block or allow them.
+/settings/notifications

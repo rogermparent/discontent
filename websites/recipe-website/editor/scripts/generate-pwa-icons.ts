@@ -18,6 +18,9 @@
  *   same tile with the destination's own glyph instead of the mark, lucide's
  *   as the editor draws it (`Bot` for the curator, `Link` for an import,
  *   and since 69b `ShoppingCart` for the shopping list).
+ * - `public/icons/badge-96.png` — the mark alone, white on nothing: what
+ *   Android puts in the status bar for a notification, where it keeps only
+ *   the shape and draws a full-colour icon as a plain square.
  *
  * Next links the three under `src/app/` from every page by file convention;
  * the manifest (`src/app/manifest.ts`) names the three under `public/icons/`.
@@ -134,6 +137,16 @@ export function iconSvg(
 }
 
 /**
+ * The mark alone, white on nothing, near the edges: 24 dp of status bar has no
+ * room for a margin. The small stroke, for the same reason.
+ */
+export function badgeSvg(px: number): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24">
+  ${markGroup({ radius: 0, markShare: 1 }, strokeFor(SMALL_PX), `stroke="#fff"`)}
+</svg>`;
+}
+
+/**
  * The tab icon as SVG: the light colours, the dark ones by media query. It
  * is drawn at tab sizes, so it takes the small stroke.
  */
@@ -195,6 +208,7 @@ async function main() {
     "public/icons/icon-maskable-512.png",
     await png(iconSvg(512, MASKABLE)),
   );
+  await write("public/icons/badge-96.png", await png(badgeSvg(96)));
   await write("src/app/apple-icon.png", await png(iconSvg(180, APPLE)));
   const favicons = await Promise.all(
     [16, 32, 48].map(async (px) => ({

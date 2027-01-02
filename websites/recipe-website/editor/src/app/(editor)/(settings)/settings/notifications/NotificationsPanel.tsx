@@ -20,6 +20,7 @@ import {
   setKinds,
   turnOff,
   turnOn,
+  watchNotificationPermission,
   type PushDeviceInfo,
   forgetPushDevice,
   notificationPermission,
@@ -43,7 +44,7 @@ const NOTE: Partial<Record<DeviceState["state"], string>> = {
   "no-worker":
     "The app's service worker isn't running on this page yet. Reload, or open the installed app, then come back.",
   denied:
-    "Notifications are blocked for this site. Allow them in the browser's site settings, then reload this page.",
+    "Notifications are blocked for this site. Allow them in the browser's site settings to turn them on here.",
 };
 
 /** The day a device was turned on, the same on the server and the page. */
@@ -71,6 +72,13 @@ export function NotificationsPanel({
   const [devices, setDevices] = useState(initialDevices);
   const [message, setMessage] = useState<{ text: string; ok: boolean }>();
   const [pending, startTransition] = useTransition();
+
+  /* Blocked or allowed in the browser's settings while this page is open. */
+  const [looks, setLooks] = useState(0);
+  useEffect(
+    () => watchNotificationPermission(() => setLooks((count) => count + 1)),
+    [],
+  );
 
   /* What this browser has, and (if it has a subscription) the editor told again. */
   useEffect(() => {
@@ -121,7 +129,7 @@ export function NotificationsPanel({
     return () => {
       cancelled = true;
     };
-  }, [publicKey]);
+  }, [publicKey, looks]);
 
   const on = () =>
     startTransition(async () => {

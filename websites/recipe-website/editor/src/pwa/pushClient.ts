@@ -66,6 +66,38 @@ export function notificationPermission(): NotificationPermission | undefined {
     : Notification.permission;
 }
 
+/**
+ * Hear when the notification permission changes: the browser's own settings
+ * can take it away or give it back at any time, and Chrome's question can fade
+ * and be answered later. The answer stops it.
+ */
+export function watchNotificationPermission(hear: () => void): () => void {
+  let known = notificationPermission();
+  let over = false;
+  let status: PermissionStatus | undefined;
+  const look = () => {
+    const now = notificationPermission();
+    if (over || now === known) return;
+    known = now;
+    hear();
+  };
+  /* Not every browser says so; coming back to the page looks in all of them. */
+  document.addEventListener("visibilitychange", look);
+  void navigator.permissions?.query({ name: "notifications" }).then(
+    (answer) => {
+      if (over) return;
+      status = answer;
+      status.addEventListener("change", look);
+    },
+    () => undefined,
+  );
+  return () => {
+    over = true;
+    document.removeEventListener("visibilitychange", look);
+    status?.removeEventListener("change", look);
+  };
+}
+
 /** Ask for the permission: only ever from a click. */
 function requestNotificationPermission(): Promise<NotificationPermission> {
   if (testSeam && window.__recipePushTest?.permission) {

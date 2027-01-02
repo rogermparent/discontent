@@ -44,6 +44,8 @@ interface WatchState {
   readonly writes: Map<string, number>;
   /** Content directory and paths → its watch. */
   readonly watches: Map<string, Watch>;
+  /** Content directory and list → the pages that have it in view. */
+  readonly pages: Map<string, Set<(pages: number) => void>>;
 }
 
 /*
@@ -58,6 +60,7 @@ function watchState(): WatchState {
     boot: Date.now().toString(36),
     writes: new Map(),
     watches: new Map(),
+    pages: new Map(),
   });
 }
 
@@ -158,5 +161,33 @@ export function watchFolders(
     if (mine.listeners.size > 0) return;
     clearInterval(mine.timer);
     if (watches.get(key) === mine) watches.delete(key);
+  };
+}
+
+/**
+ * A page has this list in view: each is told how many do, now and whenever one
+ * comes or goes. A number and nothing else: not whose, nor which device. The
+ * answer is the page gone.
+ */
+export function joinList(
+  contentDirectory: string,
+  list: string,
+  hear: (pages: number) => void,
+): () => void {
+  const { pages } = watchState();
+  const key = `${contentDirectory}\n${list}`;
+  const here = pages.get(key) ?? new Set();
+  pages.set(key, here);
+  const tell = () => {
+    for (const each of [...here]) each(here.size);
+  };
+  /* Its own, so that one listener given twice is two pages. */
+  const mine = (count: number) => hear(count);
+  here.add(mine);
+  tell();
+  return () => {
+    if (!here.delete(mine)) return;
+    if (here.size === 0 && pages.get(key) === here) pages.delete(key);
+    tell();
   };
 }

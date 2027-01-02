@@ -40,12 +40,13 @@ function openStreams(): Set<() => void> {
 
 /**
  * A stream of versions: each one `watch` says, as `event: version`, and a ping
- * between them.
+ * between them. `say` is for what else there is to say beside it.
  */
 export async function versionStream(
   signal: AbortSignal,
   watch: (
     hear: (version: string) => void,
+    say: (event: string, data: string) => void,
   ) => (() => void) | Promise<() => void>,
 ): Promise<Response> {
   const encoder = new TextEncoder();
@@ -93,7 +94,10 @@ export async function versionStream(
   signal.addEventListener("abort", end);
 
   try {
-    stopWatching = await watch((version) => send(SHOPPING_EVENT, version));
+    stopWatching = await watch(
+      (version) => send(SHOPPING_EVENT, version),
+      send,
+    );
   } catch (error) {
     end();
     throw error;

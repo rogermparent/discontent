@@ -323,7 +323,11 @@ describe("push", () => {
     await worker.push({ title: "Imported", url: "https://evil.example/x" });
     expect(worker.shown[0]).toMatchObject({
       title: "Recipe editor",
-      options: { data: { url: "/" } },
+      options: {
+        data: { url: "/" },
+        /* Android's status bar keeps a picture's shape alone. */
+        badge: "/icons/badge-96.png",
+      },
     });
     expect(worker.shown[1].options.data).toEqual({ url: "/", kind: "unknown" });
   });
