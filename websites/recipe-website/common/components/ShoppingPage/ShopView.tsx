@@ -27,6 +27,7 @@ import {
   AddBox,
   ErrorBanner,
   NotApplied,
+  ScreensHere,
   SyncChip,
   ExpiredTicks,
   ModeSwitch,
@@ -754,11 +755,26 @@ export function ShopView({
         )}
         <SyncChip list={list} className="self-start" />
         <div className="flex flex-col gap-1.5" data-testid="shopping-progress">
-          <div className="flex items-baseline justify-between font-mono text-xs uppercase tracking-wider">
-            <span className="text-muted-foreground">
-              {ticked} of {total} ticked{here}
+          <div className="flex items-baseline justify-between gap-2 font-mono text-xs uppercase tracking-wider">
+            {/* One line whatever it says: the list under it never moves. */}
+            <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <span
+                role="status"
+                className={
+                  list.justNow
+                    ? "truncate font-sans normal-case tracking-normal"
+                    : "sr-only"
+                }
+                data-testid="shopping-just-now"
+              >
+                {list.justNow}
+              </span>
+              <span className={list.justNow ? "sr-only" : "truncate"}>
+                {ticked} of {total} ticked{here}
+              </span>
+              <ScreensHere list={list} />
             </span>
-            <span className="font-semibold">{left} left</span>
+            <span className="shrink-0 font-semibold">{left} left</span>
           </div>
           <div
             role="progressbar"

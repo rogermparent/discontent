@@ -1,0 +1,2 @@
+A shopping list open on two phones says what the other one just ticked, and on how many screens it is open.
+/shopping

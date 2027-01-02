@@ -30,7 +30,9 @@ class FakeStream extends EventTarget {
 
 let streams: FakeStream[];
 let reads: ((result: LiveRead, version?: string) => Promise<void>)[];
+let news: boolean[];
 let live: ShoppingLive;
+const onHere = vi.fn();
 const onOpen = vi.fn();
 const last = () => streams[streams.length - 1];
 const settled = () => vi.advanceTimersByTimeAsync(0);
@@ -39,7 +41,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   streams = [];
   reads = [];
+  news = [];
   onOpen.mockReset();
+  onHere.mockReset();
   live = new ShoppingLive({
     url: "/events",
     connect: () => {
@@ -49,8 +53,9 @@ beforeEach(() => {
     },
   });
   live.bind({
-    read: () =>
+    read: (isNews) =>
       new Promise((resolve) => {
+        news.push(isNews);
         reads.push(async (result, version) => {
           if (result === "applied") live.holds(version);
           resolve(result);
@@ -58,6 +63,7 @@ beforeEach(() => {
         });
       }),
     onOpen,
+    onHere,
   });
   live.holds("v1");
   live.open();
@@ -77,6 +83,28 @@ describe("reading the list when another device changed it", () => {
     await reads[0]!("applied", "v2");
     last().say("v2");
     expect(reads).toHaveLength(1);
+  });
+
+  it("calls a change news only when the list shown was up to date before it", async () => {
+    /* Opened on an old list: what differs may be from this morning. */
+    last().say("v2");
+    await reads[0]!("applied", "v2");
+    last().say("v3");
+    await reads[1]!("applied", "v3");
+    /* A new line, and the list moved on while nobody listened. */
+    live.close();
+    live.open();
+    last().say("v4");
+    expect(news).toEqual([false, true, false]);
+  });
+
+  it("says how many have the list in view, and nobody once the line is gone", () => {
+    last().dispatchEvent(new MessageEvent("here", { data: "2" }));
+    expect(onHere).toHaveBeenLastCalledWith(2);
+    last().dispatchEvent(new MessageEvent("here", { data: "soon" }));
+    expect(onHere).toHaveBeenCalledTimes(1);
+    live.close();
+    expect(onHere).toHaveBeenLastCalledWith(undefined);
   });
 
   it("reads again for a change heard during a read", async () => {

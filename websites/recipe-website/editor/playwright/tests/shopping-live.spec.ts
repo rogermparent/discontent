@@ -76,6 +76,14 @@ test.describe("One shopping list on two phones", () => {
       await expect(line(second, "paper towels")).toBeChecked({
         timeout: 10_000,
       });
+      /* …and it says so, and that the list is open on both. */
+      await expect(second.getByTestId("shopping-just-now")).toContainText(
+        "Just ticked elsewhere: paper towels",
+      );
+      await expect(page.getByTestId("shopping-just-now")).not.toContainText(
+        "ticked elsewhere",
+      );
+      await expect(page.getByTestId("shopping-screens")).toContainText("2");
       /* What is ticked is folded away under the list. */
       await second.locator("summary", { hasText: "Checked (1)" }).click();
       await line(second, "paper towels").uncheck();

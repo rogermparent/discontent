@@ -36,6 +36,7 @@ import type {
 } from "../../util/shoppingRefresh";
 import { MAIN_SHOPPING_LIST, listStorageKey } from "../../util/shoppingLists";
 import { ShoppingLive, type LiveRead } from "../../util/shoppingLive";
+import { ELSEWHERE_MS, saidElsewhere } from "../../util/shoppingElsewhere";
 
 export type { SyncStatus };
 
@@ -394,6 +395,14 @@ export function useShoppingList({
   const [elsewhere] = useState(
     () => new ShoppingLive({ url: shoppingEventsUrl(listId) }),
   );
+  /* How many pages have the list in view, this one counted. */
+  const [screens, setScreens] = useState(1);
+  /* What another screen has just done, for half a minute. */
+  const [justNow, setJustNow] = useState<string | undefined>();
+  const justNowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(justNowTimer.current), []);
   /* 64d: the server's clock, from its last answer: when the kept list is from. */
   const [clock] = useState(() => new ServerClock());
   /*
@@ -473,23 +482,42 @@ export function useShoppingList({
   useEffect(() => {
     outbox.setHold(hold);
   }, [outbox, hold]);
-  const reload = useCallback(async (): Promise<LiveRead> => {
-    const started = writes.value;
-    try {
-      const result = await actions.load();
-      if (isActionError(result)) return "failed";
-      if (writes.value !== started) return "dropped";
-      if (result.at !== undefined) clock.anchor(result.at);
-      setState(result);
-      elsewhere.holds(result.version);
-      return "applied";
-    } catch {
-      /* Offline, or an error answer: keep showing what we have; the probe
-       * says which. */
-      void outbox.probe();
-      return "failed";
-    }
-  }, [actions, writes, clock, outbox, elsewhere]);
+  const reload = useCallback(
+    async (news = false): Promise<LiveRead> => {
+      const started = writes.value;
+      try {
+        const result = await actions.load();
+        if (isActionError(result)) return "failed";
+        if (writes.value !== started) return "dropped";
+        if (result.at !== undefined) clock.anchor(result.at);
+        if (news) {
+          const said = saidElsewhere(
+            shownRef.current,
+            overlay(result.items, outbox.snapshot().entries, listId).filter(
+              (item) => !clearingRef.current?.includes(item.id),
+            ),
+          );
+          if (said) {
+            setJustNow(said);
+            clearTimeout(justNowTimer.current);
+            justNowTimer.current = setTimeout(
+              () => setJustNow(undefined),
+              ELSEWHERE_MS,
+            );
+          }
+        }
+        setState(result);
+        elsewhere.holds(result.version);
+        return "applied";
+      } catch {
+        /* Offline, or an error answer: keep showing what we have; the probe
+         * says which. */
+        void outbox.probe();
+        return "failed";
+      }
+    },
+    [actions, writes, clock, outbox, elsewhere, listId],
+  );
   const reloadRef = useRef(reload);
   useEffect(() => {
     reloadRef.current = reload;
@@ -499,6 +527,7 @@ export function useShoppingList({
       onOpen: () => {
         if (!outbox.snapshot().reachable) void outbox.probe();
       },
+      onHere: (pages) => setScreens(pages ?? 1),
     });
   }, [reload, elsewhere, outbox]);
 
@@ -930,7 +959,11 @@ export function useShoppingList({
       const { ok, released } = await outbox.done();
       return ok ? "saved" : released ? "waiting" : false;
     },
-    reload,
+    reload: () => reload(),
+    /** How many screens have this list in view, this one counted. */
+    screens,
+    /** What another screen has just done, in words, for half a minute. */
+    justNow,
     dismissError: () => {
       setActionError(undefined);
       outbox.dismissError();

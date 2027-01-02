@@ -68,6 +68,8 @@
   /** The timers' buzz, as the page's own alarm vibrates (42c2). */
   var TIMER_VIBRATE = [400, 150, 400, 150, 400];
   var ICON = "/icons/icon-192.png";
+  /** The status bar's: Android keeps only its shape. */
+  var BADGE = "/icons/badge-96.png";
   /** How long a page in front has to say it rings the timer itself. */
   var ASK_MS = 1500;
   /** Between a ringing timer's alerts, and how many each push gives. */
@@ -169,6 +171,7 @@
   function notificationOptions(message) {
     var options = {
       icon: ICON,
+      badge: BADGE,
       data: { url: message.url, kind: message.kind },
     };
     if (message.body) options.body = message.body;
@@ -268,6 +271,7 @@
       {
         body: lines.join("\n"),
         icon: ICON,
+        badge: BADGE,
         tag: message.tag,
         silent: true,
         actions: [
@@ -768,6 +772,7 @@
     return scope.registration.showNotification(note.title, {
       body: [trouble || note.body, note.eatAt].filter(Boolean).join("\n"),
       icon: ICON,
+      badge: BADGE,
       tag: note.tag,
       actions: note.actions,
       /* A step to start sounds, and stays up; what an answer did is quiet. */

@@ -105,6 +105,29 @@ describe("GET /api/shopping/events", () => {
     expect(response.headers.get("cache-control")).toContain("no-transform");
   });
 
+  it("says how many have the list in view, as each comes and goes", async () => {
+    const said = (response: Response) => {
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      return async (pages: number) => {
+        while (!text.includes(`event: here\ndata: ${pages}\n`)) {
+          const { done, value } = await reader.read();
+          if (done) throw new Error(`ended before ${pages}: ${text}`);
+          text += decoder.decode(value, { stream: true });
+        }
+        text = "";
+      };
+    };
+    const one = said(await ask());
+    await one(1);
+    const two = said(await ask());
+    await two(2);
+    await one(2);
+    aborts[1]!.abort();
+    await one(1);
+  });
+
   it("says the version as it opens, then each tick to every phone at once", async () => {
     const { added } = await addToShopping(ctx(), { items: ["eggs", "milk"] });
     const [one, two] = [versions(await ask()), versions(await ask())];

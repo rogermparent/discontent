@@ -40,6 +40,7 @@ import {
   DoneShopping,
   ErrorBanner,
   NotApplied,
+  ScreensHere,
   SyncChip,
   ExpiredTicks,
   ModeSwitch,
@@ -460,6 +461,18 @@ export function PlanView({
                 </span>
               )}
             </p>
+            <span
+              className={
+                list.justNow || list.screens > 1
+                  ? "flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground print:hidden"
+                  : "sr-only"
+              }
+            >
+              <ScreensHere list={list} />
+              <span role="status" data-testid="shopping-just-now">
+                {list.justNow}
+              </span>
+            </span>
             <SyncChip list={list} className="mt-1" />
           </div>
           <ModeSwitch mode={mode} onChange={setMode} />

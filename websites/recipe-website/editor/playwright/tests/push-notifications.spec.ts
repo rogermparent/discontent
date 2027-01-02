@@ -628,6 +628,17 @@ test.describe("Push notifications (69n)", () => {
     await expect(
       page.getByRole("button", { name: "Turn on notifications" }),
     ).toHaveCount(0);
+
+    /* Allowed in the browser's settings, and back to the page: no reload. */
+    await page.evaluate(() => {
+      (
+        window as unknown as { __recipePushTest: { permission: string } }
+      ).__recipePushTest.permission = "default";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(
+      page.getByRole("button", { name: "Turn on notifications" }),
+    ).toBeVisible();
   });
 
   test("without keys there is no Notifications page or nav item", async ({
