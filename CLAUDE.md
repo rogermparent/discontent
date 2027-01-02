@@ -999,8 +999,8 @@ the workstation editor and deploys the Pi. A PR need not be up to date with
 main. A group that fails is tested in halves until the PR that fails is found.
 It reports as the `ship-runner` status and one PR comment; a failure swaps the
 label for `ship-failed` (add `ship` again to retry the same commit).
-The runner doesn't try a save: after an update, `pnpm workstation save-check`
-and `pnpm deploy:pi --save-check` do (`docs/save-check.md`).
+Both updates save a recipe on a temporary copy before they switch to the new
+build, and keep the old one unless that passes (`docs/save-check.md`).
 `Ship-Deploy: none` in the body merges without deploying. A change to the
 gate itself is a change to `.ship-runner.json`, which takes effect only once
 it is on main. A workflow renamed in `.github/workflows` must be renamed in

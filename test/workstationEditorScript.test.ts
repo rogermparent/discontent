@@ -57,6 +57,12 @@ beforeEach(() => {
     `echo "systemctl $*" >> "$CALLS"
 case "$*" in *is-active*) echo "$SERVICE"; [ "$SERVICE" = active ] ;; esac`,
   );
+  // The save check, on whichever build is there.
+  stub(
+    "node",
+    `echo "check $(cat ${editor()}/.next/server/page.js)" >> "$CALLS"
+exit "\${CHECK_EXIT:-0}"`,
+  );
   // As `next build`: everything but the cache goes first.
   stub(
     "pnpm",
@@ -112,6 +118,7 @@ function update(env: Record<string, string> = {}) {
     code: result.status,
     output: result.stdout + result.stderr,
     built: calls.includes("build\n"),
+    checked: calls.match(/(?<=^check ).*$/gm) ?? [],
     restarts: (calls.match(/ restart /g) ?? []).length,
   };
 }
@@ -143,6 +150,35 @@ describe("workstation-editor.sh update", () => {
     expect(stamp()).toBe(OLD);
     expect(existsSync(next("cache/fetch-cache/a"))).toBe(true);
     expect(leftovers()).toEqual([]);
+  });
+
+  it("tries a save with the new build before the editor runs it", () => {
+    finishedBuild();
+    expect(update().checked).toEqual(["new"]);
+    expect(readFileSync(join(root, "calls"), "utf8")).toMatch(
+      /build\ncheck new\n[^]*restart/,
+    );
+  });
+
+  it.each([
+    ["1", "does not work with this build"],
+    ["2", "could not run (exit 2)"],
+  ])("keeps the last build when the save check exits %s", (exit, said) => {
+    finishedBuild();
+    const result = update({ CHECK_EXIT: exit });
+    expect(result.output).toContain(said);
+    expect(result.output).toContain("back on the one from 11111111");
+    expect(result).toMatchObject({ code: Number(exit), restarts: 1 });
+    expect(page()).toBe("old");
+    expect(stamp()).toBe(OLD);
+  });
+
+  it("updates without the check only when told to, and says so", () => {
+    finishedBuild();
+    const result = update({ SAVE_CHECK: "off" });
+    expect(result.output).toContain("NOT RUN");
+    expect(result).toMatchObject({ code: 0, checked: [] });
+    expect(page()).toBe("new");
   });
 
   it("leaves an editor that was stopped on purpose stopped", () => {
