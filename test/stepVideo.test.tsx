@@ -116,6 +116,8 @@ describe("Show me", () => {
     expect(screen.getByRole("button")).toHaveAccessibleName(
       "Show me 1:30, step 2 in the video",
     );
+    /* Said as it is seen, a real space in it: speech control goes by that. */
+    expect(screen.getByRole("button").textContent).toBe("Show me 1:30");
   });
 
   it("stops where the next step starts, once, and plays it again", () => {

@@ -197,7 +197,7 @@ function ShowMe({
           }}
         >
           <CirclePlay aria-hidden="true" />
-          Show me
+          Show me{" "}
           <span className="font-mono text-xs text-muted-foreground">
             {videoClock(spot.at)}
           </span>
